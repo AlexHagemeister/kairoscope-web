@@ -1,0 +1,691 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="An instrument for observing the lived moment.">
+<meta name="theme-color" content="#050403">
+<title>Kairoscope</title>
+<!--
+  Kairoscope: an instrument for observing the lived moment.
+  Time as measured (ticks, scales) flows through time as lived (the gold dot).
+
+  The metaphor has laws. DESIGN.md in ~/dev/kairoscope-web explains them and
+  the reasoning behind every choice here. The three that matter most:
+    1. The dot is the present and lives on the timeline, not the screen.
+       Scrubbing moves your gaze, never the present.
+    2. Only the past is drawn. The baseline ends at the dot; the dot is the pen.
+    3. The present does not dim or alter what passes through it.
+  Concept: Alex Hagemeister (lineage in ~/dev/kairoscope-2.0/docs/PRD.md).
+-->
+
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,500;0,600;1,300;1,600&family=Jost:wght@300;400;500&display=swap">
+<style>
+  :root {
+    --ground: #050403;
+    --gold: #E8C56A;
+    --gold-bright: #FFD780;
+    --label: #9C8A5E;
+    --dim: #3A3020;
+  }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--ground);
+    color: var(--gold);
+    overflow: hidden;
+    font-family: "Jost", "Avenir Next", system-ui, sans-serif;
+    -webkit-user-select: none; user-select: none;
+    touch-action: none;
+    overscroll-behavior: none;
+  }
+  #stage { position: fixed; inset: 0; display: block; cursor: grab; }
+  #stage.grabbing { cursor: grabbing; }
+  .wordmark {
+    position: fixed; top: max(4vh, env(safe-area-inset-top, 0px) + 16px); left: 0; right: 0;
+    text-align: center;
+    font-family: "Cormorant Garamond", Georgia, serif;
+    font-weight: 500;
+    font-size: clamp(28px, 4.5vmin, 44px);
+    letter-spacing: 0.32em;
+    text-indent: 0.32em;
+    color: var(--gold-bright);
+    pointer-events: none;
+  }
+  #introText b { font-weight: 600; color: var(--gold); }
+  .caption {
+    margin-top: 1.2em;
+    text-align: center;
+    pointer-events: none;
+    font-family: "Jost", system-ui, sans-serif;
+    font-weight: 300;
+    letter-spacing: 0.12em;
+    text-indent: 0.12em;
+    font-variant-numeric: tabular-nums;
+    color: var(--label);
+    font-size: clamp(12px, 1.8vmin, 15px);
+  }
+  #nowChip {
+    position: fixed; left: 50%;
+    bottom: max(5vh, env(safe-area-inset-bottom, 0px) + 24px);
+    transform: translateX(-50%) translateY(8px);
+    /* same clearance as .hint: never run under the corner chips */
+    max-width: calc(100vw - 2 * max(64px, env(safe-area-inset-right, 0px) + 58px));
+    font-family: "Jost", system-ui, sans-serif;
+    font-weight: 300;
+    font-size: 11px;
+    letter-spacing: 0.24em;
+    text-indent: 0.24em;
+    text-transform: uppercase;
+    color: var(--label);
+    background: none;
+    border: 0;
+    border-bottom: 1px solid var(--dim);
+    padding: 6px 4px;
+    cursor: pointer;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.35s ease, transform 0.35s ease;
+  }
+  #nowChip.visible { opacity: 1; pointer-events: auto; transform: translateX(-50%) translateY(0); }
+  #nowChip:hover { color: var(--gold); border-bottom-color: var(--label); }
+  #nowChip:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 3px; }
+  .hint {
+    /* side insets keep the text clear of the ? chip in the same bottom row */
+    position: fixed;
+    left: max(64px, env(safe-area-inset-left, 0px) + 58px);
+    right: max(64px, env(safe-area-inset-right, 0px) + 58px);
+    bottom: max(5vh, env(safe-area-inset-bottom, 0px) + 24px);
+    text-align: center;
+    pointer-events: none;
+    font-weight: 300;
+    font-size: clamp(10px, 1.5vmin, 12px);
+    letter-spacing: 0.24em;
+    text-indent: 0.24em;
+    text-transform: uppercase;
+    color: var(--dim);
+    transition: opacity 1.2s ease;
+  }
+  .hint.gone { opacity: 0; }
+  .hint span { white-space: nowrap; }
+  /* narrow screens: stack the two gestures, one per line, no separator dot */
+  @media (max-width: 620px) {
+    .hint .sep { display: none; }
+    .hint span { display: block; }
+    .hint span + span { margin-top: 0.5em; }
+  }
+  #soundChip {
+    position: fixed;
+    right: max(20px, env(safe-area-inset-right, 0px) + 14px);
+    top: max(4vh, env(safe-area-inset-top, 0px) + 16px);
+    color: var(--label);
+    background: none;
+    border: 0;
+    padding: 6px;
+    cursor: pointer;
+    line-height: 0;
+    transition: color 0.35s ease;
+  }
+  #soundChip:hover { color: var(--gold); }
+  #soundChip svg { width: 19px; height: 19px; stroke: currentColor; fill: none; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+  #soundChip .wave { transition: opacity 0.3s ease; }
+  #soundChip .slash { opacity: 0; transition: opacity 0.3s ease; }
+  #soundChip.muted .wave { opacity: 0; }
+  #soundChip.muted .slash { opacity: 1; }
+  #soundChip:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 3px; }
+  #helpChip {
+    position: fixed;
+    right: max(20px, env(safe-area-inset-right, 0px) + 14px);
+    bottom: max(5vh, env(safe-area-inset-bottom, 0px) + 24px);
+    width: 27px; height: 27px;
+    border: 1px solid var(--dim);
+    border-radius: 50%;
+    color: var(--label);
+    background: none;
+    padding: 0;
+    font-family: "Cormorant Garamond", Georgia, serif;
+    font-weight: 500;
+    font-size: 15px;
+    line-height: 1;
+    cursor: pointer;
+    transition: color 0.35s ease, border-color 0.35s ease;
+  }
+  #helpChip:hover { color: var(--gold); border-color: var(--label); }
+  #helpChip:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 3px; }
+  #help {
+    position: fixed; inset: 0;
+    z-index: 20;
+    background: rgba(5, 4, 3, 0.94);
+    overflow-y: auto;
+    cursor: pointer;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.9s ease;
+  }
+  #help.open { opacity: 1; pointer-events: auto; }
+  #helpInner {
+    min-height: 100%;
+    display: flex; align-items: center; justify-content: center;
+    padding: 9vh 28px;
+    box-sizing: border-box;
+  }
+  #helpText {
+    font-family: "Cormorant Garamond", Georgia, serif;
+    font-weight: 300;
+    font-size: clamp(17px, 2.5vmin, 22px);
+    line-height: 1.75;
+    letter-spacing: 0.02em;
+    color: var(--label);
+    max-width: 30em;
+    text-align: left;
+  }
+  #helpText h2 {
+    font-weight: 600;
+    font-style: italic;
+    font-size: 1.25em;
+    color: var(--gold);
+    margin: 0 0 1.1em;
+  }
+  #helpText p { margin: 0 0 1em; }
+  #helpText .close {
+    display: block;
+    margin-top: 2.2em;
+    font-family: "Jost", system-ui, sans-serif;
+    font-weight: 300;
+    font-size: 11px;
+    letter-spacing: 0.24em;
+    text-transform: uppercase;
+    color: var(--dim);
+  }
+  #intro {
+    position: fixed; inset: 0;
+    background: var(--ground);
+    z-index: 10;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer;
+    transition: opacity 1.6s ease;
+  }
+  #intro.away { opacity: 0; pointer-events: none; }
+  #introText {
+    font-family: "Cormorant Garamond", Georgia, serif;
+    font-weight: 300;
+    font-size: clamp(19px, 3.2vmin, 28px);
+    line-height: 1.7;
+    letter-spacing: 0.04em;
+    color: var(--label);
+    text-align: center;
+    max-width: 26em;
+    padding: 0 24px;
+  }
+  /* static wordmark inside the intro: the only thing visible before any
+     script runs, so snapshots (gallery thumbnail, link preview) show the
+     gold mark instead of a black rectangle. The intro JS removes it. */
+  #introMark {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    font-family: "Cormorant Garamond", Georgia, serif;
+    font-weight: 500;
+    font-size: clamp(30px, 6vmin, 58px);
+    letter-spacing: 0.32em;
+    text-indent: 0.32em;
+    color: var(--gold-bright);
+    pointer-events: none;
+  }
+  #introText .part { opacity: 0; transition: opacity 1s ease; }
+  #introText.show .part { opacity: 1; }
+  #introText.show .rest { transition-delay: 1s; transition-duration: 2.2s; }
+  #introText i { font-style: italic; }
+  #introText .pos { font-style: italic; font-size: 0.8em; }
+  @media (prefers-reduced-motion: reduce) {
+    #nowChip, #intro, #introText { transition: none; }
+  }
+</style>
+
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div class="wordmark">Kairoscope<div class="caption"><span id="centerTime"></span></div></div>
+<button id="nowChip" type="button">double-click to return to the present moment</button>
+<div class="hint" id="hint"><span>Pinch or scroll to zoom</span><span class="sep"> &middot; </span><span>drag to travel</span></div>
+<button id="soundChip" type="button" aria-label="mute ticking sound" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true">
+  <path d="M11.5 6.5 8 9.5H5.5v5H8l3.5 3v-11z"/>
+  <path class="wave" d="M14.5 9.8a3.6 3.6 0 0 1 0 4.4"/>
+  <path class="wave" d="M16.8 7.8a6.6 6.6 0 0 1 0 8.4"/>
+  <line class="slash" x1="5" y1="5" x2="20" y2="19"/>
+</svg></button>
+<button id="helpChip" type="button" aria-label="where does this go from here?" aria-expanded="false">?</button>
+<div id="help" role="dialog" aria-label="where does this go from here?"><div id="helpInner"><div id="helpText">
+  <h2>Where does this go from here?</h2>
+  <p>Most software shows your life as a feed: a stack with the newest thing on top and everything else sinking. A feed can tell you what is recent. It cannot show you how far apart two moments were, or what a season of your life looked like.</p>
+  <p>Kairoscope is a different shape. A line instead of a stack. Anything you set down lands on the present moment and moves into the past with everything else, holding its place. Distance on the line is distance in your life.</p>
+  <p>So the instrument becomes a place to put things. Drop a note or a photo onto the dot as it happens, or reach back and set one on the line where it belongs. Mark what recurs, birthdays and holidays, and watch them approach from the future, pass through the present, and repeat down the years like rings in a tree.</p>
+  <p>And, if you choose, let the line fill itself: sync with your photos so they land on the line when they were taken, calendar events waiting up ahead. All of that is optional.</p>
+  <p>Empty, it is still a clock. What it carries is up to you.</p>
+  <span class="close">tap anywhere to return</span>
+</div></div></div>
+<div id="intro"><div id="introMark">Kairoscope</div><div id="introText"></div></div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('stage');
+  const ctx = canvas.getContext('2d');
+  const centerTimeEl = document.getElementById('centerTime');
+  const nowChip = document.getElementById('nowChip');
+  const hint = document.getElementById('hint');
+  const soundChip = document.getElementById('soundChip');
+
+  const GOLD = '#E8C56A', GOLD_BRIGHT = '#FFD780', LABEL = '#9C8A5E';
+  const TZ = () => -new Date().getTimezoneOffset() * 60; // seconds east of UTC
+
+  let W = 0, H = 0, DPR = 1;
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = W * DPR; canvas.height = H * DPR;
+    canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // --- viewport state ---
+  const MIN = 60, HOUR = 3600, DAY = 86400, WEEK = 604800;
+  const YEAR = 31557600;
+  let secPerPx = 1 / 60;            // start: one second per 60px
+  const MIN_SPP = 0.001 / 40;       // ~1ms ticks at 40px
+  const MAX_SPP = 3000 * YEAR / Math.max(W, 600); // ~three millennia across the screen
+  let offset = 0;                   // seconds: center time = now + offset
+  let easing = false;
+
+  // uniform tick intervals (seconds), aligned to local midnight for sub-day sense
+  const UNIFORM = [
+    0.001, 0.005, 0.01, 0.05, 0.1, 0.5,
+    1, 5, 15, 30,
+    MIN, 5*MIN, 15*MIN, 30*MIN,
+    HOUR, 3*HOUR, 6*HOUR, 12*HOUR,
+    DAY, WEEK
+  ];
+
+  const fmtCache = {};
+  function fmt(opts) {
+    const key = JSON.stringify(opts);
+    return fmtCache[key] || (fmtCache[key] = new Intl.DateTimeFormat(undefined, opts));
+  }
+
+  function labelFor(tSec, interval) {
+    const d = new Date(tSec * 1000);
+    if (interval < 1) {
+      const s = d.getSeconds() + d.getMilliseconds() / 1000;
+      return s.toFixed(interval < 0.01 ? 3 : interval < 0.1 ? 2 : 1) + 's';
+    }
+    if (interval < MIN) return fmt({hour:'numeric', minute:'2-digit', second:'2-digit'}).format(d);
+    if (interval < HOUR) return fmt({hour:'numeric', minute:'2-digit'}).format(d);
+    if (interval < DAY) return fmt({hour:'numeric'}).format(d).toLowerCase().replace(/\s+/g, ' ');
+    if (interval < WEEK) return fmt({weekday:'short', day:'numeric'}).format(d);
+    if (interval === WEEK) return fmt({month:'short', day:'numeric'}).format(d);
+    if (interval === 'month') return fmt({month:'short'}).format(d);
+    const y = d.getFullYear();
+    return y <= 0 ? (1 - y) + ' BC' : '' + y;
+  }
+
+  // opacity ramp by pixel spacing
+  const CULL = 7, FADE = 20;
+  const alphaFor = sp => sp <= CULL ? 0 : sp >= FADE ? 1 : (sp - CULL) / (FADE - CULL);
+
+  function tiers() {
+    // visible tiers: spacing between the cull floor and one lone on-screen tick
+    const out = [];
+    const MAXSP = 40000;
+    for (const i of UNIFORM) {
+      const sp = i / secPerPx;
+      if (sp > CULL && sp < MAXSP) out.push({ interval: i, spacing: sp, calendar: null });
+    }
+    const moSp = 2629800 / secPerPx;
+    if (moSp > CULL && moSp < MAXSP) out.push({ interval: 2629800, spacing: moSp, calendar: 'month' });
+    for (const [mult, kind] of [[1, 'year'], [10, 'decade'], [100, 'century'], [1000, 'millennium']]) {
+      const sp = mult * YEAR / secPerPx;
+      if (sp > CULL && sp < MAXSP) out.push({ interval: mult * YEAR, spacing: sp, calendar: kind });
+    }
+    return out;
+  }
+
+  const YEAR_STEP = { year: 1, decade: 10, century: 100, millennium: 1000 };
+  function* calendarTicks(kind, t0, t1) {
+    const d = new Date(t0 * 1000);
+    if (kind === 'month') { d.setDate(1); d.setHours(0,0,0,0); }
+    else {
+      const n = YEAR_STEP[kind];
+      d.setMonth(0,1); d.setHours(0,0,0,0);
+      d.setFullYear(Math.floor(d.getFullYear() / n) * n);
+    }
+    while (d.getTime() / 1000 <= t1) {
+      const t = d.getTime() / 1000;
+      if (t >= t0) yield t;
+      if (kind === 'month') d.setMonth(d.getMonth() + 1);
+      else d.setFullYear(d.getFullYear() + YEAR_STEP[kind]);
+    }
+  }
+
+  // --- sound: the present's heartbeat ---
+  // A soft tick on every whole second, at every zoom level (Alex's ruling,
+  // 2026-08-29: "the tick sound should always tick seconds, regardless of
+  // zoom level"). Second boundaries land exactly on the drawn 1s ticks, so
+  // when you zoom in far enough to watch them pass the dot, sound and
+  // passage coincide.
+  let audioCtx = null, noiseBuf = null, soundOn = true;
+  let lastBeat = null, soundSince = null;
+  const SOUND_RAMP = 4; // seconds of fade-in whenever ticking (re)starts
+  function unlockAudio() {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      audioCtx = new AC();
+    }
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+  }
+  document.addEventListener('pointerdown', unlockAudio);
+  function playTick(vol) {
+    if (!audioCtx || audioCtx.state !== 'running') return;
+    const t = audioCtx.currentTime;
+    if (!noiseBuf) {
+      noiseBuf = audioCtx.createBuffer(1, Math.floor(audioCtx.sampleRate * 0.12), audioCtx.sampleRate);
+      const d = noiseBuf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    const src = audioCtx.createBufferSource();
+    src.buffer = noiseBuf;
+    const bp = audioCtx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 1450; // dull, woody; constant pitch by Alex's ruling
+    bp.Q.value = 4.5; // wider band = more body, less hollow resonance
+    const lp = audioCtx.createBiquadFilter();
+    lp.type = 'lowpass'; // shaves the harsher upper harmonics off the noise
+    lp.frequency.value = 2300;
+    lp.Q.value = 0.5;
+    const g = audioCtx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.022); // soft attack, no click
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+    src.connect(bp); bp.connect(lp); lp.connect(g); g.connect(audioCtx.destination);
+    src.start(t); src.stop(t + 0.12);
+  }
+  function soundFrame(nowSec) {
+    // silent until the intro has fully dissolved and the instrument is on screen
+    if (!soundOn || document.getElementById('intro')) { lastBeat = null; soundSince = null; return; }
+    if (soundSince === null) soundSince = nowSec;
+    const ramp = Math.min(1, (nowSec - soundSince) / SOUND_RAMP);
+    const beat = Math.floor(nowSec);
+    if (lastBeat !== null && beat !== lastBeat) playTick(0.16 * ramp);
+    lastBeat = beat;
+  }
+  soundChip.addEventListener('click', () => {
+    soundOn = !soundOn;
+    soundChip.classList.toggle('muted', !soundOn);
+    soundChip.setAttribute('aria-pressed', String(!soundOn));
+    soundChip.setAttribute('aria-label', soundOn ? 'mute ticking sound' : 'unmute ticking sound');
+    if (soundOn) unlockAudio();
+  });
+
+  // help overlay: the "where does this go from here" text, behind the ? chip
+  const helpChip = document.getElementById('helpChip');
+  const help = document.getElementById('help');
+  function setHelp(open) {
+    help.classList.toggle('open', open);
+    helpChip.setAttribute('aria-expanded', String(open));
+  }
+  helpChip.addEventListener('click', () => setHelp(!help.classList.contains('open')));
+  help.addEventListener('click', () => setHelp(false));
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') setHelp(false); });
+
+  function draw(nowSec) {
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    const cx = W / 2, cy = H / 2;
+    const centerT = nowSec + offset;
+    const t0 = centerT - cx * secPerPx;
+    const t1 = centerT + (W - cx) * secPerPx;
+
+    // the present lives at its own place on the timeline; scrubbing moves
+    // the view, never the present. Its x position is where now falls on screen.
+    const nowX = cx - offset / secPerPx;
+
+    // baseline: only what has passed through the present is drawn
+    if (nowX > 0) {
+      ctx.strokeStyle = GOLD;
+      ctx.globalAlpha = 0.22;
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(0, cy); ctx.lineTo(Math.min(nowX, W), cy); ctx.stroke();
+    }
+
+    const T = tiers();
+    // ranked by size; bigger interval = taller tick
+    T.sort((a, b) => a.interval - b.interval);
+    // pick label tier: densest tier with spacing >= 76
+    let labelTier = null;
+    for (const t of T) { if (t.spacing >= 86) { labelTier = t; break; } }
+
+    ctx.lineCap = 'round';
+    ctx.textAlign = 'center';
+    ctx.font = '300 15px Jost, system-ui, sans-serif';
+
+    // one shared label row below the tallest visible tick, so no tick crosses text
+    const tierH = (idx) => 7 + (idx / Math.max(1, T.length - 1)) * Math.min(65, H * 0.087);
+    let maxH = 0;
+    T.forEach((tier, idx) => { if (alphaFor(tier.spacing) > 0) maxH = Math.max(maxH, tierH(idx)); });
+    const labelY = cy + maxH + 24;
+
+    // draw largest tiers first; a smaller tier's tick that lands within a few
+    // pixels of a larger one is suppressed so ticks never stack or fringe
+    // (its label still draws; it names the same moment)
+    const occupied = new Set();
+    const BUCKET = 3; // px; suppression window is ~±1.5 buckets
+    for (let idx = T.length - 1; idx >= 0; idx--) {
+      const tier = T[idx];
+      const rank = idx / Math.max(1, T.length - 1); // 0 smallest .. 1 largest
+      const h = tierH(idx);
+      const a = alphaFor(tier.spacing) * (0.35 + 0.65 * rank);
+      if (a <= 0) continue;
+      const isLabel = tier === labelTier;
+      ctx.strokeStyle = isLabel ? GOLD_BRIGHT : GOLD;
+      ctx.lineWidth = rank > 0.7 ? 1.8 : 1.15;
+      const own = [];
+
+      const drawTick = (t) => {
+        const x = cx + (t - centerT) / secPerPx;
+        if (x < -40 || x > W + 40) return;
+        const b = Math.round(x / BUCKET);
+        const taken = occupied.has(b) || occupied.has(b - 1) || occupied.has(b + 1);
+        if (!taken) {
+          ctx.globalAlpha = a;
+          ctx.beginPath();
+          ctx.moveTo(x, cy - h); ctx.lineTo(x, cy + h);
+          ctx.stroke();
+          own.push(b);
+        }
+        if (isLabel) {
+          ctx.globalAlpha = Math.min(1, a) * 0.95;
+          ctx.fillStyle = LABEL;
+          ctx.fillText(labelFor(t, tier.calendar === 'month' ? 'month' : tier.interval), x, labelY);
+        }
+      };
+
+      if (tier.calendar) {
+        for (const t of calendarTicks(tier.calendar, t0, t1)) drawTick(t);
+      } else {
+        const off = tier.interval <= DAY ? TZ() : 0;
+        let t = Math.floor((t0 + off) / tier.interval) * tier.interval - off;
+        const max = Math.ceil((t1 - t) / tier.interval) + 1;
+        for (let k = 0; k <= max; k++) drawTick(t + k * tier.interval);
+      }
+      own.forEach(b => occupied.add(b)); // same-tier siblings never suppress each other
+    }
+
+    // the anchor: the present moment, drawn where now actually falls
+    if (nowX > -80 && nowX < W + 80) {
+      const r = Math.min(30, H * 0.042) + 8;
+      const pulse = 1 + 0.04 * Math.sin(nowSec * Math.PI); // slow breath
+      ctx.globalAlpha = 1;
+      const grad = ctx.createRadialGradient(nowX, cy, 0, nowX, cy, r * 1.4 * pulse);
+      grad.addColorStop(0, 'rgba(255,215,128,0.10)');
+      grad.addColorStop(1, 'rgba(255,215,128,0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath(); ctx.arc(nowX, cy, r * 1.4 * pulse, 0, Math.PI * 2); ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(nowX, cy, 6 * pulse, 0, Math.PI * 2);
+      ctx.fillStyle = GOLD_BRIGHT;
+      ctx.fill();
+    }
+
+    // caption
+    const d = new Date(centerT * 1000);
+    let cap;
+    if (secPerPx < 40) cap = fmt({weekday:'long', hour:'numeric', minute:'2-digit', second:'2-digit'}).format(d);
+    else if (secPerPx < 20000) cap = fmt({weekday:'short', month:'long', day:'numeric', hour:'numeric', minute:'2-digit'}).format(d);
+    else cap = fmt({year:'numeric', month:'long', day:'numeric'}).format(d);
+    centerTimeEl.textContent = cap;
+  }
+
+  // --- interaction ---
+  function clampZoom(v) { return Math.min(MAX_SPP, Math.max(MIN_SPP, v)); }
+  function zoomAt(px, factor) {
+    const before = offset + (px - W / 2) * secPerPx;
+    secPerPx = clampZoom(secPerPx * factor);
+    offset = before - (px - W / 2) * secPerPx;
+    onInteract();
+  }
+
+  const pointers = new Map();
+  let lastPinchDist = 0, lastX = 0, dragging = false, lastTap = 0;
+
+  canvas.addEventListener('pointerdown', e => {
+    canvas.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 1) {
+      dragging = true; lastX = e.clientX;
+      canvas.classList.add('grabbing');
+      const t = performance.now();
+      if (t - lastTap < 300) resetToNow();
+      lastTap = t;
+    } else if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      lastPinchDist = Math.hypot(a.x - b.x, a.y - b.y);
+    }
+    easing = false;
+  });
+  canvas.addEventListener('pointermove', e => {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      const dist = Math.hypot(a.x - b.x, a.y - b.y);
+      if (lastPinchDist > 0 && dist > 0) zoomAt((a.x + b.x) / 2, lastPinchDist / dist);
+      lastPinchDist = dist;
+    } else if (dragging) {
+      offset -= (e.clientX - lastX) * secPerPx;
+      lastX = e.clientX;
+      onInteract();
+    }
+  });
+  const lift = e => {
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) lastPinchDist = 0;
+    if (pointers.size === 1) lastX = [...pointers.values()][0].x;
+    if (pointers.size === 0) { dragging = false; canvas.classList.remove('grabbing'); }
+  };
+  canvas.addEventListener('pointerup', lift);
+  canvas.addEventListener('pointercancel', lift);
+
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    if (e.ctrlKey || Math.abs(e.deltaY) >= Math.abs(e.deltaX)) {
+      zoomAt(e.clientX, Math.exp(e.deltaY * 0.0015));
+    } else {
+      offset += e.deltaX * secPerPx;
+      onInteract();
+    }
+  }, { passive: false });
+
+  function resetToNow() {
+    easing = true;
+  }
+  nowChip.addEventListener('click', resetToNow);
+  document.addEventListener('dblclick', e => {
+    e.preventDefault();
+    if (help.classList.contains('open')) return;
+    resetToNow();
+  });
+
+  // the bottom row guides the next behavior: gesture hints at the present,
+  // the return line while away
+  function onInteract() {
+    const away = Math.abs(offset / secPerPx) > 30;
+    nowChip.classList.toggle('visible', away);
+    hint.classList.toggle('gone', away);
+  }
+
+  function frame() {
+    if (easing) {
+      offset *= 0.88;
+      if (Math.abs(offset / secPerPx) < 0.5) { offset = 0; easing = false; }
+      onInteract();
+    }
+    const nowSec = Date.now() / 1000;
+    draw(nowSec);
+    soundFrame(nowSec);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+
+// intro sequence: four dissolving cards, tap or click to advance
+(() => {
+  const intro = document.getElementById('intro');
+  const text = document.getElementById('introText');
+  const FADE = 1000, GAP = 250, LAG = 1000, REST_FADE = 2200; // the definition trails its headword and blooms slowly
+  const slides = [
+    { head: '<b>kai&middot;ro&middot;scope <span class="pos">(n.)</span></b>', rest: '', hold: 1300 },
+    { head: '<b><i>kairos</i>:</b>', rest: 'the opportune, lived moment; distinguished from <i>chronos</i>, quantitative clock time.', hold: 2200 },
+    { head: '<b><i>-scope</i>:</b>', rest: 'from <i>skopein</i>, to look at, to observe.', hold: 1900 },
+    { head: '<b><i>kairoscope</i>:</b>', rest: 'an instrument for observing the lived moment.', hold: 2200 },
+  ];
+  let idx = -1, timer = 0, leaving = false;
+  document.getElementById('introMark').remove(); // the static snapshot mark ends where the sequence begins
+
+  function show(i) {
+    idx = i;
+    const s = slides[i];
+    text.innerHTML = '<span class="part">' + s.head + '</span>' +
+      (s.rest ? ' <span class="part rest">' + s.rest + '</span>' : '');
+    void text.offsetWidth; // restart the transition
+    text.classList.add('show');
+    timer = setTimeout(dissolve, (s.rest ? LAG + REST_FADE : FADE) + s.hold);
+  }
+  function dissolve() {
+    clearTimeout(timer);
+    text.classList.remove('show');
+    timer = setTimeout(next, FADE + GAP);
+  }
+  function next() {
+    clearTimeout(timer);
+    if (idx + 1 < slides.length) {
+      show(idx + 1);
+    } else {
+      leaving = true;
+      intro.classList.add('away');
+      setTimeout(() => intro.remove(), 1700);
+    }
+  }
+  intro.addEventListener('pointerdown', () => {
+    if (leaving) return;
+    if (text.classList.contains('show')) dissolve();
+    else next();
+  });
+  show(0);
+})();
+</script>
+
+
+
+
+</body>
+</html>

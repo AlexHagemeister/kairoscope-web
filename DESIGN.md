@@ -1,0 +1,92 @@
+# Kairoscope: design notes
+
+This document explains the choices in `index.html` and what each one is for. Read it before changing the visualization. The code says what happens. This file says why.
+
+Lineage: the concept and the etymology text come from Alex's 2025 iOS attempts (`~/dev/kairoscope` and `~/dev/kairoscope-2.0`, see `kairoscope-2.0/docs/PRD.md`). This web build was made 2026-08-29 so the idea could be shown and touched without Xcode. The refinements below came from an interactive session with Alex that same morning.
+
+## The idea
+
+A kairoscope is an instrument for observing the lived moment. Kairos is the Greek word for the moment as lived, opposed to chronos, time as measured. The screen shows the machinery of chronos (ticks, scales, labels) flowing through a single fixed point of kairos (a gold dot, the present). The instrument's whole job is that contrast.
+
+## The metaphor's laws
+
+These are content rules, not styling. Breaking one breaks the meaning, and each earlier draft that broke one read as wrong to Alex within seconds.
+
+1. **The dot is the present, and it lives on the timeline, not on the screen.** Scrubbing moves your gaze, never the present. Scroll into the past and the dot slides off the right edge and keeps existing there. An earlier draft kept the dot glued to screen center as a cursor. Alex's correction: "when you go back you arent really reversing time, youre just looking backward."
+2. **Only the past is drawn.** The horizontal baseline exists to the left of the dot only. Ticks approach from the right as free-floating marks, pass through the dot, and leave the drawn line behind them. The dot is the pen. The future has no line under it.
+3. **The present does not alter what passes through it.** Ticks and labels keep full strength through the dot. An early draft dimmed them near the anchor and it read as a rendering bug.
+
+## Design sensibility
+
+The register is contemplative: a dark room, one gold instrument, nothing asking for attention. Every choice below serves calm.
+
+- **Color.** Warm near-black ground (#050403), champagne gold ticks (#E8C56A), brighter gold for the dot and emphasis (#FFD780), muted gold for labels (#9C8A5E), and a dim tone for hints (#3A3020). Single theme on purpose. The page commits to its own visual world, so there is no light mode and no theme media query.
+- **Type.** Cormorant Garamond for the wordmark and the intro (the timeless, bookish voice), Jost for labels and controls (quiet geometric utility). The intro's definition prose sits at the face's light weight in the muted label gold; only headwords are semibold and bright. When Alex asked for "thinner" text that was already at minimum weight, the answer was lowering color contrast, not weight.
+- **Motion.** Everything eases. The dot breathes (a 4 percent pulse). Returning to the present glides rather than snaps. Nothing blinks or bounces.
+- **The clock caption floors at whole seconds** at every zoom. Milliseconds whizzing by in a readout read as stress, not flow. The sub-second detail lives in the ruler's tick labels, where it is scale information rather than an ambient counter.
+- **The glow around the dot is faint** (radius about 1.4x the old ring size, peak alpha 0.10). It marks warmth, not a spotlight. There is no circle around the dot; there was one, and it was clutter.
+- **The ruler sits close.** In the 2026-08-29 morning polish session Alex said the first build's timeline "feels a bit far away," so the whole instrument gained roughly 15–20% presence. Later the same morning he asked for one more step of the same ("a bit too small... a little closer to the observer"), landing at: top-tier ticks ~65px, 15px labels, dot radius 6, glow to match, tick strokes 1.8/1.15px. Both times the calibration was a modest step, never a jump. If it ever feels far away again, scale everything together, not one element.
+- **Words are restrained.** The final definition card writes "kairoscope" lowercase and italic, styled exactly like the Greek roots before it. Lowercase reads as an established word rather than a product name. The capital-K "Kairoscope" appears only in the wordmark, where being a title is the point.
+
+## The intro
+
+Four dissolving cards on black, then the instrument fades in already running. Sequence: the syllable-dotted headword card (holds about 1.3s), then one card per root, then the assembled definition (each holds 2.2 to 2.5s after fully forming). Tap or click anywhere to advance; the first tap dissolves the current card, so an impatient viewer flips through in a few taps.
+
+Rhythm rule: the bold headword fades in first and sits alone for 1.0s, then the definition blooms in slowly over 2.2s. The mind lands on the word, then receives its meaning. (The linger was 0.7s originally; Alex lengthened it in the morning polish session and took 0.3s off each definition card's hold, now 2.2/1.9/2.2s, so the total runtime stayed put.) Cards dissolve out as one piece, because a staggered exit reads as the sentence decomposing. The full run is about 23 seconds; Alex tuned the holds down from an earlier 28 because "as a user i start to feel a little impatient."
+
+The intro is the only place the etymology appears. The main screen does not repeat it. The instrument explains itself once and gets out of the way.
+
+## The main screen
+
+Top to bottom: wordmark, then the moment caption directly under it (the nameplate over the dial), the stream across the vertical center, and one guidance row at the bottom. Nothing else.
+
+The guidance row always shows the one useful next action, never two things at once:
+
+- At the present: "Pinch or scroll to zoom · drag to travel".
+- Away from the present (more than 30px of offset): "double-click to return to the present moment", as quiet underlined text, not a filled button. Double-click or double-tap anywhere works; the text is also clickable.
+
+The row never teaches the return gesture while you are at the present, because you do not need it there.
+
+## The tick system
+
+Continuous zoom from about 16 milliseconds across the screen to about 3,000 years. One state variable, `secPerPx`, drives everything.
+
+- **Tiers.** A ladder of intervals (`UNIFORM` for fixed spans up to a week, plus calendar-aligned month, year, decade, century, millennium tiers). A tier is live when its pixel spacing sits between the cull floor (7px) and a generous ceiling (40,000px). The ceiling is high so a lone landmark tick, such as the single year boundary visible at a month zoom, survives until genuinely off-screen.
+- **Fade, not pop.** A tier's opacity ramps from 0 at 7px spacing to 1 at 20px, so tick ranks emerge and dissolve smoothly while zooming.
+- **Height encodes rank.** Taller means a larger unit. Height comes from the tier's index among currently live tiers.
+- **Calendar honesty.** Sub-day intervals align to local midnight so hour ticks land on real clock hours. Month, year, decade, century, and millennium ticks come from real Date arithmetic, not fixed spans, so a month tick is the actual first of the month. Years at or before year 1 label as BC.
+- **Occupancy suppression.** Tiers draw largest first. A smaller tier's tick landing within about 4px of an already-drawn larger tick is skipped. This exists because the tiers do not all nest (a week is not a whole number of months, the 3-day grid drifts against the week grid), and near-coincident tall ticks smudge into doubles. A suppressed tick that carries a label still draws its label, so midnight stays named under the day tick. Same-tier neighbors never suppress each other.
+- **One label row.** All tick labels sit on a single baseline computed each frame from the tallest live tick. Per-tier label heights let tall ticks stab through neighboring labels; the shared row is the fix.
+- **Label tier.** Exactly one tier gets labels: the densest tier with at least 76px spacing. Its ticks draw in the brighter gold.
+
+## Sound
+
+Added in the 2026-08-29 morning polish session, restoring a feature Alex loved from the original iOS app. Every parameter below was tuned by his ear across five listening rounds that session; change them only with him listening.
+
+- **The tick is the present's heartbeat, not the ruler's.** One soft tick on every whole second, at every zoom level, always. Alex's ruling: "the tick sound should always tick seconds, regardless of zoom level. its just that they should remain synced when you zoom in and see them pass through the dot." Second boundaries land exactly on the drawn 1-second ticks, so the sync with ticks passing the dot falls out for free when zoomed in. An earlier design tied the sound to the densest drawn tier (slowing and silencing it as you zoomed out); Alex heard the resulting gaps as a bug, and the misread was conceptual: the sound belongs to kairos, not chronos.
+- The tick is band-passed noise (1450 Hz center, Q 4.5, low-passed at 2300 Hz), a dull woody tap with a soft ~22ms attack and ~90ms decay, peak gain 0.16. One constant sound: an alternating tick-tock pitch existed and Alex rejected it. The hollow, tube-like quality of an early draft was the bandpass being too narrow (Q 8), fixed by widening, not by pitch alone.
+- Web Audio synthesis in-file, no samples, so the artifact CSP never sees it. Browsers gate audio behind a first tap; the intro tap satisfies it.
+- Silent until the intro has fully dissolved ("the ticking shouldnt start till the timeline actually appears"), then it swells in over 4 seconds. The same swell applies whenever ticking restarts, including unmute.
+- The toggle is a thin-stroke gold speaker icon, upper right, in the muted label gold, brightening on hover; muting fades the waves out and a slash in. It began as dim "sound on/off" text bottom-right and Alex asked for the icon.
+
+## The help overlay
+
+Added 2026-08-29, later the same morning. A small "?" in a thin gold circle sits bottom right (mirroring the sound chip top right). It opens "Where does this go from here?", Alex's short text on the shape difference between a feed and the line, and where the instrument is headed: notes and photos dropped on the dot or placed back on the line, recurring marks, optional photo and calendar sync. The copy is Alex's, word for word; change it only at his direction.
+
+Presentation follows the intro's register: Cormorant prose in the muted label gold, left-aligned at a ~30em measure, on a near-opaque scrim with the instrument still running beneath. Tap anywhere or press Escape to return ("tap anywhere to return" in the hint style is the only chrome). The document-level double-click-to-return gesture is suppressed while the overlay is open. This is the one place the product's future is described; the main screen still says nothing about it.
+
+## What is deliberately absent
+
+- A "N units across the screen" scale readout (existed, removed as noise).
+- The etymology on the main screen (moved wholly into the intro).
+- A visible ring around the present dot.
+- Sub-second digits in the moment caption.
+- Any second accent color, filled buttons, or persistent chrome beyond the four elements listed above.
+
+When adding anything, the bar is: does it serve observing the moment, or does it serve the interface? The second kind loses.
+
+## Practical notes
+
+- Single self-contained file. Fonts come from Google Fonts (the one external host the Claude artifact CSP allows); everything else is inline. Canvas 2D, one `requestAnimationFrame` loop, no libraries.
+- Canonical home since 2026-09-22: this repo, deployed at https://kairoscope.alexhagemeister.dev. The original Claude artifact (https://claude.ai/artifact/FN6fMXDwoAzztx2bhsGXnG) is a mirror.
+- Local run: open the file, or serve the folder with any static server. No build step.

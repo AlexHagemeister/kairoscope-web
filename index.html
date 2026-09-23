@@ -39,8 +39,7 @@
     touch-action: none;
     overscroll-behavior: none;
   }
-  #stage { position: fixed; inset: 0; display: block; cursor: grab; }
-  #stage.grabbing { cursor: grabbing; }
+  #stage { position: fixed; inset: 0; display: block; cursor: default; } /* no grab hand: the arrow is the quietest cursor on a dark instrument */
   .wordmark {
     position: fixed; top: max(4vh, env(safe-area-inset-top, 0px) + 16px); left: 0; right: 0;
     text-align: center;
@@ -157,7 +156,7 @@
     z-index: 20;
     background: rgba(5, 4, 3, 0.94);
     overflow-y: auto;
-    cursor: pointer;
+    cursor: default;
     opacity: 0;
     pointer-events: none;
     transition: opacity 0.9s ease;
@@ -202,7 +201,7 @@
     background: var(--ground);
     z-index: 10;
     display: flex; align-items: center; justify-content: center;
-    cursor: pointer;
+    cursor: default;
     transition: opacity 1.6s ease;
   }
   #intro.away { opacity: 0; pointer-events: none; }
@@ -562,7 +561,6 @@
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.size === 1) {
       dragging = true; lastX = e.clientX;
-      canvas.classList.add('grabbing');
       const t = performance.now();
       if (t - lastTap < 300) resetToNow();
       lastTap = t;
@@ -590,7 +588,7 @@
     pointers.delete(e.pointerId);
     if (pointers.size < 2) lastPinchDist = 0;
     if (pointers.size === 1) lastX = [...pointers.values()][0].x;
-    if (pointers.size === 0) { dragging = false; canvas.classList.remove('grabbing'); }
+    if (pointers.size === 0) dragging = false;
   };
   canvas.addEventListener('pointerup', lift);
   canvas.addEventListener('pointercancel', lift);

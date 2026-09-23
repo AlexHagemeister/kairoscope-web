@@ -80,6 +80,7 @@ Presentation follows the intro's register: Cormorant prose in the muted label go
 - A "N units across the screen" scale readout (existed, removed as noise).
 - The etymology on the main screen (moved wholly into the intro).
 - A visible ring around the present dot.
+- A grab-hand or pointer-hand cursor. The canvas, intro, and help scrim use the plain arrow (Alex, 2026-09-22: the hand looked "cheap and weird"). Only the small chips keep `pointer`, since they are buttons.
 - Sub-second digits in the moment caption.
 - Any second accent color, filled buttons, or persistent chrome beyond the four elements listed above.
 

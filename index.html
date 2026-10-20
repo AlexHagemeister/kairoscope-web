@@ -294,6 +294,10 @@
   const MAX_SPP = 3000 * YEAR / Math.max(W, 600); // ~three millennia across the screen
   let offset = 0;                   // seconds: center time = now + offset
   let easing = false;
+  // JavaScript's Date ends about 273,000 years either side of 1970; past it
+  // the date formatters throw and the loop dies. Until deep time gets its
+  // own year arithmetic, travel stops at 250,000 years either way.
+  const DATE_REACH = 250000 * YEAR;
 
   // uniform tick intervals (seconds), aligned to local midnight for sub-day sense
   const UNIFORM = [
@@ -628,6 +632,9 @@
       onInteract();
     }
     const nowSec = Date.now() / 1000;
+    // keep the whole screen inside Date's range, not just its center
+    const half = (W / 2) * secPerPx;
+    offset = Math.min(DATE_REACH - half - nowSec, Math.max(half - DATE_REACH - nowSec, offset));
     draw(nowSec);
     soundFrame(nowSec);
     requestAnimationFrame(frame);

@@ -51,6 +51,8 @@ The row never teaches the return gesture while you are at the present, because y
 
 Continuous zoom from about 16 milliseconds across the screen to about 3,000 years. One state variable, `secPerPx`, drives everything.
 
+Travel stops at 250,000 years either side of 1970 (`DATE_REACH`), measured to the screen's edge, so the caption tops out near 248,500 years from today. JavaScript's Date ends at about 273,000 years from 1970, and past that edge the date formatters throw and the animation loop dies (found 2026-10-19 by dragging at full zoom-out). This is a guard, not a design choice. It goes away when deep time gets its own year arithmetic.
+
 - **Tiers.** A ladder of intervals (`UNIFORM` for fixed spans up to a week, plus calendar-aligned month, year, decade, century, millennium tiers). A tier is live when its pixel spacing sits between the cull floor (7px) and a generous ceiling (40,000px). The ceiling is high so a lone landmark tick, such as the single year boundary visible at a month zoom, survives until genuinely off-screen.
 - **Fade, not pop.** A tier's opacity ramps from 0 at 7px spacing to 1 at 20px, so tick ranks emerge and dissolve smoothly while zooming.
 - **Height encodes rank.** Taller means a larger unit. Height comes from the tier's index among currently live tiers.

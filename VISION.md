@@ -86,7 +86,8 @@ Nothing in this part is built or committed. When it is time for one of these, it
 
 **Photos**
 
-- Kairoscope could keep every photo at full size, like a second backup, so someone who deletes a photo or loses their phone still has them all.
+- Kairoscope could be a true second backup of a whole photo library, so someone who deletes a photo or loses their phone still has them all.
+- Videos could go on the line too.
 
 **Other people**
 
@@ -115,7 +116,7 @@ Nothing in this part is built or committed. When it is time for one of these, it
 - **How overlapping spans stay uncluttered** when a life has many of them at once.
 - **Whether the line ever brings the past to you,** or always waits for you to look.
 - **Automatic sync versus a line that means something.** A whole photo library can bury the entries a person placed by hand.
-- **Keeping every photo versus what storage costs.** A true backup is the ideal, and it gets expensive quickly.
+- **Whether Kairoscope promises to be a backup.** Storing photos is cheap. Being the place someone's only copy lives is a serious promise.
 - **Clean and quiet versus social.** Other people's timelines add exactly what the interface leaves out.
 - **How recurring things work,** and whether they are events or spans.
 - **Which history is on the line by default,** and whose history it is.

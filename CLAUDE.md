@@ -49,10 +49,10 @@ Alex, 2026-12-27: a real iPhone app is a couple of months away, and the web vers
 
 - Next.js (App Router), TypeScript in strict mode, deployed on Vercel (Hobby plan). Functions use the Node runtime.
 - Bun for installs, scripts, and tests.
-- Postgres on Neon.
+- Postgres on Neon, and Neon's file storage for photos. As of 2026-12-27 it is free to 5 GB and then $0.023 per GB a month. Tell Alex before anything starts to cost money.
 - Google sign-in through an auth library that stores users and sessions in our own Postgres. No hosted auth service. Potato (`~/dev/potato`) already runs this stack, so look at how it solved a problem before solving it again.
 - Installable to the iPhone home screen (web app manifest, standalone display).
-- This stack is a default Alex agreed to start with, not a ruling to defend.
+- Alex agreed to this stack on 2026-12-27.
 - `index.html` is the 2026 prototype. It is the reference for how the line looks, sounds, and moves until the app matches it.
 
 ## Architecture rules
@@ -65,7 +65,7 @@ Alex, 2026-12-27: a real iPhone app is a couple of months away, and the web vers
 6. **Every read of a person's entries checks who is asking, on the server.** Entries and photos are private to their owner (VISION invariant 9). Photos live in a private store and are served only through our own route.
 7. **Everything the app reads or saves goes through one documented API,** which a native app can call with its own sign-in. No screen reaches the database another way.
 8. **Entries are ready for offline use, and the web app is not offline.** An entry's ID is made on the device, saving the same entry twice changes nothing, and each entry records when it last changed and whether it was deleted. The native app does full offline on top of that. On the web, adding needs a connection, and a failed save keeps what the person typed.
-9. **A photo is stored as a smaller copy that looks good on a phone,** with the date it was taken. The app says plainly that it is not a backup. This is a starting point: keep the record able to hold a full-size original later, and check current storage prices and limits before choosing the size.
+9. **A photo is kept at full size, plus a small copy so the line loads fast,** with the date it was taken. Files live in Neon's file storage, never in the database, behind one module so the store can change. No video for now. Never shrink or re-encode the full-size file. The app does not call itself a backup: iPhones may convert a photo when a website uploads it, so the exact original only comes with the native app.
 10. **Security is standard, not end-to-end encryption.** Whoever runs the database could technically read entries, so agents never open a real person's entries, and people are told this plainly before anyone besides Alex joins.
 11. **The curated history is data in the repo.** Each item carries its date, how certain that date is, and a source. It is never mixed into a person's own entries.
 12. **Secrets never enter git.** `.env.local` holds them. `.env.example` lists every variable with no values.

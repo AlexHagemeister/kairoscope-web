@@ -149,6 +149,11 @@ describe("what the screen says agrees with where the line puts it", () => {
       expect(y).toBeGreaterThanOrEqual(from - rounding);
       expect(y).toBeLessThanOrEqual(to + rounding);
     }
+    // An item is placed by the middle of its range, so "about" and "around" must name that middle.
+    if (/^(about|around)/.test(d.said!)) {
+      const slack = d.said!.endsWith("years ago") ? 0.06 * Math.abs(oldest) : 1;
+      expect(Math.abs((from + to) / 2 - oldest)).toBeLessThanOrEqual(slack);
+    }
   });
 });
 

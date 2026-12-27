@@ -484,7 +484,7 @@ export const peoples: HistoryItem[] = [
     id: "atlantic-slave-trade",
     name: "The Atlantic slave trade",
     text: "Over more than three centuries, about twelve and a half million Africans are forced onto ships bound for the Americas.",
-    start: year(1525),
+    start: year(1519),
     end: year(1867),
     importance: 2,
     source: { title: "Atlantic slave trade, Wikipedia", url: "https://en.wikipedia.org/wiki/Atlantic_slave_trade" },

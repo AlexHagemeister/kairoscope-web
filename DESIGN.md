@@ -66,10 +66,25 @@ Travel stops at 250,000 years either side of 1970 (`DATE_REACH`), measured to th
 The app's ruler (`src/core/time`) keeps all of this and differs in five ways:
 
 - **The ladder goes on** past millennia, by tens, to 10 billion years. The new tiers rank above the old ones once they are live, so from about a century across a phone screen outward, millennium ticks are shorter than the prototype drew them.
-- **Deep years.** Tiers up to 100,000 years count in BC ("100,000 BC"). From a million years up they read "66 million years ago" and "in 2 million years", and the tick at the present reads "now". Long labels keep only every second, fifth, or tenth tick's label, so they never touch.
+- **Deep years.** Tiers up to 100,000 years count in BC ("100,000 BC"). From a million years up they read "66 million years ago" and "in 2 million years", and the tick at the present reads "now". Long labels keep only every second, fifth, or tenth tick's label, so they never touch. "10 billion years ago" always keeps its label, because it gives the widest view its scale.
 - **BC ticks stand on round BC years.** The prototype's stood a year off, on 1001 BC. The tick between the two sides reads "1 BC".
 - **Days and weeks start at local midnight,** and clock ticks use the offset in force at their own date.
 - **Labels slide off the edge** of the screen instead of vanishing when their tick crosses it.
+
+## Where the app's line differs
+
+The app (`/app`, `src/app/app/line`) carries over the prototype's drawing, sound, intro, and gestures. It differs in these ways. The ones marked *to judge* are the crew's first answers, waiting for Alex's hands and eyes.
+
+- **The whole of time.** The widest zoom fits the Big Bang between the left edge and the dot, on any screen. Travel stops with the Big Bang in the middle of the screen, and as far ahead of the present as the Big Bang is behind it.
+- **The veil** *(to judge)*. The line, its ticks, and its labels lose strength over the first 4 billion years of time and are gone at the Big Bang. A faint haze in the dot's glow color (peak alpha 0.08) thickens there and carries on to the left. The veil is a stretch of time, not of screen, so zooming in never finds an edge. Inside it, within the 20 million years nobody can date, the caption counts years and never names a day or an hour. All of it is a few constants in `veil.ts`.
+- **The line glides on** *(to judge)* when a drag or a pinch lifts while still moving, and settles in under a second. The prototype stops dead. One constant, `GLIDE_MS` in `instrument.ts`, turns it off. It is off when the phone asks for reduced motion.
+- **A pinch holds what is under the fingers,** so two fingers also drag. The prototype only zoomed.
+- **A double-tap is two taps.** Two quick swipes no longer count as one.
+- **The return takes the same time at any frame rate.** The prototype's took twice as long on a phone in Low Power Mode.
+- **The hints name touch only:** "Pinch to zoom", "drag to travel", and "double-tap to return to the present moment", which sits on two even lines.
+- **The intro plays once on each device.** After that the line fades in from black. Sound still needs a first touch, and swells in from it.
+- **Muting is remembered** on the device.
+- **Controls look the same and take a touch 44 px wide or more.**
 
 ## Sound
 

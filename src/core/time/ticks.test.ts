@@ -40,9 +40,11 @@ describe("deep time", () => {
     }
   });
 
-  test("one 10-billion-year label at full zoom-out on a phone", () => {
+  test("a 10-billion-year label at full zoom-out on a phone", () => {
     const middle = moment(Math.round(BIG_BANG.day / 2), 0);
     expect(labels(rule(middle, (13.787e9 * YEAR) / 390, LA))).toEqual(["10 billion years ago", "now"]);
+    // And with the present in the middle, all of time to its left.
+    expect(labels(rule(NOW, (13.787e9 * YEAR) / 167, LA))).toContain("10 billion years ago");
   });
 
   test("the forms a year label takes, by tier", () => {

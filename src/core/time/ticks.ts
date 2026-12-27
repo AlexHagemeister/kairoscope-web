@@ -271,7 +271,10 @@ export function ticks(view: View, zone: Zone, locale: string): Ruler {
     }
     if (tier === labelTier && tier.kind === "years") {
       const stride = labelStride(row.map(({ label }) => label ?? ""), spacing);
-      for (const entry of row) if (entry.mark.index % stride !== 0) entry.label = null;
+      // Nothing stands before 10 billion years ago on its tier, and "now" beside it is short, so it
+      // always has room. It is the one label that gives the widest view its scale.
+      const oldest = (mark: Mark) => tier.years === 1e10 && mark.index === -1;
+      for (const entry of row) if (entry.mark.index % stride !== 0 && !oldest(entry.mark)) entry.label = null;
     }
 
     const own: number[] = [];

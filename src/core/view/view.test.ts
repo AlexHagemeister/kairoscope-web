@@ -1,0 +1,112 @@
+import { describe, expect, test } from "bun:test";
+import { add, BIG_BANG, compare, diffSeconds, fromUnixMs, moment } from "../time";
+import {
+  CLOSEST, glideHome, HOME, isHome, limit, momentAt, pxFromNow, travel, viewOf, widest, xOf, zoom, type Gaze,
+} from "./index";
+
+const W = 390;
+const NOW = fromUnixMs(Date.parse("2026-12-27T20:00:05.123Z"));
+const YEAR = 31_557_600;
+
+const lookingBack = (years: number, secPerPx: number): Gaze => ({ offset: moment(0, -years * YEAR), secPerPx });
+const PLACES = [0, 1, 2000, 1e6, 66e6, 13.7e9];
+
+describe("the present", () => {
+  test("a gaze at rest is on now exactly, hours and clock jumps later", () => {
+    for (const later of [0, 0.016, 3600, 9 * 3600, 400 * 86_400, -3600]) {
+      const now = add(NOW, later);
+      const gaze = limit(HOME, now, W);
+      expect(gaze).toBe(HOME);
+      expect(viewOf(gaze, now, W).center).toEqual(now);
+      expect(xOf(now, viewOf(gaze, now, W))).toBe(W / 2);
+    }
+  });
+
+  test("looking back moves the dot right, and it keeps its place on the line", () => {
+    const view = viewOf(travel(HOME, -300), NOW, W);
+    expect(xOf(NOW, view)).toBeCloseTo(W / 2 + 300, 3);
+  });
+
+  test("the glide home ends exactly on the present, from anywhere, at any frame rate", () => {
+    for (const frame of [1000 / 120, 1000 / 60, 1000 / 30]) {
+      for (const years of [1e-6, 3000, 13.787e9]) {
+        let gaze = lookingBack(years, 1 / 60);
+        let ms = 0;
+        for (; !isHome(gaze); ms += frame) {
+          const next = glideHome(gaze, frame);
+          expect(Math.abs(pxFromNow(next))).toBeLessThan(Math.abs(pxFromNow(gaze)));
+          gaze = next;
+        }
+        expect(ms).toBeLessThan(6500);
+      }
+    }
+  });
+
+  test("one 60 Hz frame of the glide is the prototype's", () => {
+    expect(pxFromNow(glideHome(travel(HOME, -1000), 1000 / 60))).toBeCloseTo(-880, 3);
+  });
+});
+
+describe("travel and zoom", () => {
+  test("a one pixel drag is one pixel, at every depth and zoom", () => {
+    for (const years of PLACES) {
+      for (const secPerPx of [CLOSEST, 1 / 60, 3600, YEAR]) {
+        const gaze = lookingBack(years, secPerPx);
+        const moved = travel(gaze, -1);
+        const was = viewOf(gaze, NOW, W);
+        expect(xOf(was.center, viewOf(moved, NOW, W))).toBeCloseTo(W / 2 + 1, 3);
+      }
+    }
+  });
+
+  test("the instant under the fingers stays under them", () => {
+    for (const years of PLACES) {
+      for (const factor of [0.2, 0.97, 1, 1.03, 5]) {
+        const gaze = lookingBack(years, 40);
+        const held = momentAt(80, viewOf(gaze, NOW, W));
+        const next = zoom(gaze, factor, 80, 95, NOW, W);
+        expect(next.secPerPx).toBeCloseTo(40 * factor, 9);
+        expect(xOf(held, viewOf(next, NOW, W))).toBeCloseTo(95, 3);
+      }
+    }
+  });
+
+  test("zooming all the way out and back in does not lose the instant", () => {
+    let gaze = lookingBack(66e6, 1000);
+    const held = momentAt(120, viewOf(gaze, NOW, W));
+    for (let i = 0; i < 30; i++) gaze = zoom(gaze, 4, 120, 120, NOW, W);
+    expect(gaze.secPerPx).toBe(widest(NOW, W));
+    while (gaze.secPerPx > 1000) gaze = zoom(gaze, Math.max(0.25, 1000 / gaze.secPerPx), 120, 120, NOW, W);
+    expect(xOf(held, viewOf(gaze, NOW, W))).toBeCloseTo(120, 0);
+  });
+});
+
+describe("the limits", () => {
+  test("at full zoom-out all of time fits, with the dot in the middle, upright and sideways", () => {
+    for (const width of [320, 390, 844]) {
+      const gaze = zoom(HOME, 1e30, width / 2, width / 2, NOW, width);
+      const view = viewOf(gaze, NOW, width);
+      expect(xOf(NOW, view)).toBe(width / 2);
+      expect(xOf(BIG_BANG, view)).toBeCloseTo(28, 6);
+    }
+  });
+
+  test("the closest zoom is about a millisecond", () => {
+    expect(zoom(HOME, 1e-30, 0, 0, NOW, W).secPerPx).toBe(CLOSEST);
+  });
+
+  test("travel stops at the Big Bang, and as far ahead, at every zoom", () => {
+    for (const secPerPx of [CLOSEST, 1, YEAR, widest(NOW, W)]) {
+      const back = limit({ offset: moment(-9e12, 0), secPerPx }, NOW, W);
+      expect(viewOf(back, NOW, W).center).toEqual(BIG_BANG);
+      const ahead = viewOf(limit({ offset: moment(9e12, 0), secPerPx }, NOW, W), NOW, W).center;
+      expect(diffSeconds(ahead, NOW)).toBe(diffSeconds(NOW, BIG_BANG));
+    }
+  });
+
+  test("turning the phone keeps the zoom inside the new screen", () => {
+    const out = { ...HOME, secPerPx: widest(NOW, 390) };
+    expect(limit(out, NOW, 844).secPerPx).toBe(widest(NOW, 844));
+    expect(compare(limit(out, NOW, 844).offset, HOME.offset)).toBe(0);
+  });
+});

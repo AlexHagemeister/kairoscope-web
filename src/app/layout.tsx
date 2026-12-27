@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Cormorant_Garamond } from "next/font/google";
+import { Cormorant_Garamond, Jost } from "next/font/google";
 import "./globals.css";
 
 // Downloaded at build time and served from our own site.
@@ -8,6 +8,7 @@ const cormorant = Cormorant_Garamond({
   weight: "500",
   variable: "--font-cormorant",
 });
+const jost = Jost({ subsets: ["latin"], weight: "300", variable: "--font-jost" });
 
 export const metadata: Metadata = {
   title: "Kairoscope",
@@ -33,7 +34,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={cormorant.variable}>
+    <html lang="en" className={`${cormorant.variable} ${jost.variable}`}>
       <body>{children}</body>
     </html>
   );

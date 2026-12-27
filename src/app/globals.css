@@ -1,0 +1,19 @@
+/* The palette from DESIGN.md. One theme on purpose. */
+:root {
+  --ground: #050403;
+  --gold: #e8c56a;
+  --gold-bright: #ffd780;
+  --label: #9c8a5e;
+  --dim: #3a3020;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--gold);
+}

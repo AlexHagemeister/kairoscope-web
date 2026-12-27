@@ -1,0 +1,26 @@
+/* Position, type, and dot match the prototype's (index.html). */
+.wordmark {
+  position: fixed;
+  top: max(4vh, env(safe-area-inset-top, 0px) + 16px);
+  left: 0;
+  right: 0;
+  margin: 0;
+  text-align: center;
+  font-family: var(--font-cormorant), Georgia, serif;
+  font-weight: 500;
+  font-size: clamp(28px, 4.5vmin, 44px);
+  letter-spacing: 0.32em;
+  text-indent: 0.32em;
+  color: var(--gold-bright);
+}
+
+.dot {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: 50%;
+  background: var(--gold-bright);
+}

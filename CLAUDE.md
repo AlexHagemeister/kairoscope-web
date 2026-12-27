@@ -61,6 +61,7 @@ Before any work, orient from the record:
 
 - **The tuned look and sound.** Alex set the values in DESIGN.md by eye and ear. New screens follow that register. Changing an existing value is his call.
 - **Alex's words.** The intro cards and the "?" text are his and stay as they are. Agents write other interface copy in the same quiet voice, and list new copy in the PR body.
+- **The line needs no account.** Anyone who opens the site sees the running line and its history. Signing in is only for keeping entries of your own.
 - **The live site.** Alex shows https://kairoscope.alexhagemeister.dev to people, and every merge to `main` deploys to it. It works after every merge: the prototype stays live until the app does everything the prototype does.
 
 ## What v1 is

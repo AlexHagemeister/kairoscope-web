@@ -150,7 +150,7 @@ export const withinALifetime: HistoryItem[] = [
   {
     id: "pale-blue-dot",
     name: "A pale blue dot",
-    text: "From beyond the planets, Voyager 1 turns around and takes a picture of the Earth, smaller than a single pixel.",
+    text: "From beyond the planets, Voyager 1 turns around and takes a picture of the Earth, about a pixel in size.",
     start: day(1990, 2, 14),
     end: null,
     importance: 3,
@@ -239,9 +239,9 @@ export const withinALifetime: HistoryItem[] = [
   },
   {
     id: "covid",
-    name: "The COVID-19 pandemic",
-    text: "Streets go quiet all over the world, and people learn to live at a distance from each other.",
-    start: day(2020, 3, 11),
+    name: "The COVID-19 emergency",
+    text: "For more than three years the world is on alert, streets go quiet, and people learn to live at a distance from each other.",
+    start: day(2020, 1, 30),
     end: day(2023, 5, 5),
     importance: 1,
     source: { title: "COVID-19 pandemic, World Health Organization", url: "https://www.who.int/europe/emergencies/situations/covid-19" },
@@ -267,7 +267,7 @@ export const withinALifetime: HistoryItem[] = [
   {
     id: "artemis-2",
     name: "Back around the Moon",
-    text: "Four people fly around the Moon, the first to go that far in more than fifty years.",
+    text: "Four people fly around the Moon, the first to go there in more than fifty years, and farther from Earth than anyone before them.",
     start: day(2026, 4, 1),
     end: day(2026, 4, 10),
     importance: 2,

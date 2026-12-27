@@ -23,8 +23,18 @@ export default defineConfig([
         "error",
         { patterns: [{ regex: "^(?!\\.{1,2}/|bun:test$)", message: CORE_MESSAGE }] },
       ],
-      // The rule above does not see import(), and core has no use for it.
-      "no-restricted-syntax": ["error", { selector: "ImportExpression", message: CORE_MESSAGE }],
+      // The rule above does not see import(), as code or as a type, and core has
+      // no use for either.
+      "no-restricted-syntax": [
+        "error",
+        { selector: "ImportExpression, TSImportType", message: CORE_MESSAGE },
+      ],
+      // A reference comment would bring back the browser or Node types that
+      // tsconfig.core.json leaves out.
+      "@typescript-eslint/triple-slash-reference": [
+        "error",
+        { lib: "never", path: "never", types: "never" },
+      ],
       // Relative paths that climb out of src/core.
       "import/no-restricted-paths": [
         "error",

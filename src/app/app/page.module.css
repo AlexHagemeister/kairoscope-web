@@ -1,4 +1,5 @@
-/* Position, type, and dot match the prototype's (index.html). */
+/* The wordmark, and the dot's place, size, and color, match the prototype's
+   (index.html). The dot's breath and glow come with the line. */
 .wordmark {
   position: fixed;
   top: max(4vh, env(safe-area-inset-top, 0px) + 16px);

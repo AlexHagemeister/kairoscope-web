@@ -3,8 +3,8 @@
   // window, document, process, and Buffer do not exist there. The empty "files"
   // only keeps tsc quiet while the folder has no code yet.
   "extends": "./tsconfig.json",
-  "compilerOptions": { "lib": ["esnext"], "types": [], "incremental": false },
+  "compilerOptions": { "lib": ["esnext"], "types": [], "checkJs": true, "incremental": false },
   "files": [],
-  "include": ["src/core/**/*.ts", "src/core/**/*.tsx"],
+  "include": ["src/core/**/*"],
   "exclude": ["**/*.test.ts", "**/*.test.tsx"]
 }

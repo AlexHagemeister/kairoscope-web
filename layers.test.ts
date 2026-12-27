@@ -8,7 +8,7 @@ async function boundaryErrors(filePath: string, code: string) {
   const [result] = await eslint.lintText(code, { filePath });
   return result.messages
     .map((message) => message.ruleId)
-    .filter((rule) => rule?.includes("no-restricted-") || rule?.includes("no-require-imports"));
+    .filter((rule) => rule && /no-restricted-|no-require-imports|triple-slash/.test(rule));
 }
 
 test.each([
@@ -22,6 +22,9 @@ test.each([
   `export * from "../server/prototype";`,
   `void import("../server/prototype");`,
   `require("react");`,
+  `export type Node = import("react").ReactNode;`,
+  `/// <reference lib="dom" />`,
+  `/// <reference types="node" />`,
 ])("src/core may not contain %s", async (code) => {
   expect(await boundaryErrors("src/core/example.ts", code)).not.toBeEmpty();
 });

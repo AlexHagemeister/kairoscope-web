@@ -2,7 +2,8 @@
 
 An instrument for observing the lived moment. A full-screen visualization of time as a stream of gold ticks flowing right to left through the present, which sits as a fixed gold dot on the timeline. Pinch or scroll to zoom from milliseconds to millennia, drag to look into the past or future, double-click to return to the present.
 
-- `index.html` is the entire app: one self-contained file, no build step, no dependencies beyond Google Fonts.
+- `VISION.md` says what Kairoscope is and where it could go. `CLAUDE.md` says how agents build it.
+- `index.html` is the prototype: one self-contained file, no build step, no dependencies beyond Google Fonts. It stays live until the full app replaces it.
 - `DESIGN.md` explains the visual metaphor's laws, the design sensibility, and the tick system. Read it before changing the visualization. Agents especially: the constraints in that file are content, not styling.
 
 ## Run

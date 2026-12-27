@@ -90,6 +90,7 @@ When adding anything, the bar is: does it serve observing the moment, or does it
 
 ## Practical notes
 
+- These notes describe the prototype in `index.html`. The full app keeps the design and not the one-file shape.
 - Single self-contained file. Fonts come from Google Fonts (the one external host the Claude artifact CSP allows); everything else is inline. Canvas 2D, one `requestAnimationFrame` loop, no libraries.
 - Canonical home since 2026-09-22: this repo, deployed at https://kairoscope.alexhagemeister.dev. The original Claude artifact (https://claude.ai/artifact/FN6fMXDwoAzztx2bhsGXnG) is a mirror.
 - Local run: open the file, or serve the folder with any static server. No build step.

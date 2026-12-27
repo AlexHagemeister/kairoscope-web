@@ -84,6 +84,10 @@ Nothing in this part is built or committed. When it is time for one of these, it
 - How far you are zoomed in could set how precise you are being: by the year when zoomed out, by the minute when close.
 - One tap could make an entry's edges rough.
 
+**Photos**
+
+- Kairoscope could keep every photo at full size, like a second backup, so someone who deletes a photo or loses their phone still has them all.
+
 **Other people**
 
 - Looking at other people's profiles and their timelines.
@@ -111,6 +115,7 @@ Nothing in this part is built or committed. When it is time for one of these, it
 - **How overlapping spans stay uncluttered** when a life has many of them at once.
 - **Whether the line ever brings the past to you,** or always waits for you to look.
 - **Automatic sync versus a line that means something.** A whole photo library can bury the entries a person placed by hand.
+- **Keeping every photo versus what storage costs.** A true backup is the ideal, and it gets expensive quickly.
 - **Clean and quiet versus social.** Other people's timelines add exactly what the interface leaves out.
 - **How recurring things work,** and whether they are events or spans.
 - **Which history is on the line by default,** and whose history it is.

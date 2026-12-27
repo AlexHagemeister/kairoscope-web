@@ -66,6 +66,8 @@ Before any work, orient from the record:
 
 ## What v1 is
 
+A phone app that happens to run on the web (VISION invariant 11). Design, build, and judge every screen at iPhone size, by touch. Do not design a computer layout: at a larger size the same phone design only has to work, and nothing may depend on hover, a mouse, or a keyboard.
+
 VISION.md's Core, built whole, not a thin first cut. Two parts of Core wait: adding new photos automatically needs a native app (see Constraints), and nothing social is built, only kept possible. Nothing from the possibility space is in v1, except that the ways to add something listed there are the starting points for that screen, with the first two tried first.
 
 **When v1 runs into an open tension,** build one working answer that is cheap to change, and open one `needs-alex` issue that tells Alex what to try on his phone and what the other answer is. That is how a tension is surfaced here: he judges by feel, and he can't feel a question. Keep building meanwhile.

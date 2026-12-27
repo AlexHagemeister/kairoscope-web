@@ -16,6 +16,8 @@ Most software shows a life as a feed, everything stacked. Kairoscope is a line. 
 
 Empty, it is still a clock.
 
+Kairoscope is a mobile app. It is a web app on the phone for now, and a native mobile app is where it is headed, with the web app as its spec.
+
 ## The line
 
 Time flows through a gold dot, which is the present. You can zoom from this second out to the Big Bang, where the line fades into a veil of uncertainty.
@@ -53,6 +55,7 @@ Each invariant carries its reason. Work items cite them by number.
 8. **The social side stays out of sight until you want it.** Reason: the interface stays clean.
 9. **Only you can see your timeline until you choose to share.** Reason: people put private things on it.
 10. **Nothing built now blocks the social direction.** Reason: it is part of the long-term vision.
+11. **It is designed for the phone.** Every screen and gesture is made for a hand and a small screen, and a computer screen is an extra view at most. Reason: the phone is where people use it, and a design that starts on a computer carries the wrong shape into the mobile app.
 
 `DESIGN.md` holds the rules for how the instrument looks, sounds and moves.
 
@@ -61,6 +64,7 @@ Each invariant carries its reason. Work items cite them by number.
 - A feed.
 - Focused on productivity or planning. If people find it useful for that, great.
 - Something that nags: no streaks, no scores, no pressure to fill a gap.
+- A website for a computer.
 - A view of Alex's exocortex. It stands alone.
 
 ## Constraints
@@ -93,7 +97,7 @@ Nothing in this part is built or committed. When it is time for one of these, it
 
 **Where it runs**
 
-- A native mobile app, with the web app as its spec.
+- A computer could be an extra view of the same line, in the browser or as a Mac app beside the phone app.
 
 **The exocortex**
 

@@ -6,7 +6,11 @@ import styles from "./account.module.css";
 const COPY = {
   notInvited: "Kairoscope is not open to this account yet.",
   notWorking: "Signing in is not working right now.",
+  notReached: "Could not reach Kairoscope. You can try again.",
   notFinished: "Signing in did not finish. You can try again.",
+  openingGoogle: "Opening Google.",
+  signingOut: "Signing out.",
+  signedOut: "Signed out.",
   stillSignedIn: "Signing out did not work. You can try again.",
 };
 
@@ -19,12 +23,44 @@ function sentenceFor(code: string | null): string | null {
   return COPY.notFinished;
 }
 
-function post(path: string, body: object) {
+/** Reads the error code out of the address, and takes it out so a reload does not say it again. */
+function takeErrorCode(): string | null {
+  const address = new URL(window.location.href);
+  const code = address.searchParams.get("error");
+  if (code !== null) {
+    address.searchParams.delete("error");
+    address.searchParams.delete("error_description");
+    window.history.replaceState(window.history.state, "", address);
+  }
+  return code;
+}
+
+/** Longest to wait for an answer, in ms. */
+const WAIT = 10_000;
+
+type State = "none" | "out" | "in";
+
+async function whoIsThere(): Promise<State> {
+  // Twice, since one dropped request should not tell someone they are signed out.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response = await fetch("/api/auth/get-session", { signal: AbortSignal.timeout(WAIT) });
+      // Previews answer 404: there is no signing in there.
+      if (response.status === 404) return "none";
+      if (response.ok) return (await response.json()) ? "in" : "out";
+    } catch {}
+  }
+  return "out";
+}
+
+/** Null when the request never got an answer. */
+function post(path: string, body: object): Promise<Response | null> {
   return fetch(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
-  });
+    signal: AbortSignal.timeout(WAIT),
+  }).catch(() => null);
 }
 
 /**
@@ -32,35 +68,25 @@ function post(path: string, body: object) {
  * signed in after the page has loaded, and any failure reads as signed out.
  */
 export function Account() {
-  const [state, setState] = useState<"asking" | "none" | "out" | "in">("asking");
+  const [state, setState] = useState<State | "asking">("asking");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
     let gone = false;
-    async function ask() {
-      const response = await fetch("/api/auth/get-session").catch(() => null);
-      // Previews answer 404: there is no signing in there.
-      const next =
-        response?.status === 404
-          ? "none"
-          : response?.ok && (await response.json().catch(() => null))
-            ? "in"
-            : "out";
-      if (gone) return;
-      const address = new URL(window.location.href);
-      setMessage(sentenceFor(address.searchParams.get("error")));
-      if (address.searchParams.has("error")) {
-        // So a reload does not say it again.
-        address.searchParams.delete("error");
-        address.searchParams.delete("error_description");
-        window.history.replaceState(window.history.state, "", address);
-      }
-      setState(next);
+    async function arrive() {
+      const code = takeErrorCode();
+      if (code) setMessage(sentenceFor(code));
+      const next = await whoIsThere();
+      if (!gone) setState(next);
     }
-    void ask();
+    void arrive();
     // Coming back from Google with the back button can restore this page as it was left.
-    const onShow = (event: PageTransitionEvent) => event.persisted && setBusy(false);
+    const onShow = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      setBusy(false);
+      setMessage(null);
+    };
     window.addEventListener("pageshow", onShow);
     return () => {
       gone = true;
@@ -68,46 +94,58 @@ export function Account() {
     };
   }, []);
 
-  async function signIn() {
+  /** Runs one request, and says what is happening if it takes more than a second. */
+  async function waitFor(request: Promise<Response | null>, slow: string) {
     setBusy(true);
     setMessage(null);
-    try {
-      const response = await post("/api/auth/sign-in/social", {
+    const timer = setTimeout(() => setMessage(slow), 1000);
+    const response = await request;
+    clearTimeout(timer);
+    return response;
+  }
+
+  async function signIn() {
+    const response = await waitFor(
+      post("/api/auth/sign-in/social", {
         provider: "google",
         callbackURL: "/app",
         errorCallbackURL: "/app",
-      });
-      const { url } = (await response.json()) as { url?: string };
-      if (!response.ok || !url) throw new Error();
-      window.location.assign(url);
-    } catch {
-      setMessage(COPY.notWorking);
-      setBusy(false);
+      }),
+      COPY.openingGoogle,
+    );
+    const answer = response?.ok ? await response.json().catch(() => null) : null;
+    if (answer?.url) {
+      // Still busy: the page is on its way to Google.
+      window.location.assign(answer.url);
+      return;
     }
+    setMessage(response ? COPY.notWorking : COPY.notReached);
+    setBusy(false);
   }
 
   async function signOut() {
-    setBusy(true);
-    setMessage(null);
-    const response = await post("/api/auth/sign-out", {}).catch(() => null);
+    const response = await waitFor(post("/api/auth/sign-out", {}), COPY.signingOut);
     if (response?.ok) setState("out");
-    else setMessage(COPY.stillSignedIn);
+    setMessage(response?.ok ? COPY.signedOut : response ? COPY.stillSignedIn : COPY.notReached);
     setBusy(false);
   }
 
   return (
     <div className={styles.account}>
       <p className={styles.message} role="status">
-        {message}
+        {message && <span key={message}>{message}</span>}
       </p>
       {(state === "in" || state === "out") && (
+        // aria-disabled and not disabled, which would drop keyboard focus.
         <button
           type="button"
           className={styles.control}
-          disabled={busy}
-          onClick={state === "in" ? signOut : signIn}
+          aria-disabled={busy}
+          onClick={() => {
+            if (!busy) void (state === "in" ? signOut() : signIn());
+          }}
         >
-          {state === "in" ? "Sign out" : "Sign in"}
+          <span>{state === "in" ? "Sign out" : "Sign in"}</span>
         </button>
       )}
     </div>

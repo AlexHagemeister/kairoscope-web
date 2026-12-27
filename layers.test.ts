@@ -57,6 +57,8 @@ test.each([
   `import { createAuthClient } from "better-auth/react";`,
   `void import("drizzle-orm/neon-http");`,
   `import { GET } from "../route";`,
+  "void import(`@/server/db/client`);",
+  `import "../../../scripts/backup";`,
 ])("a screen may not contain %s", async (code) => {
   // With and without the directive: a plain file a client component imports is browser code too.
   expect(await boundaryErrors(screen, code)).not.toBeEmpty();

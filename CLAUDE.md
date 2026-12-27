@@ -68,7 +68,7 @@ Alex, 2026-12-27: a real iPhone app is a couple of months away, and the web vers
 9. **A photo is kept at full size, plus a small copy so the line loads fast,** with the date it was taken. Files live in Neon's file storage, never in the database, behind one module so the store can change. The line loads only small copies, and the full-size file loads only when someone opens it. Test with a photo over 4.5 MB. No video for now. Never shrink or re-encode the full-size file. The app does not call itself a backup: iPhones may convert a photo when a website uploads it, so the exact original only comes with the native app.
 10. **Security is standard, not end-to-end encryption.** Whoever runs the database could technically read entries, so agents never open a real person's entries, and people are told this plainly before anyone besides Alex joins. Until Alex opens it up, only emails on an allowlist can sign in. The list is an environment variable, never in the repo.
 11. **The curated history is data in the repo.** Each item carries its date, how certain that date is, and a source. It is never mixed into a person's own entries.
-12. **Secrets never enter git.** `.env.local` holds them. `.env.example` lists every variable with no values.
+12. **Secrets never enter git.** Local env files hold them (`.env.example` says which). `.env.example` lists every variable with no values.
 
 ## What is protected
 

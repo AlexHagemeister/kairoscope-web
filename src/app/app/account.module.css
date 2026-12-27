@@ -22,6 +22,10 @@
   color: var(--label);
 }
 
+.message span {
+  animation: arrive 0.9s ease;
+}
+
 .control {
   min-height: 44px;
   padding: 0 16px;
@@ -39,8 +43,13 @@
   animation: arrive 1.2s ease;
 }
 
-.control:disabled {
-  opacity: 0.5;
+.control span {
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--dim);
+}
+
+.control[aria-disabled="true"] {
+  opacity: 0.6;
   cursor: default;
 }
 

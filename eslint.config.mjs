@@ -90,6 +90,10 @@ export default defineConfig([
           message: DATABASE_MESSAGE,
         },
         {
+          selector: "ImportExpression[source.type!='Literal']",
+          message: "Name the module in plain quotes, so these rules can read it.",
+        },
+        {
           selector:
             "Program:has(> ExpressionStatement[directive='use client']) :matches(ImportDeclaration, ImportExpression, ExportNamedDeclaration, ExportAllDeclaration)[source.value=/(^@|\\.)\\u002Fserver(\\u002F|$)/]",
           message: SCREEN_MESSAGE,
@@ -103,7 +107,7 @@ export default defineConfig([
     rules: {
       "import/no-restricted-paths": [
         "error",
-        { zones: [{ target: "./src", from: "./src/server", message: SCREEN_MESSAGE }] },
+        { zones: [{ target: "./src", from: ["./src/server", "./scripts"], message: SCREEN_MESSAGE }] },
       ],
     },
   },

@@ -6,6 +6,7 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError } from "better-auth/api";
 import { eq } from "drizzle-orm";
 import { getDb, type Db } from "@/server/db/client";
+import { withoutValues } from "@/server/db/errors";
 import { accounts, sessions, users, verifications } from "@/server/db/schema";
 import { mayUseKairoscope } from "./allowlist";
 import type { DevLoginEnv } from "./dev-gate";
@@ -33,9 +34,9 @@ const notInvited = () =>
 
 /**
  * Better Auth has no hook for reading a session, so this sits under it: a
- * session whose user is no longer on the list reads as no session at all.
- * Every way of reading one goes through here, so taking an email off the list
- * locks that person out at once.
+ * session whose user is not on the list reads as no session at all. Signing in,
+ * signing out, and every "who is asking" look a session up this way. Listing
+ * all of a person's sessions does not (findMany), so gate that before exposing it.
  */
 function gatedAdapter(db: Db): ReturnType<typeof drizzleAdapter> {
   const open = drizzleAdapter(db, {
@@ -44,10 +45,19 @@ function gatedAdapter(db: Db): ReturnType<typeof drizzleAdapter> {
   });
   return (options) => {
     const adapter = open(options);
+    // Better Auth logs a failed query's error whole, so none may hold a person's data.
+    const quiet = Object.fromEntries(
+      Object.entries(adapter).map(([name, value]) => [
+        name,
+        typeof value === "function" && name !== "transaction"
+          ? (...args: unknown[]) => withoutValues(async () => (value as (...args: unknown[]) => unknown)(...args))
+          : value,
+      ]),
+    ) as typeof adapter;
     return {
-      ...adapter,
+      ...quiet,
       async findOne<T>(query: Parameters<typeof adapter.findOne>[0]): Promise<T | null> {
-        const row = await adapter.findOne<T>(query);
+        const row = await quiet.findOne<T>(query);
         if (query.model !== "session" || !row) return row;
         const { user } = row as { user?: { email?: string } | null };
         return user?.email && isAllowed(user.email) ? row : null;
@@ -96,10 +106,9 @@ export function createAuth(db: Db, secret: string) {
       session: {
         create: {
           before: async (session) => {
-            const [user] = await db
-              .select({ email: users.email })
-              .from(users)
-              .where(eq(users.id, session.userId));
+            const [user] = await withoutValues(async () =>
+              db.select({ email: users.email }).from(users).where(eq(users.id, session.userId)),
+            );
             if (!user || !isAllowed(user.email)) throw notInvited();
           },
         },

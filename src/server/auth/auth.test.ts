@@ -150,6 +150,31 @@ test("signing out ends the session, and a forged cookie is nobody", async () => 
   expect(await whoIs(cookie)).toBeNull();
 });
 
+test("a failing database puts nobody's details in the logs", async () => {
+  const { cookie } = await signIn("ada@example.com");
+  const token = decodeURIComponent(cookie).match(/session_token=(\w+)/)![1];
+  const lines: string[] = [];
+  const log = (...parts: unknown[]) => void lines.push(Bun.inspect(parts));
+  const spies = (["log", "info", "warn", "error"] as const).map((name) =>
+    spyOn(console, name).mockImplementation(log),
+  );
+  try {
+    await db.execute("alter table sessions rename to sessions_away");
+    expect((await call("GET", "/get-session", cookie)).status).toBe(500);
+    await signIn("ada@example.com");
+    await db.execute("alter table users rename to users_away");
+    await signIn("ada@example.com");
+  } finally {
+    await db.execute("alter table if exists sessions_away rename to sessions");
+    await db.execute("alter table if exists users_away rename to users");
+    spies.forEach((spy) => spy.mockRestore());
+  }
+  const logged = lines.join("\n");
+  expect(logged).toContain("does not exist");
+  expect(logged).not.toContain("ada@example.com");
+  expect(logged).not.toContain(token);
+});
+
 test("endpoints the app does not use do not exist", async () => {
   const { cookie } = await signIn("ada@example.com");
   for (const [method, pathname] of [

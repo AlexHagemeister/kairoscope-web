@@ -15,6 +15,7 @@ import { Pool } from "@neondatabase/serverless";
 import { drizzle } from "drizzle-orm/neon-serverless";
 import { migrate } from "drizzle-orm/neon-serverless/migrator";
 import { readMigrationFiles } from "drizzle-orm/migrator";
+import { databaseReason } from "@/server/db/errors";
 import { findPgDump, saveBackup } from "./backup";
 import { TARGETS, migrationUrl, parseTarget } from "./migration-target";
 
@@ -80,7 +81,7 @@ async function pending(pool: Pool): Promise<string[]> {
 try {
   await main();
 } catch (error) {
-  // Only the message: some drivers hang the connection string on the error.
-  console.error(error instanceof Error ? error.message : "Migration failed.");
+  // Never the whole error, which can hold the connection string or a row.
+  console.error(`Not migrated. ${databaseReason(error)}`);
   process.exit(1);
 }

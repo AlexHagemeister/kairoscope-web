@@ -14,6 +14,8 @@ With [Bun](https://bun.sh) and Node 24: `bun install`, then `bun run dev`, and o
 
 Next.js on Vercel. Merging a pull request to `main` on GitHub deploys production. Never deploy by hand.
 
+The database is Postgres on Neon. Change `src/server/db/schema.ts`, then run `bun run db:generate` to write the migration and `bun run db:migrate` to apply it to the development database. `bun run db:migrate:prod` saves a dump in `~/kairoscope-backups`, then migrates production. `.env.example` lists the variables and the files they go in.
+
 ## Provenance
 
 Concept and etymology by Alex Hagemeister, carried over from the 2025 iOS attempts in `~/dev/kairoscope` and `~/dev/kairoscope-2.0` (see `kairoscope-2.0/docs/PRD.md`). This web build was created and refined with Claude on 2026-08-29. This repo became canonical on 2026-09-22. The original Claude artifact (https://claude.ai/artifact/FN6fMXDwoAzztx2bhsGXnG) is a mirror that may lag. `CLAUDE.md` carries the agent working rules.

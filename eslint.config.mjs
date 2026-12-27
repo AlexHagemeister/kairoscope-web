@@ -112,6 +112,15 @@ export default defineConfig([
     },
   },
   {
+    files: SERVER_ENTRIES,
+    rules: {
+      "import/no-restricted-paths": [
+        "error",
+        { zones: [{ target: "./src", from: "./scripts", message: "The app does not run scripts." }] },
+      ],
+    },
+  },
+  {
     files: ["src/server/**", "scripts/**"],
     ignores: TESTS,
     rules: {

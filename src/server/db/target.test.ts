@@ -14,6 +14,9 @@ test("reads the database name", () => {
 
 test("only the live site opens anything but the development database", () => {
   expect(databaseRefusal(PROD, "production")).toBeNull();
+  expect(databaseRefusal("user:hunter2@host/neondb", "production")).toBe(
+    "DATABASE_URL is not a Postgres address with a database name.",
+  );
   for (const vercelEnv of [undefined, "", "preview", "development"]) {
     expect(databaseRefusal(DEV, vercelEnv)).toBeNull();
     const refusal = databaseRefusal(PROD, vercelEnv);

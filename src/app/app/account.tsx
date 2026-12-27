@@ -44,7 +44,7 @@ async function whoIsThere(): Promise<State> {
   // Twice, since one dropped request should not tell someone they are signed out.
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const response = await fetch("/api/auth/get-session", { signal: AbortSignal.timeout(WAIT) });
+      const response = await fetch("/api/auth/get-session", { signal: AbortSignal.timeout(4000) });
       // Previews answer 404: there is no signing in there.
       if (response.status === 404) return "none";
       if (response.ok) return (await response.json()) ? "in" : "out";
@@ -116,7 +116,10 @@ export function Account() {
     );
     const answer = response?.ok ? await response.json().catch(() => null) : null;
     if (answer?.url) {
-      // Still busy: the page is on its way to Google.
+      // Still busy: Google's page can take a while to come. Safari stops drawing
+      // once it leaves, so give the sentence a moment to appear first.
+      setMessage(COPY.openingGoogle);
+      await new Promise((resolve) => setTimeout(resolve, 50));
       window.location.assign(answer.url);
       return;
     }
@@ -134,7 +137,11 @@ export function Account() {
   return (
     <div className={styles.account}>
       <p className={styles.message} role="status">
-        {message && <span key={message}>{message}</span>}
+        {message && (
+          <span key={message} className={message === COPY.openingGoogle ? styles.atOnce : undefined}>
+            {message}
+          </span>
+        )}
       </p>
       {(state === "in" || state === "out") && (
         // aria-disabled and not disabled, which would drop keyboard focus.

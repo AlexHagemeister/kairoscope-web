@@ -26,6 +26,10 @@
   animation: arrive 0.9s ease;
 }
 
+.message .atOnce {
+  animation: none;
+}
+
 .control {
   min-height: 44px;
   padding: 0 16px;

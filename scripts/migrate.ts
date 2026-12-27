@@ -82,6 +82,6 @@ try {
   await main();
 } catch (error) {
   // Never the whole error, which can hold the connection string or a row.
-  console.error(`Not migrated. ${databaseReason(error)}`);
+  console.error(`Failed: ${databaseReason(error)}`);
   process.exit(1);
 }

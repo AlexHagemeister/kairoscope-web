@@ -119,7 +119,22 @@ export function createAuth(db: Db, secret: string) {
       },
       account: {
         create: {
-          before: async () => ({ data: { accessToken: null, refreshToken: null, idToken: null } }),
+          before: async (account) => {
+            // Better Auth joins a new Google account to whoever has the same
+            // address. An address can pass to someone else, who must not get the
+            // first person's entries. A person with no Google account yet is
+            // one whose first sign-in stopped halfway, and may finish it.
+            const [other] = await withoutValues(async () =>
+              db.select({ id: accounts.id }).from(accounts).where(eq(accounts.userId, account.userId)),
+            );
+            if (other) {
+              throw new APIError("FORBIDDEN", {
+                code: "different_google_account",
+                message: "This address belongs to another Google account",
+              });
+            }
+            return { data: { accessToken: null, refreshToken: null, idToken: null } };
+          },
         },
       },
       session: {

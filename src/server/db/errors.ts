@@ -4,7 +4,10 @@
 // person's go through withoutValues.
 
 const chain = function* (error: unknown) {
-  for (let at = error, depth = 0; at instanceof Error && depth < 5; at = at.cause, depth++) yield at;
+  // Neon's driver can throw an event with a message, which is not an Error.
+  const hasMessage = (at: unknown): at is Error =>
+    typeof (at as Error | null | undefined)?.message === "string";
+  for (let at = error, depth = 0; hasMessage(at) && depth < 5; at = at.cause, depth++) yield at;
 };
 
 /** Why a query failed, without any value from it. */

@@ -27,6 +27,8 @@ export function databaseName(url: string | undefined): string | null {
  * stop working, and "/" and "/app" would still load.
  */
 export function databaseRefusal(url: string, vercelEnv: string | undefined): string | null {
+  // Neon's driver quotes a connection string it cannot read, password and all.
+  if (databaseName(url) === null) return "DATABASE_URL is not a Postgres address with a database name.";
   if (vercelEnv === "production" || databaseName(url) === DEV_DATABASE) return null;
   return `Refusing to open a database: outside the live site, DATABASE_URL must name ${DEV_DATABASE}.`;
 }

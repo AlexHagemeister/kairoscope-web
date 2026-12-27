@@ -143,6 +143,17 @@ describe("taking an email off the list", () => {
   });
 });
 
+test("a session in use is renewed", async () => {
+  const { cookie } = await signIn("ada@example.com");
+  const old = new Date(Date.now() + 58 * 24 * 60 * 60 * 1000);
+  await db.update(sessions).set({ expiresAt: old });
+  const response = await call("GET", "/get-session", cookie);
+  expect(await response.json()).toMatchObject({ user: { email: "ada@example.com" } });
+  expect(cookies(response)).toContain("session_token");
+  const [session] = await db.select().from(sessions);
+  expect(session.expiresAt.getTime()).toBeGreaterThan(old.getTime());
+});
+
 test("signing out ends the session, and a forged cookie is nobody", async () => {
   const { cookie } = await signIn("ada@example.com");
   expect(await whoIs(cookie.replace(/session_token=(.)/, (_, first) => `session_token=${first === "X" ? "Y" : "X"}`))).toBeNull();
@@ -185,6 +196,21 @@ describe("someone whose Google address changed", () => {
       setEnv(LIVE);
     }
   });
+});
+
+test("another Google account with the same address does not get into the first one's", async () => {
+  await signIn("ada@example.com", true, "first");
+  const { location, cookie } = await signIn("ada@example.com", true, "second");
+  expect(location).toStartWith("/app?error=different_google_account");
+  expect(cookie).not.toContain("session_token");
+  expect(await db.select().from(accounts)).toMatchObject([{ accountId: "first" }]);
+});
+
+test("a first sign-in that stopped halfway can be finished", async () => {
+  await signIn("ada@example.com");
+  await db.delete(accounts);
+  expect((await signIn("ada@example.com")).location).toBe("/app");
+  expect(await db.select().from(users)).toHaveLength(1);
 });
 
 test("a failing database puts nobody's details in the logs", async () => {

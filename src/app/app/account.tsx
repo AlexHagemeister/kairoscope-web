@@ -18,7 +18,7 @@ const COPY = {
 function sentenceFor(code: string | null): string | null {
   // access_denied is a person pressing Cancel at Google. They know.
   if (!code || code === "access_denied") return null;
-  if (code === "not_invited") return COPY.notInvited;
+  if (code === "not_invited" || code === "different_google_account") return COPY.notInvited;
   if (code === "unavailable" || code === "internal_server_error") return COPY.notWorking;
   return COPY.notFinished;
 }

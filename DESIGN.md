@@ -38,6 +38,8 @@ The intro is the only place the etymology appears. The main screen does not repe
 
 ## The main screen
 
+*This describes the prototype's screen. The app adds the few controls VISION.md's Core needs (adding something, signing in, turning history off), as few and as quiet as they can be. The laws, colors, type, motion, and sound stand. Hints name touch gestures, since the app is for a phone.*
+
 Top to bottom: wordmark, then the moment caption directly under it (the nameplate over the dial), the stream across the vertical center, and one guidance row at the bottom. Nothing else.
 
 The guidance row always shows the one useful next action, never two things at once:

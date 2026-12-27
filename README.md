@@ -12,7 +12,7 @@ Open `index.html` in a browser, or serve the folder with any static server (`pyt
 
 ## Deploy
 
-Static site on Vercel. Pushing to `main` on GitHub deploys production; `vercel --prod` from this folder does the same by hand.
+Static site on Vercel. Merging a pull request to `main` on GitHub deploys production. Never deploy by hand.
 
 ## Provenance
 

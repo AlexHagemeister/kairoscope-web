@@ -1,0 +1,31 @@
+name: ci
+
+# Stand-in until phase 0 replaces it with typecheck, lint, tests, and build.
+# It only checks that the prototype's scripts parse. Keep the job name "ci":
+# the main ruleset requires that check.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: The prototype's scripts parse
+        run: |
+          node -e '
+            const vm = require("vm");
+            const html = require("fs").readFileSync("index.html", "utf8");
+            const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+            if (!scripts.length) throw new Error("no scripts found");
+            scripts.forEach((m) => new vm.Script(m[1]));
+            console.log(scripts.length + " script(s) parse");
+          '

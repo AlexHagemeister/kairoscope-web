@@ -3,7 +3,7 @@
 // The method is Howard Hinnant's (howardhinnant.github.io/date_algorithms.html): count in
 // 400-year eras from March 1, so the leap day falls at the end of the year.
 
-import { moment, type Moment } from "./moment";
+import type { Moment } from "./moment";
 
 const ERA_DAYS = 146097;
 
@@ -46,11 +46,6 @@ export function civilFromDays(days: number): CivilDate {
 
 export function daysInMonth(year: number, month: number): number {
   return month === 12 ? 31 : daysFromCivil(year, month + 1, 1) - daysFromCivil(year, month, 1);
-}
-
-/** Midnight at the start of a calendar date. */
-export function localMidnight(year: number, month = 1, day = 1): LocalTime {
-  return moment(daysFromCivil(year, month, day), 0);
 }
 
 /** The day `days` moved into 1970 to 2369. The calendar and the weekdays both repeat every 400

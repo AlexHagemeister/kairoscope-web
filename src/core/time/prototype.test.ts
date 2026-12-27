@@ -19,6 +19,8 @@ interface Label { x: number; text: string; opacity: number; y: number }
 type Draw = (centerSec: number, secPerPx: number) => { strokes: Stroke[]; labels: Label[]; caption: string };
 
 let prototype: Draw;
+/** The same, with one line patched so its weeks also start at local midnight. */
+let localWeeks: Draw;
 
 beforeAll(async () => {
   const page = await Bun.file(`${import.meta.dir}/../../../index.html`).text();
@@ -32,13 +34,20 @@ beforeAll(async () => {
   const drawing = between("  function draw(nowSec)", "  // --- interaction ---");
   // The prototype uses the browser's own language. Pin it, so both sides speak the same one.
   const source = (ruler + drawing).replace("Intl.DateTimeFormat(undefined,", 'Intl.DateTimeFormat("en-US",');
+  const utcWeeks = "tier.interval <= DAY ? TZ() : 0";
+  if (!source.includes(utcWeeks)) throw new Error(`index.html no longer has "${utcWeeks}"`);
+  prototype = record(source);
+  localWeeks = record(source.replace(utcWeeks, "TZ()"));
+});
+
+function record(source: string): Draw {
   const make = new Function("ctx", "centerTimeEl", "W", "H", "TZ", `
     const DPR = 1, GOLD = "gold", GOLD_BRIGHT = "bright", LABEL = "label";
     ${source}
     return (centerSec, zoom) => { secPerPx = zoom; offset = 0; draw(centerSec); };
   `);
 
-  prototype = (centerSec, secPerPx) => {
+  return (centerSec, secPerPx) => {
     const strokes: Stroke[] = [];
     const labels: Label[] = [];
     let from = { x: 0, y: 0 };
@@ -62,7 +71,7 @@ beforeAll(async () => {
     make(ctx, captionEl, W, H, tz)(centerSec, secPerPx);
     return { strokes, labels, caption: captionEl.textContent };
   };
-});
+}
 
 function inLosAngeles<T>(run: () => T): T {
   const before = process.env.TZ;
@@ -82,29 +91,15 @@ for (let zoom = 0.001 / 40; zoom < (3000 * YEAR) / 600; zoom *= 1.29) ZOOMS.push
 /** Midwinter and midsummer, both far from a clock change, and one century back. */
 const CENTERS = ["2026-01-15T20:00:05.123Z", "2026-07-15T03:41:17.500Z", "1926-02-10T09:09:09.009Z"];
 
-// What differs on purpose. Each is left out by name, and only where it applies.
+// What differs on purpose. Each is left out by name, and only where it applies. Weeks are the one
+// difference patched into the prototype instead (localWeeks), so everything near them compares too.
 
-const WEEK = 604_800;
-/** Weeks start at local midnight. The prototype started them at midnight UTC. */
-const weeksAreLive = (zoom: number) => WEEK / zoom > 7 && WEEK / zoom < 40_000;
 /** Ticks go on past millennia. Once one of the new tiers is live, the others rank lower. */
 const deepTiersAreLive = (zoom: number) => (10_000 * YEAR) / zoom < 40_000;
 /** The clock offset is the one in force at each tick, so past a clock change they part by an hour. */
 const clockChangePx = (zoom: number) => (zoom * W > 40 * 86_400 ? 3600 / zoom : 0);
 /** Ticks run further past the screen's edge, so labels slide off. Compare what is on the screen. */
 const onScreen = ({ x }: { x: number }) => x > 6 && x < W;
-
-/** Where both rulers put a week, in px. */
-function weekTicks(centerSec: number, zoom: number): number[] {
-  const all: number[] = [];
-  const first = Math.floor((centerSec - 200 * zoom) / WEEK) - 1;
-  const last = Math.ceil((centerSec + 200 * zoom) / WEEK) + 1;
-  for (let week = first; week <= last; week++) {
-    const utc = W / 2 + (week * WEEK - centerSec) / zoom;
-    all.push(utc, utc + (7 * 3600) / zoom, utc + (8 * 3600) / zoom);
-  }
-  return all;
-}
 
 const byX = (a: { x: number }, b: { x: number }) => a.x - b.x;
 
@@ -117,29 +112,22 @@ describe("the ruler matches the prototype", () => {
         for (const zoom of ZOOMS) {
           const where = `${iso} at ${zoom} s/px`;
           const near = 0.05 + clockChangePx(zoom);
-          const theirs = prototype(ms / 1000, zoom);
+          const theirs = localWeeks(ms / 1000, zoom);
           const ours = ticks({ center: fromUnixMs(ms), secPerPx: zoom, width: W }, deviceZone, "en-US");
-
-          // A week's own ticks and labels moved, and so did what they crowd out on either side.
-          const weekLabels = weeksAreLive(zoom) && WEEK / zoom >= 86 && 86_400 / zoom < 86;
-          const weekXs = weeksAreLive(zoom) ? weekTicks(ms / 1000, zoom) : [];
-          const clear = ({ x }: { x: number }) => weekXs.every((week) => Math.abs(week - x) > 7);
 
           const labels = ours.ticks.filter((t) => t.label !== null).filter(onScreen).sort(byX);
           const theirLabels = theirs.labels.filter(onScreen).sort(byX);
-          if (!weekLabels) {
-            // Date cuts to the millisecond below, so the prototype's finest labels can read 1 ms low.
-            const text = (label: string | null) => (zoom < 0.0001 ? "" : label);
-            expect([where, ...labels.map((t) => text(t.label))]).toEqual([where, ...theirLabels.map((l) => text(l.text))]);
-            labels.forEach((t, i) => expect(Math.abs(t.x - theirLabels[i].x)).toBeLessThan(near));
-          }
+          // Date cuts to the millisecond below, so the prototype's finest labels can read 1 ms low.
+          const text = (label: string | null) => (zoom < 0.0001 ? "" : label);
+          expect([where, ...labels.map((t) => text(t.label))]).toEqual([where, ...theirLabels.map((l) => text(l.text))]);
+          labels.forEach((t, i) => expect(Math.abs(t.x - theirLabels[i].x)).toBeLessThan(near));
           if (!deepTiersAreLive(zoom) && labels.length > 0 && theirLabels.length > 0) {
             expect(H / 2 + tickReach(ours.topRank, H) + 24).toBeCloseTo(theirLabels[0].y, 6);
             expect(Math.min(1, labels[0].opacity) * 0.95).toBeCloseTo(theirLabels[0].opacity, 6);
           }
 
-          const strokes = ours.ticks.filter((t) => t.drawn).filter(onScreen).filter(clear).sort(byX);
-          const theirStrokes = theirs.strokes.filter(onScreen).filter(clear).sort(byX);
+          const strokes = ours.ticks.filter((t) => t.drawn).filter(onScreen).sort(byX);
+          const theirStrokes = theirs.strokes.filter(onScreen).sort(byX);
           expect([where, strokes.length]).toEqual([where, theirStrokes.length]);
           strokes.forEach((t, i) => {
             const s = theirStrokes[i];
@@ -154,7 +142,7 @@ describe("the ruler matches the prototype", () => {
         }
       }
     });
-    expect(compared).toBeGreaterThan(5000);
+    expect(compared).toBeGreaterThan(9000);
   });
 
   test("the caption", () => {

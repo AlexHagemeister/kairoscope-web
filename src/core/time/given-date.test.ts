@@ -81,6 +81,8 @@ describe("the validator", () => {
     expect(problem(given({ year: 2009 }, { said: "x".repeat(MAX_SAID_LENGTH) }))).toBeNull();
     expect(problem(given({ year: 2009 }, { said: "x".repeat(MAX_SAID_LENGTH + 1) }))).toBe("said");
     expect(problem(given({ year: 2009 }, { said: "  " }))).toBe("said");
+    for (const said of ["\u200b", "a\0b", "half \ud83d"]) expect(problem(given({ year: 2009 }, { said }))).toBe("said");
+    expect(problem(given({ year: 2009 }, { said: "\u{1f319}" }))).toBeNull();
   });
 
   test("a range runs forward, and its ends may differ in precision", () => {
@@ -100,10 +102,13 @@ describe("the validator", () => {
     const la = { year: 2026, month: 1, day: 1, hour: 23, offsetMin: -480 };
     expect(problem(given(tokyo, { to: la }))).toBeNull();
     expect(problem(given(la, { to: tokyo }))).toBe("backwards");
-    const { offsetMin: _a, ...tokyoNamed } = { ...tokyo, tz: "Asia/Tokyo" };
-    const { offsetMin: _b, ...laNamed } = { ...la, tz: "America/Los_Angeles" };
+    const tokyoNamed = { year: 2026, month: 1, day: 2, hour: 10, tz: "Asia/Tokyo" };
+    const laNamed = { year: 2026, month: 1, day: 1, hour: 23, tz: "America/Los_Angeles" };
     expect(problem(given(tokyoNamed, { to: laNamed }))).toBeNull();
     expect(problem(given(tokyoNamed, { to: { ...laNamed, year: 2025 } }))).toBe("backwards");
+    // 1 AM on January 2 in Kiribati is still January 1 almost everywhere.
+    const kiribati = { year: 2026, month: 1, day: 2, hour: 1, offsetMin: 840 };
+    expect(problem(given(kiribati, { to: { year: 2026, month: 1, day: 1 } }))).toBeNull();
     const same = { year: 2026, month: 1, day: 1, tz: "Asia/Tokyo" };
     expect(problem(given({ ...same, hour: 5 }, { to: { ...same, hour: 4 } }))).toBe("backwards");
   });
@@ -120,6 +125,14 @@ describe("writing an instant down", () => {
       tz: "America/Los_Angeles", offsetMin: -480,
     }));
     expect(parseGivenDate(now).ok).toBe(true);
+  });
+
+  test("keeps every millisecond, and never runs ahead", () => {
+    const evening = Date.parse("2026-12-27T20:00:05.000Z");
+    for (let ms = 0; ms < 1000; ms++) expect(givenAt(fromUnixMs(evening + ms), "ms", UTC).from.ms).toBe(ms);
+    const last = givenAt(moment(0, 86399.99999999), "ms", UTC).from;
+    expect(last).toMatchObject({ day: 1, hour: 23, minute: 59, second: 59, ms: 999 });
+    expect(givenAt(moment(0, 5.9996), "ms", UTC).from).toMatchObject({ second: 5, ms: 999 });
   });
 
   test("a coarser one holds only what it says, and floats", () => {

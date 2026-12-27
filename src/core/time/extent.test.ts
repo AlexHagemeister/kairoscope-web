@@ -83,6 +83,12 @@ describe("extent", () => {
     expect(diffSeconds(around.softTo, around.to)).toBe(AROUND_SECONDS.year);
   });
 
+  test("each end of a range around some time has the margin of its own precision", () => {
+    const e = extent(given({ year: 2009 }, { to: { year: 2010, month: 6 }, about: true }), LA, NOW);
+    expect(diffSeconds(e.from, e.softFrom)).toBe(AROUND_SECONDS.year);
+    expect(diffSeconds(e.softTo, e.to)).toBe(AROUND_SECONDS.month);
+  });
+
   test("a range whose zones turn it inside out has no length, not a negative one", () => {
     const e = extent(
       given({ year: 2020, month: 1, day: 2, hour: 0, tz: "America/Los_Angeles" },
@@ -209,6 +215,10 @@ describe("entry timing", () => {
     const early = given({ year: 2026, month: 1, day: 5, hour: 1, offsetMin: 14 * 60 });
     expect(check(floating, early, zones("Pacific/Kiritimati"))).toBeNull();
     expect(check(floating, early, server, SERVER_SLACK_SECONDS)).toBeNull();
+    // A zone the server does not know reads as the server's own, so it needs the slack too.
+    const unknown = given({ year: 2026, month: 1, day: 5, hour: 1, tz: "Mars/Olympus_Mons" });
+    const known = given({ year: 2026, month: 1, day: 4, hour: 20, offsetMin: 0 });
+    expect(check(unknown, known, server, SERVER_SLACK_SECONDS)).toBeNull();
     const day4 = given({ year: 2026, month: 1, day: 4 });
     expect(check(floating, day4, server, SERVER_SLACK_SECONDS)).toBe("ends-before-start");
   });

@@ -81,7 +81,10 @@ export function middle(stretch: Stretch): Moment {
 }
 
 export interface SpanExtent extends Extent {
-  /** The part that surely belongs to the span. Null when its two ends blur into each other. */
+  /**
+   * The solid part, from the end of the start date to the beginning of the end date. Null when
+   * the two dates touch or overlap. It does not account for "around": the soft margins do.
+   */
   readonly core: Stretch | null;
   /** Nobody knows when it began: draw it fading out to the left of `from`. */
   readonly startUnknown: boolean;

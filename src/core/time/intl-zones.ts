@@ -29,12 +29,20 @@ export const deviceZone: Zone = {
   },
 };
 
-const known = new Map<string, Zone>();
+const known = new Map<string, Zone | undefined>();
+/** More than the names there are. Names come from stored entries, so the server must not grow with them. */
+const MOST_KNOWN = 1000;
 
 /** A zone by its IANA name, or undefined when this device does not know it. */
 export function namedZone(id: string): Zone | undefined {
-  const hit = known.get(id);
-  if (hit) return hit;
+  if (!known.has(id)) {
+    if (known.size >= MOST_KNOWN) known.clear();
+    known.set(id, makeZone(id));
+  }
+  return known.get(id);
+}
+
+function makeZone(id: string): Zone | undefined {
   let format: Intl.DateTimeFormat;
   try {
     format = new Intl.DateTimeFormat("en-US", {
@@ -44,7 +52,7 @@ export function namedZone(id: string): Zone | undefined {
   } catch {
     return undefined;
   }
-  const zone: Zone = {
+  return {
     offsetAt(at) {
       const ms = wholeSecondMs(Math.max(FIRST_MS, toUnixMsClamped(at)));
       const part: Record<string, number> = {};
@@ -52,8 +60,6 @@ export function namedZone(id: string): Zone | undefined {
       return offsetFromParts(ms, part.year, part.month, part.day, part.hour, part.minute, part.second);
     },
   };
-  known.set(id, zone);
-  return zone;
 }
 
 export const intlZones: Zones = { viewer: deviceZone, named: namedZone };

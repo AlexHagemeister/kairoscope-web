@@ -6,7 +6,7 @@
 
 import { civilFromDays, dayInDateRange, type LocalTime } from "./civil";
 import { FIELDS, localBounds, precisionOf, type GivenDate, type PartialDate, type Precision } from "./given-date";
-import type { Moment } from "./moment";
+import { wholeMs, type Moment } from "./moment";
 import { toLocal, type Zone } from "./zone";
 
 /** Mean year of the prototype's ruler (365.25 days). It sets tick spacing, never a tick's place. */
@@ -102,7 +102,7 @@ const YEARS_WIDE_PIXEL = 5 * YEAR_SECONDS;
  */
 export function caption(center: Moment, secPerPx: number, zone: Zone, locale?: string): string {
   const local = toLocal(center, zone);
-  const ms = Math.floor(local.sec * 1000);
+  const ms = wholeMs(local.sec);
   if (secPerPx < 40) return write(local.day, ms, { weekday: "long", ...CLOCK_SECONDS }, locale);
   if (secPerPx < 20_000) {
     return write(local.day, ms, { weekday: "short", month: "long", day: "numeric", ...CLOCK }, locale);

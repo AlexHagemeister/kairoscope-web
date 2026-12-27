@@ -128,6 +128,18 @@ describe("local clocks", () => {
     }
   });
 
+  test("where midnight comes twice, coarse tiers label it once and hours twice", () => {
+    const havana = namedZone("America/Havana")!;
+    const midnights = (spp: number) =>
+      labels(rule(at("2019-11-03T04:30Z"), spp, havana)).filter((l) => l === "12 am");
+    expect(midnights(30)).toHaveLength(2);
+    for (const spp of [112, 225, 450]) {
+      const row = rule(at("2019-11-03T04:30Z"), spp, havana).filter((t) => t.label !== null);
+      expect(row.length).toBeGreaterThan(1);
+      for (let i = 1; i < row.length; i++) expect(row[i].x - row[i - 1].x).toBeGreaterThan(40);
+    }
+  });
+
   test("ticks far from now use the offset of their own date", () => {
     // Seen from winter, the prototype put July's midnights at 1 am.
     for (const tick of rule(at("2026-07-04T19:00Z"), 900).filter((t) => t.labelTier)) {

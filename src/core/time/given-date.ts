@@ -2,7 +2,7 @@
 // what they left out (VISION invariant 4).
 
 import { civilFromDays, daysFromCivil, daysInMonth, type LocalTime } from "./civil";
-import { compare, moment, type Moment } from "./moment";
+import { compare, moment, wholeMs, type Moment } from "./moment";
 import { toLocal, type Zone } from "./zone";
 
 /** A date down to the finest field given. A field that was not given is absent. */
@@ -74,7 +74,7 @@ export function localBounds(date: PartialDate): { start: LocalTime; end: LocalTi
  */
 export function givenAt(at: Moment, precision: Precision, zone: Zone, tz?: string): GivenDate {
   const local = toLocal(at, zone);
-  const totalMs = Math.floor(local.sec * 1000);
+  const totalMs = wholeMs(local.sec);
   const all = {
     ...civilFromDays(local.day),
     hour: Math.floor(totalMs / 3_600_000),
@@ -109,7 +109,7 @@ export type DateProblem =
   | "gap" // a day with no month, a minute with no hour
   | "not-a-date" // February 30, 25 o'clock, a year past the Big Bang
   | "zone" // a malformed zone, or a zone with no clock time
-  | "said" // empty, or too long
+  | "said" // nothing visible, too long, or text a database cannot hold
   | "backwards"; // the range ends before it starts
 
 export type Parsed<T, P> = { ok: true; value: T } | { ok: false; problem: P };
@@ -185,18 +185,20 @@ function runsForward(from: PartialDate, to: PartialDate): boolean {
   let { start } = localBounds(from);
   let { end } = localBounds(to);
   let slack = 0;
-  if (hasClock(from) && hasClock(to)) {
-    if (from.offsetMin !== undefined && to.offsetMin !== undefined) {
-      start = moment(start.day, start.sec - from.offsetMin * 60);
-      end = moment(end.day, end.sec - to.offsetMin * 60);
-    } else if (from.tz !== to.tz || from.offsetMin !== to.offsetMin) {
-      // Two places, and this pure check does not know how far apart their clocks are. A flight
-      // can land before it left by the wall clock, so refuse only what no pair of zones explains.
-      slack = WIDEST_CLOCK_GAP_SECONDS;
-    }
+  if (from.offsetMin !== undefined && to.offsetMin !== undefined) {
+    start = moment(start.day, start.sec - from.offsetMin * 60);
+    end = moment(end.day, end.sec - to.offsetMin * 60);
+  } else if (from.tz !== to.tz || from.offsetMin !== to.offsetMin) {
+    // Two places, and this pure check does not know how far apart their clocks are. A flight can
+    // land before it left by the wall clock, so refuse only what no pair of zones explains.
+    slack = WIDEST_CLOCK_GAP_SECONDS;
   }
   return compare(start, moment(end.day, end.sec + slack)) < 0;
 }
+
+/** Has something to see, and nothing Postgres refuses in JSON: a null character or half an emoji. */
+const isStorableText = (text: string) =>
+  /[\p{L}\p{N}\p{P}\p{S}]/u.test(text) && !text.includes("\0") && text.isWellFormed();
 
 /** Reads a stored or submitted date. Returns a clean copy, or why it was refused. */
 export function parseGivenDate(input: unknown): Parsed<GivenDate, DateProblem> {
@@ -210,7 +212,7 @@ export function parseGivenDate(input: unknown): Parsed<GivenDate, DateProblem> {
     }
     if (raw.said !== undefined) {
       if (typeof raw.said !== "string") throw new Refused("shape");
-      if (raw.said.trim() === "" || raw.said.length > MAX_SAID_LENGTH) throw new Refused("said");
+      if (!isStorableText(raw.said) || raw.said.length > MAX_SAID_LENGTH) throw new Refused("said");
       value.said = raw.said;
     }
     return { ok: true, value };

@@ -1,7 +1,7 @@
 // When an entry happened: its start, its end, and the rules a new one must pass.
 
 import { unclippedExtent } from "./extent";
-import { hasClock, parseGivenDate, readObject, type DateProblem, type GivenDate, type Parsed } from "./given-date";
+import { hasClock, parseGivenDate, readObject, type DateProblem, type GivenDate, type Parsed, type PartialDate } from "./given-date";
 import { add, compare, type Moment } from "./moment";
 import type { Zones } from "./zone";
 
@@ -72,7 +72,7 @@ export function checkNewEntry(
   if (e && compare(e.softFrom, horizon) > 0) return "end-in-future";
   if (s && e && start !== "unknown" && typeof end === "object" && end !== null) {
     // Two dates that both float move together, so the viewer's zone cannot reorder them.
-    const slack = floats(start.from) === floats(end.to ?? end.from) ? 0 : slackSeconds;
+    const slack = floats(start.from, zones) === floats(end.to ?? end.from, zones) ? 0 : slackSeconds;
     const reach = add(e.softTo, slack);
     // `softTo` is the first instant after the end. The second test spares a day that a zone
     // skipped, which has no length at all.
@@ -81,5 +81,6 @@ export function checkNewEntry(
   return null;
 }
 
-const floats = (date: GivenDate["from"]) =>
-  !hasClock(date) || (date.offsetMin === undefined && date.tz === undefined);
+/** Whether a date reads in the viewer's zone, which includes a named zone this device does not know. */
+const floats = (date: PartialDate, zones: Zones) =>
+  !hasClock(date) || (date.offsetMin === undefined && (date.tz === undefined || !zones.named(date.tz)));

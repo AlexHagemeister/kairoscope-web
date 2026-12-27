@@ -53,6 +53,15 @@ export function latest(a: Moment, b: Moment): Moment {
 }
 
 const DAY_MS = 86_400_000;
+
+/**
+ * The whole milliseconds in a time of day, cut and not rounded, so a clock never reads ahead.
+ * 5.862 seconds times 1000 is 5861.999..., so this first clears that noise.
+ */
+export function wholeMs(sec: number): number {
+  return Math.min(DAY_MS - 1, Math.floor(sec * 1000 + 1e-4));
+}
+
 /** JavaScript's Date ends here, about 273,000 years either side of 1970. */
 const DATE_MAX_MS = 8.64e15;
 

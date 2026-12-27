@@ -39,7 +39,7 @@ describe("local time to a moment", () => {
 
   test("midnight itself can be skipped or repeated", () => {
     expect(clock(toMoment(local(2018, 11, 4), zone("America/Sao_Paulo")), zone("America/Sao_Paulo"))).toBe("11/4 1:00");
-    expect(toMoment(local(2026, 11, 1), zone("America/Havana"))).toEqual(utc("2026-11-01T04:00Z"));
+    expect(toMoment(local(2019, 11, 3), zone("America/Havana"))).toEqual(utc("2019-11-03T04:00Z"));
   });
 
   test("a whole day can be skipped: Samoa had no December 30, 2011", () => {

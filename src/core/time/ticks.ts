@@ -1,8 +1,7 @@
 // The ruler: which ticks show in a view, where, how strong, and what they say.
 //
-// Ported from draw() in the prototype (index.html), whose numbers Alex tuned by eye. Four things
-// differ on purpose: BC ticks land on round BC years, days and weeks start at local midnight, the
-// clock offset is the one in force at each tick's date, and the ladder goes on past millennia.
+// Ported from draw() in the prototype (index.html), whose numbers Alex tuned by eye. What differs on
+// purpose is listed in DESIGN.md, under "The tick system".
 
 import { civilFromDays, daysFromCivil, type LocalTime } from "./civil";
 import { clockTickLabel, deepTickLabel, monthTickLabel, yearLabel, YEAR_SECONDS } from "./labels";
@@ -141,6 +140,7 @@ function offsetSegments({ from, to }: Range, zone: Zone): Segment[] {
 /** Clock ticks count from local midnight, in whole milliseconds so that none is lost to rounding. */
 function* clockMarks(ms: number, segments: readonly Segment[]): Generator<Mark> {
   const perDay = (DAY_SECONDS * 1000) / ms;
+  let last: LocalTime | undefined;
   for (const segment of segments) {
     const start = add(segment.from, segment.offset);
     let day = start.day;
@@ -152,7 +152,11 @@ function* clockMarks(ms: number, segments: readonly Segment[]): Generator<Mark> 
       }
       const at = moment(day, (index * ms) / 1000 - segment.offset);
       if (compare(at, segment.to) >= 0) break;
-      yield { at, index };
+      // Where clocks go back at midnight, midnight comes twice. Two hour ticks tell that truth, but
+      // a coarser tier has no room for both.
+      const local = { day, sec: index };
+      if (ms <= HOUR || !last || compare(local, last) !== 0) yield { at, index };
+      last = local;
       index += 1;
     }
   }

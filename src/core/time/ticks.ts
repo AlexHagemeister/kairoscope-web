@@ -211,7 +211,10 @@ function labelOf(tier: Tier, mark: Mark, local: LocalTime, locale: string | unde
   }
 }
 
-/** Jost at 15 px, rounded up, and the least air between two labels. */
+/**
+ * Measured in Jost at 15 px, words run about 6.3 px a character and long numbers 7.7. The gap covers
+ * the difference and leaves some air.
+ */
 const CHARACTER_PX = 7.2;
 const LABEL_GAP_PX = 14;
 

@@ -1,0 +1,151 @@
+// Every time the screen writes out: tick labels, the caption under the wordmark, and dates as given.
+//
+// Month names, weekdays, and clock times come from Intl in the viewer's own style, as in the
+// prototype. Intl only takes dates that Date can hold, so it is given the matching day in the
+// 1970s to 2360s (dayInDateRange) and the year is written here.
+
+import { civilFromDays, dayInDateRange, type LocalTime } from "./civil";
+import { FIELDS, localBounds, precisionOf, type GivenDate, type PartialDate, type Precision } from "./given-date";
+import type { Moment } from "./moment";
+import { toLocal, type Zone } from "./zone";
+
+/** Mean year of the prototype's ruler (365.25 days). It sets tick spacing, never a tick's place. */
+export const YEAR_SECONDS = 31_557_600;
+
+const MILLION = 1e6;
+const BILLION = 1e9;
+
+// --- years ---
+
+const grouped = new Intl.NumberFormat("en-US", { maximumFractionDigits: 3 });
+
+/** An astronomical year as people write it: 2009, 1000 BC, 10,000 BC. */
+export function yearLabel(year: number): string {
+  const count = year > 0 ? year : 1 - year;
+  const digits = count < 10_000 ? String(count) : grouped.format(count);
+  return year > 0 ? digits : `${digits} BC`;
+}
+
+/** "66 million", "13.8 billion". */
+function bigNumber(count: number): string {
+  return count >= BILLION ? `${grouped.format(count / BILLION)} billion` : `${grouped.format(count / MILLION)} million`;
+}
+
+/** The finest step, in years, that bigNumber can write for a count this size. */
+const bigNumberStep = (count: number) => (count >= BILLION ? BILLION : MILLION) / 1000;
+
+const yearsAgo = (count: number) => `${bigNumber(count)} years ago`;
+
+/** Labels the tick `index` steps of `step` years from year 0, for steps of a million years and up. */
+export function deepTickLabel(index: number, step: number): string {
+  // Year 0 sits within 2 px of the dot at any zoom that labels these ticks.
+  if (index === 0) return "now";
+  return index < 0 ? yearsAgo(-index * step) : `in ${bigNumber(index * step)} years`;
+}
+
+// --- calendar and clock ---
+
+type Options = Intl.DateTimeFormatOptions;
+const formats = new Map<string, Intl.DateTimeFormat>();
+
+function formatFor(options: Options, locale: string | undefined): Intl.DateTimeFormat {
+  const key = `${locale}|${JSON.stringify(options)}`;
+  let format = formats.get(key);
+  if (!format) {
+    format = new Intl.DateTimeFormat(locale, { ...options, calendar: "gregory", timeZone: "UTC" });
+    formats.set(key, format);
+  }
+  return format;
+}
+
+const DAY_MS = 86_400_000;
+
+/** Writes a day and a time of day in ms. A year, when asked for, is written by yearLabel. */
+function write(day: number, ms: number, options: Options, locale: string | undefined): string {
+  const format = formatFor(options, locale);
+  const stand = dayInDateRange(day) * DAY_MS + ms;
+  if (!options.year) return format.format(stand);
+  return format
+    .formatToParts(stand)
+    .map((part) => (part.type === "year" ? yearLabel(civilFromDays(day).year) : part.value))
+    .join("");
+}
+
+const CLOCK: Options = { hour: "numeric", minute: "2-digit" };
+const CLOCK_SECONDS: Options = { ...CLOCK, second: "2-digit" };
+
+/** Labels a tick finer than a month, by its tier's interval in seconds. */
+export function clockTickLabel(local: LocalTime, interval: number, locale?: string): string {
+  // Ticks sit on whole milliseconds, so rounding only clears arithmetic noise.
+  const ms = Math.round(local.sec * 1000);
+  if (interval < 1) return `${((ms % 60_000) / 1000).toFixed(interval < 0.01 ? 3 : interval < 0.1 ? 2 : 1)}s`;
+  if (interval < 60) return write(local.day, ms, CLOCK_SECONDS, locale);
+  if (interval < 3600) return write(local.day, ms, CLOCK, locale);
+  if (interval < 86400) return write(local.day, ms, { hour: "numeric" }, locale).toLowerCase().replace(/\s+/g, " ");
+  if (interval < 604800) return write(local.day, ms, { weekday: "short", day: "numeric" }, locale);
+  return write(local.day, ms, { month: "short", day: "numeric" }, locale);
+}
+
+export function monthTickLabel(local: LocalTime, locale?: string): string {
+  return write(local.day, 0, { month: "short" }, locale);
+}
+
+// --- the caption ---
+
+/** Zoomed out further than the prototype went, a pixel is years wide. */
+const YEARS_WIDE_PIXEL = 5 * YEAR_SECONDS;
+
+/**
+ * The moment at the center of the screen, as the caption writes it. It floors at whole seconds.
+ * Past the prototype's widest zoom, a BC date is rounded to about a pixel, so the caption never
+ * names a day or a year that one pixel of travel would skip over.
+ */
+export function caption(center: Moment, secPerPx: number, zone: Zone, locale?: string): string {
+  const local = toLocal(center, zone);
+  const ms = Math.floor(local.sec * 1000);
+  if (secPerPx < 40) return write(local.day, ms, { weekday: "long", ...CLOCK_SECONDS }, locale);
+  if (secPerPx < 20_000) {
+    return write(local.day, ms, { weekday: "short", month: "long", day: "numeric", ...CLOCK }, locale);
+  }
+  const { year } = civilFromDays(local.day);
+  if (year > 0 || secPerPx < YEARS_WIDE_PIXEL) {
+    return write(local.day, ms, { year: "numeric", month: "long", day: "numeric" }, locale);
+  }
+  const step = 10 ** Math.floor(Math.log10(secPerPx / YEAR_SECONDS));
+  const count = Math.max(step, Math.round((1 - year) / step) * step);
+  return count >= MILLION && step >= bigNumberStep(count) ? yearsAgo(count) : yearLabel(1 - count);
+}
+
+// --- dates as given ---
+
+const FIELD_OPTIONS: Record<Precision, Options> = {
+  year: { year: "numeric" },
+  month: { month: "long" },
+  day: { day: "numeric" },
+  hour: { hour: "numeric" },
+  minute: { minute: "2-digit" },
+  second: { second: "2-digit" },
+  ms: { fractionalSecondDigits: 3 },
+};
+
+function formatPartial(date: PartialDate, locale: string | undefined): string {
+  const precision = precisionOf(date);
+  if (precision === "year") {
+    // Round deep years read as they are said. Curated history may count from year 0 or from 1 BC.
+    const count = Math.round(-date.year / 10_000) * 10_000;
+    const round = count >= MILLION && Math.abs(-date.year - count) <= 1 && count % bigNumberStep(count) === 0;
+    return round ? yearsAgo(count) : yearLabel(date.year);
+  }
+  const options: Options = {};
+  for (const field of FIELDS.slice(0, FIELDS.indexOf(precision) + 1)) Object.assign(options, FIELD_OPTIONS[field]);
+  const { start } = localBounds(date);
+  return write(start.day, Math.round(start.sec * 1000), options, locale);
+}
+
+/** The person's own words when there are any. Otherwise the date, exactly as precise as given. */
+export function formatGiven(given: GivenDate, locale?: string): string {
+  if (given.said !== undefined) return given.said;
+  const from = formatPartial(given.from, locale);
+  const to = given.to ? formatPartial(given.to, locale) : from;
+  return (given.about ? "around " : "") + (from === to ? from : `${from} to ${to}`);
+}

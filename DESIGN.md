@@ -53,7 +53,7 @@ The row never teaches the return gesture while you are at the present, because y
 
 Continuous zoom from about 16 milliseconds across the screen to about 3,000 years. One state variable, `secPerPx`, drives everything.
 
-Travel stops at 250,000 years either side of 1970 (`DATE_REACH`), measured to the screen's edge, so the caption tops out near 248,500 years from today. JavaScript's Date ends at about 273,000 years from 1970, and past that edge the date formatters throw and the animation loop dies (found 2026-10-19 by dragging at full zoom-out). This is a guard, not a design choice. It goes away when deep time gets its own year arithmetic.
+Travel stops at 250,000 years either side of 1970 (`DATE_REACH`), measured to the screen's edge, so the caption tops out near 248,500 years from today. JavaScript's Date ends at about 273,000 years from 1970, and past that edge the date formatters throw and the animation loop dies (found 2026-10-19 by dragging at full zoom-out). This is a guard in the prototype, not a design choice. The app has its own year arithmetic (`src/core/time`), so its line has no such stop and runs to the Big Bang.
 
 - **Tiers.** A ladder of intervals (`UNIFORM` for fixed spans up to a week, plus calendar-aligned month, year, decade, century, millennium tiers). A tier is live when its pixel spacing sits between the cull floor (7px) and a generous ceiling (40,000px). The ceiling is high so a lone landmark tick, such as the single year boundary visible at a month zoom, survives until genuinely off-screen.
 - **Fade, not pop.** A tier's opacity ramps from 0 at 7px spacing to 1 at 20px, so tick ranks emerge and dissolve smoothly while zooming.
@@ -61,7 +61,15 @@ Travel stops at 250,000 years either side of 1970 (`DATE_REACH`), measured to th
 - **Calendar honesty.** Sub-day intervals align to local midnight so hour ticks land on real clock hours. Month, year, decade, century, and millennium ticks come from real Date arithmetic, not fixed spans, so a month tick is the actual first of the month. Years at or before year 1 label as BC.
 - **Occupancy suppression.** Tiers draw largest first. A smaller tier's tick landing within about 4px of an already-drawn larger tick is skipped. This exists because the tiers do not all nest (a week is not a whole number of months, the 3-day grid drifts against the week grid), and near-coincident tall ticks smudge into doubles. A suppressed tick that carries a label still draws its label, so midnight stays named under the day tick. Same-tier neighbors never suppress each other.
 - **One label row.** All tick labels sit on a single baseline computed each frame from the tallest live tick. Per-tier label heights let tall ticks stab through neighboring labels; the shared row is the fix.
-- **Label tier.** Exactly one tier gets labels: the densest tier with at least 76px spacing. Its ticks draw in the brighter gold.
+- **Label tier.** Exactly one tier gets labels: the densest tier with at least 86px spacing. Its ticks draw in the brighter gold.
+
+The app's ruler (`src/core/time`) keeps all of this and differs in five ways:
+
+- **The ladder goes on** past millennia, by tens, to 10 billion years. The new tiers rank above the old ones once they are live, so from about a century across a phone screen outward, millennium ticks are shorter than the prototype drew them.
+- **Deep years.** Tiers up to 100,000 years count in BC ("100,000 BC"). From a million years up they read "66 million years ago" and "in 2 million years", and the tick at the present reads "now". Long labels keep only every second, fifth, or tenth tick's label, so they never touch.
+- **BC ticks stand on round BC years.** The prototype's stood a year off, on 1001 BC. The tick between the two sides reads "1 BC".
+- **Days and weeks start at local midnight,** and clock ticks use the offset in force at their own date.
+- **Labels slide off the edge** of the screen instead of vanishing when their tick crosses it.
 
 ## Sound
 

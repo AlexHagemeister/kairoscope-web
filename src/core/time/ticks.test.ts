@@ -1,0 +1,184 @@
+import { describe, expect, test } from "bun:test";
+import { civilFromDays, daysFromCivil } from "./civil";
+import { namedZone } from "./intl-zones";
+import { caption } from "./labels";
+import { compare, diffSeconds, fromUnixMs, moment, type Moment } from "./moment";
+import { BIG_BANG, tickReach, ticks, type Tick } from "./ticks";
+import { toLocal, UTC, type Zone } from "./zone";
+
+const YEAR = 31_557_600;
+const LA = namedZone("America/Los_Angeles")!;
+const NOW = fromUnixMs(Date.parse("2026-12-27T20:00:05.123Z"));
+const at = (iso: string) => fromUnixMs(Date.parse(iso));
+const year = (y: number) => moment(daysFromCivil(y, 1, 1), 0);
+const clean = (text: string) => text.replace(/\s/g, " ");
+const rule = (center: Moment, secPerPx: number, zone: Zone = LA, width = 390) =>
+  ticks({ center, secPerPx, width }, zone, "en-US").ticks;
+const labels = (all: readonly Tick[]) => all.flatMap((t) => (t.label === null ? [] : [clean(t.label)]));
+const say = (center: Moment, secPerPx: number, zone: Zone = LA) => clean(caption(center, secPerPx, zone, "en-US"));
+
+describe("deep time", () => {
+  test("milliseconds still tick at 285 million years and at the Big Bang", () => {
+    const deep = moment(daysFromCivil(-285_000_000, 7, 1), 43_200.5);
+    for (const center of [NOW, deep, moment(BIG_BANG.day, 43_200.5)]) {
+      const row = rule(center, 0.001 / 40).filter((t) => t.labelTier);
+      expect(row.length).toBeGreaterThan(1);
+      for (let i = 1; i < row.length; i++) expect(row[i].x - row[i - 1].x).toBeCloseTo(200, 3);
+    }
+    expect(labels(rule(deep, 0.001 / 40))).toEqual(["2.495s", "2.500s", "2.505s"]);
+  });
+
+  test("no tick comes before the Big Bang, at any zoom", () => {
+    for (let spp = 0.000025; spp < 5e7 * YEAR; spp *= 7) {
+      for (const tick of rule(BIG_BANG, spp)) expect(compare(tick.at, BIG_BANG)).toBeGreaterThanOrEqual(0);
+    }
+  });
+
+  test("one 10-billion-year label at full zoom-out on a phone", () => {
+    const middle = moment(Math.round(BIG_BANG.day / 2), 0);
+    expect(labels(rule(middle, (13.787e9 * YEAR) / 390, LA))).toEqual(["10 billion years ago", "now"]);
+  });
+
+  test("the forms a year label takes, by tier", () => {
+    const row = (spp: number, y: number) => labels(rule(year(y), spp * YEAR));
+    expect(row(100, -20_000)).toEqual(["40,000 BC", "30,000 BC", "20,000 BC", "10,000 BC", "1 BC"]);
+    expect(row(1000, -200_000)).toContain("200,000 BC");
+    expect(row(4000, -4_000_000)).toEqual(["5 million years ago", "4 million years ago", "3 million years ago"]);
+    expect(row(4e6, -4_000_000_000)).toEqual(["5 billion years ago", "4 billion years ago", "3 billion years ago"]);
+  });
+
+  test("the tick nearest the present reads 1 BC while years count, then now, within 2 px of the dot", () => {
+    expect(labels(rule(year(1000), 1000 * YEAR))).toContain("1 BC");
+    for (let spp = 1200; spp < 4e7; spp *= 1.7) {
+      const view = rule(NOW, spp * YEAR);
+      const now = view.find((t) => t.label === "now");
+      if (now) expect(Math.abs(now.x - 195)).toBeLessThan(2);
+      expect(labels(view).filter((l) => l === "now").length).toBeLessThanOrEqual(1);
+    }
+  });
+
+  test("labels never touch, whatever the depth and zoom", () => {
+    for (const center of [NOW, year(-9_000), year(-150_000), year(-66_000_000), year(-4_567_890_123)]) {
+      for (let spp = 0.0001; spp < 4e7; spp *= 1.13) {
+        const row = rule(center, spp * YEAR).filter((t) => t.label !== null);
+        for (let i = 1; i < row.length; i++) {
+          const half = (t: Tick) => (t.label!.length * 7.2) / 2;
+          expect(row[i].x - row[i - 1].x).toBeGreaterThan(half(row[i]) + half(row[i - 1]));
+        }
+      }
+    }
+  });
+
+  test("the present and the past always show a tick, at every zoom", () => {
+    for (const center of [NOW, year(-66_000_000), moment(BIG_BANG.day + 1e6, 0)]) {
+      for (let spp = 0.000025; spp < 3.6e7 * YEAR; spp *= 1.5) {
+        const drawn = rule(center, spp).filter((t) => t.drawn && t.x >= 0 && t.x <= 390);
+        expect(drawn.length).toBeGreaterThan(0);
+        // One phone frame. A runaway loop would show here.
+        expect(drawn.length).toBeLessThan(200);
+      }
+    }
+  });
+});
+
+describe("round years on both sides of year 0", () => {
+  const years = (from: number, spp: number, width = 1200) =>
+    rule(year(from), spp * YEAR, UTC, width).filter((t) => t.labelTier).map((t) => civilFromDays(t.at.day).year);
+
+  test("BC ticks stand on round BC years, and 1 BC joins the two sides", () => {
+    expect(labels(rule(year(0), 5 * YEAR, UTC, 1000))).toEqual(["2000 BC", "1000 BC", "1 BC", "1000", "2000"]);
+    expect(years(0, 5, 1000)).toEqual([-1999, -999, 0, 1000, 2000]);
+    expect(labels(rule(year(0), 0.1 * YEAR, UTC, 390))).toEqual(["20 BC", "10 BC", "1 BC", "10", "20"]);
+    expect(labels(rule(year(0), 0.01 * YEAR, UTC, 390))).toEqual(["3 BC", "2 BC", "1 BC", "1", "2"]);
+  });
+
+  test("larger ticks stand where smaller ones do", () => {
+    for (const center of [-10_000, -1999, 0, 3000]) {
+      const view = rule(year(center), YEAR, UTC, 1200);
+      const row = view.filter((t) => t.labelTier);
+      const centuries = new Set(row.map((t) => t.at.day));
+      const larger = view.filter((t) => t.rank > row[0].rank);
+      expect(larger.length).toBeGreaterThan(0);
+      for (const tick of larger) expect(centuries.has(tick.at.day)).toBe(true);
+    }
+  });
+});
+
+describe("local clocks", () => {
+  const hour = (t: Tick, zone: Zone) => toLocal(t.at, zone).sec / 3600;
+
+  test("hour ticks are real hours through a spring change: 2 am never comes", () => {
+    const view = rule(at("2026-03-08T10:00Z"), 36);
+    expect(labels(view)).toEqual(["12 am", "1 am", "3 am", "4 am", "5 am"]);
+  });
+
+  test("and through a fall change: 1 am comes twice, an hour apart", () => {
+    const ones = rule(at("2026-11-01T09:00Z"), 36).filter((t) => t.label && clean(t.label) === "1 am");
+    expect(ones.length).toBe(2);
+    expect(diffSeconds(ones[1].at, ones[0].at)).toBe(3600);
+  });
+
+  test("3-hour, 12-hour, and day ticks keep to the wall clock on both changing days", () => {
+    for (const change of ["2026-03-08T10:00Z", "2026-11-01T09:00Z"]) {
+      for (const spp of [100, 250, 450, 900]) {
+        for (const tick of rule(at(change), spp).filter((t) => t.labelTier)) {
+          expect(hour(tick, LA) % 3).toBe(0);
+        }
+      }
+    }
+  });
+
+  test("ticks far from now use the offset of their own date", () => {
+    // Seen from winter, the prototype put July's midnights at 1 am.
+    for (const tick of rule(at("2026-07-04T19:00Z"), 900).filter((t) => t.labelTier)) {
+      expect(hour(tick, LA) % 24).toBe(0);
+    }
+  });
+
+  test("days and weeks start at local midnight", () => {
+    for (const spp of [900, 5000]) {
+      const row = rule(NOW, spp).filter((t) => t.labelTier);
+      expect(row.length).toBeGreaterThan(0);
+      for (const tick of row) expect(hour(tick, LA)).toBe(0);
+    }
+  });
+
+  test("a day whose midnight is skipped starts at its first moment", () => {
+    const paulo = namedZone("America/Sao_Paulo")!;
+    const view = rule(at("2018-11-04T03:00Z"), 900, paulo);
+    expect(labels(view)).toContain("Sun 4");
+    expect(view.find((t) => t.label && clean(t.label) === "Sun 4")?.at).toEqual(at("2018-11-04T03:00Z"));
+  });
+
+  test("a skipped day gets no second tick", () => {
+    const apia = namedZone("Pacific/Apia")!;
+    const row = rule(at("2011-12-30T10:00Z"), 900, apia).filter((t) => t.labelTier);
+    expect(labels(row)).not.toContain("Fri 30");
+    for (let i = 1; i < row.length; i++) expect(row[i].x - row[i - 1].x).toBeCloseTo(96, 6);
+  });
+});
+
+describe("the caption", () => {
+  test("in the prototype's three forms", () => {
+    expect(say(NOW, 1)).toBe("Sunday 12:00:05 PM");
+    expect(say(NOW, 1000)).toBe("Sun, December 27 at 12:00 PM");
+    expect(say(NOW, 1e6)).toBe("December 27, 2026");
+    expect(say(NOW, 1e7 * YEAR)).toBe("December 27, 2026");
+  });
+
+  test("names BC, and rounds to about a pixel when a pixel is years wide", () => {
+    const ides = moment(daysFromCivil(-43, 3, 15), 43_200);
+    expect(say(ides, 1e6, UTC)).toBe("March 15, 44 BC");
+    expect(say(year(-5230), 60 * YEAR, UTC)).toBe("5230 BC");
+    expect(say(year(-65_999_999), 20 * YEAR, UTC)).toBe("66,000,000 BC");
+    expect(say(year(-66_234_567), 2e5 * YEAR, UTC)).toBe("66.2 million years ago");
+    expect(say(BIG_BANG, 3.5e7 * YEAR, UTC)).toBe("13.79 billion years ago");
+    expect(say(year(-3), 1e6 * YEAR, UTC)).toBe("1 million years ago");
+  });
+});
+
+test("tick height follows rank, and gives way on a short screen", () => {
+  expect(tickReach(0, 844)).toBe(7);
+  expect(tickReach(1, 844)).toBe(72);
+  expect(tickReach(1, 500)).toBeCloseTo(50.5, 9);
+});

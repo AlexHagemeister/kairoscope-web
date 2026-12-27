@@ -3,16 +3,16 @@
 An instrument for observing the lived moment. A full-screen visualization of time as a stream of gold ticks flowing right to left through the present, which sits as a fixed gold dot on the timeline. Pinch or scroll to zoom from milliseconds to millennia, drag to look into the past or future, double-click to return to the present.
 
 - `VISION.md` says what Kairoscope is and where it could go. `CLAUDE.md` says how agents build it.
-- `index.html` is the prototype: one self-contained file, no build step, no dependencies beyond Google Fonts. It stays live until the full app replaces it.
+- `index.html` is the prototype: one self-contained file, no build step, no dependencies beyond Google Fonts. The app serves it at `/` until the full app replaces it. The full app is being built at `/app`.
 - `DESIGN.md` explains the visual metaphor's laws, the design sensibility, and the tick system. Read it before changing the visualization. Agents especially: the constraints in that file are content, not styling.
 
 ## Run
 
-Open `index.html` in a browser, or serve the folder with any static server (`python3 -m http.server`). Live: https://kairoscope.alexhagemeister.dev
+With [Bun](https://bun.sh) and Node 24: `bun install`, then `bun run dev`, and open http://localhost:3000. `bun run typecheck`, `lint`, `test`, and `build` are what CI runs. The prototype also works on its own: open `index.html` in a browser. Live: https://kairoscope.alexhagemeister.dev
 
 ## Deploy
 
-Static site on Vercel. Merging a pull request to `main` on GitHub deploys production. Never deploy by hand.
+Next.js on Vercel. Merging a pull request to `main` on GitHub deploys production. Never deploy by hand.
 
 ## Provenance
 

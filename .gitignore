@@ -1,6 +1,9 @@
 .DS_Store
 .vercel
 node_modules
+/.next/
+next-env.d.ts
+*.tsbuildinfo
 .env*
 !.env.example
 .claude/*

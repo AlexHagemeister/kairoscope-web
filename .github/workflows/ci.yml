@@ -1,8 +1,6 @@
 name: ci
 
-# Stand-in until phase 0 replaces it with typecheck, lint, tests, and build.
-# It only checks that the prototype's scripts parse. Keep the job name "ci":
-# the main ruleset requires that check.
+# Keep the job name "ci": the ruleset on main requires that check.
 
 on:
   pull_request:
@@ -12,20 +10,39 @@ on:
 permissions:
   contents: read
 
+# A new push to a PR cancels that PR's stale run. Runs on main are never cancelled.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
+
 jobs:
   ci:
     name: ci
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - name: The prototype's scripts parse
-        run: |
-          node -e '
-            const vm = require("vm");
-            const html = require("fs").readFileSync("index.html", "utf8");
-            const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
-            if (!scripts.length) throw new Error("no scripts found");
-            scripts.forEach((m) => new vm.Script(m[1]));
-            console.log(scripts.length + " script(s) parse");
-          '
+
+      # Node runs the build. Same major as production, from engines.node.
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: package.json
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      - name: Lint
+        run: bun run lint
+
+      - name: Test
+        run: bun run test
+
+      - name: Build
+        run: bun run build

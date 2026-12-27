@@ -1,0 +1,10 @@
+{
+  // src/core is pure, so it is checked with no browser and no Node types:
+  // window, document, process, and Buffer do not exist there. The empty "files"
+  // only keeps tsc quiet while the folder has no code yet.
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "lib": ["esnext"], "types": [], "checkJs": true, "incremental": false },
+  "files": [],
+  "include": ["src/core/**/*"],
+  "exclude": ["**/*.test.ts", "**/*.test.tsx"]
+}

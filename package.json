@@ -8,7 +8,10 @@
     "start": "next start",
     "typecheck": "next typegen && tsc --noEmit && tsc --noEmit -p tsconfig.core.json && tsc --noEmit -p tsconfig.test.json",
     "lint": "eslint --max-warnings 0",
-    "test": "bun test --no-env-file"
+    "test": "bun test --no-env-file",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "bun --no-env-file scripts/migrate.ts dev",
+    "db:migrate:prod": "bun --no-env-file scripts/migrate.ts prod"
   },
   "engines": {
     "node": "24.x"
@@ -19,15 +22,20 @@
     "unrs-resolver"
   ],
   "dependencies": {
+    "@neondatabase/serverless": "1.2.2",
+    "better-auth": "1.7.32",
+    "drizzle-orm": "0.45.4",
     "next": "16.5.3",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.4",
     "@types/bun": "1.5.0",
     "@types/node": "24.19.5",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
+    "drizzle-kit": "0.31.11",
     "eslint": "9.39.5",
     "eslint-config-next": "16.5.3",
     "typescript": "5.9.3"

@@ -94,19 +94,21 @@ VISION.md's Core, built whole, not a thin first cut. Two parts of Core wait: add
 - **Judge UI against DESIGN.md first, then [DESIGN-PRINCIPLES.md](DESIGN-PRINCIPLES.md).** A reviewer writes design findings as `[principle][severity] problem + fix`.
 - **Walk every flow at each phase boundary:** the end of phase 0, after each major feature, and before the milestone handoff. A fresh agent with no build context uses the app the way Alex would. Each break becomes a fix before more feature work.
 - **Behind sign-in, use a development-only test session.** Agents cannot sign in to Google as Alex. The test login exists only in development and is disabled in production builds. Each agent uses its own test user.
-- **Review every code PR with a fresh agent.** The agent that built the PR never reviews it.
-  1. The review is targeted by default. The reviewer reads the diff and the code it leans on, runs the tests, walks the flows the change touches, and posts its findings as PR comments. Only a change to code that writes or deletes people's entries, the database schema, sign-in, or who can see what gets a full review with the `code-review` skill (on the PR number, with `--comment`, at `medium` effort).
-  2. It reads VISION.md and comments on any invariant the PR fights.
-  3. The builder fixes each finding in that PR or answers it in the thread with a reason. A finding about the PR's own change never becomes a follow-up issue.
-  4. A fresh reviewer re-checks only the fixes, and posts one comment that names the head commit it checked.
-  5. After three rounds without a clean review, judge what is left. Small nits: fix them and merge. A real disagreement about the design goes to Alex.
+- **Refine every code PR after opening it and before merging it.** Run the `refine` skill on the PR's own change. It is the review step, not an extra one on top: its reviewers are fresh agents that did not build the change, and it fixes and verifies what they find.
+  1. The agent that built the slice runs it. If that agent cannot start subagents, the orchestrator runs it for them.
+  2. Use `/refine targeted`. The code lens always applies, and the UI lens applies to anything a person sees or touches. Its spec is what the PR must do, plus VISION.md, DESIGN.md, and DESIGN-PRINCIPLES.md. Reviewers name any VISION invariant the change fights.
+  3. A change to code that writes or deletes people's entries, the database schema, sign-in, or who can see what also gets the `code-review` skill (on the PR number, with `--comment`, at `medium` effort). Its findings go through the same loop.
+  4. Push the fixes to the PR, and post refine's report as a PR comment that names the head commit it checked. The report is the record, since the PR is where the next agent looks. A finding about the PR's own change never becomes a follow-up issue.
+  5. Structural fixes refine proposes are the crew's to settle, by the rules in "Deciding without Alex". They do not wait for him by default.
+  6. After three rounds without a clean review, judge what is left. Small nits: fix them and merge. A real disagreement about the design goes to Alex.
+  7. Run plain `/refine` at each phase boundary and `/refine full` before the milestone handoff.
 - **A reviewer's pass has to mean something.** The builder tells the reviewer what the change must do, and the reviewer goes looking for where it fails. Alex never reads code, so a pass is the only signal he gets.
-- **Size the work to what the change can break.** A small fix (one bug, under about 150 lines, no core rule, schema, or sign-in code) gets a reviewer who reads the diff, runs the tests, and walks one flow. Small changes to docs and comments skip the review. Config counts as code.
+- **Size the work to what the change can break.** A small fix (one bug, under about 150 lines, no core rule, schema, or sign-in code) skips refine and gets one fresh reviewer who reads the diff, runs the tests, and walks one flow. Small changes to docs and comments skip the review. Config counts as code.
 - **Split work by context, not by role.** One agent carries a slice from code through tests to its own walk. At most three builders run at once, each in its own git worktree. Slices that touch the same code go one after another.
 - **Builder and reviewer subagents run on Opus.** A subagent inherits the session's model unless its launch names one, so name `opus`.
 - **Leave it better than you found it.** The target is that a PR closes more issues than it opens. Before building, search the open issues for ones in the code the slice will touch.
 - **Merge** with a squash merge once the review is clean and CI is green. Delete the branch.
-- **Before handing the milestone to Alex,** a fresh subagent reviews the whole codebase against VISION.md, and its findings go through the same fix loop.
+- **Before handing the milestone to Alex,** `/refine full` checks the whole codebase against VISION.md, and a fresh agent walks every flow.
 - **Use CLIs and APIs, never dashboards:** `gh`, `vercel`, and the Neon CLI or MCP. Ask Alex only for what needs his hands: sign-ins, consent screens, account creation, API keys, and anything that costs money.
 
 ## Deciding without Alex

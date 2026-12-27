@@ -32,18 +32,30 @@ export const mya = (oldest: number, youngest: number, said: string): GivenDate =
 /** The year number for a BC year: 1 BC is 0. */
 export const bc = (n: number) => 1 - n;
 
-export const year = (y: number): GivenDate => ({ v: 1, from: { year: y }, about: false });
+/** "2600 BC", "AD 476", "1492". A small bare number would not read as a year. */
+const named = (y: number) => (y > 0 && y < 1000 ? `AD ${y}` : yearLabel(y));
+
+export const year = (y: number): GivenDate => ({
+  v: 1,
+  from: { year: y },
+  about: false,
+  ...(y > 0 && y < 1000 ? { said: named(y) } : {}),
+});
 
 /** A year the source calls approximate, and how far off it could be on each side. */
 export const circa = (y: number, within: number): GivenDate =>
-  years(y - within, y + within, `around ${yearLabel(y)}`);
+  years(y - within, y + within, `around ${named(y)}`);
 
-export const years = (from: number, to: number, said?: string): GivenDate => ({
+/** A range that is a range of possible dates, both ends in the same era. */
+export const between = (from: number, to: number): GivenDate =>
+  years(from, to, to <= 0 ? `between ${1 - from} and ${yearLabel(to)}` : `between ${named(from)} and ${to}`);
+
+export const years = (from: number, to: number, said: string): GivenDate => ({
   v: 1,
   from: { year: from },
   to: { year: to },
   about: false,
-  ...(said === undefined ? {} : { said }),
+  said,
 });
 
 export const month = (y: number, m: number): GivenDate => ({

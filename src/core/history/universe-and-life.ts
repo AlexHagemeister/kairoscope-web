@@ -157,7 +157,7 @@ export const universeAndLife: HistoryItem[] = [
     id: "tiktaalik",
     name: "A fish with wrists",
     text: "Tiktaalik props itself up in the shallows on sturdy fins, a relative of every four-limbed animal that would walk on land.",
-    start: mya(383, 375, "about 375 million years ago"),
+    start: mya(383, 375, "between 383 and 375 million years ago"),
     end: null,
     importance: 3,
     source: { title: "Tiktaalik, Wikipedia", url: "https://en.wikipedia.org/wiki/Tiktaalik" },

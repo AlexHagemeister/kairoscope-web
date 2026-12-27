@@ -178,7 +178,7 @@ export const withinALifetime: HistoryItem[] = [
     id: "south-africa-votes",
     name: "South Africa votes together",
     text: "People wait in long lines, many of them to vote for the first time in their lives, and apartheid is over.",
-    start: { v: 1, from: { year: 1994, month: 4, day: 26 }, to: { year: 1994, month: 4, day: 29 }, about: false },
+    start: { v: 1, from: { year: 1994, month: 4, day: 26 }, to: { year: 1994, month: 4, day: 29 }, about: false, said: "April 26 to 29, 1994" },
     end: null,
     importance: 2,
     source: { title: "1994 South African general election, Wikipedia", url: "https://en.wikipedia.org/wiki/1994_South_African_general_election" },
@@ -186,7 +186,7 @@ export const withinALifetime: HistoryItem[] = [
   {
     id: "space-station",
     name: "Someone is always in space",
-    text: "Since this month, there has never been a moment when every living person was on the Earth.",
+    text: "Since November 2000, there has never been a moment when every living person was on the Earth.",
     start: month(2000, 11),
     end: "ongoing",
     importance: 3,

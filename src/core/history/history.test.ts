@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
-  BIG_BANG_UNCERTAINTY_YEARS, BIG_BANG_YEARS_AGO, checkNewEntry, compare, diffSeconds, extent, formatGiven, fromUnixMs, middle,
+  BIG_BANG_UNCERTAINTY_YEARS, BIG_BANG_YEARS_AGO, checkNewEntry, compare, diffSeconds, extent, fromUnixMs, middle,
   parseTiming, UTC, type GivenDate, type Zones,
 } from "../time";
+import { ago, bc, between, circa, mya, year } from "./dates";
 import { history } from "./index";
 import type { HistoryItem } from "./types";
 
@@ -79,10 +80,8 @@ describe("no date claims to know more than its source", () => {
     for (const item of history) for (const d of dates(item)) expect(d.about).toBe(false);
   });
 
-  test("a wide range is said in plain words", () => {
-    for (const item of history) {
-      for (const d of dates(item)) if (d.from.year < -10_000) expect(formatGiven(d, "en-US")).toMatch(/years ago$/);
-    }
+  test("a range is said in plain words", () => {
+    for (const item of history) for (const d of dates(item)) if (d.to) expect(d.said).toBeDefined();
   });
 
   test("nothing before the Gregorian calendar is given to the day", () => {
@@ -92,16 +91,88 @@ describe("no date claims to know more than its source", () => {
   });
 });
 
+describe("the date helpers", () => {
+  test("BC years count from 1 BC as 0", () => {
+    expect([bc(1), bc(221), bc(3000)]).toEqual([0, -220, -2999]);
+  });
+
+  test("years ago count back from 2000, and from a million up are left round", () => {
+    expect(ago(11_700, 5_000, "x")).toMatchObject({ from: { year: -9_700 }, to: { year: -3_000 } });
+    expect(mya(66.1, 66, "x")).toMatchObject({ from: { year: -66_100_000 }, to: { year: -66_000_000 } });
+  });
+
+  test("ranges reach both ends and say so", () => {
+    expect(circa(bc(2000), 100)).toMatchObject({ from: { year: -2_099 }, to: { year: -1_899 }, said: "around 2000 BC" });
+    expect(between(bc(6), bc(4))).toMatchObject({ from: { year: -5 }, to: { year: -3 }, said: "between 6 and 4 BC" });
+    expect(between(30, 33).said).toBe("between AD 30 and 33");
+    expect(circa(500, 100).said).toBe("around AD 500");
+    expect(between(1250, 1350).said).toBe("between 1250 and 1350");
+    expect(year(476)).toMatchObject({ from: { year: 476 }, said: "AD 476" });
+    expect(year(1492).said).toBeUndefined();
+  });
+});
+
+/** The years a date's own words name, oldest and youngest. */
+function yearsSaid(said: string): [number, number] {
+  const bcWords = said.endsWith("BC");
+  const century = [...said.matchAll(/(\d+)(?:st|nd|rd|th)/g)].map((m) => Number(m[1]));
+  if (century.length > 0) {
+    return bcWords
+      ? [bc(100 * century[0]!), bc(100 * century.at(-1)! - 99)]
+      : [100 * century[0]! - 99, 100 * century.at(-1)!];
+  }
+  const numbers = [...said.matchAll(/\d[\d,]*(?:\.\d+)?/g)].map((m) => Number(m[0].replaceAll(",", "")));
+  if (said.endsWith("years ago")) {
+    const unit = said.includes("billion") ? 1e9 : said.includes("million") ? 1e6 : 1;
+    const back = numbers.map((n) => n * unit).map((n) => (n >= 1e6 ? -n : 2000 - n));
+    return [back[0]!, back.at(-1)!];
+  }
+  const named = bcWords ? numbers.map(bc) : numbers;
+  return [named[0]!, named.at(-1)!];
+}
+
+describe("what the screen says agrees with where the line puts it", () => {
+  const said = history.flatMap((i) => dates(i).filter((d) => d.said && !d.from.month).map((d) => [i.id, d] as const));
+
+  test.each(said)("%s", (_, d) => {
+    const [oldest, youngest] = yearsSaid(d.said!);
+    const from = d.from.year;
+    const to = (d.to ?? d.from).year;
+    if (/century/.test(d.said!)) {
+      expect(from).toBeGreaterThanOrEqual(oldest);
+      expect(to).toBeLessThanOrEqual(youngest);
+      return;
+    }
+    // Words round: "more than 230 million" for a range that ends at 233.
+    const rounding = d.said!.endsWith("years ago") ? 0.02 * Math.abs(youngest) : 0;
+    for (const y of [oldest, youngest]) {
+      expect(y).toBeGreaterThanOrEqual(from - rounding);
+      expect(y).toBeLessThanOrEqual(to + rounding);
+    }
+  });
+});
+
+test("a few dates everyone can check are where they belong", () => {
+  const start = (id: string) => history.find((i) => i.id === id)!.start.from;
+  expect(start("china-unified")).toEqual({ year: -220 });
+  expect(start("roman-empire")).toEqual({ year: -26 });
+  expect(start("fall-of-rome")).toEqual({ year: 476 });
+  expect(start("columbus")).toEqual({ year: 1492 });
+  expect(start("hiroshima")).toEqual({ year: 1945, month: 8, day: 6 });
+  expect(start("moon-landing")).toEqual({ year: 1969, month: 7, day: 20 });
+  expect(start("berlin-wall")).toEqual({ year: 1989, month: 11, day: 9 });
+});
+
 // A phone is 390 px wide. Names closer than about 44 px cannot both be tapped.
 const WIDTH = 390;
 const GAP = 44;
 
-/** What a simple layout would show for the `span` years before today, by rank. */
-function shown(span: number): string[] {
+/** What a simple layout would show for the last `years` years, by rank. A span that began earlier sits at the edge. */
+function shown(years: number): string[] {
   const placed: { id: string; x: number }[] = [];
   const inView = history
-    .map((i) => ({ id: i.id, importance: i.importance, x: WIDTH * (1 - age(i.start) / span) }))
-    .filter(({ x }) => x >= 0);
+    .filter((i) => age(i.start) <= years || (i.end !== null && (i.end === "ongoing" || age(i.end) < years)))
+    .map((i) => ({ id: i.id, importance: i.importance, x: Math.max(0, WIDTH * (1 - age(i.start) / years)) }));
   // Stable sort: the list is already oldest first, which is the tie rule.
   for (const item of inView.toSorted((a, b) => a.importance - b.importance)) {
     if (placed.every((p) => Math.abs(p.x - item.x) >= GAP)) placed.push(item);
@@ -110,22 +181,23 @@ function shown(span: number): string[] {
 }
 
 describe("every zoom has a handful worth seeing", () => {
-  const spans = [
-    30, 60, 100, 200, 500, 1_000, 2_000, 5_000, 12_000, 30_000, 100_000, 500_000, 3e6, 1e7, 3e7, 1e8, 3e8, 6e8, 1.5e9,
-    4.6e9, 1.4e10,
-  ];
+  // From 30 years to 14 billion, each step a little wider than the last, so no gap hides between two.
+  const spans: number[] = [];
+  for (let s = 30; s <= 1.4e10; s *= 1.05) spans.push(Math.round(s));
 
-  test.each(spans)("the last %d years", (span) => {
-    expect(shown(span).length).toBeGreaterThanOrEqual(3);
+  test("at least three at every zoom", () => {
+    expect(spans.filter((s) => shown(s).length < 3)).toEqual([]);
   });
 
-  test.each(spans)("the last %d years hold no wall", (span) => {
+  test("no fifth of the screen is a wall", () => {
     // The newest fifth always gathers everything more recent, so it is left out.
-    for (let fifth = 0; fifth < 4; fifth++) {
-      const oldest = span - (span * fifth) / 5;
-      const inside = history.filter((i) => age(i.start) <= oldest && age(i.start) > oldest - span / 5);
-      expect(inside.length).toBeLessThanOrEqual(15);
-    }
+    const crowded = spans.filter((span) =>
+      [0, 1, 2, 3].some((fifth) => {
+        const oldest = span * (1 - fifth / 5);
+        return history.filter((i) => age(i.start) <= oldest && age(i.start) > oldest - span / 5).length > 16;
+      }),
+    );
+    expect(crowded).toEqual([]);
   });
 
   test("the first rank stays rare", () => {

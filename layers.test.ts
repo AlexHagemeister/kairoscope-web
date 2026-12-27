@@ -43,3 +43,43 @@ test("src/server may not import from src/app", async () => {
   expect(await boundaryErrors("src/server/example.ts", `import "@/app/layout";`)).not.toBeEmpty();
   expect(await boundaryErrors("src/server/example.ts", `import "node:fs";`)).toEqual([]);
 });
+
+const screen = "src/app/app/example.tsx";
+
+test.each([
+  `import { getDb } from "@/server/db/client";`,
+  `import "../../server/prototype";`,
+  `export * from "@/server/prototype";`,
+  `void import("@/server/prototype");`,
+  `import { sql } from "drizzle-orm";`,
+  `import { neon } from "@neondatabase/serverless";`,
+  `import { betterAuth } from "better-auth";`,
+  `import { createAuthClient } from "better-auth/react";`,
+  `void import("drizzle-orm/neon-http");`,
+  `import { GET } from "../route";`,
+])("a screen may not contain %s", async (code) => {
+  // With and without the directive: a plain file a client component imports is browser code too.
+  expect(await boundaryErrors(screen, code)).not.toBeEmpty();
+  expect(await boundaryErrors(screen, `"use client";\n${code}`)).not.toBeEmpty();
+});
+
+test("a screen may import core, other screens, and React", async () => {
+  const code = `"use client";\nimport "react"; import "@/core/time"; import "./page.module.css";`;
+  expect(await boundaryErrors(screen, code)).toEqual([]);
+});
+
+test("a route or page may import src/server, unless it is a client component", async () => {
+  const code = `import { readPrototype } from "@/server/prototype";`;
+  for (const file of ["src/app/api/example/route.ts", "src/app/app/page.tsx", "src/app/layout.tsx"]) {
+    expect(await boundaryErrors(file, code)).toEqual([]);
+    expect(await boundaryErrors(file, `"use client";\n${code}`)).not.toBeEmpty();
+    expect(await boundaryErrors(file, `"use client";\nimport "../../server/prototype";`)).not.toBeEmpty();
+    expect(await boundaryErrors(file, `import "drizzle-orm";`)).not.toBeEmpty();
+  }
+});
+
+test("only tests may import the in-memory database", async () => {
+  const code = `import { emptyDatabase } from "@/server/db/test-database";`;
+  expect(await boundaryErrors("src/server/example.ts", code)).not.toBeEmpty();
+  expect(await boundaryErrors("src/server/example.test.ts", code)).toEqual([]);
+});

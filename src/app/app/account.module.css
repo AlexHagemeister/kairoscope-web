@@ -1,0 +1,56 @@
+/* Bottom center for now, in the register of the prototype's "return to the
+   present" text. The line's own guidance row needs this place, so the control
+   moves when the line arrives. */
+.account {
+  position: fixed;
+  left: 24px;
+  right: 24px;
+  bottom: max(5vh, env(safe-area-inset-bottom, 0px) + 24px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+}
+
+.message {
+  margin: 0;
+  font-family: var(--font-cormorant), Georgia, serif;
+  font-weight: 500;
+  font-size: 19px;
+  line-height: 1.4;
+  color: var(--label);
+}
+
+.control {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  background: none;
+  font-family: var(--font-jost), system-ui, sans-serif;
+  font-weight: 300;
+  font-size: 11px;
+  letter-spacing: 0.24em;
+  text-indent: 0.24em;
+  text-transform: uppercase;
+  color: var(--label);
+  cursor: pointer;
+  transition: opacity 0.35s ease;
+  animation: arrive 1.2s ease;
+}
+
+.control:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.control:focus-visible {
+  outline: 2px solid var(--gold-bright);
+  outline-offset: 3px;
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+  }
+}

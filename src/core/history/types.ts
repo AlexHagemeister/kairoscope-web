@@ -1,4 +1,4 @@
-import type { GivenDate } from "./given-date";
+import type { GivenDate } from "../time";
 
 /**
  * How much an item matters when there is not room for everything.

@@ -1,13 +1,12 @@
-import type { GivenDate } from "./given-date";
+import { yearLabel, type GivenDate } from "../time";
 
 /**
  * How the curated history writes its dates.
  *
- * Certainty is carried by the date itself. A range is what the source allows.
- * `about` is a single year the source itself calls approximate. When a source
- * gives one round figure for deep time ("3.6 million years ago"), the range is
- * the rounding of that figure, so a bare integer year never claims to know the
- * exact one.
+ * The range carries the certainty: it is what the source allows, or the rounding of the one round
+ * figure the source gives ("3.6 million years ago"), so a bare year never claims to be exact.
+ * `about` is not used, because its soft margin on a year is one year, and "around 3000 BC" is far
+ * looser than that. `said` is the plain way to say a wide range, and is what the screen shows.
  */
 
 /**
@@ -35,7 +34,9 @@ export const bc = (n: number) => 1 - n;
 
 export const year = (y: number): GivenDate => ({ v: 1, from: { year: y }, about: false });
 
-export const around = (y: number): GivenDate => ({ v: 1, from: { year: y }, about: true });
+/** A year the source calls approximate, and how far off it could be on each side. */
+export const circa = (y: number, within: number): GivenDate =>
+  years(y - within, y + within, `around ${yearLabel(y)}`);
 
 export const years = (from: number, to: number, said?: string): GivenDate => ({
   v: 1,

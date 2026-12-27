@@ -1,4 +1,4 @@
-import type { GivenDate } from "./given-date";
+import { daysFromCivil, type GivenDate } from "../time";
 import { peoples } from "./peoples";
 import type { HistoryItem } from "./types";
 import { universeAndLife } from "./universe-and-life";
@@ -6,9 +6,7 @@ import { withinALifetime } from "./within-a-lifetime";
 
 export type { HistoryItem, Importance } from "./types";
 
-/** Years, months, and days in one number that sorts. Not a date. */
-const sortKey = ({ from }: GivenDate) =>
-  from.year * 10_000 + (from.month ?? 1) * 100 + (from.day ?? 1);
+const firstDay = ({ from }: GivenDate) => daysFromCivil(from.year, from.month ?? 1, from.day ?? 1);
 
 /**
  * The world and cosmic history on the line, oldest first. It is data in the
@@ -20,4 +18,4 @@ export const history: readonly HistoryItem[] = [
   ...universeAndLife,
   ...peoples,
   ...withinALifetime,
-].sort((a, b) => sortKey(a.start) - sortKey(b.start));
+].sort((a, b) => firstDay(a.start) - firstDay(b.start));

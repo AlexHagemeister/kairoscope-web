@@ -60,7 +60,7 @@ export const withinALifetime: HistoryItem[] = [
   {
     id: "sputnik",
     name: "Sputnik",
-    text: "The first thing people have ever put into orbit goes around the Earth, and radios everywhere can hear it.",
+    text: "The first thing people have ever put into orbit goes around the Earth, and it is about the size of a beach ball.",
     start: day(1957, 10, 4),
     end: null,
     importance: 3,
@@ -132,7 +132,7 @@ export const withinALifetime: HistoryItem[] = [
   {
     id: "ozone",
     name: "The ozone agreement",
-    text: "Countries agree to stop making the chemicals that thin the ozone layer, and it has begun to heal.",
+    text: "Countries agree to cut back the chemicals that thin the ozone layer, and it has begun to heal.",
     start: day(1987, 9, 16),
     end: null,
     importance: 4,
@@ -222,7 +222,7 @@ export const withinALifetime: HistoryItem[] = [
   {
     id: "world-cup-africa",
     name: "The World Cup in Africa",
-    text: "For a month the world hears vuvuzelas, as South Africa hosts the first World Cup held on the continent.",
+    text: "For a month much of the world watches South Africa, host of the first World Cup held on the continent.",
     start: day(2010, 6, 11),
     end: day(2010, 7, 11),
     importance: 4,
@@ -249,7 +249,7 @@ export const withinALifetime: HistoryItem[] = [
   {
     id: "eight-billion",
     name: "Eight billion people",
-    text: "By the United Nations' count, eight billion people are alive on this day.",
+    text: "By the United Nations' estimate, eight billion people are alive on this day.",
     start: day(2022, 11, 15),
     end: null,
     importance: 3,

@@ -1,16 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import { isGivenDate, type GivenDate } from "./given-date";
+import {
+  BIG_BANG_UNCERTAINTY_YEARS, BIG_BANG_YEARS_AGO, checkNewEntry, compare, diffSeconds, extent, formatGiven, fromUnixMs, middle,
+  parseTiming, UTC, type GivenDate, type Zones,
+} from "../time";
 import { history } from "./index";
 import type { HistoryItem } from "./types";
 
-const TODAY = 2026 + 11 / 12;
+const NOW = fromUnixMs(Date.UTC(2026, 11, 27));
+const zones: Zones = { viewer: UTC, named: () => undefined };
+const YEAR = 365.2425 * 86_400;
 
-/** The middle of a date as a year with a fraction. Close enough for counting. */
-function middle(d: GivenDate): number {
-  const years = (p: GivenDate["from"]) => p.year + ((p.month ?? 1) - 1) / 12 + ((p.day ?? 1) - 1) / 365;
-  return (years(d.from) + years(d.to ?? d.from)) / 2;
-}
-const earliest = (d: GivenDate) => d.from.year;
+/** Years from the middle of a date to now. */
+const age = (d: GivenDate) => diffSeconds(NOW, middle(extent(d, zones, NOW))) / YEAR;
 const latest = (d: GivenDate) => (d.to ?? d.from).year;
 const dates = (item: HistoryItem) =>
   item.end === null || item.end === "ongoing" ? [item.start] : [item.start, item.end];
@@ -22,10 +23,10 @@ describe("every item", () => {
   });
 
   test.each(history.map((i) => [i.id, i] as const))("%s is complete", (_, item) => {
-    for (const d of dates(item)) expect(isGivenDate(d)).toBe(true);
-    if (item.end !== null && item.end !== "ongoing") {
-      expect(middle(item.end)).toBeGreaterThan(middle(item.start));
-    }
+    const timing = parseTiming({ start: item.start, end: item.end });
+    expect(timing).toEqual({ ok: true, value: { start: item.start, end: item.end } });
+    // The start is before the end, and neither is in the future.
+    expect(checkNewEntry(item, zones, NOW)).toBeNull();
 
     // Short enough to sit beside others on a phone.
     expect(item.name.length).toBeGreaterThan(0);
@@ -42,19 +43,25 @@ describe("every item", () => {
   });
 
   test("lies in the past", () => {
-    for (const item of history) for (const d of dates(item)) expect(middle(d)).toBeLessThan(TODAY);
+    for (const item of history) for (const d of dates(item)) expect(age(d)).toBeGreaterThan(0);
   });
 });
 
 test("the list runs from oldest to newest", () => {
-  const starts = history.map((i) => earliest(i.start));
-  expect(starts).toEqual(starts.toSorted((a, b) => a - b));
+  const starts = history.map((i) => extent(i.start, zones, NOW).from);
+  expect(starts).toEqual(starts.toSorted(compare));
   expect(history[0]!.id).toBe("big-bang");
 });
 
 test("the moments VISION.md names are there", () => {
   const ids = history.map((i) => i.id);
   for (const id of ["big-bang", "earth-forms", "impact", "holocene", "fall-of-rome"]) expect(ids).toContain(id);
+});
+
+test("the Big Bang is where the time module puts it", () => {
+  const { from, to } = history[0]!.start;
+  expect(from.year).toBe(-BIG_BANG_YEARS_AGO - BIG_BANG_UNCERTAINTY_YEARS);
+  expect(to?.year).toBe(-BIG_BANG_YEARS_AGO + BIG_BANG_UNCERTAINTY_YEARS);
 });
 
 describe("no date claims to know more than its source", () => {
@@ -65,6 +72,16 @@ describe("no date claims to know more than its source", () => {
         expect(d.to).toBeDefined();
         expect(d.said).toBeDefined();
       }
+    }
+  });
+
+  test("a date is never left at 'about', which is only a year wide", () => {
+    for (const item of history) for (const d of dates(item)) expect(d.about).toBe(false);
+  });
+
+  test("a wide range is said in plain words", () => {
+    for (const item of history) {
+      for (const d of dates(item)) if (d.from.year < -10_000) expect(formatGiven(d, "en-US")).toMatch(/years ago$/);
     }
   });
 
@@ -83,7 +100,7 @@ const GAP = 44;
 function shown(span: number): string[] {
   const placed: { id: string; x: number }[] = [];
   const inView = history
-    .map((i) => ({ id: i.id, importance: i.importance, x: WIDTH * (1 - (TODAY - middle(i.start)) / span) }))
+    .map((i) => ({ id: i.id, importance: i.importance, x: WIDTH * (1 - age(i.start) / span) }))
     .filter(({ x }) => x >= 0);
   // Stable sort: the list is already oldest first, which is the tie rule.
   for (const item of inView.toSorted((a, b) => a.importance - b.importance)) {
@@ -105,8 +122,8 @@ describe("every zoom has a handful worth seeing", () => {
   test.each(spans)("the last %d years hold no wall", (span) => {
     // The newest fifth always gathers everything more recent, so it is left out.
     for (let fifth = 0; fifth < 4; fifth++) {
-      const from = TODAY - span + (span * fifth) / 5;
-      const inside = history.filter((i) => middle(i.start) >= from && middle(i.start) < from + span / 5);
+      const oldest = span - (span * fifth) / 5;
+      const inside = history.filter((i) => age(i.start) <= oldest && age(i.start) > oldest - span / 5);
       expect(inside.length).toBeLessThanOrEqual(15);
     }
   });

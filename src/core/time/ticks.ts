@@ -153,8 +153,9 @@ function* clockMarks(ms: number, segments: readonly Segment[], zone: Zone): Gene
       if (compare(at, segment.to) >= 0) break;
       // Where clocks go back at midnight, midnight comes twice. Two hour ticks tell that truth, but
       // a coarser tier has no room for both, and keeps the first.
-      const first = () => compare(at, toMoment(moment(day, (index * ms) / 1000), zone)) === 0;
-      if (ms <= HOUR || first()) yield { at, index };
+      // A place that moved across the date line lived a whole day twice, and there both fit.
+      const sinceFirst = () => diffSeconds(at, toMoment(moment(day, (index * ms) / 1000), zone));
+      if (ms <= HOUR || sinceFirst() === 0 || sinceFirst() >= ms / 1000) yield { at, index };
       index += 1;
     }
   }

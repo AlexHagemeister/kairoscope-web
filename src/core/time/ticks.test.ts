@@ -157,6 +157,13 @@ describe("local clocks", () => {
     expect(ranks[0]).toBe(ranks[1]);
   });
 
+  test("a day lived twice keeps its ticks both times", () => {
+    // Kwajalein crossed the date line at the end of September 30, 1969.
+    const row = rule(at("1969-10-01T00:00Z"), 110, namedZone("Pacific/Kwajalein")!).filter((t) => t.labelTier);
+    expect(row.length).toBeGreaterThanOrEqual(5);
+    for (let i = 1; i < row.length; i++) expect(row[i].x - row[i - 1].x).toBeLessThan(200);
+  });
+
   test("ticks far from now use the offset of their own date", () => {
     // Seen from winter, the prototype put July's midnights at 1 am.
     for (const tick of rule(at("2026-07-04T19:00Z"), 900).filter((t) => t.labelTier)) {

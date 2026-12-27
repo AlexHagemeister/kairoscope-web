@@ -49,7 +49,7 @@
  * zoom in. The middle is only for placing and sorting. No extent passes now, because only the
  * past is drawn.
  *
- * THE RULER (`ticks`) is a pure function of a view and a zone.
+ * THE RULER (`ticks`) is a pure function of a view, a zone, and a locale.
  */
 export { add, compare, diffSeconds, earliest, fromUnixMs, latest, moment, toUnixMs, type Moment } from "./moment";
 export { civilFromDays, daysFromCivil, daysInMonth, type CivilDate, type LocalTime } from "./civil";

@@ -81,11 +81,12 @@ export function Account() {
       if (!gone) setState(next);
     }
     void arrive();
-    // Coming back from Google with the back button can restore this page as it was left.
+    // The back button can restore this page as it was left, before signing in.
     const onShow = (event: PageTransitionEvent) => {
       if (!event.persisted) return;
       setBusy(false);
       setMessage(null);
+      void whoIsThere().then((next) => !gone && setState(next));
     };
     window.addEventListener("pageshow", onShow);
     return () => {

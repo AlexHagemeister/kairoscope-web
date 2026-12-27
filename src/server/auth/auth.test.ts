@@ -59,13 +59,13 @@ const cookies = (response: Response) =>
   response.headers.getSetCookie().map((cookie) => cookie.split(";")[0]).join("; ");
 
 /** Signs in through the real endpoints, with only Google's token server replaced. */
-async function signIn(email: string, verified = true) {
+async function signIn(email: string, verified = true, googleId = `google-${email}`) {
   const start = await call("POST", "/sign-in/social", "", {
     provider: "google", callbackURL: "/app", errorCallbackURL: "/app",
   });
   const { url } = (await start.json()) as { url: string };
   const claims = Buffer.from(
-    JSON.stringify({ sub: `google-${email}`, email, email_verified: verified, name: "Test" }),
+    JSON.stringify({ sub: googleId, email, email_verified: verified, name: "Test" }),
   ).toString("base64url");
   const google = spyOn(globalThis, "fetch").mockImplementation((async (input: URL | string) => {
     expect(String(input)).toBe("https://oauth2.googleapis.com/token");
@@ -150,6 +150,43 @@ test("signing out ends the session, and a forged cookie is nobody", async () => 
   expect(await whoIs(cookie)).toBeNull();
 });
 
+test("signing out says so when the session could not be deleted", async () => {
+  const { cookie } = await signIn("ada@example.com");
+  await db.execute("create rule stuck as on delete to sessions do instead nothing");
+  try {
+    const response = await call("POST", "/sign-out", cookie, {});
+    expect(response.status).toBe(500);
+    expect(response.headers.has("set-cookie")).toBe(false);
+  } finally {
+    await db.execute("drop rule stuck on sessions");
+  }
+  expect((await call("POST", "/sign-out", cookie, {})).status).toBe(200);
+  expect(await db.select().from(sessions)).toEqual([]);
+});
+
+describe("someone whose Google address changed", () => {
+  const change = async (list: string, email: string, verified = true) => {
+    await signIn("ada@example.com", true, "one-person");
+    setEnv({ ...LIVE, ALLOWED_EMAILS: list });
+    return signIn(email, verified, "one-person");
+  };
+
+  test("keeps their account when the new address is on the list", async () => {
+    const { cookie } = await change("ada.new@example.com", "ada.new@example.com");
+    expect(await whoIs(cookie)).toMatchObject({ user: { email: "ada.new@example.com" } });
+    expect(await db.select().from(users)).toHaveLength(1);
+  });
+
+  test("is refused when it is not, or is not verified", async () => {
+    for (const [email, verified] of [["eve@example.com", true], ["grace@example.com", false]] as const) {
+      const { location } = await change("ada@example.com,grace@example.com", email, verified);
+      expect(location).toStartWith("/app?error=not_invited");
+      expect(await db.select().from(users)).toMatchObject([{ email: "ada@example.com" }]);
+      setEnv(LIVE);
+    }
+  });
+});
+
 test("a failing database puts nobody's details in the logs", async () => {
   const { cookie } = await signIn("ada@example.com");
   const token = decodeURIComponent(cookie).match(/session_token=(\w+)/)![1];
@@ -159,18 +196,26 @@ test("a failing database puts nobody's details in the logs", async () => {
     spyOn(console, name).mockImplementation(log),
   );
   try {
+    // Only the insert of a new person fails.
+    await db.execute("alter table users add constraint nobody check (false) not valid");
+    setEnv({ ...LIVE, ALLOWED_EMAILS: "ada@example.com,grace@example.com" });
+    expect((await signIn("grace@example.com")).cookie).not.toContain("session_token");
+    await db.execute("alter table users drop constraint nobody");
     await db.execute("alter table sessions rename to sessions_away");
     expect((await call("GET", "/get-session", cookie)).status).toBe(500);
     await signIn("ada@example.com");
     await db.execute("alter table users rename to users_away");
     await signIn("ada@example.com");
   } finally {
+    await db.execute("alter table if exists users drop constraint if exists nobody");
     await db.execute("alter table if exists sessions_away rename to sessions");
     await db.execute("alter table if exists users_away rename to users");
     spies.forEach((spy) => spy.mockRestore());
   }
   const logged = lines.join("\n");
   expect(logged).toContain("does not exist");
+  expect(logged).toContain("nobody");
+  expect(logged).not.toContain("grace@example.com");
   expect(logged).not.toContain("ada@example.com");
   expect(logged).not.toContain(token);
 });

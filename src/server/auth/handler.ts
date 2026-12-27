@@ -9,6 +9,7 @@ const ENDPOINTS = new Set([
   "POST /api/auth/sign-out",
 ]);
 const CALLBACK = "/api/auth/callback/google";
+const SIGN_OUT = "/api/auth/sign-out";
 
 const answer = (status: number, error: string) =>
   Response.json({ error }, { status, headers: { "Cache-Control": "no-store" } });
@@ -24,8 +25,18 @@ export async function handleAuthRequest(
     if (instance === "off" || !ENDPOINTS.has(`${request.method} ${pathname}`)) {
       return answer(404, "not_found");
     }
-    response =
-      instance === "unconfigured" ? answer(503, "unavailable") : await instance.handler(request);
+    if (instance === "unconfigured") {
+      response = answer(503, "unavailable");
+    } else {
+      response = await instance.handler(request);
+      // Better Auth says a sign-out worked even when the session was not
+      // deleted. Look, and if it is still there keep the cookie and say so.
+      if (pathname === SIGN_OUT && response.ok) {
+        const { headers } = request;
+        const left = await instance.api.getSession({ headers, query: { disableRefresh: true } });
+        if (left) response = answer(500, "still_signed_in");
+      }
+    }
   } catch (error) {
     console.error("auth request failed:", error instanceof Error ? error.message : "unknown error");
     response = answer(503, "unavailable");

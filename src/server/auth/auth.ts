@@ -54,8 +54,11 @@ function gatedAdapter(db: Db): ReturnType<typeof drizzleAdapter> {
           : value,
       ]),
     ) as typeof adapter;
-    return {
+    const gated: typeof adapter = {
       ...quiet,
+      // Better Auth creates a user and account through this. Its own version
+      // would hand over the adapter underneath, without the two guards here.
+      transaction: (run) => run(gated),
       async findOne<T>(query: Parameters<typeof adapter.findOne>[0]): Promise<T | null> {
         const row = await quiet.findOne<T>(query);
         if (query.model !== "session" || !row) return row;
@@ -63,6 +66,7 @@ function gatedAdapter(db: Db): ReturnType<typeof drizzleAdapter> {
         return user?.email && isAllowed(user.email) ? row : null;
       },
     };
+    return gated;
   };
 }
 
@@ -81,7 +85,15 @@ export function createAuth(db: Db, secret: string) {
     // Without the keys, everything but Google still works. The dev login needs that.
     socialProviders:
       clientId && clientSecret
-        ? { google: { clientId, clientSecret, prompt: "select_account" } }
+        ? {
+            google: {
+              clientId,
+              clientSecret,
+              prompt: "select_account",
+              // A person who changes their Google address keeps their account.
+              overrideUserInfoOnSignIn: true,
+            },
+          }
         : {},
     // Lasts 60 days past its last use, renewed at most once a day. Leave the
     // cookie cache off: it would answer without looking at the list.
@@ -94,6 +106,13 @@ export function createAuth(db: Db, secret: string) {
         create: {
           before: async (user) => {
             // An unverified address proves nothing about who is asking.
+            if (!user.emailVerified || !isAllowed(user.email)) throw notInvited();
+          },
+        },
+        update: {
+          before: async (user) => {
+            // The same rule for the address Google gives when someone returns.
+            if (user.email === undefined) return;
             if (!user.emailVerified || !isAllowed(user.email)) throw notInvited();
           },
         },

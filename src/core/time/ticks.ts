@@ -138,9 +138,8 @@ function offsetSegments({ from, to }: Range, zone: Zone): Segment[] {
 }
 
 /** Clock ticks count from local midnight, in whole milliseconds so that none is lost to rounding. */
-function* clockMarks(ms: number, segments: readonly Segment[]): Generator<Mark> {
+function* clockMarks(ms: number, segments: readonly Segment[], zone: Zone): Generator<Mark> {
   const perDay = (DAY_SECONDS * 1000) / ms;
-  let last: LocalTime | undefined;
   for (const segment of segments) {
     const start = add(segment.from, segment.offset);
     let day = start.day;
@@ -153,10 +152,9 @@ function* clockMarks(ms: number, segments: readonly Segment[]): Generator<Mark> 
       const at = moment(day, (index * ms) / 1000 - segment.offset);
       if (compare(at, segment.to) >= 0) break;
       // Where clocks go back at midnight, midnight comes twice. Two hour ticks tell that truth, but
-      // a coarser tier has no room for both.
-      const local = { day, sec: index };
-      if (ms <= HOUR || !last || compare(local, last) !== 0) yield { at, index };
-      last = local;
+      // a coarser tier has no room for both, and keeps the first.
+      const first = () => compare(at, toMoment(moment(day, (index * ms) / 1000), zone)) === 0;
+      if (ms <= HOUR || first()) yield { at, index };
       index += 1;
     }
   }
@@ -199,7 +197,7 @@ function* yearMarks(step: number, { from, to }: Range, zone: Zone): Generator<Ma
   }
 }
 
-function labelOf(tier: Tier, mark: Mark, local: LocalTime, locale: string | undefined): string {
+function labelOf(tier: Tier, mark: Mark, local: LocalTime, locale: string): string {
   switch (tier.kind) {
     case "clock":
     case "days":
@@ -230,8 +228,8 @@ function labelStride(labels: readonly string[], spacing: number): number {
 
 // --- the ruler ---
 
-/** Every tick in a view, ready to draw. Pure: the same view and zone always give the same ruler. */
-export function ticks(view: View, zone: Zone, locale?: string): Ruler {
+/** Every tick in a view, ready to draw. Pure: the same view, zone, and locale always give the same ruler. */
+export function ticks(view: View, zone: Zone, locale: string): Ruler {
   const { center, secPerPx, width } = view;
   const half = (width / 2 + EDGE_PX) * secPerPx;
   const range: Range = { from: latest(add(center, -half), BIG_BANG), to: add(center, half) };
@@ -252,7 +250,7 @@ export function ticks(view: View, zone: Zone, locale?: string): Ruler {
     const opacity = Math.min(1, (spacing - CULL_PX) / (FULL_PX - CULL_PX)) * (0.35 + 0.65 * rank);
 
     let marks: Iterable<Mark>;
-    if (tier.kind === "clock") marks = clockMarks(tier.ms, (segments ??= offsetSegments(range, zone)));
+    if (tier.kind === "clock") marks = clockMarks(tier.ms, (segments ??= offsetSegments(range, zone)), zone);
     else if (tier.kind === "days") marks = dayMarks(tier.days, range, zone);
     else if (tier.kind === "month") marks = monthMarks(range, zone);
     else marks = yearMarks(tier.years, range, zone);

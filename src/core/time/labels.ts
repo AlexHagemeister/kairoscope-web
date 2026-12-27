@@ -3,6 +3,9 @@
 // Month names, weekdays, and clock times come from Intl in the viewer's own style, as in the
 // prototype. Intl only takes dates that Date can hold, so it is given the matching day in the
 // 1970s to 2360s (dayInDateRange) and the year is written here.
+//
+// The caller names the locale, so nothing here reads the machine's own. The same locale can still
+// read differently on two devices ("Sun 27", "27 Sun"): each carries its own language data.
 
 import { civilFromDays, dayInDateRange, type LocalTime } from "./civil";
 import { FIELDS, localBounds, precisionOf, type GivenDate, type PartialDate, type Precision } from "./given-date";
@@ -48,7 +51,7 @@ export function deepTickLabel(index: number, step: number): string {
 type Options = Intl.DateTimeFormatOptions;
 const formats = new Map<string, Intl.DateTimeFormat>();
 
-function formatFor(options: Options, locale: string | undefined): Intl.DateTimeFormat {
+function formatFor(options: Options, locale: string): Intl.DateTimeFormat {
   const key = `${locale}|${JSON.stringify(options)}`;
   let format = formats.get(key);
   if (!format) {
@@ -61,7 +64,7 @@ function formatFor(options: Options, locale: string | undefined): Intl.DateTimeF
 const DAY_MS = 86_400_000;
 
 /** Writes a day and a time of day in ms. A year, when asked for, is written by yearLabel. */
-function write(day: number, ms: number, options: Options, locale: string | undefined): string {
+function write(day: number, ms: number, options: Options, locale: string): string {
   const format = formatFor(options, locale);
   const stand = dayInDateRange(day) * DAY_MS + ms;
   if (!options.year) return format.format(stand);
@@ -75,7 +78,7 @@ const CLOCK: Options = { hour: "numeric", minute: "2-digit" };
 const CLOCK_SECONDS: Options = { ...CLOCK, second: "2-digit" };
 
 /** Labels a tick finer than a month, by its tier's interval in seconds. */
-export function clockTickLabel(local: LocalTime, interval: number, locale?: string): string {
+export function clockTickLabel(local: LocalTime, interval: number, locale: string): string {
   // Ticks sit on whole milliseconds, so rounding only clears arithmetic noise.
   const ms = Math.round(local.sec * 1000);
   if (interval < 1) return `${((ms % 60_000) / 1000).toFixed(interval < 0.01 ? 3 : interval < 0.1 ? 2 : 1)}s`;
@@ -86,7 +89,7 @@ export function clockTickLabel(local: LocalTime, interval: number, locale?: stri
   return write(local.day, ms, { month: "short", day: "numeric" }, locale);
 }
 
-export function monthTickLabel(local: LocalTime, locale?: string): string {
+export function monthTickLabel(local: LocalTime, locale: string): string {
   return write(local.day, 0, { month: "short" }, locale);
 }
 
@@ -100,7 +103,7 @@ const YEARS_WIDE_PIXEL = 5 * YEAR_SECONDS;
  * Past the prototype's widest zoom, a BC date is rounded to about a pixel, so the caption never
  * names a day or a year that one pixel of travel would skip over.
  */
-export function caption(center: Moment, secPerPx: number, zone: Zone, locale?: string): string {
+export function caption(center: Moment, secPerPx: number, zone: Zone, locale: string): string {
   const local = toLocal(center, zone);
   const ms = wholeMs(local.sec);
   if (secPerPx < 40) return write(local.day, ms, { weekday: "long", ...CLOCK_SECONDS }, locale);
@@ -128,7 +131,7 @@ const FIELD_OPTIONS: Record<Precision, Options> = {
   ms: { fractionalSecondDigits: 3 },
 };
 
-function formatPartial(date: PartialDate, locale: string | undefined): string {
+function formatPartial(date: PartialDate, locale: string): string {
   const precision = precisionOf(date);
   if (precision === "year") {
     // Round deep years read as they are said. Curated history may count from year 0 or from 1 BC.
@@ -143,7 +146,7 @@ function formatPartial(date: PartialDate, locale: string | undefined): string {
 }
 
 /** The person's own words when there are any. Otherwise the date, exactly as precise as given. */
-export function formatGiven(given: GivenDate, locale?: string): string {
+export function formatGiven(given: GivenDate, locale: string): string {
   if (given.said !== undefined) return given.said;
   const from = formatPartial(given.from, locale);
   const to = given.to ? formatPartial(given.to, locale) : from;

@@ -156,16 +156,24 @@ describe("writing an instant down", () => {
 
 describe("the formatter", () => {
   // Intl separates the time from AM with a narrow space in some versions.
-  const say = (date: GivenDate) => formatGiven(date, "en-US").replace(/\s/g, " ");
+  const clean = (text: string) => text.replace(/\s/g, " ");
+  const say = (date: GivenDate) => clean(formatGiven(date, "en-US"));
+  /** How a date and a time are joined ("at", ",") depends on this machine's language data. */
+  const intl = (options: Intl.DateTimeFormatOptions) =>
+    clean(new Intl.DateTimeFormat("en-US", {
+      year: "numeric", month: "long", day: "numeric", hour: "numeric", ...options, timeZone: "UTC",
+    }).format(Date.UTC(2009, 5, 5, 15, 4, 9, 7)));
 
   test("writes exactly the precision given", () => {
     const at = { year: 2009, month: 6, day: 5, hour: 15, minute: 4, second: 9, ms: 7 };
     expect(say(given({ year: 2009 }))).toBe("2009");
     expect(say(given({ year: 2009, month: 6 }))).toBe("June 2009");
     expect(say(given({ year: 2009, month: 6, day: 5 }))).toBe("June 5, 2009");
-    expect(say(given({ year: 2009, month: 6, day: 5, hour: 15 }))).toBe("June 5, 2009 at 3 PM");
-    expect(say(given({ year: 2009, month: 6, day: 5, hour: 15, minute: 4 }))).toBe("June 5, 2009 at 3:04 PM");
-    expect(say(given(at))).toBe("June 5, 2009 at 3:04:09.007 PM");
+    expect(say(given({ year: 2009, month: 6, day: 5, hour: 15 }))).toBe(intl({}));
+    expect(say(given({ year: 2009, month: 6, day: 5, hour: 15, minute: 4 }))).toBe(intl({ minute: "2-digit" }));
+    expect(say(given(at))).toBe(
+      intl({ minute: "2-digit", second: "2-digit", fractionalSecondDigits: 3 }),
+    );
   });
 
   test("around, and ranges", () => {

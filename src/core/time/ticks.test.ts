@@ -12,6 +12,12 @@ const NOW = fromUnixMs(Date.parse("2026-12-27T20:00:05.123Z"));
 const at = (iso: string) => fromUnixMs(Date.parse(iso));
 const year = (y: number) => moment(daysFromCivil(y, 1, 1), 0);
 const clean = (text: string) => text.replace(/\s/g, " ");
+/**
+ * What this machine's Intl writes for a UTC date. Language data differs between versions ("Sun 4",
+ * "4 Sun") even in one locale, so forms that join several parts are checked against it.
+ */
+const intl = (iso: string, options: Intl.DateTimeFormatOptions) =>
+  clean(new Intl.DateTimeFormat("en-US", { ...options, timeZone: "UTC" }).format(Date.parse(iso)));
 const rule = (center: Moment, secPerPx: number, zone: Zone = LA, width = 390) =>
   ticks({ center, secPerPx, width }, zone, "en-US").ticks;
 const labels = (all: readonly Tick[]) => all.flatMap((t) => (t.label === null ? [] : [clean(t.label)]));
@@ -140,6 +146,17 @@ describe("local clocks", () => {
     }
   });
 
+  test("the second midnight stays the smaller tick after the first has left the screen", () => {
+    const havana = namedZone("America/Havana")!;
+    const second = at("2019-11-03T05:00Z");
+    const ranks = [80, 100].map((x) => {
+      const center = moment(second.day, second.sec + (195 - x) * 20);
+      return rule(center, 20, havana).find((t) => t.drawn && compare(t.at, second) === 0)?.rank;
+    });
+    expect(ranks[0]).toBeDefined();
+    expect(ranks[0]).toBe(ranks[1]);
+  });
+
   test("ticks far from now use the offset of their own date", () => {
     // Seen from winter, the prototype put July's midnights at 1 am.
     for (const tick of rule(at("2026-07-04T19:00Z"), 900).filter((t) => t.labelTier)) {
@@ -158,22 +175,30 @@ describe("local clocks", () => {
   test("a day whose midnight is skipped starts at its first moment", () => {
     const paulo = namedZone("America/Sao_Paulo")!;
     const view = rule(at("2018-11-04T03:00Z"), 900, paulo);
-    expect(labels(view)).toContain("Sun 4");
-    expect(view.find((t) => t.label && clean(t.label) === "Sun 4")?.at).toEqual(at("2018-11-04T03:00Z"));
+    const sunday = intl("2018-11-04", { weekday: "short", day: "numeric" });
+    expect(labels(view)).toContain(sunday);
+    expect(view.find((t) => t.label && clean(t.label) === sunday)?.at).toEqual(at("2018-11-04T03:00Z"));
   });
 
   test("a skipped day gets no second tick", () => {
     const apia = namedZone("Pacific/Apia")!;
     const row = rule(at("2011-12-30T10:00Z"), 900, apia).filter((t) => t.labelTier);
-    expect(labels(row)).not.toContain("Fri 30");
+    const day = (iso: string) => intl(iso, { weekday: "short", day: "numeric" });
+    expect(labels(row)).toContain(day("2011-12-29"));
+    expect(labels(row)).not.toContain(day("2011-12-30"));
+    expect(labels(row)).toContain(day("2011-12-31"));
     for (let i = 1; i < row.length; i++) expect(row[i].x - row[i - 1].x).toBeCloseTo(96, 6);
   });
 });
 
 describe("the caption", () => {
   test("in the prototype's three forms", () => {
-    expect(say(NOW, 1)).toBe("Sunday 12:00:05 PM");
-    expect(say(NOW, 1000)).toBe("Sun, December 27 at 12:00 PM");
+    expect(say(NOW, 1)).toBe(
+      intl("2026-12-27T12:00:05Z", { weekday: "long", hour: "numeric", minute: "2-digit", second: "2-digit" }),
+    );
+    expect(say(NOW, 1000)).toBe(
+      intl("2026-12-27T12:00Z", { weekday: "short", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" }),
+    );
     expect(say(NOW, 1e6)).toBe("December 27, 2026");
     expect(say(NOW, 1e7 * YEAR)).toBe("December 27, 2026");
   });

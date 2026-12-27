@@ -23,11 +23,11 @@ export default defineConfig([
         "error",
         { patterns: [{ regex: "^(?!\\.{1,2}/|bun:test$)", message: CORE_MESSAGE }] },
       ],
-      // The rule above does not see import(), as code or as a type, and core has
-      // no use for either.
+      // The rule above does not see import(), as code or as a type, or JSX, which
+      // compiles to an import of React. Core has no use for any of them.
       "no-restricted-syntax": [
         "error",
-        { selector: "ImportExpression, TSImportType", message: CORE_MESSAGE },
+        { selector: "ImportExpression, TSImportType, JSXElement, JSXFragment", message: CORE_MESSAGE },
       ],
       // A reference comment would bring back the browser or Node types that
       // tsconfig.core.json leaves out.

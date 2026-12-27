@@ -29,6 +29,11 @@ test.each([
   expect(await boundaryErrors("src/core/example.ts", code)).not.toBeEmpty();
 });
 
+test("src/core may not contain JSX", async () => {
+  expect(await boundaryErrors("src/core/example.tsx", `export const a = <p />;`)).not.toBeEmpty();
+  expect(await boundaryErrors("src/core/example.tsx", `export const a = <></>;`)).not.toBeEmpty();
+});
+
 test("src/core may import from itself, and its tests may use bun:test", async () => {
   expect(await boundaryErrors("src/core/time/example.ts", `import "./tick"; import "../zoom";`)).toEqual([]);
   expect(await boundaryErrors("src/core/example.test.ts", `import "bun:test";`)).toEqual([]);

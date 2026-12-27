@@ -37,6 +37,14 @@ Before any work, orient from the record:
 - **Alex** owns VISION.md and every product call. He does not read code or review PRs. He judges the app by using it on his iPhone.
 - **Agents** build, review, and merge. The project history lives in git and GitHub (PRs, issues, one milestone), not in files.
 
+## The path: web now, native soon
+
+Alex, 2026-12-27: a real iPhone app is a couple of months away, and the web version comes first because it is the fastest way to work out the details. The native app rebuilds the screens and keeps everything under them.
+
+- **Disposable:** screens, layout, gestures, and the code that draws the line. Try things freely here and don't polish the code past what trying needs.
+- **Built to last:** the database and everyone's entries, the core layer (time, loose dates, zoom, overlap), accounts, photo storage, and the API. The careful work goes here.
+- **When Alex settles how something looks or feels, write it in DESIGN.md.** That is how the native app inherits it, since the screen code is not coming along.
+
 ## Stack
 
 - Next.js (App Router), TypeScript in strict mode, deployed on Vercel (Hobby plan). Functions use the Node runtime.
@@ -44,18 +52,23 @@ Before any work, orient from the record:
 - Postgres on Neon.
 - Google sign-in through an auth library that stores users and sessions in our own Postgres. No hosted auth service. Potato (`~/dev/potato`) already runs this stack, so look at how it solved a problem before solving it again.
 - Installable to the iPhone home screen (web app manifest, standalone display).
+- This stack is a default Alex agreed to start with, not a ruling to defend.
 - `index.html` is the 2026 prototype. It is the reference for how the line looks, sounds, and moves until the app matches it.
 
 ## Architecture rules
 
 1. **The line's laws and tuned values survive the move.** The first build carries over the prototype's drawing, sound, intro, and gestures with the values in DESIGN.md unchanged. Compare the two side by side before the prototype is retired.
-2. **All app logic lives in one core layer.** The UI and any API call it. Neither holds logic of its own. The core layer does not import UI or framework code.
+2. **All app logic lives in one core layer.** The UI and any API call it. Neither holds logic of its own. The core layer does not import UI, browser, or framework code, so a native app can use it as it is.
 3. **Time has one module.** The line runs from milliseconds to the Big Bang, and JavaScript's `Date` ends about 273,000 years from 1970. Every conversion, tick, label, and comparison goes through this module, and it has unit tests at both ends of the scale.
 4. **A date is stored the way the person gave it,** with how exact it is. No code turns "around 2009" into an exact date, in the database or on the screen (VISION invariant 4).
 5. **Which entries show at a given zoom is a pure function,** with unit tests: the entries and the view in, a layout out. Overlapping spans are its hardest case.
 6. **Every read of a person's entries checks who is asking, on the server.** Entries and photos are private to their owner (VISION invariant 9). Photos live in a private store and are served only through our own route.
-7. **The curated history is data in the repo.** Each item carries its date, how certain that date is, and a source. It is never mixed into a person's own entries.
-8. **Secrets never enter git.** `.env.local` holds them. `.env.example` lists every variable with no values.
+7. **Everything the app reads or saves goes through one documented API,** which a native app can call with its own sign-in. No screen reaches the database another way.
+8. **Entries are ready for offline use, and the web app is not offline.** An entry's ID is made on the device, saving the same entry twice changes nothing, and each entry records when it last changed and whether it was deleted. The native app does full offline on top of that. On the web, adding needs a connection, and a failed save keeps what the person typed.
+9. **A photo is stored as a smaller copy that looks good on a phone,** with the date it was taken. The app says plainly that it is not a backup. This is a starting point: keep the record able to hold a full-size original later, and check current storage prices and limits before choosing the size.
+10. **Security is standard, not end-to-end encryption.** Whoever runs the database could technically read entries, so agents never open a real person's entries, and people are told this plainly before anyone besides Alex joins.
+11. **The curated history is data in the repo.** Each item carries its date, how certain that date is, and a source. It is never mixed into a person's own entries.
+12. **Secrets never enter git.** `.env.local` holds them. `.env.example` lists every variable with no values.
 
 ## What is protected
 

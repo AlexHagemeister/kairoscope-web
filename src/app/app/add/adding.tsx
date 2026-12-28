@@ -82,6 +82,10 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
   if (inviting && where === "in") setInviting(null);
   if (claiming && !mine) setClaiming(null);
 
+  const openKey = useRef<string>(undefined);
+  useEffect(() => {
+    openKey.current = composing?.key;
+  });
   const isOpen = composing !== null || inviting !== null || claiming !== null;
   useEffect(() => onComposing(isOpen), [isOpen, onComposing]);
   useEffect(() => {
@@ -129,15 +133,17 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setEarly([]);
     const intent = takeIntent();
-    if (!intent) return;
-    const name = intent.name?.slice(0, MAX_NAME_LENGTH) ?? "";
-    const draft = intent.draft && mine.entries.unsaved().find((one) => one.draft === intent.draft);
-    const start: Start | null = draft
-      ? { base: draft.base, timing: draft.content.timing, chosen: draft.chosen ?? true, unsaved: draft }
-      : intent.draft ? null
-      : { base: null, timing: intent.now ? { start: now(), end: null } : intent.timing, chosen: intent.chosen ?? !intent.now, now: intent.now, name, words: intent.words, when: intent.when, photos: intent.photos };
-    // One that is open already holds the same words.
-    if (start) setComposing((open) => open ?? { start, key: crypto.randomUUID(), userId, mine, early: null });
+    // The composer they left it in is still open, and holds the same words.
+    if (!intent || (intent.note && intent.note === openKey.current)) return;
+    const timing: EntryTiming = intent.now ? { start: now(), end: null } : intent.timing;
+    const draft = intent.typed ? adopt(mine, { ...intent.typed, timing })
+      : intent.draft && mine.entries.unsaved().find((one) => one.draft === intent.draft);
+    if (intent.draft && !draft) return;
+    const start: Start = draft
+      ? { base: draft.base, timing: draft.content.timing, chosen: draft.chosen ?? true, now: intent.now, unsaved: draft }
+      : { base: null, timing, chosen: intent.chosen ?? !intent.now, now: intent.now };
+    // When another is open by now, what they typed waits in the corner.
+    setComposing((open) => open ?? { start, key: crypto.randomUUID(), userId, mine, early: null });
   }, [mine, userId]);
   const isComposing = composing !== null;
   useEffect(() => {
@@ -168,9 +174,7 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
 
   function claim(note: Note) {
     if (!mine) return;
-    const { name = "", words, timing, ...typed } = note.typed;
-    const content = { name: name.slice(0, MAX_NAME_LENGTH), timing, ...(words?.trim() && { words }) };
-    const draft = mine.entries.keep({ id: crypto.randomUUID(), content, base: null, ...typed });
+    const draft = adopt(mine, note.typed);
     forgetNote(note.id);
     setClaiming(null);
     resume(draft);
@@ -256,6 +260,7 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
           ref={composer}
           start={composing.start}
           mine={composing.mine}
+          note={composing.key}
           early={composing.early}
           out={isOut}
           entries={entries}
@@ -273,6 +278,11 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
   );
 }
 
+/** What was typed before it was known whose it is becomes a draft of this person's. */
+function adopt(mine: Mine, { name = "", words, timing, ...typed }: Typed): Unsaved {
+  const content = { name: name.slice(0, MAX_NAME_LENGTH), timing, ...(words?.trim() && { words }) };
+  return mine.entries.keep({ id: crypto.randomUUID(), content, base: null, ...typed });
+}
 const countOf = (photos: number) => (photos === 1 ? "1 photo" : `${photos} photos`);
 const short = (text: string) => (text.length > 24 ? `${text.slice(0, 22).trimEnd()}…` : text);
 const notKept = ({ name, words, when, photos = 0 }: { name?: string; words?: string; when?: string; photos?: number }, others: number) =>

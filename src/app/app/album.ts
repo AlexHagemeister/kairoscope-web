@@ -39,7 +39,7 @@ interface Options {
   userId: string;
   client: Client;
   storage?: PhoneStorage;
-  load?: (url: string) => Promise<Blob>;
+  load?: (url: string, signal?: AbortSignal) => Promise<Blob>;
   hold?: Hold;
   whenFree?: WhenFree;
   againMs?: number;
@@ -65,7 +65,7 @@ const MOST_AGAIN_MS = 5 * 60_000;
 
 /** Longest with nothing arriving, in ms. A slow photo is fine. A stuck one is not. */
 const STALLED = 30_000;
-const loadBlob = async (url: string) => {
+const loadBlob = async (url: string, signal?: AbortSignal) => {
   const stop = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const wait = () => {
@@ -74,7 +74,7 @@ const loadBlob = async (url: string) => {
   };
   try {
     wait();
-    const response = await fetch(url, { signal: stop.signal });
+    const response = await fetch(url, { signal: signal ? AbortSignal.any([signal, stop.signal]) : stop.signal });
     if (!response.ok || !response.body) throw new Error(String(response.status));
     const parts: BlobPart[] = [];
     for (const reader = response.body.getReader(); ; wait()) {
@@ -95,6 +95,8 @@ export function createAlbum({
 }: Options) {
   let known: Known<Photo> = NOTHING_KNOWN;
   let next: string | undefined;
+  /** What was known when the server lost the place. It is shown until everything has been read again. */
+  let old: Known<Photo> | null = null;
   let stopped = false;
   let reading: Promise<void> | null = null;
   let again: ReturnType<typeof setTimeout> | undefined;
@@ -103,7 +105,7 @@ export function createAlbum({
   /** Which small copies are on the screen, and in how many places. */
   const shown = new Map<string, number>();
   /** Full-size photos opened on this page. They are not sent twice, since sending them is what costs. */
-  const opened = new Map<string, { url: Promise<string>; bytes: number }>();
+  const opened = new Map<string, { url: Promise<string>; bytes: number; isHere: boolean; stop: AbortController }>();
   // Each page keeps its own list, because another one may be sending photos right now.
   const lists = `kairoscope.photos-sending.${userId}.`;
   const pending = createPending(storage, lists + crypto.randomUUID());
@@ -245,7 +247,9 @@ export function createAlbum({
     }
   }
   function letGoFull(id: string) {
-    void opened.get(id)?.url.then(URL.revokeObjectURL, () => {});
+    const one = opened.get(id);
+    one?.stop.abort();
+    void one?.url.then(URL.revokeObjectURL, () => {});
     opened.delete(id);
   }
 
@@ -281,17 +285,20 @@ export function createAlbum({
       retryAll();
       clearTimeout(again);
       reading ??= (async () => {
-        const isAll = next === undefined;
         const answer = await client.changes(next);
         if (stopped) return;
         if (answer.ok) {
           next = answer.next;
+          // What came or went since then still counts.
+          if (old) known = without(known, old);
+          const isAll = old !== null;
+          old = null;
           takeIn(answer.photos, answer.deleted, isAll);
         } else {
           if (answer.error === "bad_since") {
             // From the beginning, and what does not come back is gone.
             next = undefined;
-            known = NOTHING_KNOWN;
+            old = known;
           }
           // Being signed out is for person.ts to notice, and it stops this.
           again = setTimeout(() => void this.refresh(), againMs);
@@ -359,7 +366,7 @@ export function createAlbum({
         held.set(id, have);
         return have;
       }
-      const loading = linkTo(id).then(load).then((blob) => {
+      const loading = linkTo(id).then((url) => load(url)).then((blob) => {
         if (stopped) throw new Error("Signed out");
         return URL.createObjectURL(blob);
       });
@@ -369,22 +376,28 @@ export function createAlbum({
     },
     /**
      * An address on this page for the full-size file, or null when it cannot be loaded. Only for a
-     * photo someone opened: sending it is what costs, so opening it again does not send it again.
+     * photo someone opened: sending it is what costs, so opening it again does not send it again. `left` says
+     * that they have gone on to something else, and what has not arrived by then is not waited for.
      */
-    async full(id: string): Promise<string | null> {
+    async full(id: string, left?: AbortSignal): Promise<string | null> {
       let one = opened.get(id);
       if (!one) {
+        const stop = new AbortController();
         const url = (async () => {
           const answer = await client.links("full", [id]);
           const link = answer.ok ? answer.links[id]?.url : undefined;
           if (!link) throw new Error("No link");
-          const blob = await load(link);
-          if (stopped) throw new Error("Signed out");
+          const blob = await load(link, stop.signal);
+          if (stop.signal.aborted) throw new Error("Not wanted any more");
           return URL.createObjectURL(blob);
         })();
-        one = { url, bytes: known.items.get(id)?.bytes ?? 0 };
+        one = { url, bytes: known.items.get(id)?.bytes ?? 0, isHere: false, stop };
+        const made = one;
+        url.then(() => (made.isHere = true), () => {});
         url.catch(() => opened.get(id)?.url === url && opened.delete(id));
       }
+      const wanted = one;
+      left?.addEventListener("abort", () => !wanted.isHere && opened.get(id) === wanted && letGoFull(id));
       // The last opened stays longest.
       opened.delete(id);
       opened.set(id, one);
@@ -416,6 +429,11 @@ export function createAlbum({
     },
   };
 }
+
+const without = <T>(known: Known<T>, old: Known<T>): Known<T> => ({
+  items: new Map([...known.items].filter(([id, item]) => old.items.get(id) !== item)),
+  gone: new Set([...known.gone].filter((id) => !old.gone.has(id))),
+});
 
 function groupByEntry<T extends { entryId: string }>(all: Iterable<T>): Map<string, T[]> {
   const groups = new Map<string, T[]>();

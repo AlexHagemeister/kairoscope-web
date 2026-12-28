@@ -23,8 +23,10 @@ export interface Typed {
 }
 
 /** What someone was about to do when they went to sign in. It stays in this tab, and not for long. */
-export interface Intent extends Partial<Typed> {
+export interface Intent {
   timing: EntryTiming;
+  /** They said when themselves. */
+  chosen?: boolean;
   /** The time is only where they were, and "now" is whenever they come back. */
   now?: boolean;
   /** Kept on the phone already, under this name (entries-client.ts). */
@@ -85,19 +87,19 @@ export const notMine = (note: Note, userId: string) => phone.write(NOTE + note.i
 export const rememberIntent = (intent: Intent) => tab.write(INTENT, { ...intent, at: Date.now() });
 export const forgetIntent = () => tab.remove(INTENT);
 
-/** What they were about to do, once. A note it names is theirs now, and no longer a note. */
-export function takeIntent(): Intent | null {
+/** What they were about to do, once. A note it names is theirs now, and no longer a note: keep what it says. */
+export function takeIntent(): (Intent & { typed?: Typed }) | null {
   const found = tab.read<Intent & { at: number }>(INTENT);
   forgetIntent();
   // Too late to tell who is back. What they typed is still kept as a draft or a note.
   if (!found || !(Date.now() - found.at < INTENT_MS)) return null;
-  const { note: id, ...intent } = found;
+  const intent: Intent = { ...found };
   delete (intent as Partial<typeof found>).at;
-  if (!id) return intent;
-  const note = notesFor(null).find((one) => one.id === id);
+  if (!intent.note) return intent;
+  const note = notesFor(null).find(({ id }) => id === intent.note);
   if (!note) return null;
-  forgetNote(id);
-  return { ...intent, ...note.typed };
+  forgetNote(note.id);
+  return { ...intent, typed: note.typed };
 }
 /** They came back without signing in, so whoever signs in next may be someone else. A time alone is nobody's words. */
 export function leaveIntent() {

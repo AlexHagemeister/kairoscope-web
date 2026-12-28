@@ -75,16 +75,19 @@ export const isPhotoType = (type: unknown): type is PhotoType => PHOTO_TYPES.inc
 /**
  * What to move, and where, so that the photo at `index` stands one earlier. `photos` are an entry's,
  * in order. Usually only it moves, to between the two before it. When they share a place, which two
- * devices can bring about, nothing fits between them, and the row is numbered anew.
+ * devices can bring about, nothing fits between them, and the row is numbered anew. Its new places
+ * are before all the old ones. So move them in this order, and if that is cut off, those that have
+ * moved stand in front as they should, and the rest behind them as they were.
  */
 export function earlier<T extends { place: number }>(photos: readonly T[], index: number): [photo: T, place: number][] {
   const [before, last, photo] = [photos[index - 2], photos[index - 1], photos[index]];
   if (!last || !photo) return [];
   const between = before ? (before.place + last.place) / 2 : last.place - 1;
-  if (isPlace(between) && between < last.place && (!before || between > before.place)) return [[photo, between]];
+  if (between < last.place && (!before || between > before.place)) return [[photo, between]];
   const row = [...photos];
   row.splice(index - 1, 2, photo, last);
-  return row.map((one, i): [T, number] => [one, i + 1]).filter(([one, place]) => one.place !== place);
+  const start = Math.floor(Math.min(...photos.map(({ place }) => place))) - row.length;
+  return row.map((one, i) => [one, start + i]);
 }
 
 export const isPlace = (value: unknown): value is number => typeof value === "number" && Math.abs(value) <= 1e9;

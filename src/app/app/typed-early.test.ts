@@ -39,7 +39,7 @@ const typed: Typed = { timing, name: "Rain", words: "Everything smelled of it.",
 test("whoever goes to sign in from what they typed comes back to it, once", () => {
   keepNote("n", typed);
   rememberIntent({ timing, now: true, note: "n" });
-  expect(takeIntent()).toEqual({ ...typed, now: true });
+  expect(takeIntent()).toEqual({ timing, now: true, note: "n", typed });
   expect([takeIntent(), notesFor("ada")]).toEqual([null, []]);
 });
 

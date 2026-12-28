@@ -60,12 +60,6 @@ export interface Start {
   chosen: boolean;
   /** Nobody said when, and the line stood at the present: "just now". */
   now?: boolean;
-  name?: string;
-  words?: string;
-  /** What they typed for when, while it has no place on the line yet. */
-  when?: string;
-  /** How many photos were chosen before the page went, and them with it. */
-  photos?: number;
   /** Typed on an earlier visit and never saved. */
   unsaved?: Unsaved;
 }
@@ -81,6 +75,8 @@ interface Props {
   start: Start;
   /** How to save it. Null while nobody is known to be signed in. */
   mine: Mine | null;
+  /** Names what is typed while the phone cannot tell whose it is. */
+  note: string;
   /** Until then, who keeps what is typed: the person this phone most likely belongs to, if it knows one. */
   early: Early | null;
   /** Nobody is, as it turned out. False while that is not known. */
@@ -102,20 +98,20 @@ const PAUSE_MS = 450;
 const KEEP_MS = 300;
 
 /** Adding something, or changing it: what it is, when, and anything else that matters to them. */
-export function Composer({ ref, start, mine, early, out, entries, onTiming, onSaved, onOpenPhoto, onClose }: Props) {
+export function Composer({ ref, start, mine, note, early, out, entries, onTiming, onSaved, onOpenPhoto, onClose }: Props) {
   /** Both change when something deleted elsewhere is put back: it is then a new entry. */
   const [base, setBase] = useState(start.unsaved ? start.unsaved.base : start.base);
   const [id, setId] = useState(() => start.unsaved?.id ?? base?.id ?? crypto.randomUUID());
-  const [name, setName] = useState(start.unsaved?.content.name ?? start.name ?? base?.name ?? "");
-  const [words, setWords] = useState((start.unsaved ? start.unsaved.content.words : (start.words ?? base?.words)) ?? "");
+  const [name, setName] = useState(start.unsaved?.content.name ?? base?.name ?? "");
+  const [words, setWords] = useState((start.unsaved ? start.unsaved.content.words : base?.words) ?? "");
   const [giving, setGiving] = useState<Giving>(() => {
-    const when = start.unsaved?.when ?? start.when;
+    const when = start.unsaved?.when;
     const from = given(start.timing, start.chosen);
     return when ? say(from, when, contextAt(Date.now(), zoneNow(), entries, id)) : from;
   });
   const [files, setFiles] = useState<{ key: string; file: File; looked?: boolean; taken?: GivenDate; problem?: string }[]>([]);
   /** Chosen on an earlier visit, and gone with that page. Said until photos are chosen again. */
-  const [gone, setGone] = useState(start.unsaved?.photos ?? start.photos ?? 0);
+  const [gone, setGone] = useState(start.unsaved?.photos ?? 0);
   const [asking, setAsking] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -126,8 +122,6 @@ export function Composer({ ref, start, mine, early, out, entries, onTiming, onSa
   const [now, setNow] = useState(() => Date.now());
   /** What is typed would outlive the page. */
   const [lasts, setLasts] = useState(true);
-  /** Its name as a note, while the phone cannot tell whose it is. */
-  const [note] = useState(() => crypto.randomUUID());
 
   const nameField = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -221,6 +215,7 @@ export function Composer({ ref, start, mine, early, out, entries, onTiming, onSa
     if (saving) return;
     if (changed) {
       latest.current();
+      setMessage(null);
       (document.activeElement as HTMLElement | null)?.blur?.();
       setLeaving(true);
     } else onClose();

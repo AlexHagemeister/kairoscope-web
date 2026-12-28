@@ -54,15 +54,18 @@ export interface EntriesClientOptions {
 /** Enough to recognize our own lost saves, without filling the phone's storage. */
 const MOST_SENT = 5;
 
+/** One for the page, so that what storage refuses is not lost between two clients of the same person. */
+let phone: ReturnType<typeof createKeeper> | undefined;
+
 export type EntriesClient = ReturnType<typeof createEntriesClient>;
 
 export function createEntriesClient({
   userId,
-  storage = window.localStorage,
+  storage,
   fetch: send,
 }: EntriesClientOptions) {
   const ask = createAsk(userId, send);
-  const kept = createKeeper(storage);
+  const kept = storage ? createKeeper(storage) : (phone ??= createKeeper(window.localStorage));
   // Filed by person, so what one typed is never offered to the next one to use this phone.
   const mine = `kairoscope.unsaved.${userId}.`;
   const keyOf = ({ id, draft }: Unsaved) => `${mine}${id}.${draft}`;

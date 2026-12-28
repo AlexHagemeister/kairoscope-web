@@ -302,15 +302,15 @@ function Full({ photo, album, isShown, alt }: { photo: Photo; album: AlbumStore;
   const [state, setState] = useState<"loading" | "here" | "failed">("loading");
   useEffect(() => {
     if (!isShown || url) return;
-    let here = true;
+    const left = new AbortController();
     const timer = setTimeout(async () => {
-      const found = await album.full(photo.id);
-      if (!here) return;
+      const found = await album.full(photo.id, left.signal);
+      if (left.signal.aborted) return;
       setUrl(found);
       if (!found) setState("failed");
     }, LINGER_MS);
     return () => {
-      here = false;
+      left.abort();
       clearTimeout(timer);
     };
   }, [isShown, url, photo.id, album]);

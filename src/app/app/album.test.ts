@@ -20,11 +20,12 @@ let refusals: string[];
 /** Uploads open now, and the most there ever were. */
 let [busy, most] = [0, 0];
 let offline: boolean;
+let slow: boolean;
 /** The pages that are open, and who waits for each to close. */
 let open: Map<string, (() => void)[]>;
 beforeEach(() => {
   open = new Map();
-  offline = false;
+  offline = slow = false;
   [refusals, busy, most] = [[], 0, 0];
   [items, unsent, fates, calls, there, loads] = [new Map(), [], [], [], [], 0];
 });
@@ -58,8 +59,9 @@ function album(userId = "ada", againMs = 60_000) {
       if (waiting) waiting.push(then);
       else then();
     },
-    load: async (url) => {
+    load: async (url, signal) => {
       loads++;
+      if (slow) await new Promise((_, stop) => signal!.addEventListener("abort", stop));
       return new Blob([url]);
     },
     client: {
@@ -167,9 +169,13 @@ test("a lost place starts over, and drops what does not come back", async () => 
   there = [photo("b", "e", 2, 3)];
   refusals = ["bad_since"];
   await mine.refresh();
-  expect(idsOf(mine, "e")).toEqual(["a", "b"]);
+  // One that arrives meanwhile neither hides the others nor is lost.
+  mine.add("f", [file()]);
+  await soon(3);
+  expect([idsOf(mine, "e"), idsOf(mine, "f")]).toEqual([["a", "b"], ["p1"]]);
   await soon(20);
   expect(mine.get().photos.get("e")).toEqual(there);
+  expect(idsOf(mine, "f")).toEqual(["p1"]);
   there = [];
   refusals = ["bad_since"];
   await mine.refresh();
@@ -209,6 +215,21 @@ test("a full-size photo is loaded once however often it is opened, and is gone w
   mine.stop();
   await soon();
   expect(fetch(last!)).rejects.toThrow();
+});
+
+test("a full-size photo they have gone on from is not waited for, and can be opened again", async () => {
+  there = [photo("a", "e", 1)];
+  const mine = album();
+  await mine.refresh();
+  const left = new AbortController();
+  slow = true;
+  const asked = mine.full("a", left.signal);
+  await soon();
+  left.abort();
+  expect(await asked).toBeNull();
+  slow = false;
+  expect(await mine.full("a", new AbortController().signal)).toStartWith("blob:");
+  expect(loads).toBe(2);
 });
 
 test("a photo left out while offline is never added when the connection is back", async () => {

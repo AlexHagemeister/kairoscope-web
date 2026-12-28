@@ -258,6 +258,16 @@ describe("tapping", () => {
     }
   });
 
+  test("a night saved when it still ended at 3 keeps its steps", () => {
+    const old = {
+      v: 1 as const, from: { year: 2009, month: 6, day: 14, hour: 21 }, to: { year: 2009, month: 6, day: 15, hour: 3 }, about: false,
+      said: "the night of June 14, 2009",
+    };
+    expect(trail(old, context).map(({ label }) => label)).toEqual(["2000s", "2009", "Jun", "14", "night"]);
+    expect(trail(old, context).at(-1)!.date).toEqual(old);
+    expect(labels(old, context)[0]).toHaveLength(8);
+  });
+
   test("a time after midnight belongs to the night before", () => {
     const read = readWhen("June 15 2009 at 2am", context);
     if (!read.ok || read.timing.start === "unknown") throw new Error();

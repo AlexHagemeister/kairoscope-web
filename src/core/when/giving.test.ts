@@ -81,6 +81,33 @@ describe("saying when", () => {
     expect(says(tap(tap(stretch, "1990s"), "1998"))).toBe("from by the lake");
   });
 
+  test("a day still to come is not kept as the words for one that has been", () => {
+    const ahead = type(begin(), "tomorrow");
+    expect([ahead.unread, ahead.unplaced]).toEqual(["ahead", true]);
+    expect(says(tap(tap(ahead, "1990s"), "1998"))).toBe("1998");
+  });
+
+  test("before a year, the steps start in its decade and nothing is answered yet", () => {
+    const before = type(begin(), "before 1995");
+    expect([before.unplaced, before.at?.from.year]).toEqual([true, 1990]);
+    expect(says(tap(before, "1993"))).toBe("before 1995");
+    expect(type(before, "by the lake").at).toBeNull();
+    // A year they rule out is not in those words.
+    expect(says(tap(before, "1997"))).toBe("1997");
+    expect(says(back(tap(before, "1993"), context))).toBe("before 1995");
+    expect(says(tap(place(before, before.at!), "1997"))).toBe("1997");
+    expect(says(toggleAround(before))).toBe("before 1995");
+    expect(toggleAround(before).timing.start).toMatchObject({ from: { year: 1990 }, to: { year: 1999 }, about: true });
+    const end = turnTo(reshape(say(begin(), "2009", context), true, context), "end");
+    expect(type(end, "before 1995").at).toBeNull();
+  });
+
+  test("words changed to a day still to come leave the date they were on", () => {
+    const lake = tap(tap(type(begin(), "by the lake"), "1990s"), "1998");
+    expect(type(lake, "tomorrow")).toMatchObject({ unread: "ahead", unplaced: true, timing: { start: { from: { year: 1998 } } } });
+    expect(JSON.stringify(type(lake, "tomorrow").timing)).not.toContain("tomorrow");
+  });
+
   test("a word about one end leaves the other alone", () => {
     const start = turnTo(reshape(say(begin(), "2003", context), true, context), "end");
     expect(says(say(start, "2007", context))).toBe("2003 to 2007");

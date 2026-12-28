@@ -15,6 +15,11 @@ const COPY = {
   notNow: "not now",
   saved: "On the line.",
 };
+/**
+ * What the "+" means while the person is looking at the past: always just now, since holding the line
+ * already adds there. True makes it mean the time in the middle of the screen, as it did at first.
+ */
+const PLUS_ADDS_THERE: boolean = false;
 /** How long the line says that something was kept. */
 const SAID_MS = 4000;
 
@@ -56,6 +61,7 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
   const [saidSaved, setSaidSaved] = useState(false);
   const composer = useRef<ComposerHandle>(null);
   const button = useRef<HTMLButtonElement>(null);
+  const focusPlus = useRef(false);
   const holder = useRef<HTMLDivElement>(null);
 
   // Known a moment after the composer opened, or the same person again after being signed out.
@@ -87,7 +93,7 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
   }
   function resume(unsaved: Unsaved) {
     // What the line has now may be newer than what the draft was made from. Saving finds that out.
-    begin({ base: unsaved.base, timing: unsaved.content.timing, chosen: true, unsaved }, false);
+    begin({ base: unsaved.base, timing: unsaved.content.timing, chosen: unsaved.chosen ?? true, unsaved }, false);
   }
 
   useImperativeHandle(ref, () => ({
@@ -101,9 +107,9 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
   // Back from signing in, to what they were about to do.
   useEffect(() => {
     if (!mine) return;
-    for (const { name = "", timing, words, when } of notesForLater()) {
+    for (const { name = "", timing, words, when, chosen } of notesForLater()) {
       const content = { name: name.slice(0, MAX_NAME_LENGTH), timing, ...(words?.trim() && { words }) };
-      mine.entries.keep({ id: crypto.randomUUID(), content, base: null, when });
+      mine.entries.keep({ id: crypto.randomUUID(), content, base: null, when, chosen });
     }
     forgetLater();
     // Its owner may sign out, and it is not to be shown after that.
@@ -114,7 +120,7 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
     const name = intent.name?.slice(0, MAX_NAME_LENGTH) ?? "";
     const draft = intent.draft && mine.entries.unsaved().find((one) => one.draft === intent.draft);
     const start: Start | null = draft
-      ? { base: draft.base, timing: draft.content.timing, chosen: true, unsaved: draft }
+      ? { base: draft.base, timing: draft.content.timing, chosen: draft.chosen ?? true, unsaved: draft }
       : intent.draft ? null
       : { base: null, timing: intent.now ? { start: now(), end: null } : intent.timing, chosen: intent.chosen ?? !intent.now, now: intent.now, name, words: intent.words, when: intent.when };
     // One that is open already holds the same words.
@@ -134,8 +140,14 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
     setComposing(null);
     setUnowned(notesForLater());
     lookForWaiting();
-    button.current?.focus({ preventScroll: true });
+    focusPlus.current = true;
   }
+  // The corner is out of reach until it is drawn again.
+  useEffect(() => {
+    if (isOpen || !focusPlus.current) return;
+    focusPlus.current = false;
+    button.current?.focus({ preventScroll: true });
+  }, [isOpen]);
 
   async function signIn() {
     if (inviting) rememberIntent(inviting);
@@ -149,12 +161,11 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
   const moving = album.sending.length;
   const lost = album.lost.find(({ entryId }) => entries.has(entryId));
   const [draft, ...others] = waiting;
-  const photos = (count: number) => (count === 1 ? "1 photo" : `${count} photos`);
   const corner: { text: string; opens?: string; resumes?: Unsaved } | null =
     stuck ? { text: "a photo was not added", opens: stuck.entryId }
-    : moving ? { text: `adding ${photos(moving)}, stay here`, opens: album.sending[0].entryId }
-    : lost ? { text: `${photos(lost.count)} not added to “${short(entries.get(lost.entryId)!.name)}”`, opens: lost.entryId }
-    : draft ? { text: notKept({ ...draft.content, when: draft.when }, others.length), resumes: draft }
+    : moving ? { text: `adding ${countOf(moving)}, stay here`, opens: album.sending[0].entryId }
+    : lost ? { text: `${countOf(lost.count)} not added to “${short(entries.get(lost.entryId)!.name)}”`, opens: lost.entryId }
+    : draft ? { text: notKept({ ...draft.content, when: draft.when, photos: draft.photos }, others.length), resumes: draft }
     : !mine && unowned.length > 0 ? { text: notKept(unowned[0], unowned.length - 1) }
     : saidSaved ? { text: COPY.saved }
     : null;
@@ -172,7 +183,13 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
           <p role="status">
             {corner && (corner.opens || corner.resumes ? <button type="button" onClick={follow}><span>{corner.text}</span></button> : <span>{corner.text}</span>)}
           </p>
-          <button ref={button} type="button" className={styles.plus} aria-label="add to the line" onClick={() => add(looking(), false)}>
+          <button
+            ref={button}
+            type="button"
+            className={styles.plus}
+            aria-label="add to the line"
+            onClick={() => add(PLUS_ADDS_THERE ? looking() : null, false)}
+          >
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5v11M6.5 12h11" /></svg>
           </button>
         </div>
@@ -209,6 +226,7 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
   );
 }
 
+const countOf = (photos: number) => (photos === 1 ? "1 photo" : `${photos} photos`);
 const short = (text: string) => (text.length > 24 ? `${text.slice(0, 22).trimEnd()}…` : text);
-const notKept = ({ name, words, when }: { name?: string; words?: string; when?: string }, others: number) =>
-  `not kept yet: “${short(name?.trim() || words?.trim() || when || "no name")}”${others > 0 ? `, and ${others} more` : ""}`;
+const notKept = ({ name, words, when, photos = 0 }: { name?: string; words?: string; when?: string; photos?: number }, others: number) =>
+  `not kept yet: “${short(name?.trim() || words?.trim() || when || (photos > 0 ? countOf(photos) : "no name"))}”${others > 0 ? `, and ${others} more` : ""}`;

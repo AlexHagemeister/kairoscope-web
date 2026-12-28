@@ -15,6 +15,7 @@ const NAMES: Record<Offer["kind"], string> = {
 /** What the field says while its words have no place on the line. */
 export const UNPLACED = {
   unclear: "Your words stay as they are. Now show about when that was.",
+  ahead: "That is still to come. The line holds what has happened.",
   birth: "Your words stay as they are. Kairoscope does not know when you were born, so show about when that was.",
 };
 

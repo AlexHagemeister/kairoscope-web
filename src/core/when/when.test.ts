@@ -3,6 +3,7 @@ import { parseWhen } from "../entry";
 import { add, BIG_BANG, countsFromBigBang, diffSeconds, formatTiming, fromUnixMs, unclippedExtent, UTC, YEAR_SECONDS, type EntryTiming } from "../time";
 import { intlZones, namedZone } from "../time/intl-zones";
 import { covers as spelled, justNow, lookAt, lookedAt, offers, pointedAt, readWhen, trail, type WhenContext } from "./index";
+import { decadeOf } from "./read";
 
 // Sunday, December 27, 2026, 12:00:05 in Los Angeles.
 const now = fromUnixMs(Date.parse("2026-12-27T20:00:05.400Z"));
@@ -34,6 +35,38 @@ const covers = (text: string, more?: Partial<WhenContext>) => {
   return timing.end === null ? show(timing.start) : `${show(timing.start)} > ${show(timing.end)}`;
 };
 
+describe("what cannot be placed", () => {
+  test.each(["tomorrow", "Tomorrow morning", "the day after tomorrow", "next week", "next summer", "in 3 days", "in two weeks time", "later today", "sometime tomorrow", "next christmas", "2030", "June 14, 2027", "2030 to 2035"])(
+    "still to come: %s", (text) => expect(covers(text)).toBe("ahead"));
+  // One side of a year is not that year, and nobody said how far from it.
+  test.each([
+    ["before 1995", "1990..1999"], ["before 1990", "1980..1989"], ["sometime after 2003", "2000..2009"], ["after 1999", "2000..2009"],
+    ["before June 98", "1990..1999"],
+  ])("%s starts looking in its decade", (text, decade) => {
+    const read = readWhen(text, context);
+    if (read.ok || !read.years) throw new Error("placed, or no years");
+    const near = decadeOf(read.years, context)!;
+    expect(read.reason).toBe("unclear");
+    expect(`${near.from.year}..${near.to!.year}`).toBe(decade);
+  });
+  test.each(["the year after 1995", "a while before the move of 1995", "not 1995", "the week after graduation 1995", "graduation 1995 or 1996",
+    "wasn't 2009", "I don't know 2009", "past 1995", "towards 2009", "by the end of 2009", "2027 June", "almost 2000", "when I turned 40", "my dad turned 60", "at 45", "Highway 61", "super bowl 50",
+    "flight 1549", "1500 people", "class of 2027", "the next summer after college"])(
+    "no year is taken from: %s", (text) => expect(covers(text)).toBe("unclear"));
+  test.each([
+    ["trip to Paris 2008", "2008"], ["moved to Oregon in 2011", "2011"], ["mom and dad's wedding 1985", "1985"], ["2015 move to Portland", "2015"],
+    ["end of college 2012", "2012"], ["2008 June", "2008-6"], ["wedding around 2009", "~2009"], ["road trip, maybe 2009", "~2009"], ["our trip, June 98", "1998-6"],
+    ["maybe the wedding 2009", "~2009"], ["wedding at the end of 2009", "2009"], ["moved start of 2015", "2015"], ["trip at the end of June 2009", "2009-6"], ["might be 2009", "~2009"], ["it could have been 2009", "~2009"],
+  ])("a year is taken from: %s", (text, expected) => expect(covers(text)).toBe(expected));
+  test("tonight, at noon, is still to come", () => expect(covers("tonight")).toBe("ahead"));
+  test("each end of a stretch keeps its own words", () => expect(says("summer '98 to 2002")).toBe("summer '98, until 2002"));
+  test("their words stay with the year", () => expect(says("spring break 2008")).toBe("spring break 2008"));
+  test("tonight, in the evening, goes on until morning", () =>
+    expect(covers("tonight", { now: fromUnixMs(Date.parse("2026-12-28T02:00:00Z")) })).toBe("2026-12-27-17..2026-12-28-4"));
+  test("tonight after midnight began the day before", () =>
+    expect(covers("tonight", { now: fromUnixMs(Date.parse("2026-12-27T09:00:00Z")) })).toBe("2026-12-26-17..2026-12-27-4"));
+});
+
 describe("reading words", () => {
   test.each([
     ["just now", "2026-12-27-12-0"],
@@ -63,6 +96,14 @@ describe("reading words", () => {
     ["11:59", "2026-12-27-11-59"],
     ["12:30", "2026-12-27-0-30"],
     ["17:30", "2026-12-26-17-30"],
+    ["noon", "2026-12-27-12"],
+    ["at noon", "2026-12-27-12"],
+    ["noon yesterday", "2026-12-26-12"],
+    ["yesterday at noon", "2026-12-26-12"],
+    ["around noon", "~2026-12-27-12"],
+    ["midday on Friday", "2026-12-25-12"],
+    ["midnight", "2026-12-27-0"],
+    ["yesterday at midnight", "unclear"],
     ["an hour ago", "~2026-12-27-11-0"],
     ["3pm yesterday", "2026-12-26-15"],
     ["yesterday at 3:05 pm", "2026-12-26-15-5"],
@@ -91,6 +132,18 @@ describe("reading words", () => {
     ["the evening of June 14, 2009", "2009-6-14-17..2009-6-14-20"],
     ["2009", "2009"],
     ["'95", "1995"],
+    ["98", "1998"],
+    ["around 98", "~1998"],
+    ["summer 98", "1998-6..1998-8"],
+    ["June 98", "1998-6"],
+    ["12", "unclear"],
+    ["19", "unclear"],
+    ["spring break 2008", "2008"],
+    ["2008 spring break", "2008"],
+    ["spring break, '98", "1998"],
+    ["summer camp 1998", "1998"],
+    ["graduation, June 2009", "2009-6"],
+    ["the first week of June 2009", "2009-6"],
     ["around 2009", "~2009"],
     ["about June 2009", "~2009-6"],
     ["2009ish", "~2009"],
@@ -119,6 +172,12 @@ describe("reading words", () => {
     ["2003 to 2007", "2003 > 2007"],
     ["from 2003 to 2007", "2003 > 2007"],
     ["2003-2007", "2003 > 2007"],
+    ["98 to 02", "1998 > 2002"],
+    ["June 98 to August", "1998-6 > 1998-8"],
+    ["June to August 98", "1998-6 > 1998-8"],
+    ["June '98 to August", "1998-6 > 1998-8"],
+    ["98 to 99", "1998 > 1999"],
+    ["since 98", "1998 > ongoing"],
     ["2003 – 2007", "2003 > 2007"],
     ["2003-07", "2003 > 2007"],
     ["June 2009 to August", "2009-6 > 2009-8"],
@@ -180,16 +239,16 @@ describe("reading words", () => {
     expect(says("around 2009")).toBe("around 2009");
   });
 
-  test.each(["", "  ", "?", "blue", "a while back", "February 30, 2009", "13/13/2009", "when we lived by the lake", "at 3", "25:00", "99", "a year ago today", "June 14 today", "June 2009 to 9", "June 28, 2009 to 3", "june 28 to 3", "dec 30, 2009 to 2", "summer 2009, still in high school", "yesterday 5:30", "to", "from", "until", "- -"])(
+  test.each(["", "  ", "?", "blue", "a while back", "February 30, 2009", "13/13/2009", "when we lived by the lake", "at 3", "25:00", "25", "a year ago today", "June 14 today", "June 2009 to 9", "June 28, 2009 to 3", "june 28 to 3", "dec 30, 2009 to 2", "summer 2009, still in high school", "yesterday 5:30", "to", "from", "until", "- -"])(
     "says so when it cannot read: %p", (text) => expect(typeof timingOf(text)).toBe("string"));
 
   test("whatever it reads can be saved, or is refused in the person's words", () => {
-    for (const text of ["2030", "June 2031", "2007 to 2003", "today", "this month", "2026", "last night", "tonight", "the 2020s"]) {
+    for (const text of ["2025 to 2031", "2007 to 2003", "today", "this month", "2026", "last night", "the 2020s"]) {
       const read = readWhen(text, context);
       if (!read.ok) throw new Error(text);
       const parsed = parseWhen(read.timing, { zones, now });
       expect([text, parsed.ok ? "fine" : parsed.problem]).toEqual([
-        text, { "2030": "date_in_future", "June 2031": "date_in_future", "2007 to 2003": "ends_before_start", tonight: "date_in_future" }[text] ?? "fine",
+        text, { "2025 to 2031": "date_in_future", "2007 to 2003": "ends_before_start" }[text] ?? "fine",
       ]);
     }
   });

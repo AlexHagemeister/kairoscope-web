@@ -98,6 +98,7 @@ export function Account() {
         // aria-disabled and not disabled, which would drop keyboard focus.
         // An opened photo's "close" stands right over it, and a double-tap there is not about signing out.
         <Deliberate
+          data-account
           className={styles.control}
           aria-disabled={busy}
           onClick={() => {

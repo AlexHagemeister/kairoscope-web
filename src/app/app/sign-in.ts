@@ -79,7 +79,7 @@ export function takeIntent(): Intent | null {
 }
 
 /** Something typed before it was known whose it is, and closed to go on with later. It lasts as long as the tab. */
-export type Later = Pick<Intent, "timing" | "name" | "words" | "when">;
+export type Later = Pick<Intent, "timing" | "name" | "words" | "when" | "chosen">;
 
 export function notesForLater(): Later[] {
   try {

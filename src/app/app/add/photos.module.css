@@ -16,6 +16,25 @@
   touch-action: pan-x;
   list-style: none;
 }
+.strip {
+  --left: #000;
+  --right: #000;
+  mask-image: linear-gradient(90deg, var(--left), #000 44px, #000 calc(100% - 44px), var(--right));
+}
+.pastLeft {
+  --left: transparent;
+}
+.pastRight {
+  --right: transparent;
+}
+.photos .count {
+  /* In the room above the words of what comes next, so that nothing is pushed down. */
+  margin: 4px 0 -14px;
+  line-height: 16px;
+  font-family: var(--font-jost), system-ui, sans-serif;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+}
 .strip li {
   flex: none;
   height: 92px;

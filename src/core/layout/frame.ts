@@ -77,7 +77,8 @@ const FAINT = 0.004;
 const OPEN_PX = 3 * MIN_SHAPE_PX;
 
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
-const ramp = (ratio: number) => clamp(Math.log(ratio) / Math.log(FADE_ZOOM), 0, 1);
+/** Runs for every entry in every frame, and nearly all are past one end of the fade or the other. */
+const ramp = (ratio: number) => (ratio <= 1 ? 0 : ratio >= FADE_ZOOM ? 1 : Math.log(ratio) / Math.log(FADE_ZOOM));
 
 /** Fades in and out inside the window, so nothing is ever drawn where it would not fit. */
 const strength = (window: Window | null, zoom: number) =>

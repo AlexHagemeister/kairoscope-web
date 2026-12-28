@@ -239,6 +239,8 @@ function subscribe(listener: () => void) {
 export const usePerson = (): Person => useSyncExternalStore(subscribe, shared.get, () => NOBODY);
 export const leave = shared.leave;
 export const takeIn = shared.takeIn;
+/** Reads what is new now, without waiting for the next time the page is looked at. */
+export const readNow = () => void shared.refresh();
 
 const EMPTY_ALBUM: Album = { photos: new Map(), sending: [], lost: [] };
 const nothing = () => () => {};

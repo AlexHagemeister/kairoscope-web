@@ -38,8 +38,8 @@ export const handleDelete = (request: Request, rawId: string, backend = LIVE) =>
   answerFor("entries", request, backend, async (db, ownerId) => {
     const id = parseEntryId(rawId);
     if (!id) return refuse("invalid_request");
-    const deleted = await deleteEntry(db, ownerId, id);
-    await eraseFiles(db, backend.files, ownerId);
+    const { deleted, photoIds } = await deleteEntry(db, ownerId, id);
+    await eraseFiles(db, backend.files, { ownerId, ids: photoIds });
     return answer({ deleted });
   });
 

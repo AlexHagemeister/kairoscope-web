@@ -2,7 +2,7 @@
 // written together with the deletion itself, so a failure here only means the
 // files wait for the daily run.
 
-import { and, eq, gt, lt, sql } from "drizzle-orm";
+import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import { reasonOf } from "@/server/api";
 import type { Db } from "@/server/db/client";
 import { withoutValues } from "@/server/db/errors";
@@ -31,14 +31,13 @@ export interface Erased {
 }
 
 /**
- * Erases the files on the list: with an owner, what that person deleted in the
- * last few minutes, and with null, everything. Never throws, because the
- * deletion it follows has already happened.
+ * Erases files on the list: those of the photos just deleted, or with null, all
+ * of them. Never throws, because the deletion it follows has already happened.
  */
 export async function eraseFiles(
   db: Db,
   files: () => PhotoFiles,
-  ownerId: string | null,
+  just: { ownerId: string; ids: string[] } | null,
   forMs = WHILE_WAITING_MS,
 ): Promise<Erased> {
   const signal = AbortSignal.timeout(forMs);
@@ -47,13 +46,14 @@ export async function eraseFiles(
     // Once is enough to tell why.
     if (erased.failed++ === 0) console.error("erasing photo files failed:", reasonOf(error));
   };
-  const justNow = ownerId && and(eq(photos.ownerId, ownerId), gt(photos.changedAt, sql`now() - interval '10 minutes'`));
+  if (just?.ids.length === 0) return erased;
+  const these = just ? and(eq(photos.ownerId, just.ownerId), inArray(photos.id, just.ids)) : undefined;
   try {
     const rows = await withoutValues(async () =>
       db
         .select({ ownerId: photos.ownerId, id: photos.id })
         .from(photos)
-        .where(and(photos.filesToErase, justNow || undefined))
+        .where(and(photos.filesToErase, these))
         // In no order, so when time runs out it is not always the same ones that wait.
         .orderBy(sql`random()`)
         .limit(MOST_ROWS),

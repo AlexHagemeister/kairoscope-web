@@ -65,9 +65,9 @@ const sendFile: SendFile = async (upload, file, onBytes, signal) => {
   onBytes(file.size);
   return status === 200 || status === 412 ? "sent" : "refused";
 };
-const client = () =>
+const client = (fetch = send) =>
   createPhotosClient({
-    userId: "ada", fetch: send, sendFile,
+    userId: "ada", fetch, sendFile,
     shrink: async () => {
       shrunk += 1;
       return readable ? { small: new Blob(["small"]), width: 40, height: 30 } : null;
@@ -156,7 +156,7 @@ describe("dropping a photo that is not kept", () => {
     const adding = photos.add(picture(), ENTRY, 1);
     while (sent.length === 0 || uploads.length > 0) await Bun.sleep(1);
     must(await photos.discard(photos.unsent()[0]));
-    lost(await adding);
+    expect(lost(await adding).error).toBe("discarded");
     expect(photos.unsent()).toEqual([]);
     expect(bucket.stored.size).toBe(0);
     expect(must(await photos.changes()).photos).toEqual([]);
@@ -172,6 +172,28 @@ describe("dropping a photo that is not kept", () => {
     must(await photos.discard(unsent));
     expect(must(await photos.changes()).photos).toEqual([]);
     expect(bucket.stored.size).toBe(0);
+  });
+
+  test.each(["ok", "lost"] as const)("while the last answer is on its way, when the deletion is %s", async (deletion) => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let puts = 0;
+    const photos = client(async (path, init) => {
+      const answer = await send(path, init);
+      if (init.method === "PUT" && ++puts === 2) await held;
+      return answer;
+    });
+    const adding = photos.add(picture(), ENTRY, 1);
+    while (puts < 2) await Bun.sleep(1);
+    network = [deletion];
+    const [unsent] = photos.unsent();
+    expect((await photos.discard(unsent)).ok).toBe(deletion === "ok");
+    release();
+    // The photo did arrive, but the person dropped it.
+    expect(lost(await adding).error).toBe("discarded");
+    expect(photos.unsent()).toHaveLength(deletion === "ok" ? 0 : 1);
+    must(await photos.discard(unsent));
+    expect(must(await photos.changes()).photos).toEqual([]);
   });
 
   test("one the server never heard of is just forgotten", async () => {

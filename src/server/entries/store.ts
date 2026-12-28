@@ -113,7 +113,7 @@ export async function saveEntry(
  * was never saved gets the mark too: its first save may still be on the way.
  * Its photos are marked deleted at the same time, and `eraseFiles` does the rest.
  */
-export async function deleteEntry(db: Db, ownerId: string, id: string): Promise<DeletedEntry> {
+export async function deleteEntry(db: Db, ownerId: string, id: string): Promise<{ deleted: DeletedEntry; photoIds: string[] }> {
   const turn = nextNumber(db, ownerId);
   const empty = { name: null, timing: null, words: null, createdAt: null, deleted: true };
   const mark = db
@@ -141,10 +141,10 @@ export async function deleteEntry(db: Db, ownerId: string, id: string): Promise<
     })
     .returning();
   // The first one takes this person's turn, so no photo can be added in between.
-  const [[deleted]] = await withoutValues(async () => db.batch([mark, markPhotosDeleted(db, ownerId, id)]));
+  const [[deleted], doomed] = await withoutValues(async () => db.batch([mark, markPhotosDeleted(db, ownerId, id)]));
   const row = deleted ?? (await find(db, ownerId, id));
   if (!row) throw new Error("An entry was neither deleted nor found");
-  return toDeleted(row);
+  return { deleted: toDeleted(row), photoIds: doomed.rows.map((photo) => photo.id) };
 }
 
 export interface Changes {

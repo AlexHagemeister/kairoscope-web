@@ -237,6 +237,16 @@ describe("deleting", () => {
     expect((await read("ada", news.next)).deleted).toEqual([]);
   });
 
+  test("one erases only its own files, and again when repeated", async () => {
+    const late = await ask("ada", ID);
+    await remove("ada", ID);
+    send(late);
+    await remove("ada", OTHER_ID);
+    expect(bucket.stored.size).toBe(2);
+    await remove("ada", ID);
+    expect(bucket.stored.size).toBe(0);
+  });
+
   test("while storage is down still counts, and the files go the next day", async () => {
     await add("ada", ID);
     await add("ada", OTHER_ID);

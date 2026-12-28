@@ -259,9 +259,9 @@ export function takenAt(when?: string, fraction?: string, offset?: string): Give
   const digits = /^\d+/.exec(fraction ?? "")?.[0];
   if (from.second !== undefined && digits) from.ms = Number(digits.padEnd(3, "0").slice(0, 3));
   const zone = /^([+-])(\d\d):(\d\d)$/.exec(offset?.trim() ?? "");
-  if (from.hour !== undefined && zone) {
-    from.offsetMin = (zone[1] === "-" ? -1 : 1) * (Number(zone[2]) * 60 + Number(zone[3])) + 0;
-  }
+  const east = zone && (zone[1] === "-" ? -1 : 1) * (Number(zone[2]) * 60 + Number(zone[3])) + 0;
+  // No place is further from UTC than this. A nonsense offset does not cost the photo its date.
+  if (from.hour !== undefined && east !== null && Math.abs(east) <= 18 * 60) from.offsetMin = east;
   const date = parseGivenDate({ v: 1, from, about: false });
   return date.ok ? date.value : undefined;
 }

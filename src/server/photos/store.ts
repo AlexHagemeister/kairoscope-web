@@ -173,7 +173,7 @@ export async function deletePhoto(db: Db, ownerId: string, id: string): Promise<
  * of its own, because a reader pages through them by number.
  */
 export const markPhotosDeleted = (db: Db, ownerId: string, entryId: string) =>
-  db.execute(sql`
+  db.execute<{ id: string }>(sql`
     with doomed as (
       select id, row_number() over (order by id) as nth from photos
       where owner_id = ${ownerId} and entry_id = ${entryId}::uuid
@@ -184,7 +184,8 @@ export const markPhotosDeleted = (db: Db, ownerId: string, entryId: string) =>
     update photos set stage = 'deleted', files_to_erase = true, version = numbers.before + doomed.nth,
       changed_at = clock_timestamp(), entry_id = null, place = null, taken = null, type = null, bytes = null,
       width = null, height = null, created_at = null
-    from doomed, numbers where photos.owner_id = ${ownerId} and photos.id = doomed.id`);
+    from doomed, numbers where photos.owner_id = ${ownerId} and photos.id = doomed.id
+    returning photos.id`);
 
 /** Which of these photos this person has. */
 export async function photosToShow(db: Db, ownerId: string, ids: string[]): Promise<string[]> {

@@ -126,6 +126,22 @@ export function createPhotoFiles(env: PhotoStorageEnv): PhotoFiles {
 }
 
 
+/**
+ * Why the app may not open the bucket, or null when it may. A built app off
+ * Vercel (`next start`) loads .env.production.local, which names production's.
+ */
+export function storageRefusal(nodeEnv: string | undefined, vercelEnv: string | undefined): string | null {
+  if (nodeEnv !== "production" || vercelEnv === "production") return null;
+  return "Refusing to open photo storage: a built app opens it only on the live site.";
+}
+
 let live: PhotoFiles | undefined;
 /** Lazy, like the database: importing this reads no environment variable. */
-export const photoFiles = (): PhotoFiles => (live ??= createPhotoFiles(process.env as PhotoStorageEnv));
+export function photoFiles(): PhotoFiles {
+  if (!live) {
+    const refusal = storageRefusal(process.env.NODE_ENV, process.env.VERCEL_ENV);
+    if (refusal) throw new Error(refusal);
+    live = createPhotoFiles(process.env as PhotoStorageEnv);
+  }
+  return live;
+}

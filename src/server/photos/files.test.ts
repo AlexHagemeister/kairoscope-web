@@ -1,5 +1,5 @@
 import { describe, expect, setSystemTime, afterEach, test } from "bun:test";
-import { createPhotoFiles, photoFiles } from "./files";
+import { createPhotoFiles, photoFiles, storageRefusal } from "./files";
 
 const env = {
   PHOTOS_S3_ENDPOINT: "https://storage.test/", PHOTOS_S3_REGION: "us-east-1", PHOTOS_S3_BUCKET: "photos",
@@ -46,6 +46,12 @@ test("a missing setting is named, and nothing else is said", () => {
   expect(() => createPhotoFiles({ ...env, PHOTOS_S3_REGION: "" })).not.toThrow("hunter2");
   // Tests run without the env file, and importing the module must not need it.
   expect(() => photoFiles()).toThrow("is not set");
+});
+
+test("a built app opens storage only on the live site", () => {
+  expect(storageRefusal("development", undefined)).toBeNull();
+  expect(storageRefusal("production", "production")).toBeNull();
+  for (const vercelEnv of [undefined, "", "preview"]) expect(storageRefusal("production", vercelEnv)).toContain("Refusing");
 });
 
 test("erasing in a bucket that is not there is not a success", async () => {

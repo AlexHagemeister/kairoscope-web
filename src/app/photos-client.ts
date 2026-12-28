@@ -58,6 +58,8 @@ export interface PhotosClientOptions {
   shrink?: (file: Blob) => Promise<Shrunk | null>;
 }
 
+/** The error of an `add` or `retry` that `discard` stopped. */
+const DISCARDED = "discarded";
 /** The most links the server gives at once. */
 const MOST_LINKS = 100;
 /** Asking, sending, and asking again is two. The third is for a link that ran out meanwhile. */
@@ -151,6 +153,8 @@ export function createPhotosClient({
     const stop = (work.stop = new AbortController());
     waiting.set(work.id, work);
     const answer = await run(work, (sent) => stop.signal.aborted || onProgress(sent), stop.signal);
+    // Whatever the network said last. `discard` decides what becomes of it now.
+    if (stop.signal.reason === DISCARDED) return { ...refusal(DISCARDED, "That photo was not added."), unsent: work };
     if (answer.ok) waiting.delete(work.id);
     return answer.ok ? answer : { ...answer, unsent: work };
   }
@@ -173,12 +177,13 @@ export function createPhotosClient({
     unsent: (): Unsent[] => [...waiting.values()],
 
     /**
-     * Drops a photo that is not kept yet, and stops sending it. When the server cannot be told, it
-     * stays in `unsent()`, because it may have arrived in full with only the answer lost.
+     * Drops a photo that is not kept yet, and stops sending it: its `add` answers "discarded". When
+     * the server cannot be told, it stays in `unsent()`, because it may have arrived in full with
+     * only the answer lost. Discard it again then. A retry can find it deleted already.
      */
     async discard({ id }: Unsent): Promise<Answer<object>> {
       const work = waiting.get(id);
-      work?.stop?.abort();
+      work?.stop?.abort(DISCARDED);
       if (work?.asked !== false) {
         const answer = await ask<{ deleted: DeletedPhoto }>("DELETE", pathOf(id), "deleted");
         if (!answer.ok) return answer;
@@ -218,7 +223,8 @@ export function createPhotosClient({
 
     /**
      * Addresses to load photos from, by ID. The line asks for "small" and nothing else: "full" is
-     * for a photo someone opened. A photo that is gone is left out.
+     * for a photo someone opened. A photo that is gone is left out. An address changes every half
+     * hour, and the browser then loads the photo again, so keep small copies by ID: they never change.
      */
     async links(copy: PhotoCopy, ids: string[]): Promise<Answer<{ links: PhotoLinks }>> {
       const links: PhotoLinks = {};

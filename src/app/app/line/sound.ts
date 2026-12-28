@@ -5,10 +5,12 @@ const PEAK = 0.213;
 /** Seconds from silence to the peak. It was 22 ms until Alex chose this one. */
 const ATTACK = 0.014;
 const DECAY = 0.068;
+/** Seconds of notice. Without it a busy phone starts the noise late, partway up the curve, and that tick is louder. */
+const AHEAD = 0.01;
 /** Seconds of swell whenever ticking starts, or starts again. */
 const SWELL = 4;
 
-/** The rate Alex heard it at. The browser fits it to the phone's own. */
+/** One rate everywhere, so that it is one sound everywhere. The browser fits it to the phone's own. */
 const NOISE_RATE = 48_000;
 /** The same noise every time, since each draw is a slightly different tick, and this is the one Alex chose. */
 function chosenNoise(audio: BaseAudioContext): AudioBuffer {
@@ -54,7 +56,7 @@ export function createSound(): Sound {
   }
 
   function tick(audio: AudioContext, volume: number) {
-    const t = audio.currentTime;
+    const t = audio.currentTime + AHEAD;
     noise ??= chosenNoise(audio);
     const source = audio.createBufferSource();
     source.buffer = noise;

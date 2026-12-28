@@ -1,15 +1,18 @@
 # Kairoscope (web)
 
-An instrument for observing the lived moment. A full-screen visualization of time as a stream of gold ticks flowing right to left through the present, which sits as a fixed gold dot on the timeline. Pinch or scroll to zoom from milliseconds to millennia, drag to look into the past or future, double-click to return to the present.
+An instrument for observing the lived moment. Your life on the same line as all of time: ticks flow from right to left through a gold dot, which is the present. Pinch to zoom from a millisecond out to the Big Bang, drag to look back, double-tap to return. The history of the world and the universe is on the line already. Sign in (by invitation for now) to add your own moments and stretches of time, with words and photos, as exactly or as loosely as you remember them.
 
+It is made for the phone. A native iPhone app will take over from this web app, and keeps its design and everything under the screens.
+
+- `/app` is the app. `/` still serves the prototype, `index.html`: one self-contained file, no build step, no dependencies beyond Google Fonts. The app moves to `/` when Alex says so.
 - `VISION.md` says what Kairoscope is and where it could go. `CLAUDE.md` says how agents build it.
-- `index.html` is the prototype: one self-contained file, no build step, no dependencies beyond Google Fonts. The app serves it at `/` until the full app replaces it. The full app is being built at `/app`.
-- `DESIGN.md` explains the visual metaphor's laws, the design sensibility, and the tick system. Read it before changing the visualization. Agents especially: the constraints in that file are content, not styling.
+- `DESIGN.md` is the specification of how it looks, sounds, and moves, with what Alex has settled and what waits for him. Read it before changing anything a person sees or hears.
+- `src/core` holds the logic a native app takes as it is: time, the ruler, the layout, dates in a person's own words, and the curated history.
 - `src/app/api/v1/API.md` is the contract for reading and saving entries, for the web app and a native one alike.
 
 ## Run
 
-With [Bun](https://bun.sh) and Node 24: `bun install`, then `bun run dev`, and open http://localhost:3000. `bun run typecheck`, `lint`, `test`, and `build` are what CI runs. The prototype also works on its own: open `index.html` in a browser. Live: https://kairoscope.alexhagemeister.dev
+With [Bun](https://bun.sh) and Node 24: `bun install`, then `bun run dev`, and open http://localhost:3000/app. `bun run typecheck`, `lint`, `test`, and `build` are what CI runs. The prototype also works on its own: open `index.html` in a browser. Live: https://kairoscope.alexhagemeister.dev
 
 ## Deploy
 

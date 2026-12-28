@@ -355,6 +355,8 @@ describe("pointing", () => {
       // The ruler's "minute 30", a second hour in.
       [5400, 60 / 26, "1 hour 30 minutes"], [90, 1 / 26, "1 minute 30 seconds"], [1.5 * DAY, 3600 / 26, "1 day 12 hours"], [7.5, 0.1 / 26, "7.5 seconds"],
       [5400, 7200 / 26, "2 hours"], [380_000 * Y + 90.25 * DAY, 3600 / 26, "380,000 years 90 days 6 hours"],
+      // A hair before a year begins.
+      [5 * Y - 0.0253, 0.0487 / 26, "5 years"],
       // Too close to the light for a finger to tell from it.
       [180, 7200 / 26, "up to 1 hour"],
     ] as const) expect(hold(seconds, secPerPx).said).toBe(`${said} after the Big Bang`);

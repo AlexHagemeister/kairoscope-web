@@ -186,7 +186,10 @@ function nearestTo(at: Moment, wide: number): string {
   for (const unit of [...UNITS.map(({ ms }) => ms), 1]) {
     const by = Math.max(unit, finest);
     const ms = Math.round(rest / by) * by;
-    if (ms > 0 && (unit <= finest || Math.abs(ms - rest) <= enough)) return inUnits(year, ms);
+    if (ms > 0 && (unit <= finest || Math.abs(ms - rest) <= enough)) {
+      // A hair before a year begins, the rest can round up to all of it.
+      return ms >= YEAR_MS ? countYears(year + 1) : inUnits(year, ms);
+    }
   }
   return year > 0 ? countYears(year) : inUnits(0, finest);
 }

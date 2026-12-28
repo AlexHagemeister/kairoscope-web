@@ -100,7 +100,7 @@ export const MAX_SAID_LENGTH = 200;
 /** Room for the Big Bang and its uncertainty. */
 export const MAX_YEAR = 14_000_000_000;
 const MAX_TZ_LENGTH = 64;
-const MAX_OFFSET_MIN = 18 * 60;
+export const MAX_OFFSET_MIN = 18 * 60;
 /** The widest two places' clocks can differ. */
 const WIDEST_CLOCK_GAP_SECONDS = 26 * 3600;
 

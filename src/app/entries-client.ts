@@ -7,22 +7,8 @@ import {
 } from "@/core/entry";
 import { fromUnixMs } from "@/core/time";
 import { intlZones } from "@/core/time/intl-zones";
+import { createAsk, refusal, type Answer, type Failure, type Send } from "./api-client";
 
-/** What the client says when the server could not. */
-const COPY = {
-  unreachable: "Could not reach Kairoscope. You can try again.",
-  unavailable: "Kairoscope is not working right now. You can try again.",
-};
-
-/** `error` is a code from API.md, or "unreachable" when no answer came. `message` can be shown as it is. */
-export interface Failure {
-  ok: false;
-  error: string;
-  message: string;
-  /** With "changed_elsewhere": what the server has now. */
-  entry?: Entry;
-}
-export type Answer<T> = ({ ok: true } & T) | Failure;
 /** A failed save comes with the kept draft, to pass to `retry` or `discard`. */
 export type SaveAnswer = { ok: true; entry: Entry } | (Failure & { unsaved: Unsaved });
 
@@ -56,11 +42,9 @@ export interface EntriesClientOptions {
   /** Whose entries: `user.id` from /api/auth/get-session. Make a new client when that changes. */
   userId: string;
   storage?: PhoneStorage;
-  fetch?: (path: string, init: RequestInit) => Promise<Response>;
+  fetch?: Send;
 }
 
-/** Longest to wait for an answer, in ms. */
-const WAIT = 20_000;
 /** Enough to recognize our own lost saves, without filling the phone's storage. */
 const MOST_SENT = 5;
 
@@ -69,8 +53,9 @@ export type EntriesClient = ReturnType<typeof createEntriesClient>;
 export function createEntriesClient({
   userId,
   storage = window.localStorage,
-  fetch: send = (path, init) => window.fetch(path, init),
+  fetch: send,
 }: EntriesClientOptions) {
+  const ask = createAsk(userId, send);
   const kept = createKeeper(storage);
   // Filed by person, so what one typed is never offered to the next one to use this phone.
   const mine = `kairoscope.unsaved.${userId}.`;
@@ -80,33 +65,6 @@ export function createEntriesClient({
   const isKept = (unsaved: Unsaved) => kept.read<Unsaved>(keyOf(unsaved))?.attempt === unsaved.attempt;
   function forget(unsaved: Unsaved) {
     if (isKept(unsaved)) kept.remove(keyOf(unsaved));
-  }
-
-  /** `part` is what a good answer must hold. Without it nothing counts as saved. */
-  async function ask<T>(method: string, path: string, part: keyof T & string, body?: object): Promise<Answer<T>> {
-    let response: Response;
-    let answer: unknown;
-    try {
-      response = await send(path, {
-        method,
-        headers: { "Kairoscope-User": userId, ...(body && { "Content-Type": "application/json" }) },
-        body: body && JSON.stringify(body),
-        signal: AbortSignal.timeout(WAIT),
-      });
-      const text = await response.text();
-      try {
-        answer = JSON.parse(text);
-      } catch {}
-    } catch {
-      return { ok: false, error: "unreachable", message: COPY.unreachable };
-    }
-    if (typeof answer === "object" && answer !== null) {
-      if (response.ok && part in answer) return { ok: true, ...(answer as T) };
-      const { error, message, entry } = answer as Partial<Failure>;
-      if (error && message) return { ok: false, error, message, entry };
-    }
-    // Not our server's words, such as a page from the host.
-    return { ok: false, error: "unavailable", message: COPY.unavailable };
   }
 
   const pathOf = (id: string) => `/api/v1/entries/${id}`;
@@ -199,11 +157,7 @@ export function createEntriesClient({
   };
 }
 
-const refused = (problem: EntryProblem): Failure => ({
-  ok: false,
-  error: problem,
-  message: ENTRY_PROBLEMS[problem],
-});
+const refused = (problem: EntryProblem) => refusal(problem, ENTRY_PROBLEMS[problem]);
 
 /** JSON in the phone's storage. What storage will not take, such as when it is full, is held in memory. */
 function createKeeper(storage: PhoneStorage) {

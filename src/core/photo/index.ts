@@ -1,0 +1,96 @@
+/**
+ * A photo on an entry: the rules for adding one, shared by the server and every app.
+ * src/app/api/v1/API.md describes how one travels. `file.ts` reads what a photo file says of itself.
+ */
+import { parseEntryId } from "../entry";
+import { parseGivenDate, type GivenDate, type Parsed } from "../time";
+
+/** What a device says about a photo when it adds one. None of it but `place` ever changes. */
+export interface PhotoFacts {
+  entryId: string;
+  /** Where it goes among the entry's photos, lowest first. Two with the same place go by ID. */
+  place: number;
+  /** When it was taken, as the file says. Absent when the file does not say. */
+  taken?: GivenDate;
+  /** What the full-size file is. */
+  type: PhotoType;
+  /** How big the full-size file is. */
+  bytes: number;
+  /** The full-size photo in pixels, the right way up. */
+  width: number;
+  height: number;
+}
+
+export interface Photo extends PhotoFacts {
+  /** A UUID, made on the device and written in lowercase. */
+  id: string;
+  /** From the same count as entries' versions. */
+  version: number;
+  /** When the server saved the last change, by the server's clock: an ISO 8601 string. */
+  changedAt: string;
+}
+
+/** All that is left of a deleted photo, so that other devices learn it is gone. */
+export interface DeletedPhoto {
+  id: string;
+  deletedAt: string;
+}
+
+/** SVG is left out on purpose: it can carry a script. */
+export const PHOTO_TYPES = [
+  "image/jpeg", "image/heic", "image/heif", "image/png", "image/webp", "image/avif", "image/gif",
+] as const;
+export type PhotoType = (typeof PHOTO_TYPES)[number];
+
+/** A 48-megapixel photo is 5 to 25 MB. */
+export const MAX_PHOTO_BYTES = 100_000_000;
+
+/** The small copy: a JPEG no longer than this on its longest side, and never larger than the photo. */
+export const SMALL_SIDE = 640;
+export const SMALL_TYPE = "image/jpeg";
+export const SMALL_QUALITY = 0.8;
+export const MAX_SMALL_BYTES = 1_000_000;
+
+export function smallSize({ width, height }: { width: number; height: number }) {
+  const scale = Math.min(1, SMALL_SIDE / Math.max(width, height));
+  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
+}
+
+/** Which of a photo's two files. */
+export type PhotoCopy = "full" | "small";
+
+/** Why a photo cannot be added, and what to tell the person. Codes are part of the API. */
+export const PHOTO_PROBLEMS = {
+  invalid_request: "That did not work.",
+  photo_type_unknown: "Kairoscope cannot keep that kind of file.",
+  photo_too_large: "That photo is too large.",
+} as const;
+export type PhotoProblem = keyof typeof PHOTO_PROBLEMS;
+
+const FIELDS = ["entryId", "place", "taken", "type", "bytes", "width", "height", "smallBytes"];
+const isCount = (value: unknown, most: number): value is number =>
+  Number.isSafeInteger(value) && (value as number) >= 1 && (value as number) <= most;
+
+export const isPhotoType = (type: unknown): type is PhotoType => PHOTO_TYPES.includes(type as PhotoType);
+export const isPlace = (value: unknown): value is number => typeof value === "number" && Math.abs(value) <= 1e9;
+
+/**
+ * Reads a request to add a photo. A date is not checked against today: a camera's clock can be
+ * wrong, and that must not keep a photo out.
+ */
+export function parseNewPhoto(input: Record<string, unknown>): Parsed<PhotoFacts & { smallBytes: number }, PhotoProblem> {
+  const invalid = { ok: false, problem: "invalid_request" } as const;
+  if (Object.keys(input).some((key) => !FIELDS.includes(key))) return invalid;
+  const { place, type, bytes, width, height, smallBytes } = input;
+  const entryId = typeof input.entryId === "string" ? parseEntryId(input.entryId) : null;
+  if (!entryId || !isPlace(place) || typeof type !== "string") return invalid;
+  if (!isCount(bytes, Number.MAX_SAFE_INTEGER) || !isCount(smallBytes, MAX_SMALL_BYTES)) return invalid;
+  if (!isCount(width, 1_000_000) || !isCount(height, 1_000_000)) return invalid;
+  if (!isPhotoType(type)) return { ok: false, problem: "photo_type_unknown" };
+  if (bytes > MAX_PHOTO_BYTES) return { ok: false, problem: "photo_too_large" };
+
+  const facts = { entryId, place, type, bytes, width, height, smallBytes };
+  if (input.taken === undefined || input.taken === null) return { ok: true, value: facts };
+  const taken = parseGivenDate(input.taken);
+  return taken.ok ? { ok: true, value: { ...facts, taken: taken.value } } : invalid;
+}

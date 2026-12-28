@@ -26,11 +26,22 @@ async function start() {
   const parsers = Object.fromEntries(
     oids.map(({ oid }) => [oid, (value: string) => types.getTypeParser(oid)(value)]),
   );
+  // Like Neon's, a query runs when it is awaited or handed to a transaction, and not before.
   const client = {
-    async query(text: string, params: unknown[], { arrayMode }: { arrayMode: boolean }) {
-      const result = await pg.query(text, params, { rowMode: arrayMode ? "array" : "object", parsers });
-      return { ...result, rowCount: result.affectedRows };
+    query(text: string, params: unknown[], { arrayMode }: { arrayMode: boolean }) {
+      const run = async (on: Pick<PGlite, "query">) => {
+        const result = await on.query(text, params, { rowMode: arrayMode ? "array" : "object", parsers });
+        return { ...result, rowCount: result.affectedRows };
+      };
+      const then: Promise<unknown>["then"] = (done, failed) => run(pg).then(done, failed);
+      return { run, then };
     },
+    transaction: (queries: { run: (on: Pick<PGlite, "query">) => Promise<unknown> }[]) =>
+      pg.transaction(async (tx) => {
+        const results = [];
+        for (const query of queries) results.push(await query.run(tx as Pick<PGlite, "query">));
+        return results;
+      }),
   };
   const db: Db = drizzle({ client: client as unknown as NeonQueryFunction<false, false>, schema });
 

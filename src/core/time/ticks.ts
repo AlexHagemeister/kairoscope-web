@@ -6,7 +6,7 @@
 import { civilFromDays, daysFromCivil, type LocalTime } from "./civil";
 import { clockTickLabel, labelWidth, monthTickLabel, yearTickLabel } from "./labels";
 import { add, compare, DAY_SECONDS, diffSeconds, latest, moment, type Moment } from "./moment";
-import { YEAR_SECONDS, type Form } from "./numbers";
+import { FORMS, YEAR_SECONDS, type Form } from "./numbers";
 import { BIG_BANG, clockSteps, SINCE_LADDER, sinceLabel, sinceMarks, sinceWeight, type Labeled, type SinceMark, type SinceTier } from "./since";
 import { toLocal, toMoment, type Zone } from "./zone";
 
@@ -353,7 +353,7 @@ function labelRow<T extends Labeled, M extends { at: Moment; index: number }>(
   if (alwaysTwo(tuned.apart, widestOf(tuned.row), width)) return tuned.row;
 
   // Words are left out only where no row of whole ones does.
-  for (const form of ["full", "plain", "tight"] as const) {
+  for (const form of FORMS) {
     let best: { row: LabelRow<M>; score: number } | null = null;
     for (let tier = 0; tier <= labelTier; tier++) {
       for (const step of live[tier].steps) {
@@ -362,7 +362,7 @@ function labelRow<T extends Labeled, M extends { at: Moment; index: number }>(
         if (apart < 30 || 2 * apart > width) continue;
         const row = every(tier, step, form);
         const widest = widestOf(row);
-        if (apart < widest + (form === "tight" ? TIGHT_GAP_PX : CLOSE_GAP_PX) || !alwaysTwo(apart, widest, width) || touches(row)) continue;
+        if (apart < widest + (form === "full" || form === "plain" ? CLOSE_GAP_PX : TIGHT_GAP_PX) || !alwaysTwo(apart, widest, width) || touches(row)) continue;
         // The fewest that do. Every fourth is less round, and labels close together are less calm.
         const lacks = (step === 4 ? 1 : 0) + (apart < LABEL_SPACING_PX ? 2 : 0) + (apart < widest + LABEL_GAP_PX ? 4 : 0);
         const score = apart - lacks * width;

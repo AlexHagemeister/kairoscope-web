@@ -4,7 +4,7 @@
 import { ageAt } from "@/core/beginning";
 import { caption, fromUnixMs, type Moment } from "@/core/time";
 import { deviceZone } from "@/core/time/intl-zones";
-import { glideHome, HOME, isHome, isWidest, limit, pxFromNow, travel, viewOf, zoom } from "@/core/view";
+import { glideHome, HOME, isHome, isWidest, limit, pxFromNow, rest, travel, viewOf, zoom } from "@/core/view";
 import { draw } from "./draw";
 import { createGestures, type Motion } from "./gestures";
 import { createSound } from "./sound";
@@ -71,6 +71,7 @@ export function startInstrument(canvas: HTMLCanvasElement, events: InstrumentEve
   let revealed = false;
   let frameId = 0;
   let lastFrame: number | null = null;
+  let lastNow: Moment | null = null;
 
   const present = (): Moment => fromUnixMs(Date.now());
 
@@ -136,9 +137,11 @@ export function startInstrument(canvas: HTMLCanvasElement, events: InstrumentEve
 
   function render() {
     const now = present();
+    if (lastNow && !returning) gaze = rest(gaze, lastNow, now);
+    lastNow = now;
     gaze = limit(gaze, now, width);
     const view = viewOf(gaze, now, width);
-    draw(ctx, { view, now, height, zone: deviceZone, locale, fontFamily, shape, seconds: calm.matches ? 0 : performance.now() / 1000 });
+    draw(ctx, { view, now, height, zone: deviceZone, locale, fontFamily, shape, ms: performance.now(), calm: calm.matches });
 
     const text = caption(view.center, view.secPerPx, deviceZone, locale, now);
     if (text !== shownCaption) events.onCaption((shownCaption = text));

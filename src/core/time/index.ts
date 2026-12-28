@@ -66,5 +66,5 @@ export {
 } from "./entry-timing";
 export { caption, formatGiven, yearLabel } from "./labels";
 export { YEAR_SECONDS } from "./numbers";
-export { atTheBigBang, BIG_BANG, BIG_BANG_UNCERTAINTY_YEARS, BIG_BANG_YEARS_AGO, secondsSince } from "./since";
+export { atTheBigBang, BIG_BANG, BIG_BANG_UNCERTAINTY_YEARS, BIG_BANG_YEARS_AGO, countsFromBigBang, secondsSince } from "./since";
 export { tickReach, ticks, type Ruler, type Tick, type View } from "./ticks";

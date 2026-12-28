@@ -5,7 +5,7 @@
 // the fog is quadrillions of px away. So every zoom, from all of time to a millisecond, is one code path.
 
 import { FIRST_GALAXIES, FIRST_STARS, FOG_CLEARS_FROM, GLOW_IS_GONE, LIGHT_IS_FREE } from "@/core/beginning";
-import { BIG_BANG, secondsSince, YEAR_SECONDS, type View } from "@/core/time";
+import { BIG_BANG, YEAR_SECONDS, type View } from "@/core/time";
 import { xOf } from "@/core/view";
 
 /** How time opens. "edge" is the other answer, on /app?beginning=edge, waiting for Alex. */
@@ -14,16 +14,18 @@ export type Shape = "opening" | "edge";
 const SEARING = "255,241,214";
 
 /** The opening's half height grows with the square root of the distance, so it looks the same at every zoom. */
-const OPENS = 11;
+const OPENS = 14;
 /** And stops here, as a share of the screen's height, leaving room above and below. */
 const OPEN_MOST = 0.25;
 
 /** How bright the light is, 0 to 1. Fog, from its cool end to the first second. */
-const FOG_LIGHT = [0.3, 0.5] as const;
+const FOG_LIGHT = [0.31, 0.56] as const;
 /** The light the moment it is free. */
-const FREE_LIGHT = 0.34;
+const FREE_LIGHT = 0.2;
 /** Extra light where the fog ends: the wall that the oldest light comes from. */
-const WALL_LIGHT = 0.13;
+const WALL_LIGHT = 0.16;
+/** How far the clouds tear that wall, in powers of ten of time. */
+const TORN = 0.07;
 /** How much the fog's clouds vary its light. */
 const CLOUDS = 0.62;
 /** The glow at the Big Bang itself, in px and not in time, so it is there from the widest view on. */
@@ -76,17 +78,18 @@ const fog = (age: number) => 1 - ease(...CLEARING, age);
 /** The light once it is free, stretching out of sight. */
 const freeLight = (age: number) => FREE_LIGHT * (1 - ease(...FADING, age)) ** 1.6;
 
-/** `seconds` only stirs the fog. Hold it still and the fog is still. */
+/** `ms` stirs the fog, unless the phone asks for calm. */
 export function drawBeginning(
   ctx: CanvasRenderingContext2D,
   view: View,
   height: number,
   beginning: Beginning,
-  seconds: number,
+  ms: number,
+  calm: boolean,
 ) {
   const { x, shape } = beginning;
+  drawLight(ctx, view, height, beginning, ms, calm);
   if (x > view.width) return;
-  drawLight(ctx, view, height, beginning, seconds);
   drawFirstStars(ctx, view, height, beginning);
   if (x < 0) return;
   // The first instant, a hair of light where everything starts.
@@ -113,7 +116,13 @@ let cells: {
   image: ImageData;
   /** The view the squares hold, when nothing in it moves. */
   still: string;
+  /** Where the light was last on the screen, and when. */
+  from: number;
+  seen: number;
 } | null = null;
+
+/** The return from deep in the fog leaves it in a single frame, so the light fades out behind it. */
+const FADE_MS = 450;
 
 function cellsOf(columns: number, rows: number) {
   if (cells?.image.width === columns && cells.image.height === rows) return cells;
@@ -121,7 +130,7 @@ function cellsOf(columns: number, rows: number) {
   canvas.width = columns;
   canvas.height = rows;
   const ctx = canvas.getContext("2d");
-  return (cells = ctx && { canvas, ctx, image: ctx.createImageData(columns, rows), still: "" });
+  return (cells = ctx && { canvas, ctx, image: ctx.createImageData(columns, rows), still: "", from: 0, seen: -Infinity });
 }
 
 function drawLight(
@@ -129,29 +138,35 @@ function drawLight(
   view: View,
   height: number,
   beginning: Beginning,
-  seconds: number,
+  ms: number,
+  calm: boolean,
 ) {
   const { x: x0, fogAt } = beginning;
   const { width, secPerPx } = view;
   const end = Math.min(width, x0 + Math.max(GLOW_REACH, (GLOW_IS_GONE * YEAR_SECONDS) / secPerPx));
-  if (end <= 0) return;
-  const reach = Math.ceil((height * OPEN_MOST * 1.3) / CELL_PX) * CELL_PX;
+  const visible = end > 0 && x0 < width;
+  if (!visible && ms - (cells?.seen ?? -Infinity) > FADE_MS) return;
+  const reach = Math.ceil((height * OPEN_MOST * 1.55) / CELL_PX) * CELL_PX;
   const columns = Math.ceil(width / CELL_PX) + 1;
   const rows = (2 * reach) / CELL_PX;
   const field = cellsOf(columns, rows);
   if (!field) return;
-  // Only fog moves by itself. Without it, the light is worked out once and rests.
-  const still = fogAt(Math.max(0, x0)) > 0 ? "" : `${x0.toFixed(2)} ${secPerPx.toPrecision(6)} ${height}`;
-  if (still === "" || still !== field.still) {
-    fillCells(field.image, view, reach, end, beginning, seconds);
-    field.ctx.putImageData(field.image, 0, 0);
-    field.still = still;
+  if (visible) {
+    // Only fog moves by itself. Without it, the light is worked out once and rests.
+    const still = fogAt(Math.max(0, x0)) > 0 ? "" : `${x0.toFixed(2)} ${secPerPx.toPrecision(6)} ${height}`;
+    if (still === "" || still !== field.still) {
+      fillCells(field.image, view, reach, end, beginning, calm ? 0 : ms / 1000);
+      field.ctx.putImageData(field.image, 0, 0);
+      field.still = still;
+    }
+    field.from = Math.max(0, x0);
+    field.seen = ms;
   }
-  const from = Math.max(0, x0);
   ctx.save();
+  ctx.globalAlpha = clamp(1 - (ms - field.seen) / FADE_MS);
   // Nothing exists before it, so the light ends on the exact px.
   ctx.beginPath();
-  ctx.rect(from, height / 2 - reach, view.width - from, 2 * reach);
+  ctx.rect(field.from, height / 2 - reach, width - field.from, 2 * reach);
   ctx.clip();
   ctx.imageSmoothingQuality = "high";
   ctx.drawImage(field.canvas, 0, height / 2 - reach, columns * CELL_PX, rows * CELL_PX);
@@ -181,30 +196,37 @@ function fillCells(
     for (const { px, light } of GLOW) glow += light * Math.exp(-near / px);
     glow *= 1 - ease(GLOW_REACH / 2, GLOW_REACH, near);
 
-    const fogLight = foggy * (FOG_LIGHT[0] + (FOG_LIGHT[1] - FOG_LIGHT[0]) * heat);
-    const wall = WALL_LIGHT * Math.exp(-(((age - CLEARING[1]) / 0.05) ** 2));
-    const base = fogLight + (1 - foggy) * freeLight(age) + wall;
-    const light = base + glow * (1 - base);
+    const fogLight = FOG_LIGHT[0] + (FOG_LIGHT[1] - FOG_LIGHT[0]) * heat;
+    const free = freeLight(age);
+    const base = foggy * fogLight + (1 - foggy) * free;
     // From the deep amber of the last of the light, through gold, to a warm white.
     const amber = (base / (base + glow)) * (1 - left);
-    const white = clamp(0.15 * foggy + 0.4 * heat * foggy + wall + glow);
+    const white = clamp(0.8 * heat * foggy + glow);
     const red = 255 - 40 * amber;
-    const green = 176 + 62 * white - 56 * amber;
-    const blue = 84 + 124 * white - 48 * amber;
-    const clouds = CLOUDS * foggy * (1 - glow);
+    const green = 178 + 54 * white - 56 * amber;
+    const blue = 82 + 104 * white - 44 * amber;
+    const torn = age > CLEARING[0] - 2 * TORN && age < CLEARING[1] + 2 * TORN;
+    // Calm around the point itself, so the light leaves it whole.
+    const clouds = foggy > 0 || torn ? ease(0, 70, near) : 0;
     const open = openAt(x);
 
     for (let row = 0; row < rows; row++) {
       const y = (row + 0.5) * CELL_PX - reach;
-      const out = Math.abs(y) / open;
+      let out = Math.abs(y) / open;
       let strength = 0;
-      if (out < 1.3) {
-        strength = light * FALLOFF[Math.floor(out * 200)];
+      if (out < 1.6) {
+        let light = base;
         if (clouds > 0) {
-          const cloud = cloudAt(layers, x - view.width / 2, y, seconds);
+          const cloud = clouds * cloudAt(layers, x - view.width / 2, y, seconds);
+          const here = torn ? fog(age + TORN * cloud) : foggy;
           // Dark gaps can be deep. Bright billows stay dim enough to read a label over.
-          strength *= 1 + clouds * (cloud > 0 ? cloud * 0.6 : cloud);
+          const billow = 1 + CLOUDS * (cloud > 0 ? cloud * 0.6 : cloud);
+          light = here * fogLight * billow + (1 - here) * free + 4 * here * (1 - here) * WALL_LIGHT;
+          // The fog has no clean outline either.
+          out *= 1 - 0.17 * here * cloud;
         }
+        light += glow * (1 - light);
+        if (out < 1.3) strength = light * FALLOFF[Math.floor(Math.max(0, out) * 200)];
       }
       const at = (row * columns + column) * 4;
       // A grain of half a step of strength, so the dim light shows no bands. None where there is no light.
@@ -221,6 +243,7 @@ function fillCells(
 
 const GRAIN = Float32Array.from({ length: 1024 }, (_, i) => ((i * 0.618034) % 1) - 0.5);
 
+const DAY_SECONDS = 86_400;
 const TILE = 256;
 const CLOUD = makeClouds();
 
@@ -229,7 +252,7 @@ function makeClouds(): Float32Array {
   let seed = 20_261_227;
   const random = () => (seed = (seed * 48_271) % 2_147_483_647) / 2_147_483_647;
   const tile = new Float32Array(TILE * TILE);
-  for (let size = 5, weight = 1; size <= 80; size *= 2, weight *= 0.52) {
+  for (let size = 6, weight = 1; size <= 96; size *= 2, weight *= 0.52) {
     const knots = Float32Array.from({ length: size * size }, () => random() * 2 - 1);
     const step = size / TILE;
     for (let y = 0; y < TILE; y++) {
@@ -241,7 +264,8 @@ function makeClouds(): Float32Array {
       }
     }
   }
-  return tile;
+  const mean = tile.reduce((sum, value) => sum + value, 0) / tile.length;
+  return tile.map((value) => value - mean);
 }
 
 /** Between the four knots around a point, on a square grid that repeats. */
@@ -275,14 +299,15 @@ function cloudLayers(view: View): Layer[] {
   const zoom = Math.log2(view.secPerPx * 640);
   const size = Math.floor(zoom) + 1;
   const small = size - zoom;
-  // Whole days times 86,400 stay exact as far out as there is fog, so this remainder is too.
-  const seconds = secondsSince(view.center);
+  // The days and the rest apart: as one number, seconds this far out would step.
+  const days = (view.center.day - BIG_BANG.day) * DAY_SECONDS;
+  const rest = view.center.sec - BIG_BANG.sec;
   return [size, size + 1].map((power, i) => {
     const period = 2 ** power;
     const share = i === 0 ? small : 1 - small;
     return {
       scale: (TILE * view.secPerPx) / period,
-      along: ((seconds % period) / period) * TILE,
+      along: (((days % period) + (rest % period)) / period) * TILE,
       across: ((((power * 97) % TILE) + TILE) % TILE),
       weight: share / Math.hypot(small, 1 - small),
     };

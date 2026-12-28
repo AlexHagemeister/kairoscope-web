@@ -36,7 +36,7 @@ describe("the ruler near the Big Bang", () => {
 
   test("there is always a label in the dark and the fog, and labels never touch", () => {
     for (const years of [0, 1, 1000, 380_000, 60_000_000, 400_000_000]) {
-      for (let spp = 0.000025; spp < 7e6 * YEAR; spp *= 1.17) {
+      for (let spp = 0.000025; spp < 9e6 * YEAR; spp *= 1.17) {
         for (const from of [0, 120, 300]) {
           const center = add(after(years), (from + W / 2) * spp);
           if (sinceWeight(center, spp) < 1) continue;
@@ -67,27 +67,29 @@ describe("the ruler near the Big Bang", () => {
 });
 
 describe("where the two ways of counting meet", () => {
-  const strengthOfLabels = (center: Moment, spp: number) => {
-    const row = rule(center, spp).filter((t) => t.label !== null && t.labelOpacity > 0);
-    return { ago: row.some((t) => t.label!.endsWith("ago")), since: row.some((t) => !t.label!.endsWith("ago")) };
-  };
-
   test("the present never counts from the Big Bang, and the widest view counts back", () => {
     const now = fromUnixMs(Date.parse("2026-12-27T20:00:00Z"));
     for (let spp = 0.000025; spp < 4e7 * YEAR; spp *= 3) expect(sinceWeight(now, spp)).toBe(0);
     expect(sinceWeight(BIG_BANG, 8e7 * YEAR)).toBe(0);
   });
 
-  test("their labels never show together, and the caption changes over once", () => {
+  test("the rulers take turns, fading, and the caption changes over once with them", () => {
+    const strongest = (center: Moment) => Math.max(...rule(center, 2e6 * YEAR).map((t) => t.opacity));
     let changes = 0;
-    let last = "";
-    for (let years = 0.8e9; years < 1.7e9; years += 1e7) {
+    let last: { way: string; most: number } | null = null;
+    for (let years = 1.1e9; years < 1.4e9; years += 1e6) {
       const center = after(years);
-      const { ago, since } = strengthOfLabels(center, 2e6 * YEAR);
-      expect(ago && since).toBe(false);
+      const texts = labels(center, 2e6 * YEAR);
+      const ago = texts.filter((text) => text.endsWith("ago")).length;
+      expect(ago === 0 || ago === texts.length).toBe(true);
       const way = say(center, 2e6 * YEAR).endsWith("ago") ? "ago" : "after";
-      if (last && way !== last) changes += 1;
-      last = way;
+      const most = strongest(center);
+      if (last) expect(Math.abs(most - last.most)).toBeLessThan(0.05);
+      if (last && way !== last.way) {
+        changes += 1;
+        expect(most).toBeLessThan(0.05);
+      }
+      last = { way, most };
     }
     expect(changes).toBe(1);
   });

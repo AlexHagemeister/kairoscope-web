@@ -217,10 +217,12 @@ const LABEL_GAP_PX = 14;
  * Long year labels ("66 million years ago") need more room than the label spacing gives. When they
  * would touch, only every second, fifth, or tenth tick keeps its label.
  */
-function labelStride(labels: readonly string[], spacing: number): number {
-  const longest = Math.max(0, ...labels.map((label) => label.length));
-  const need = longest * CHARACTER_PX + LABEL_GAP_PX;
-  return [1, 2, 5].find((stride) => stride * spacing >= need) ?? 10;
+function labelStride(row: readonly { mark: { index: number }; label: string | null }[], spacing: number): number {
+  const fits = (stride: number) => {
+    const kept = row.flatMap(({ mark, label }) => (label !== null && mark.index % stride === 0 ? [label.length] : []));
+    return stride * spacing >= Math.max(0, ...kept) * CHARACTER_PX + LABEL_GAP_PX;
+  };
+  return [1, 2, 5].find(fits) ?? 10;
 }
 
 // --- the ruler ---
@@ -231,6 +233,8 @@ interface Ladder<T extends { readonly interval: number }, M extends { at: Moment
   label(tier: T, mark: M): string;
   /** The label tier is the densest whose ticks are at least this far apart, in px. */
   labelSpacing: number;
+  /** The least strength of the label tier. */
+  labelFloor: number;
   /** Long labels keep only every second, fifth, or tenth. */
   thins(tier: T): boolean;
   /** A label that stays when its neighbors thin out. */
@@ -240,27 +244,16 @@ interface Ladder<T extends { readonly interval: number }, M extends { at: Moment
 /**
  * Every tick in a view, ready to draw. Pure: the same view, zone, and locale always give the same
  * ruler. Near the Big Bang it counts forward from there (since.ts), and where the two ways of
- * counting meet, one ruler fades into the other.
+ * counting meet, one ruler fades out and the other fades in.
  */
 export function ticks(view: View, zone: Zone, locale: string): Ruler {
   const since = sinceWeight(view.center, view.secPerPx);
   if (since === 0) return ruler(view, calendar(zone, locale));
   if (since === 1) return ruler(view, SINCE);
-  // The labels take turns, so two rows of words never lie on each other.
-  const parts = [
-    { ...ruler(view, calendar(zone, locale)), strength: 1 - since, words: Math.max(0, 1 - 2 * since) },
-    { ...ruler(view, SINCE), strength: since, words: Math.max(0, 2 * since - 1) },
-  ];
-  return {
-    topRank: 1,
-    ticks: parts.flatMap(({ ticks, strength, words }) =>
-      ticks.map((tick) => ({
-        ...tick,
-        opacity: tick.opacity * strength,
-        labelOpacity: tick.labelOpacity * words,
-      })),
-    ),
-  };
+  // They take turns, so two rulers never lie on each other.
+  const shown = since < 0.5 ? ruler(view, calendar(zone, locale)) : ruler(view, SINCE);
+  const strength = Math.abs(2 * since - 1);
+  return { ...shown, ticks: shown.ticks.map((tick) => ({ ...tick, opacity: tick.opacity * strength })) };
 }
 
 const SINCE: Ladder<SinceTier, SinceMark> = {
@@ -270,6 +263,8 @@ const SINCE: Ladder<SinceTier, SinceMark> = {
   // Half the usual room, and thinned out to fit. Each tier here is as much as five times the last,
   // and at the usual spacing some views would have no label at all.
   labelSpacing: LABEL_SPACING_PX / 2,
+  // In the long dark the ruler is all there is to read.
+  labelFloor: 0.8,
   thins: () => true,
   keeps: () => false,
 };
@@ -286,6 +281,7 @@ function calendar(zone: Zone, locale: string): Ladder<Tier, Mark> {
     },
     label: (tier, mark) => labelOf(tier, mark, toLocal(mark.at, zone), locale),
     labelSpacing: LABEL_SPACING_PX,
+    labelFloor: 0,
     thins: (tier) => tier.kind === "years",
     // Nothing stands before 10 billion years ago on its tier, and "now" beside it is short, so it
     // always has room. It is the one label that gives the widest view its scale.
@@ -321,7 +317,10 @@ function ruler<T extends { readonly interval: number }, M extends { at: Moment; 
     const tier = live[i];
     const spacing = tier.interval / secPerPx;
     const rank = i / steps;
-    const opacity = Math.min(1, (spacing - CULL_PX) / (FULL_PX - CULL_PX)) * (0.35 + 0.65 * rank);
+    const opacity = Math.max(
+      Math.min(1, (spacing - CULL_PX) / (FULL_PX - CULL_PX)) * (0.35 + 0.65 * rank),
+      tier === labelTier ? ladder.labelFloor : 0,
+    );
 
     const row: { mark: M; x: number; label: string | null }[] = [];
     let last: Moment | undefined;
@@ -337,7 +336,7 @@ function ruler<T extends { readonly interval: number }, M extends { at: Moment; 
       });
     }
     if (tier === labelTier && ladder.thins(tier)) {
-      const stride = labelStride(row.map(({ label }) => label ?? ""), spacing);
+      const stride = labelStride(row, spacing);
       for (const entry of row) {
         if (entry.mark.index % stride !== 0 && !ladder.keeps(tier, entry.mark)) entry.label = null;
       }
@@ -345,7 +344,7 @@ function ruler<T extends { readonly interval: number }, M extends { at: Moment; 
       const said = row.filter(({ label }) => label !== null);
       said.forEach((entry, i) => {
         const next = said[i + 1];
-        if (next?.mark.index !== 0) return;
+        if (next?.mark.index !== 0 || ladder.keeps(tier, entry.mark)) return;
         const need = ((entry.label!.length + next.label!.length) / 2) * CHARACTER_PX + LABEL_GAP_PX;
         if (next.x - entry.x < need) entry.label = null;
       });

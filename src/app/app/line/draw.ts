@@ -28,18 +28,20 @@ export interface Scene {
   /** The family the page loaded Jost under. */
   fontFamily: string;
   shape: Shape;
-  /** Stirs the fog at the beginning of time. Held still when the phone asks for less motion. */
-  seconds: number;
+  /** Time on the page, for what moves by itself. */
+  ms: number;
+  /** The phone asks for less motion. */
+  calm: boolean;
 }
 
-export function draw(ctx: CanvasRenderingContext2D, { view, now, height, zone, locale, fontFamily, shape, seconds }: Scene) {
+export function draw(ctx: CanvasRenderingContext2D, { view, now, height, zone, locale, fontFamily, shape, ms, calm }: Scene) {
   const { width } = view;
   const cy = height / 2;
   const nowX = xOf(now, view);
   const beginning = beginningOf(view, height, shape);
   ctx.clearRect(0, 0, width, height);
 
-  drawBeginning(ctx, view, height, beginning, seconds);
+  drawBeginning(ctx, view, height, beginning, ms, calm);
 
   // Only the past is drawn. The dot is the pen.
   const from = Math.max(0, beginning.x);

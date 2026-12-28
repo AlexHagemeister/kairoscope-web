@@ -70,7 +70,7 @@ The app's ruler (`src/core/time`) keeps all of this and differs in six ways:
 - **BC ticks stand on round BC years.** The prototype's stood a year off, on 1001 BC. The tick between the two sides reads "1 BC".
 - **Days and weeks start at local midnight,** and clock ticks use the offset in force at their own date.
 - **Labels slide off the edge** of the screen instead of vanishing when their tick crosses it, and fade as they go, so no stray piece of a word is left.
-- **Near the Big Bang the ruler counts forward from it** ("500,000 years", "3 minutes", "day 12"), and so does the caption ("380,000 years after the Big Bang"). How long ago it was is uncertain by 20 million years. How long after it things happened is known far better. This holds within the first billion years or so, once about 3 billion years or less are on a phone's screen, and the two ways of counting fade into each other (`since.ts`).
+- **Near the Big Bang the ruler counts forward from it** ("500,000 years", "3 minutes", "day 12"), and so does the caption ("380,000 years after the Big Bang"). How long ago it was is uncertain by 20 million years. How long after it things happened is known far better. This holds within the first 1.25 billion years, once less than about 4 billion years are on a phone's screen. Where the two ways of counting meet, one ruler fades out and the other fades in (`since.ts`).
 
 ## Where the app's line differs
 
@@ -99,19 +99,20 @@ Alex on the first version, a haze over the far end (2026-12-27): "It doesn't loo
 
 | After the Big Bang | What you see |
 |---|---|
-| the first day | the palest, brightest fog |
-| to about 380,000 years | a glowing gold fog, slowly churning. No light could cross it. |
-| about 380,000 years | the wall where the fog clears. This is the oldest light there is. |
-| to about 5 million years | that light, clear and even, sinking through amber into the dark |
+| the first seconds | the brightest fog, nearly white |
+| to about 380,000 years | the same fog, billowing and cooling from pale to deep gold. No light could cross it. |
+| about 380,000 years | a bright torn wall where the fog ends. This is the oldest light there is. |
+| to about 5 million years | that light, dim, clear, and even, sinking through amber into the dark |
 | to about 100 million years | the long dark: only the ruler |
 | from 100 million years on | the first stars, a few at first, then small galaxies. They thin out by 3 billion years, and the ruler goes on alone. |
 
 - **The fog is the veil.** VISION.md says the line fades into a veil of uncertainty. The line is lost in the fog because nothing from before the wall can ever be seen by its own light. The veil now stands where it truly is.
 - **The glow at the point is sized in px,** like the dot's, and not in time. In the widest view the whole story above is 40 px wide, and the glow and the first stars make it read as a birth. It has no pulse and it is smaller than the dot, which stays the one thing that is alive.
-- **The colors are the line's own:** gold, amber, and a warm white. The oldest light really was a warm glow, at 3000 K. The fog never gets brighter than about half, and words and ticks over it go pale so they stay readable.
-- **The fog moves with time.** Drag, and it goes with the ruler. Zoom, and it grows. Left alone it churns slowly, and it is still when the phone asks for reduced motion. Everywhere else the light is worked out once and rests.
+- **The colors are the line's own:** gold, amber, and a warm white. The oldest light really was a warm glow, at 3000 K. The fog stays dim enough to read over, and words and ticks over it go pale so they stay readable.
+- **The fog moves with time.** Drag, and it goes with the ruler. Zoom, and it grows. Left alone it churns slowly, and it is still when the phone asks for reduced motion. Everywhere else the light is worked out once and rests. The return leaves the fog in one frame, so its light fades out over about half a second.
+- **Here the gaze rests on a time.** Elsewhere the past flows by as you look back. Near the beginning that would carry the first second off the screen in a second, so where the ruler counts from the Big Bang, the view holds still (`rest` in `src/core/view`).
 - **A line in italics under the caption names the time in view:** "the first stars", "a glowing fog no light can cross". It appears only within the first billion years, and fades out between one name and the next. The figures and names are in `src/core/beginning`, with their sources.
-- **It keeps to the middle half of the screen's height,** leaving room for entries and history above and below.
+- **It keeps to about the middle half of the screen's height,** leaving room for entries and history above and below.
 - **The other answer** is at `/app?beginning=edge`: time starts as a wall of light the height of the instrument, like a door ajar or the edge of a sunrise. It is more dramatic up close, and says "edge" where the opening says "birth". Once Alex picks, delete the `Shape` type in `beginning.ts` and what it switches.
 
 A third take bent the ticks into arcs around the Big Bang. It was dropped because it bent the tick at the present too, and the ruler should not change near what it measures.

@@ -20,9 +20,9 @@ export const BIG_BANG: Moment = moment(daysFromCivil(1 - BIG_BANG_YEARS_AGO, 1, 
 export const secondsSince = (at: Moment) => diffSeconds(at, BIG_BANG);
 
 /** Counting changes over between these two distances from the Big Bang, in years. */
-const NEAR_YEARS = [1e9, 1.5e9] as const;
+const NEAR_YEARS = [1.2e9, 1.3e9] as const;
 /** And between these two zooms, in years a pixel, because the widest views are read from now. */
-const CLOSE_YEARS_PER_PX = [8e6, 13e6] as const;
+const CLOSE_YEARS_PER_PX = [9e6, 10e6] as const;
 
 const falling = (value: number, [from, to]: readonly [number, number]) =>
   Math.min(1, Math.max(0, (to - value) / (to - from)));
@@ -33,6 +33,8 @@ export function sinceWeight(center: Moment, secPerPx: number): number {
     falling(secondsSince(center) / YEAR_SECONDS, NEAR_YEARS) * falling(secPerPx / YEAR_SECONDS, CLOSE_YEARS_PER_PX)
   );
 }
+
+export const countsFromBigBang = (center: Moment, secPerPx: number) => sinceWeight(center, secPerPx) > 0.5;
 
 // --- the ruler ---
 

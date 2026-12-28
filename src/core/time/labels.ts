@@ -9,7 +9,7 @@
 
 import { civilFromDays, dayInDateRange, type LocalTime } from "./civil";
 import { bigNumber, bigNumberStep, grouped, MILLION, YEAR_SECONDS } from "./numbers";
-import { atTheBigBang, sinceCaption, sinceWeight } from "./since";
+import { atTheBigBang, countsFromBigBang, sinceCaption } from "./since";
 import { FIELDS, localBounds, precisionOf, type GivenDate, type PartialDate, type Precision } from "./given-date";
 import { wholeMs, type Moment } from "./moment";
 import { toLocal, type Zone } from "./zone";
@@ -96,7 +96,7 @@ const YEARS_WIDE_PIXEL = 5 * YEAR_SECONDS;
  * Near the Big Bang it counts forward from there, as the ruler does.
  */
 export function caption(center: Moment, secPerPx: number, zone: Zone, locale: string, now?: Moment): string {
-  if (atTheBigBang(center, secPerPx) || sinceWeight(center, secPerPx) > 0.5) return sinceCaption(center, secPerPx);
+  if (atTheBigBang(center, secPerPx) || countsFromBigBang(center, secPerPx)) return sinceCaption(center, secPerPx);
   const local = toLocal(center, zone);
   const ms = wholeMs(local.sec);
   const { year } = civilFromDays(local.day);

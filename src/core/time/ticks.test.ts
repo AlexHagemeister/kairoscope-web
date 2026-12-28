@@ -250,6 +250,11 @@ test("the widest view ends in no stray piece of a word, and a label still slides
     const spp = (13.787e9 * YEAR) / (width / 2 - 28);
     return rule(add(NOW, shift * spp), spp, LA, width).filter((t) => t.label?.startsWith("in ")).map((t) => t.labelOpacity);
   };
+  for (const width of [320, 390]) {
+    const spp = (13.787e9 * YEAR) / (width / 2 - 28);
+    const shown = rule(NOW, spp, LA, width).filter((t) => t.label !== null && t.labelOpacity > 0);
+    expect(shown.map((t) => t.label)).toEqual(expect.arrayContaining(["10 billion years ago", "now"]));
+  }
   // "in 20 billion years", its tick 47 px past the edge at 390.
   for (const width of [320, 390]) for (const opacity of strengths(width)) expect(opacity).toBe(0);
   expect(strengths(390, 30)[0]).toBeGreaterThan(0.3);

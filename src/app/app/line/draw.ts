@@ -3,13 +3,18 @@
 
 import { tickReach, ticks, type Moment, type View, type Zone } from "@/core/time";
 import { xOf } from "@/core/view";
-import { hazeAt, strengthAt, veilOf } from "./veil";
+import { beginningOf, drawBeginning, type Beginning, type Shape } from "./beginning";
 
-const GOLD = "#E8C56A";
-const GOLD_BRIGHT = "#FFD780";
-const LABEL = "#9C8A5E";
-/** GOLD_BRIGHT, for glows. */
-const GLOW = "255,215,128";
+const GOLD = "232,197,106"; // #E8C56A
+const GOLD_BRIGHT = "255,215,128"; // #FFD780
+const LABEL = "156,138,94"; // #9C8A5E
+/** Ticks and words over the light at the beginning go toward this, so they stay readable. */
+const LIT = [255, 235, 194];
+/** A color as "232,197,106", made paler where it is lit. */
+export function litFrom(color: string, lit: number): string {
+  if (lit === 0) return `rgb(${color})`;
+  return `rgb(${color.split(",").map((from, i) => Math.round(+from + (LIT[i] - +from) * lit)).join(",")})`;
+}
 
 export interface Scene {
   view: View;
@@ -19,31 +24,29 @@ export interface Scene {
   locale: string;
   /** The family the page loaded Jost under. */
   fontFamily: string;
+  shape: Shape;
+  /** Time on the page, for what moves by itself. */
+  ms: number;
+  /** The phone asks for less motion. */
+  calm: boolean;
 }
 
-export function draw(ctx: CanvasRenderingContext2D, { view, now, height, zone, locale, fontFamily }: Scene) {
+/** Returns where the beginning is, for what is drawn over it. */
+export function draw(ctx: CanvasRenderingContext2D, { view, now, height, zone, locale, fontFamily, shape, ms, calm }: Scene): Beginning {
   const { width } = view;
   const cy = height / 2;
   const nowX = xOf(now, view);
-  const veil = veilOf(view);
+  const beginning = beginningOf(view, height, shape);
   ctx.clearRect(0, 0, width, height);
 
-  drawHaze(ctx, view, height);
+  drawBeginning(ctx, view, height, beginning, ms, calm);
 
   // Only the past is drawn. The dot is the pen.
-  const from = Math.max(0, veil.startX);
+  const from = Math.max(0, beginning.x);
   const to = Math.min(nowX, width);
   if (to > from) {
-    ctx.strokeStyle = GOLD;
+    ctx.strokeStyle = lineInk(ctx, beginning, from, to);
     ctx.lineWidth = 1;
-    if (veil.startX < width && veil.endX > 0) {
-      const fade = ctx.createLinearGradient(from, 0, to, 0);
-      for (let i = 0; i <= 24; i++) {
-        const strength = strengthAt(from + ((to - from) * i) / 24, veil);
-        fade.addColorStop(i / 24, `rgba(232,197,106,${strength})`);
-      }
-      ctx.strokeStyle = fade;
-    }
     ctx.globalAlpha = 0.22;
     ctx.beginPath();
     ctx.moveTo(from, cy);
@@ -57,13 +60,15 @@ export function draw(ctx: CanvasRenderingContext2D, { view, now, height, zone, l
   ctx.lineCap = "round";
   ctx.textAlign = "center";
   ctx.font = `300 15px ${fontFamily}`;
-  for (const { x, rank, opacity, drawn, labelTier, label } of ruler.ticks) {
-    const alpha = opacity * strengthAt(x, veil);
+  for (const { x, rank, opacity, drawn, labelTier, label, labelOpacity } of ruler.ticks) {
+    const alpha = opacity;
     if (alpha <= 0) continue;
+    const lit = beginning.litAt(x);
     if (drawn) {
-      const reach = tickReach(rank, height);
+      // Near the Big Bang there is not much room yet, and no tick is taller than what has opened.
+      const reach = Math.min(tickReach(rank, height), beginning.openAt(x) * 0.8);
       ctx.globalAlpha = alpha;
-      ctx.strokeStyle = labelTier ? GOLD_BRIGHT : GOLD;
+      ctx.strokeStyle = litFrom(labelTier ? GOLD_BRIGHT : GOLD, lit);
       ctx.lineWidth = rank > 0.7 ? 1.8 : 1.15;
       ctx.beginPath();
       ctx.moveTo(x, cy - reach);
@@ -71,14 +76,25 @@ export function draw(ctx: CanvasRenderingContext2D, { view, now, height, zone, l
       ctx.stroke();
     }
     if (label !== null) {
-      ctx.globalAlpha = alpha * 0.95;
-      ctx.fillStyle = LABEL;
+      ctx.globalAlpha = alpha ** (1 - lit / 2) * labelOpacity * 0.95;
+      ctx.fillStyle = litFrom(LABEL, lit);
       ctx.fillText(label, x, labelY);
     }
   }
 
   ctx.globalAlpha = 1;
   if (nowX > -80 && nowX < width + 80) drawDot(ctx, nowX, cy, height, now);
+  return beginning;
+}
+
+/** The line is lost in the fog, and strong where light can cross. The fog is the veil. */
+function lineInk(ctx: CanvasRenderingContext2D, { fogAt }: Beginning, from: number, to: number) {
+  if (fogAt(from) === 0) return `rgb(${GOLD})`;
+  const ink = ctx.createLinearGradient(from, 0, to, 0);
+  for (let i = 0; i <= 24; i++) {
+    ink.addColorStop(i / 24, `rgba(${GOLD},${1 - 0.75 * fogAt(from + ((to - from) * i) / 24)})`);
+  }
+  return ink;
 }
 
 /** The present: a faint glow and a dot, breathing once every two seconds. */
@@ -86,8 +102,8 @@ function drawDot(ctx: CanvasRenderingContext2D, x: number, y: number, height: nu
   const pulse = 1 + 0.04 * Math.sin(now.sec * Math.PI);
   const radius = (Math.min(30, height * 0.042) + 8) * 1.4 * pulse;
   const glow = ctx.createRadialGradient(x, y, 0, x, y, radius);
-  glow.addColorStop(0, `rgba(${GLOW},0.10)`);
-  glow.addColorStop(1, `rgba(${GLOW},0)`);
+  glow.addColorStop(0, `rgba(${GOLD_BRIGHT},0.10)`);
+  glow.addColorStop(1, `rgba(${GOLD_BRIGHT},0)`);
   ctx.fillStyle = glow;
   ctx.beginPath();
   ctx.arc(x, y, radius, 0, Math.PI * 2);
@@ -95,39 +111,7 @@ function drawDot(ctx: CanvasRenderingContext2D, x: number, y: number, height: nu
 
   ctx.beginPath();
   ctx.arc(x, y, 6 * pulse, 0, Math.PI * 2);
-  ctx.fillStyle = GOLD_BRIGHT;
+  ctx.fillStyle = `rgb(${GOLD_BRIGHT})`;
   ctx.fill();
 }
 
-/** Half an ellipse of the dot's own glow, right of the Big Bang, and the same glow evenly left of it. */
-function drawHaze(ctx: CanvasRenderingContext2D, view: View, height: number) {
-  const haze = hazeAt(view, height);
-  if (!haze) return;
-  const { x, radiusX, radiusY, alpha } = haze;
-  // Eased, so the haze has no visible edge.
-  const ease = (glow: CanvasGradient, at: (away: number) => number) => {
-    for (let i = 0; i <= 8; i++) {
-      const near = 1 - i / 8;
-      glow.addColorStop(at(i / 8), `rgba(${GLOW},${alpha * near * near * (3 - 2 * near)})`);
-    }
-  };
-  ctx.save();
-  ctx.translate(0, height / 2);
-  ctx.scale(1, radiusY);
-  if (x > 0) {
-    const even = ctx.createLinearGradient(0, -1, 0, 1);
-    ease(even, (away) => 0.5 - away / 2);
-    ease(even, (away) => 0.5 + away / 2);
-    ctx.fillStyle = even;
-    ctx.fillRect(0, -1, Math.min(x, view.width), 2);
-  }
-  if (x < view.width) {
-    ctx.translate(x, 0);
-    ctx.scale(radiusX, 1);
-    const thinning = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
-    ease(thinning, (away) => away);
-    ctx.fillStyle = thinning;
-    ctx.fillRect(0, -1, 1, 2);
-  }
-  ctx.restore();
-}

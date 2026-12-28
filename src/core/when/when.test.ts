@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { parseWhen } from "../entry";
-import { formatTiming, fromUnixMs, type EntryTiming } from "../time";
+import { add, BIG_BANG, formatTiming, fromUnixMs, YEAR_SECONDS, type EntryTiming } from "../time";
 import { intlZones, namedZone } from "../time/intl-zones";
-import { justNow, offers, pointedAt, readWhen, trail, type WhenContext } from "./index";
+import { justNow, lookedAt, offers, pointedAt, readWhen, trail, type WhenContext } from "./index";
 
 // Sunday, December 27, 2026, 12:00:05 in Los Angeles.
 const now = fromUnixMs(Date.parse("2026-12-27T20:00:05.400Z"));
@@ -218,7 +218,7 @@ describe("tapping", () => {
 });
 
 describe("pointing", () => {
-  const YEAR = 31_557_600;
+  const YEAR = YEAR_SECONDS;
   const at = (iso: string) => fromUnixMs(Date.parse(iso));
   const point = (iso: string, secPerPx: number) => {
     const date = pointedAt(at(iso), secPerPx, context);
@@ -233,7 +233,35 @@ describe("pointing", () => {
     expect(point("2009-06-20T19:30:00Z", YEAR / 40)).toBe("2009");
     expect(point("2009-06-20T19:30:00Z", YEAR / 5)).toBe("the 2000s");
     expect(point("1850-06-20T19:30:00Z", YEAR)).toBe("the 1800s");
-    expect(point("0850-06-20T19:30:00Z", 10 * YEAR)).toBe("0 to 999".replace("0 to", "1 BC to"));
+    expect(point("0850-06-20T19:30:00Z", 10 * YEAR)).toBe("500 to 999");
+  });
+
+  test("in deep time says what the ruler says, and no more", () => {
+    const after = (years: number, yearsPerPx: number) => {
+      const date = pointedAt(add(BIG_BANG, years * YEAR), yearsPerPx * YEAR, context);
+      if (!date) return null;
+      expect(parseWhen({ start: date, end: null }, { zones, now }).ok).toBe(true);
+      expect(offers(date, context)).toEqual([]);
+      return formatTiming({ start: date, end: null }, "en-US");
+    };
+    expect(after(-1e9, 7e7)).toBeNull();
+    expect(after(1e8, 7e7)).toBe("13.787 billion years ago to 12 billion years ago");
+    expect(after(0, 1e6)).toBe("The Big Bang");
+    expect(after(380_000, 1000)).toBe("380,000 years after the Big Bang");
+    expect(after(10 / YEAR, 1 / 60 / YEAR)).toBe("10 seconds after the Big Bang");
+    expect(point("-000998-06-20T19:30:00Z", 10 * YEAR)).toBe("1000 BC to 501 BC");
+    expect(point("-011500-06-20T19:30:00Z", 1)).toBe("12,000 BC to 11,001 BC");
+    expect(after(13.72e9, 1e6)).toBe("100 million years ago to 50 million years ago");
+    expect(after(13.72e9, 1e-4)).toBe("66.72 million years ago to 66.71 million years ago");
+  });
+
+  test("the button means the time in view only where someone could have lived it", () => {
+    const look = (iso: string, secPerPx: number) => lookedAt(at(iso), secPerPx, context)?.from.year ?? null;
+    expect(look("2009-06-20T19:30:00Z", YEAR / 40)).toBe(2009);
+    expect(look("1950-06-20T19:30:00Z", YEAR / 5)).toBe(1950);
+    expect(look("1226-06-20T19:30:00Z", YEAR / 40)).toBeNull();
+    expect(look("1950-06-20T19:30:00Z", YEAR)).toBeNull();
+    expect(lookedAt(BIG_BANG, 1, context)).toBeNull();
   });
 
   test("near the dot is now, and past it is nothing", () => {

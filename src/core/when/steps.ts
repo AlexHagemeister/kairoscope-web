@@ -1,10 +1,10 @@
 // Giving a date by tapping, one step at a time, from a decade down to an hour. Every step is an
 // answer already: the person stops where their memory does.
 
-import { formatGiven, precisionOf, unclippedExtent, type GivenDate } from "../time";
+import { formatGiven, precisionOf, unclippedExtent, yearLabel, type GivenDate } from "../time";
 import { clockTickLabel, monthTickLabel } from "../time/labels";
 import {
-  clock, compare, dayOf, daysFromCivil, daysInMonth, inYears, isAhead, justNow, PART_NAMES, PARTS, partOf, plain, seasonOf, SEASONS, today,
+  clock, compare, dayOf, daysFromCivil, daysInMonth, inYears, isAhead, isDeep, justNow, PART_NAMES, PARTS, partOf, plain, seasonOf, SEASONS, today,
   type Part, type Season, type WhenContext,
 } from "./build";
 
@@ -38,6 +38,7 @@ type Level =
 
 /** Which step a date stands on, however it was given. */
 function levelOf({ from, to }: GivenDate): Level {
+  if (isDeep(from.year)) return { at: "other" };
   if (to) {
     const years = precisionOf(from) === "year" && precisionOf(to) === "year";
     if (years) return from.year > 0 && from.year % 10 === 0 && to.year === from.year + 9 ? { at: "decade", year: from.year } : { at: "other" };
@@ -74,7 +75,7 @@ function step(label: string, date: GivenDate, { locale }: WhenContext): Step {
   return { label, spoken: formatGiven(date, locale), date };
 }
 
-const yearStep = (year: number, context: WhenContext) => step(String(year), plain({ year }), context);
+const yearStep = (year: number, context: WhenContext) => step(yearLabel(year), plain({ year }), context);
 const monthStep = (year: number, month: number, context: WhenContext) =>
   step(monthTickLabel({ day: daysFromCivil(year, month, 1), sec: 0 }, context.locale), plain({ year, month }), context);
 const dayStep = (days: number, context: WhenContext) => step(String(dayOf(days).day), plain(dayOf(days)), context);

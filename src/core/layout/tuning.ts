@@ -1,0 +1,53 @@
+// The numbers that set how the line looks when it is full. All are in px unless they say otherwise,
+// and all are free to change: the rules in index.ts hold for any of them.
+
+/** From one lane to the next. Holds a name and the shape under it. */
+export const LANE_PX = 28;
+/** A name's baseline sits this far above its shape. */
+export const NAME_RISE_PX = 7;
+/** Most lanes on each side, however tall the screen. Fewer is calmer. */
+export const MAX_OWN_LANES = 6;
+export const MAX_HISTORY_LANES = 4;
+
+/** The row for groups, between the tallest tick and the first lane. */
+export const GROUP_ROW_PX = 26;
+/** From the tallest tick to the bottom of the ruler's label row. */
+export const LABEL_ROW_PX = 30;
+
+/** Nothing on the line is drawn narrower than this. */
+export const MIN_SHAPE_PX = 6;
+/** Clear space between two neighbors in a lane. */
+export const GAP_PX = 14;
+/** A longer name is cut short with "…". */
+export const MAX_NAME_PX = 170;
+/** A name stays this far from the left edge while its shape runs off it. */
+export const NAME_INSET_PX = 16;
+/** How far a span fades out past an end that nobody knows. The same at every zoom, so it claims no length. */
+export const UNKNOWN_FADE_PX = 70;
+
+/** Things fade in or out while the zoom changes by this factor. */
+export const FADE_ZOOM = 1.5;
+/** An item that would show for less than this factor of zoom does not show at all. It would only flicker. */
+export const LEAST_WINDOW = 3;
+
+/** Groups form at least this far apart, a finger wide. Larger means fewer numbers, further from what they count. */
+export const GROUP_SPACING_PX = 44;
+/** Once a whole life is this narrow, less than one name, all of it gathers into one group. */
+export const LIFE_PX = 80;
+/** A life counts as at least this long there, so a first entry is not swallowed. */
+export const LEAST_LIFE_YEARS = 30;
+
+/** The width these are tuned for. A constant, because a turned phone must not reshuffle the lanes. */
+export const PHONE_PX = 390;
+/** A loose event wider than this many screens gives its lane to closer things, if they need it. */
+export const EVENT_YIELDS_SCREENS = 1.5;
+/** The same for a span, which is worth keeping as the setting for what happened inside it. */
+export const SPAN_YIELDS_SCREENS = 20;
+/** A span is seen whole once it fits in this share of a screen. */
+export const WHOLE_SCREENS = 0.8;
+/** The lanes of spans are given up one after the other, this factor of zoom apart: one fade out and one in. */
+export const SPAN_STAGGER = FADE_ZOOM ** 2;
+/** History this many screens wide is no longer in scale, and leaves. */
+export const HISTORY_LEAVES_SCREENS = 30;
+/** History that began this close to the dot is as good as now at that zoom, and leaves. */
+export const HISTORY_FROM_DOT_PX = 8;

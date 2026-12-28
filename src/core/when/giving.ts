@@ -27,8 +27,14 @@ export interface Giving {
   at: GivenDate | null;
 }
 
-export const given = (timing: EntryTiming, chosen: boolean): Giving =>
-  ({ timing, side: "start", chosen, words: "", unread: null, unplaced: false, at: null });
+/** `chosen` when the person pointed at it or said it before. The steps then go on from there. */
+export function given(timing: EntryTiming, chosen: boolean): Giving {
+  const side = timing.start === "unknown" && isSpan(timing) ? "end" : "start";
+  const state: Giving = { timing, side, chosen, words: "", unread: null, unplaced: false, at: null };
+  const date = current(state);
+  // From a single minute there is no going on, only back up through everything.
+  return chosen && date?.from.minute === undefined ? { ...state, at: date } : state;
+}
 
 /** The date on the side being answered, when there is one. */
 export function current({ timing, side }: Giving): GivenDate | null {

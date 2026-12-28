@@ -17,8 +17,7 @@
   color: inherit;
   cursor: pointer;
 }
-.holder button:focus-visible,
-.holder input:focus-visible {
+.holder button:focus-visible {
   outline: 1px solid var(--gold);
   outline-offset: 0;
   border-radius: 3px;
@@ -106,6 +105,8 @@
 .room {
   flex: none;
   height: var(--line-room);
+  /* So that nothing of the line's light ends in an edge. */
+  background: linear-gradient(transparent calc(100% - 14px), var(--ground));
 }
 .page {
   flex: 1;
@@ -120,6 +121,8 @@
   text-align: center;
   background: var(--ground);
   color: var(--label);
+  /* What goes on below ends softly. */
+  mask-image: linear-gradient(#000 calc(100% - 18px), transparent);
 }
 .page > * {
   box-sizing: border-box;
@@ -267,6 +270,11 @@
   font-size: 16px;
   letter-spacing: 0.04em;
   color: var(--gold);
+  border-bottom: 1px solid var(--dim);
+  max-width: 270px;
+}
+.page .said:focus {
+  border-bottom-color: var(--gold);
 }
 .read {
   margin: 0;

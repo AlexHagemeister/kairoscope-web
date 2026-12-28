@@ -46,6 +46,7 @@ function Screen({ children }: { children?: ReactNode }) {
   const [helpOpen, setHelpOpen] = useState(false);
   const [historyOn, setHistoryOn] = useState(() => !recall("history-off"));
   const [historySeen, setHistorySeen] = useState(() => recall("history-seen"));
+  const [held, setHeld] = useState(() => recall("held"));
   const [historySaid, setHistorySaid] = useState(false);
   const [openIds, setOpenIds] = useState<string[]>([]);
   const [composing, setComposing] = useState(false);
@@ -76,7 +77,10 @@ function Screen({ children }: { children?: ReactNode }) {
       goTo: (gaze) => instrument.current?.goTo(gaze),
       onPoint(date, lifted) {
         setPointed(lifted ? null : date);
-        if (date && lifted) adding.current?.at(date);
+        if (!date || !lifted) return;
+        remember("held", true);
+        setHeld(true);
+        adding.current?.at(date);
       },
       onUnseen: (id) => setOpenIds([id]),
       onHistorySeen: () => {
@@ -163,7 +167,7 @@ function Screen({ children }: { children?: ReactNode }) {
           <span ref={captionText} className={pointed ? styles.gone : ""} />
           {pointed && <span className={styles.pointed}>{formatGiven(pointed, locale)}</span>}
         </p>
-        <p ref={ageText} className={styles.age} />
+        <p ref={ageText} className={`${styles.age} ${pointed ? styles.unsaid : ""}`} />
       </header>
 
       {/* Out of reach behind the intro, for a keyboard or VoiceOver too. */}
@@ -207,7 +211,8 @@ function Screen({ children }: { children?: ReactNode }) {
           {/* At the present, up close, nothing shows that the past is full. Until they have seen it, say so. */}
           <span>{historySeen || !historyOn ? "Pinch to zoom" : "Pinch to see all of time"}</span>
           <span className={styles.separator}> · </span>
-          <span>drag to travel</span>
+          {/* Nothing on the screen shows that a finger can rest on the line, so this does, until one has. */}
+          <span>{mine && historySeen && !held ? "hold the line to add there" : "drag to travel"}</span>
         </p>
 
         <button

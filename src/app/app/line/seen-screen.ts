@@ -2,7 +2,7 @@ import { useEffect, type RefObject } from "react";
 
 /** Less than this, and the line gives up some of its room. Less again, and all of it. */
 const LOW_PX = 520;
-const SHORT_PX = 330;
+const SHORT_PX = 300;
 /** A keyboard takes more than this. A browser's bars take less. */
 const KEYBOARD_PX = 120;
 
@@ -22,6 +22,9 @@ export function useSeenScreen(screen: RefObject<HTMLElement | null>, on: boolean
       element!.toggleAttribute("data-low", height < LOW_PX);
       element!.toggleAttribute("data-short", height < SHORT_PX);
       element!.toggleAttribute("data-typing", element!.clientHeight - height > KEYBOARD_PX);
+      // What is being typed in may have ended up under the fold.
+      const field = document.activeElement;
+      if (field?.matches("input, textarea") && element!.contains(field)) field.scrollIntoView({ block: "nearest" });
     }
     fit();
     seen?.addEventListener("resize", fit);

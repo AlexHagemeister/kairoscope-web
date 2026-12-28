@@ -20,7 +20,7 @@
   --clear-right: max(64px, env(safe-area-inset-right, 0px) + 58px);
   /* While something is being added: what the keyboard leaves of the screen (seen-screen.ts), how much
      of that the line keeps, and what stays under the last row. */
-  --line-room: calc(max(24px, env(safe-area-inset-top, 0px)) + 176px);
+  --line-room: calc(max(24px, env(safe-area-inset-top, 0px)) + 184px);
   --foot-gap: calc(env(safe-area-inset-bottom, 0px) + 10px);
 }
 
@@ -36,14 +36,14 @@
 /* The instrument glides up, still running, and what is being added stands under it. */
 .composing .stage {
   /* The line itself stands this far above the end of its room: ticks, and the ruler's labels. */
-  transform: translateY(calc(var(--seen-top, 0px) + var(--line-room) - 100px - 50%));
+  transform: translateY(calc(var(--seen-top, 0px) + var(--line-room) - 112px - 50%));
 }
 /* No room for both. */
 .composing[data-short] .stage {
   opacity: 0;
 }
 .screen[data-low] {
-  --line-room: 156px;
+  --line-room: 148px;
 }
 .screen[data-short] {
   --line-room: 0px;
@@ -115,6 +115,11 @@
   line-height: 1.4;
   color: var(--label);
   opacity: 0;
+}
+
+/* It names the middle of the screen, and the finger is somewhere else. */
+.age.unsaid {
+  visibility: hidden;
 }
 
 /* Clear of the sign-in control, which sits under the caption there. */

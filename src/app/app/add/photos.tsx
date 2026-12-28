@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Photo } from "@/core/photo";
-import { formatGiven } from "@/core/time";
+import { formatGiven, type GivenDate } from "@/core/time";
 import type { AlbumStore, Sending } from "../album";
 import type { PhotosClient } from "../../photos-client";
 import styles from "./photos.module.css";
@@ -15,7 +15,15 @@ const COPY = {
 };
 const locale = () => new Intl.DateTimeFormat().resolvedOptions().locale;
 const photoWords = (photo: Photo, index: number, count: number) =>
-  `photo ${index + 1} of ${count}${photo.taken ? `, taken ${formatGiven(photo.taken, locale())}` : ""}`;
+  `photo ${index + 1} of ${count}${photo.taken ? `, taken ${formatGiven(toMinute(photo.taken), locale())}` : ""}`;
+
+/** When a photo was taken, as a person would say it: nobody asks about the second. */
+export function toMinute({ from, about }: GivenDate): GivenDate {
+  const rest = { ...from };
+  delete rest.second;
+  delete rest.ms;
+  return { v: 1, from: rest, about };
+}
 
 /** An address on this page for something that has to be loaded or made first. `undefined` while it is on its way. */
 function useAddress(make: () => Promise<string>, key: string): string | null | undefined {
@@ -180,8 +188,11 @@ export function Viewer({ photos, start, album, client, onClose }: {
       tabIndex={-1}
       className={styles.viewer}
       onKeyDown={(event) => {
-        event.stopPropagation();
-        if (event.key === "Escape") onClose();
+        // Whatever is open under this one stays open.
+        if (event.key === "Escape") {
+          event.preventDefault();
+          onClose();
+        }
         if (event.key === "ArrowLeft") turn(index - 1);
         if (event.key === "ArrowRight") turn(index + 1);
       }}
@@ -209,7 +220,7 @@ export function Viewer({ photos, start, album, client, onClose }: {
         {photos.length > 1 && <p aria-hidden="true">{index + 1} of {photos.length}</p>}
       </div>
       <div className={styles.bottom}>
-        <p role="status">{problem ?? (asking ? COPY.erases : photo.taken ? `taken ${formatGiven({ ...photo.taken, from: { ...photo.taken.from, second: undefined, ms: undefined } }, locale())}` : "")}</p>
+        <p role="status">{problem ?? (asking ? COPY.erases : photo.taken ? `taken ${formatGiven(toMinute(photo.taken), locale())}` : "")}</p>
         {asking ? (
           <div>
             <button type="button" aria-disabled={busy} onClick={() => !busy && void run(album.remove(photo.id))}><span>{COPY.erase}</span></button>

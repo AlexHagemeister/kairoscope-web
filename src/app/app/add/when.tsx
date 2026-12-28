@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { formatGiven, isSpan, type EntryTiming } from "@/core/time";
 import {
   back, canBeAround, covers, current, leaveOpen, offers, place, reshape, say, toggleAround, trail, turnTo,
@@ -35,8 +35,20 @@ export function When({ giving, context, onChange }: { giving: Giving; context: W
     onChange(to);
   }
 
+  // The step that was tapped is gone, and what a voice was reading with it. It goes on from the answer.
+  const panel = useRef<HTMLDivElement>(null);
+  const stands = `${side} ${JSON.stringify(at)} ${page}`;
+  const stood = useRef(stands);
+  useEffect(() => {
+    if (stood.current === stands) return;
+    stood.current = stands;
+    const { activeElement } = document;
+    if (activeElement?.matches("input, textarea") || panel.current?.contains(activeElement)) return;
+    panel.current?.querySelector<HTMLElement>("[aria-current], [data-steps] button")?.focus({ preventScroll: true });
+  }, [stands]);
+
   return (
-    <div className={styles.when}>
+    <div ref={panel} className={styles.when}>
       <div className={styles.shape} role="group" aria-label="moment or stretch">
         <button type="button" aria-pressed={!stretch} onClick={() => change(reshape(giving, false, context))}>a moment</button>
         <button type="button" aria-pressed={stretch} onClick={() => change(reshape(giving, true, context))}>a stretch of time</button>
@@ -110,7 +122,7 @@ export function When({ giving, context, onChange }: { giving: Giving; context: W
         </div>
       )}
       {next.map(({ kind, columns, steps: some, weekdays, skip = 0 }) => (
-        <div key={kind} role="group" aria-label={NAMES[kind]} className={styles.steps} style={{ gridTemplateColumns: `repeat(${columns}, 1fr)` }}>
+        <div key={kind} data-steps role="group" aria-label={NAMES[kind]} className={styles.steps} style={{ gridTemplateColumns: `repeat(${columns}, 1fr)` }}>
           {weekdays?.map((letter, i) => <i key={i} aria-hidden="true">{letter}</i>)}
           {some.map((step, i) => (
             <button key={step.label} type="button" aria-label={step.spoken} style={i === 0 ? { gridColumnStart: skip + 1 } : undefined} onClick={() => change(place(giving, step.date))}>
@@ -119,7 +131,7 @@ export function When({ giving, context, onChange }: { giving: Giving; context: W
           ))}
         </div>
       ))}
-      {!at && (
+      {!at && !after && (
         <button type="button" className={styles.earlier} onClick={() => setPage(page + 1)}>earlier than that</button>
       )}
     </div>

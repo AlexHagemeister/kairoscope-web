@@ -30,7 +30,7 @@ export interface Album {
   lost: readonly Lost[];
 }
 
-type Client = Pick<PhotosClient, "add" | "retry" | "discard" | "unsent" | "remove" | "changes" | "links">;
+type Client = Pick<PhotosClient, "look" | "add" | "retry" | "discard" | "unsent" | "remove" | "changes" | "links">;
 type PhoneStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 interface Options {
@@ -105,7 +105,10 @@ export function createAlbum({ userId, client, storage = window.localStorage, loa
     const answer = await (before ? client.retry(before, onProgress) : client.add(one.file, one.entryId, one.place, onProgress));
     if (stopped || !album.sending.some(({ key }) => key === one.key)) return;
     if (answer.ok) {
-      // What is on the phone already need not be loaded.
+      // Its small copy was made here, so it need not be loaded.
+      const looked = await client.look(one.file);
+      if (stopped) return;
+      if (looked.ok) held.set(answer.photo.id, Promise.resolve(URL.createObjectURL(looked.small)));
       takeIn([answer.photo]);
       finish(one.key);
     } else if (answer.error === "discarded") {

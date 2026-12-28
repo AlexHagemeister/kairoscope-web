@@ -7,7 +7,7 @@ import type { SaveAnswer, Unsaved } from "../../entries-client";
 import { takeIn, useAlbum, type Mine } from "../person";
 import { goSignIn, rememberIntent } from "../sign-in";
 import styles from "./add.module.css";
-import { Picked, Strip } from "./photos";
+import { Picked, Strip, toMinute } from "./photos";
 import { UNPLACED, When } from "./when";
 
 const COPY = {
@@ -175,7 +175,7 @@ export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, on
   }), [saving, close]);
 
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => event.key === "Escape" && close();
+    const onKey = (event: KeyboardEvent) => event.key === "Escape" && !event.defaultPrevented && close();
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [close]);
@@ -240,8 +240,11 @@ export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, on
     unsaved.current = answer.unsaved;
     setFailure(answer);
     if (/^date|^ends/.test(answer.error)) setAsking(true);
-    if (/^name/.test(answer.error)) nameField.current?.focus();
   }
+  useEffect(() => {
+    // After the fields are free again.
+    if (failure && /^name/.test(failure.error)) nameField.current?.focus();
+  }, [failure]);
 
   async function signIn() {
     rememberIntent({ timing, ...(mine ? { draft: unsaved.current?.draft } : { name, words }) });
@@ -410,12 +413,4 @@ function whenWords({ timing, chosen, words, unplaced }: Giving): string {
   if (!chosen && timing.end === null && typeof timing.start === "object" && timing.start.from.minute !== undefined && !timing.start.said) return "just now";
   if (timing.start === "unknown" && (timing.end === "unknown" || timing.end === null)) return "when?";
   return formatTiming(timing, locale);
-}
-
-/** As a person would say it: nobody remembers the second. */
-function toMinute({ from, about }: GivenDate): GivenDate {
-  const rest = { ...from };
-  delete rest.second;
-  delete rest.ms;
-  return { v: 1, from: rest, about };
 }

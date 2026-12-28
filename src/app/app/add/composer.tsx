@@ -5,6 +5,7 @@ import { whenTaken } from "@/core/photo";
 import { intlZones } from "@/core/time/intl-zones";
 import { given, place, say, type Giving } from "@/core/when";
 import type { EntriesClient, SaveAnswer, Unsaved } from "../../entries-client";
+import { useErasing } from "../erasing";
 import { takeIn, useAlbum, type Mine } from "../person";
 import { goSignIn } from "../sign-in";
 import { forgetIntent, forgetNote, keepNote, rememberIntent, type Typed } from "../typed-early";
@@ -272,7 +273,8 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   // The date a photo carries is offered and never used without a word.
   const readable = files.filter((one) => !one.problem);
   const existing = (base && album.photos.get(id)) || [];
-  const taken = whenTaken(readable, { kept: existing, base: base?.timing ?? null, timing, chosen: giving.chosen, unplaced: giving.unplaced });
+  const isErasing = useErasing();
+  const taken = whenTaken(readable, { kept: existing.filter((one) => !isErasing(one.id).busy), base: base?.timing ?? null, timing, chosen: giving.chosen, unplaced: giving.unplaced });
   const offered = taken === "undated" ? null : taken;
   const isOnlyPhoto = files.length + (readable.some((one) => one.taken) ? 0 : existing.length) === 1;
 

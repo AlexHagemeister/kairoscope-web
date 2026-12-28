@@ -11,15 +11,16 @@ export interface Erasing {
 const NOTHING: Erasing = { busy: false, problem: null };
 
 export function createErasing() {
-  const all = new Map<string, Erasing>();
+  let all: ReadonlyMap<string, Erasing> = new Map();
   const listeners = new Set<() => void>();
   function set(id: string, to: Erasing | null) {
-    if (to) all.set(id, to);
-    else all.delete(id);
+    const others = [...all].filter(([other]) => other !== id);
+    all = new Map(to ? [...others, [id, to]] : others);
     for (const listener of listeners) listener();
   }
   const get = (id: string) => all.get(id) ?? NOTHING;
   return {
+    all: () => all,
     get,
     subscribe(listener: () => void) {
       listeners.add(listener);
@@ -41,5 +42,8 @@ export function createErasing() {
 
 /** One for the page. IDs are never shared between people. */
 export const erasing = createErasing();
-export const useErasing = (id: string | undefined): Erasing =>
-  useSyncExternalStore(erasing.subscribe, () => (id === undefined ? NOTHING : erasing.get(id)), () => NOTHING);
+const NONE: ReadonlyMap<string, Erasing> = new Map();
+export function useErasing(): (id: string | undefined) => Erasing {
+  const all = useSyncExternalStore(erasing.subscribe, erasing.all, () => NONE);
+  return (id) => (id !== undefined && all.get(id)) || NOTHING;
+}

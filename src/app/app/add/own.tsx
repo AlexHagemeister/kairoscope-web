@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { Entry } from "@/core/entry";
 import { erasing, useErasing } from "../erasing";
 import { takeIn, useAlbum, usePerson } from "../person";
-import { Deliberate } from "./deliberate";
+import { Deliberate, isRepeat } from "./deliberate";
 import styles from "./own.module.css";
 import { Strip } from "./photos";
 
@@ -37,7 +37,7 @@ export function OwnActions({ entry, onChange }: { entry: Entry; onChange(): void
   const { mine } = usePerson();
   const album = useAlbum(mine?.album);
   const [asking, setAsking] = useState(false);
-  const { busy, problem } = useErasing(entry.id);
+  const { busy, problem } = useErasing()(entry.id);
   if (!mine) return null;
   const hasPhotos = album.photos.has(entry.id);
 
@@ -52,6 +52,13 @@ export function OwnActions({ entry, onChange }: { entry: Entry; onChange(): void
     });
   }
 
+  function change({ nativeEvent }: { nativeEvent: MouseEvent }) {
+    // It comes to stand where "erase" was when that failed at once.
+    if (isRepeat(nativeEvent)) return;
+    erasing.clear(entry.id);
+    onChange();
+  }
+
   return (
     <div className={styles.own}>
       <p role="status">{problem ?? (asking || busy ? (hasPhotos ? COPY.erasesPhotos : COPY.erases) : "")}</p>
@@ -64,7 +71,7 @@ export function OwnActions({ entry, onChange }: { entry: Entry; onChange(): void
           </>
         ) : (
           <>
-            <button key="change" type="button" onClick={onChange}><span>{COPY.change}</span></button>
+            <button key="change" type="button" onClick={change}><span>{COPY.change}</span></button>
             <button key="delete" type="button" onClick={() => { erasing.clear(entry.id); setAsking(true); }}><span>{COPY.delete}</span></button>
           </>
         )}

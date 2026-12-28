@@ -20,8 +20,8 @@ if (typeof document !== "undefined") {
 }
 
 /** Whether this click is the second tap of a double-tap, on whatever stood there a moment ago. */
-export const isRepeat = ({ timeStamp, clientX, clientY }: MouseEvent) =>
-  before !== null && timeStamp - before.at < QUICK_MS && Math.hypot(clientX - before.x, clientY - before.y) < SAME_PLACE_PX;
+export const isRepeat = ({ timeStamp, clientX, clientY }: MouseEvent, within = QUICK_MS) =>
+  before !== null && timeStamp - before.at < within && Math.hypot(clientX - before.x, clientY - before.y) < SAME_PLACE_PX;
 
 /**
  * A button for what cannot be taken back. It answers only a tap of its own: never the second tap of a

@@ -5,7 +5,7 @@ import { intlZones } from "@/core/time/intl-zones";
 import { erasing, useErasing } from "../erasing";
 import type { AlbumStore, Sending } from "../album";
 import type { PhotosClient } from "../../photos-client";
-import { Deliberate } from "./deliberate";
+import { Deliberate, isRepeat } from "./deliberate";
 import styles from "./photos.module.css";
 
 const COPY = {
@@ -183,7 +183,10 @@ export function Viewer({ photos, start, album, client, onClose }: {
   const found = photos.findIndex(({ id }) => id === shown);
   const index = found >= 0 ? found : Math.min(stood, photos.length - 1);
   const photo = photos[index];
-  const erase = useErasing(photo?.id);
+  const isErasing = useErasing();
+  const erase = isErasing(photo?.id);
+  /** Its photos go with an entry. */
+  const isGoing = erase.busy || isErasing(photo?.entryId).busy;
   // The one that was shown is gone, and the one now in its place is what the buttons are about.
   if (found < 0 && photo) {
     setShown(photo.id);
@@ -217,6 +220,7 @@ export function Viewer({ photos, start, album, client, onClose }: {
   }
   async function run(action: Promise<{ ok: true } | { ok: false; message: string }>) {
     setBusy(true);
+    erasing.clear(shown);
     const answer = await action;
     setBusy(false);
     setProblem(answer.ok ? null : answer.message);
@@ -283,23 +287,23 @@ export function Viewer({ photos, start, album, client, onClose }: {
         {photos.length > 1 && <p aria-hidden="true">{index + 1} of {photos.length}</p>}
       </div>
       <div className={styles.bottom}>
-        <p role="status">{erase.problem ?? problem ?? (asking || erase.busy ? COPY.erases : photo.taken ? takenWords(photo.taken) : "")}</p>
-        {asking || erase.busy ? (
+        <p role="status">{erase.problem ?? problem ?? (asking || isGoing ? COPY.erases : photo.taken ? takenWords(photo.taken) : "")}</p>
+        {asking || isGoing ? (
           // "Keep it" is as wide as the row it stands in for, so that it is what "delete photo" turns into.
           // It goes once the photo is being erased, which cannot be stopped.
           <div className={styles.sure}>
-            <Deliberate aria-disabled={busy || erase.busy} onClick={() => {
-              if (busy) return;
+            <Deliberate aria-disabled={busy || isGoing} onClick={() => {
+              if (busy || isGoing) return;
               setAsking(false);
               void erasing.run(photo.id, () => album.remove(photo.id));
             }}>
-              <span>{erase.busy ? COPY.erasing : COPY.erase}</span>
+              <span>{isGoing ? COPY.erasing : COPY.erase}</span>
             </Deliberate>
-            {!erase.busy && <button type="button" onClick={() => setAsking(false)}><span>{COPY.keep}</span></button>}
+            {!isGoing && <button type="button" onClick={() => setAsking(false)}><span>{COPY.keep}</span></button>}
           </div>
         ) : (
           <div>
-            {index > 0 && <button type="button" aria-disabled={busy} onClick={() => !busy && void run(moveEarlier())}><span>move left</span></button>}
+            {index > 0 && <button type="button" aria-disabled={busy} onClick={({ nativeEvent }) => !busy && !isRepeat(nativeEvent) && void run(moveEarlier())}><span>move left</span></button>}
             <button type="button" onClick={() => { setProblem(null); erasing.clear(photo.id); setAsking(true); }}><span>delete photo</span></button>
           </div>
         )}

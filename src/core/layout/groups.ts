@@ -163,7 +163,7 @@ export function gather(
   for (let i = lines.length - 1; i > 0; i--) {
     const { into, given, leaf, weight: own } = lines[i];
     if (!leaf || !into?.leaf) continue;
-    into.weight += own * given;
+    into.weight += Math.min(1, own) * given;
     if (given >= 0.5) {
       into.leaf.ranges.push(...leaf.ranges);
       leaf.passing = leaf.ranges;

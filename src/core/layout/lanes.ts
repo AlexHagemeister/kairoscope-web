@@ -97,6 +97,13 @@ export class Lane {
     else tier.splice(firstIndex(tier, (p) => p.request.from > placed.request.from), 0, placed);
   }
 
+  remove(placed: Placed) {
+    for (const tier of this.tiers.values()) {
+      const i = tier.indexOf(placed);
+      if (i >= 0) tier.splice(i, 1);
+    }
+  }
+
   /** The zooms at which `request` would touch something here: its shape, and its name. */
   blocks(request: Request, skip?: Placed): { shape: Window[]; name: Window[] } {
     const shape: Window[] = [];
@@ -173,15 +180,13 @@ export function assignLanes(
 }
 
 /**
- * Zoomed in past their scale, keeps items on for as long as their lane is free. The shortest first:
- * from close up, it is the nearest in scale. Run it before anything of lower rank gets a lane.
+ * Zoomed in past their scale, keeps items on for as long as their lane is free, the first ones
+ * first. Run it before anything of lower rank gets a lane.
  */
 export function stayWhenClose(places: readonly Placed[], lanes: readonly Lane[]) {
-  const waiting = places
-    .filter((p) => p.shape.closest > 0)
-    .sort((a, b) => a.request.scale.closest - b.request.scale.closest);
-  for (const placed of waiting) {
+  for (const placed of places) {
     const { shape, name } = placed;
+    if (shape.closest === 0) continue;
     const blocks = lanes[placed.lane].blocks(placed.request, placed);
     const downTo = (blocked: Window[], widest: number) =>
       blocked.reduce((edge, b) => (b.closest < widest ? Math.max(edge, Math.min(b.widest, widest)) : edge), 0);

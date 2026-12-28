@@ -158,13 +158,54 @@ describe("a person's own never disappears", () => {
     expect(faint / samples).toBeLessThan(0.001);
   });
 
-  test("a lone span is on the line at some zoom, however many overlap it", () => {
-    const ongoing = Array.from({ length: 10 }, (_, i) => span(`Ongoing ${i}`, on(1990 + 3 * i), "ongoing"));
-    const similar = Array.from({ length: 5 }, (_, i) => span(`Similar ${i}`, on(2015, 1 + i), on(2018, 1 + i)));
-    for (const own of [[...ongoing, event("Lunch", on(2026, 12, 20))], similar]) {
-      expect(make(own).own.filter((e) => e.place === null).map((e) => e.text)).toEqual([]);
+  /** Shown, with both its ends on a phone's screen, at some zoom. */
+  const seenWhole = (e: Prepared["own"][number]) =>
+    e.place !== null && e.place.shape.widest >= (Math.min(e.to, 0) - e.from) / (0.8 * WIDTH);
+
+  test("spans that overlap more than the lower lanes can hold use the free ones above", () => {
+    const similar = Array.from({ length: 6 }, (_, i) => span(`Similar ${i}`, on(2015, 1 + i), on(2018, 1 + i)));
+    const few = [event("Dinner", on(2026, 8, 2)), event("Lunch", on(2026, 12, 20))];
+    expect(make(similar).own.filter((e) => !seenWhole(e)).map((e) => e.text)).toEqual([]);
+    expect(make([...similar, ...few]).own.filter((e) => !seenWhole(e)).map((e) => e.text)).toEqual([]);
+  });
+
+  test("many ongoing spans leave events their lanes", () => {
+    const ongoing = Array.from({ length: 12 }, (_, i) => span(`Ongoing ${i}`, on(1990 + 3 * i), "ongoing"));
+    const moments = life.filter((i) => i.timing.end === null);
+    const names = (items: Item[], zoom: number) => layout(make(items), viewAt(zoom, 150), NOW).marks
+      .filter((m) => !m.span && m.opacity > 0.5 && m.name && m.name.opacity > 0.5).length;
+    for (const zoom of [YEAR / 1560, YEAR / WIDTH, (4 * YEAR) / WIDTH, (10 * YEAR) / WIDTH]) {
+      expect(names([...ongoing, ...moments], zoom)).toBeGreaterThanOrEqual(3);
     }
-    expect(everything.own.filter((e) => e.profile.span && e.place === null).map((e) => e.text)).toEqual([]);
+  });
+
+  test("at the present, something still being lived shows whenever there is any", () => {
+    const next = random(5);
+    const date = () => on(1985 + Math.floor(41 * next()), 1 + Math.floor(12 * next()));
+    for (let i = 0; i < 300; i++) {
+      const spans = Array.from({ length: 1 + Math.floor(20 * next()) }, (_, k) =>
+        span(`${k}`, date(), next() < 0.5 ? "ongoing" : date()));
+      const own = next() < 0.5 ? spans : [...spans, ...life.filter((e) => e.timing.end === null)];
+      const ongoing = spans.filter((s) => s.timing.end === "ongoing").length;
+      const shown = layout(make(own), viewAt(1 / 60), NOW).marks.filter((m) => m.span).length;
+      if (shown < Math.min(1, ongoing)) throw new Error(`life ${i}: ${shown} of ${ongoing} ongoing spans at home`);
+    }
+  });
+
+  test("a number on its way out or in is faint", () => {
+    const clumps = Array.from({ length: 64 }, (_, c) => Array.from({ length: 6 }, (_, k) =>
+      ({ ...event("x", { v: 1, from: { year: 2024, month: 1, day: 1, hour: 12 }, about: false }), id: `c${c}-${k}` })))
+      .flatMap((clump, c) => clump.map((item, k) => {
+        const at = new Date(Date.UTC(2025, 0, 1 + 10 * c, 12, k));
+        return { ...item, timing: { start: on(at.getUTCFullYear(), at.getUTCMonth() + 1, at.getUTCDate(), 12, k), end: null } };
+      }));
+    for (const prepared of [make(clumps), everything]) {
+      for (const zoom of zooms(1.01, 1000, YEAR / 4)) {
+        for (const g of layout(prepared, viewAt(zoom, 600), NOW).groups) {
+          if (g.passing && g.opacity > 0.501) throw new Error(`a passing ${g.count} is at ${g.opacity}, zoom ${zoom}`);
+        }
+      }
+    }
   });
 
   test("the lanes of long spans are never all handed over at once", () => {

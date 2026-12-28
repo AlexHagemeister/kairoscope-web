@@ -43,6 +43,8 @@ export const PHONE_PX = 390;
 export const EVENT_YIELDS_SCREENS = 1.5;
 /** The same for a span, which is worth keeping as the setting for what happened inside it. */
 export const SPAN_YIELDS_SCREENS = 20;
+/** A span is seen whole once it fits in this share of a screen. */
+export const WHOLE_SCREENS = 0.8;
 /** The lanes of spans are given up one after the other, this factor of zoom apart: one fade out and one in. */
 export const SPAN_STAGGER = FADE_ZOOM ** 2;
 /** History this many screens wide is no longer in scale, and leaves. */

@@ -78,7 +78,7 @@ const fog = (age: number) => 1 - ease(...CLEARING, age);
 /** The light once it is free, stretching out of sight. */
 const freeLight = (age: number) => FREE_LIGHT * (1 - ease(...FADING, age)) ** 1.6;
 
-/** `ms` stirs the fog, unless the phone asks for calm. */
+/** `ms` stirs the fog, unless the phone asks for calm. `clouds` is how much it billows, 0 to 1. */
 export function drawBeginning(
   ctx: CanvasRenderingContext2D,
   view: View,
@@ -86,9 +86,10 @@ export function drawBeginning(
   beginning: Beginning,
   ms: number,
   calm: boolean,
+  clouds: number,
 ) {
   const { x, shape } = beginning;
-  drawLight(ctx, view, height, beginning, ms, calm);
+  drawLight(ctx, view, height, beginning, ms, calm, clouds);
   if (x > view.width) return;
   drawFirstStars(ctx, view, height, beginning);
   if (x < 0) return;
@@ -121,7 +122,7 @@ let cells: {
   seen: number;
 } | null = null;
 
-/** The return from deep in the fog leaves it in a single frame, so the light fades out behind it. */
+/** A flight can leave the fog in a single frame, so the light fades out behind it. */
 const FADE_MS = 450;
 
 function cellsOf(columns: number, rows: number) {
@@ -140,12 +141,14 @@ function drawLight(
   beginning: Beginning,
   ms: number,
   calm: boolean,
+  clouds: number,
 ) {
   const { x: x0 } = beginning;
   const { width, secPerPx } = view;
   const end = Math.min(width, x0 + Math.max(GLOW_REACH, (GLOW_IS_GONE * YEAR_SECONDS) / secPerPx));
   const visible = end > 0 && x0 < width;
-  if (!visible && ms - (cells?.seen ?? -Infinity) > FADE_MS) return;
+  // Without motion the whole line fades instead, and nothing may linger at the present.
+  if (!visible && (calm || ms - (cells?.seen ?? -Infinity) > FADE_MS)) return;
   const reach = Math.ceil((height * OPEN_MOST * 1.55) / CELL_PX) * CELL_PX;
   const columns = Math.ceil(width / CELL_PX) + 1;
   const rows = (2 * reach) / CELL_PX;
@@ -156,7 +159,7 @@ function drawLight(
     const moves = ageLog(Math.max(0, x0), x0, view) < CLEARING[1] + 2 * TORN;
     const still = moves ? "" : `${x0.toFixed(2)} ${secPerPx.toPrecision(6)} ${height}`;
     if (still === "" || still !== field.still) {
-      fillCells(field.image, view, reach, end, beginning, calm ? 0 : ms / 1000);
+      fillCells(field.image, view, reach, end, beginning, calm ? 0 : ms / 1000, clouds);
       field.ctx.putImageData(field.image, 0, 0);
       field.still = still;
     }
@@ -181,6 +184,7 @@ function fillCells(
   end: number,
   { x: x0, openAt }: Beginning,
   seconds: number,
+  billows: number,
 ) {
   data.fill(0);
   const first = Math.max(0, Math.floor(x0 / CELL_PX) - SPARE);
@@ -208,7 +212,7 @@ function fillCells(
     const blue = 82 + 104 * white - 44 * amber;
     const torn = age > CLEARING[0] - 2 * TORN && age < CLEARING[1] + 2 * TORN;
     // Calm around the point itself, so the light leaves it whole.
-    const clouds = foggy > 0 || torn ? ease(0, 70, near) : 0;
+    const clouds = foggy > 0 || torn ? billows * ease(0, 70, near) : 0;
     const open = openAt(x);
 
     for (let row = 0; row < rows; row++) {

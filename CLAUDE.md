@@ -140,3 +140,4 @@ Lasting quirks discovered during the build go here, one line each, with the date
 
 - 2026-12-27: Never run `pkill` or `killall`. Stop only the server you started, by its PID. Put this rule in every agent brief. (From Potato, where it killed other apps' processes.)
 - 2026-12-27: Playwright's WebKit is on Alex's Mac for `playwright@1.61.1` (from Potato's notes). Walk in `webkit`, since the app runs in Safari's engine on the phone.
+- 2026-12-27: Vercel's Hobby plan allows 100 deployments a day, counted across all of Alex's projects there, and then the live site cannot be updated for up to a day. Branch previews used 81 of them in one day, so `vercel.json` deploys only `main`.

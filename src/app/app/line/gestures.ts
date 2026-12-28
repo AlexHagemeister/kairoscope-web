@@ -7,6 +7,8 @@ export interface GestureHandlers {
   /** The touch turned out to be a drag or a pinch, and not a tap. */
   onGrab(): void;
   onDrag(dx: number): void;
+  /** Two fingers are down, with their middle at `x`. A pinch may follow. */
+  onPinchStart(x: number): void;
   /** The point between two fingers went from `fromX` to `toX`. A factor above 1 zooms out. */
   onPinch(factor: number, fromX: number, toX: number): void;
   /** The last finger lifted from a drag or a pinch, still moving. */
@@ -125,6 +127,7 @@ export function createGestures(handlers: GestureHandlers) {
       if (fingers.size > 1) {
         if (start || held) grab();
         steps = [];
+        if (fingers.size === 2) handlers.onPinchStart(pair().x);
         return;
       }
       start = { x, y, t };
@@ -182,6 +185,8 @@ export function createGestures(handlers: GestureHandlers) {
         return;
       }
       if (fingers.size === 1) pinch.endedAt = t;
+      // Of three fingers, the two that stay are another pinch.
+      if (fingers.size === 2) handlers.onPinchStart(pair().x);
       if (fingers.size > 0) return;
       if (start) {
         if (t - start.t <= TAP_MS) finishTap(point, t);

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { caption } from "./labels";
+import { caption, labelWidth } from "./labels";
 import { add, compare, diffSeconds, fromUnixMs, moment, type Moment } from "./moment";
 import { BIG_BANG, sinceWeight } from "./since";
 import { ticks, type Tick } from "./ticks";
@@ -20,12 +20,12 @@ const opening = (span: number): [Moment, number] => [add(BIG_BANG, span / 2), sp
 
 describe("the ruler near the Big Bang", () => {
   test("counts forward from it, at every zoom", () => {
-    expect(labels(...opening(1e9 * YEAR))).toContain("500 million years");
-    expect(labels(...opening(1e8 * YEAR))).toContain("50 million years");
-    expect(labels(...opening(1e6 * YEAR))).toContain("500,000 years");
+    expect(labels(...opening(1e9 * YEAR))).toEqual(["400 million years", "800 million years", "1.2 billion years"]);
+    expect(labels(...opening(1e8 * YEAR))).toEqual(["40 million years", "80 million years", "120 million years"]);
+    expect(labels(...opening(1e6 * YEAR))).toEqual(["400,000 years", "800,000 years", "1.2 million years"]);
     expect(labels(...opening(YEAR))).toContain("200 days");
     expect(labels(...opening(86_400))).toContain("12 hours");
-    expect(labels(...opening(1))).toContain("0.5s");
+    expect(labels(...opening(1))).toContain("0.4s");
   });
 
   test("further on, a tick within a year says its part of the count", () => {
@@ -43,7 +43,7 @@ describe("the ruler near the Big Bang", () => {
           const row = rule(center, spp).filter((t) => t.label !== null);
           expect(row.some((t) => t.labelOpacity > 0.5)).toBe(true);
           row.sort((a, b) => a.x - b.x);
-          const half = (t: Tick) => (t.label!.length * 7.2) / 2;
+          const half = (t: Tick) => labelWidth(t.label!) / 2;
           for (let i = 1; i < row.length; i++) {
             expect(row[i].x - row[i - 1].x).toBeGreaterThan(half(row[i]) + half(row[i - 1]));
           }
@@ -52,8 +52,6 @@ describe("the ruler near the Big Bang", () => {
     }
   });
 
-  // Closer in, about 3 zooms in 100 have none at 390 px, and only with the Big Bang in the middle, where
-  // the caption names it.
   test("nor is there a view without one at the widest zooms, with the Big Bang anywhere on the screen", () => {
     for (const width of [375, 390, 430]) {
       for (let spp = 3e6 * YEAR; spp < 9e6 * YEAR; spp *= 1.01) {

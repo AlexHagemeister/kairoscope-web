@@ -29,17 +29,19 @@ export interface Scene {
   ms: number;
   /** The phone asks for less motion. */
   calm: boolean;
+  /** How much the fog billows, 0 to 1. */
+  clouds: number;
 }
 
 /** Returns where the beginning is, for what is drawn over it. */
-export function draw(ctx: CanvasRenderingContext2D, { view, now, height, zone, locale, fontFamily, shape, ms, calm }: Scene): Beginning {
+export function draw(ctx: CanvasRenderingContext2D, { view, now, height, zone, locale, fontFamily, shape, ms, calm, clouds }: Scene): Beginning {
   const { width } = view;
   const cy = height / 2;
   const nowX = xOf(now, view);
   const beginning = beginningOf(view, height, shape);
   ctx.clearRect(0, 0, width, height);
 
-  drawBeginning(ctx, view, height, beginning, ms, calm);
+  drawBeginning(ctx, view, height, beginning, ms, calm, clouds);
 
   // Only the past is drawn. The dot is the pen.
   const from = Math.max(0, beginning.x);
@@ -60,7 +62,7 @@ export function draw(ctx: CanvasRenderingContext2D, { view, now, height, zone, l
   ctx.lineCap = "round";
   ctx.textAlign = "center";
   ctx.font = `300 15px ${fontFamily}`;
-  for (const { x, rank, opacity, drawn, labelTier, label, labelOpacity } of ruler.ticks) {
+  for (const { x, rank, opacity, drawn, labelTier, label, rowOpacity, labelOpacity } of ruler.ticks) {
     const alpha = opacity;
     if (alpha <= 0) continue;
     const lit = beginning.litAt(x);
@@ -76,7 +78,7 @@ export function draw(ctx: CanvasRenderingContext2D, { view, now, height, zone, l
       ctx.stroke();
     }
     if (label !== null) {
-      ctx.globalAlpha = alpha ** (1 - lit / 2) * labelOpacity * 0.95;
+      ctx.globalAlpha = rowOpacity ** (1 - lit / 2) * labelOpacity * 0.95;
       ctx.fillStyle = litFrom(LABEL, lit);
       ctx.fillText(label, x, labelY);
     }

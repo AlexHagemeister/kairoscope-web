@@ -8,7 +8,7 @@
 // read differently on two devices ("Sun 27", "27 Sun"): each carries its own language data.
 
 import { civilFromDays, dayInDateRange, type LocalTime } from "./civil";
-import { bigNumber, bigNumberStep, grouped, MILLION, YEAR_SECONDS } from "./numbers";
+import { bigNumber, bigNumberStep, grouped, MILLION, YEAR_SECONDS, yearsOnTick, type Form } from "./numbers";
 import { atTheBigBang, countsFromBigBang, sinceCaption } from "./since";
 import { FIELDS, localBounds, precisionOf, type GivenDate, type PartialDate, type Precision } from "./given-date";
 import { wholeMs, type Moment } from "./moment";
@@ -26,12 +26,35 @@ export function yearLabel(year: number): string {
 const yearsAgo = (count: number) => `${bigNumber(count)} years ago`;
 const inYears = (count: number) => `in ${bigNumber(count)} years`;
 
-/** Labels the tick `index` steps of `step` years from year 0, for steps of a million years and up. */
-export function deepTickLabel(index: number, step: number): string {
+/**
+ * Labels the tick `index` steps of `step` years from year 0, which is `year`. From a million years on
+ * it is only the number, because two have to fit: "66 million", "65,999,900". Only the widest view has
+ * the room to say "10 billion years ago". `every` is how many ticks there are to a label.
+ */
+export function yearTickLabel(index: number, step: number, year: number, form: Form, every: number): string {
+  const deep = step >= MILLION;
   // Year 0 sits within 2 px of the dot at any zoom that labels these ticks.
-  if (index === 0) return "now";
-  return index < 0 ? yearsAgo(-index * step) : inYears(index * step);
+  if (deep && index === 0) return "now";
+  const count = deep ? Math.abs(index) * step : year > 0 ? year : 1 - year;
+  if (count < MILLION) return yearLabel(year);
+  const ahead = deep ? index > 0 : year > 0;
+  if (step === 1e10) return ahead ? inYears(count) : yearsAgo(count);
+  const number = yearsOnTick(count, step * every, form);
+  return ahead && form === "full" ? `in ${number}` : number;
 }
+
+/**
+ * How wide a tick's label is, in px, from measuring Jost at 15 px. Digits are measured one by one,
+ * because a long number adds up what is off. Words come within a few px.
+ */
+export function labelWidth(text: string): number {
+  let px = 0;
+  for (const c of text) px += WIDTHS[c] ?? (c >= "a" && c <= "z" ? 7.6 : c >= "A" && c <= "Z" ? 9.5 : 8.4);
+  return px;
+}
+const WIDTHS: Readonly<Record<string, number>> = {
+  " ": 4.5, "\u202f": 4.5, ".": 4.3, ",": 4.4, ":": 4.5, "…": 13, i: 3.5, l: 3.2, m: 11.2, r: 4.8, s: 6, "0": 8.7, "1": 6.5, "4": 8.6, "7": 7.8, "8": 8,
+};
 
 // --- calendar and clock ---
 
@@ -93,13 +116,23 @@ const YEARS_WIDE_PIXEL = 5 * YEAR_SECONDS;
  * Zoomed in, the prototype's forms leave the year out, and any past reads as this year. Given `now`,
  * a moment in another year names it.
  *
- * Near the Big Bang it counts forward from there, as the ruler does.
+ * Near the Big Bang it counts forward from there, as the ruler does. Anywhere else a million years
+ * off or more it says "11.145 billion years ago" however close one looks, because nobody knows a day
+ * or a year that long ago.
  */
 export function caption(center: Moment, secPerPx: number, zone: Zone, locale: string, now?: Moment): string {
   if (atTheBigBang(center, secPerPx) || countsFromBigBang(center, secPerPx)) return sinceCaption(center, secPerPx);
   const local = toLocal(center, zone);
   const ms = wholeMs(local.sec);
   const { year } = civilFromDays(local.day);
+  const years = year > 0 ? year : 1 - year;
+  const pixel = 10 ** Math.floor(Math.log10(secPerPx / YEAR_SECONDS));
+  const rounded = (step: number) => Math.max(step, Math.round(years / step) * step);
+  const near = year > 0 && year < 10_000;
+  if (years >= MILLION || (!near && rounded(pixel) >= MILLION)) {
+    const count = rounded(Math.max(pixel, bigNumberStep(years)));
+    return year > 0 ? inYears(count) : yearsAgo(count);
+  }
   if (secPerPx < 20_000 && now && civilFromDays(toLocal(now, zone).day).year !== year) {
     const clock = secPerPx < 40 ? CLOCK_SECONDS : CLOCK;
     return write(local.day, ms, { year: "numeric", month: "short", day: "numeric", ...clock }, locale);
@@ -108,14 +141,10 @@ export function caption(center: Moment, secPerPx: number, zone: Zone, locale: st
   if (secPerPx < 20_000) {
     return write(local.day, ms, { weekday: "short", month: "long", day: "numeric", ...CLOCK }, locale);
   }
-  if ((year > 0 && year < 10_000) || secPerPx < YEARS_WIDE_PIXEL) {
+  if (near || secPerPx < YEARS_WIDE_PIXEL) {
     return write(local.day, ms, { year: "numeric", month: "long", day: "numeric" }, locale);
   }
-  const step = 10 ** Math.floor(Math.log10(secPerPx / YEAR_SECONDS));
-  const count = Math.max(step, Math.round((year > 0 ? year : 1 - year) / step) * step);
-  const deep = count >= MILLION && step >= bigNumberStep(count);
-  if (year > 0) return deep ? inYears(count) : yearLabel(count);
-  return deep ? yearsAgo(count) : yearLabel(1 - count);
+  return yearLabel(year > 0 ? rounded(pixel) : 1 - rounded(pixel));
 }
 
 // --- dates as given ---

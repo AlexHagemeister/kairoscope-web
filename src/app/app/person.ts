@@ -132,7 +132,7 @@ export function createPerson({ ask, clientFor, mineFor, tryAgainMs = TRY_AGAIN_M
       onKnown(who.userId);
       set({ userId: who.userId, mine: mineFor?.(who.userId, client) ?? null });
     }
-    // Photos are read apart from entries, and neither waits for the other.
+    // Photos are read apart from entries, and neither waits for the other but to delete something.
     void person.mine?.album.refresh();
     await read(client);
   }
@@ -159,7 +159,9 @@ export function createPerson({ ask, clientFor, mineFor, tryAgainMs = TRY_AGAIN_M
     // Whether something thrown away was kept since is read last, so that it is as new as can be when
     // the deletion goes out. Without its photos it is not known whether it has any.
     const isThrown = from.thrown().length > 0;
-    const canSettle = isThrown && (await person.mine?.album.refresh()) === true;
+    // What is on the line comes before that, so the first read does not wait.
+    const isFirst = !haveRead;
+    const canSettle = isThrown && !isFirst && (await person.mine?.album.refresh()) === true;
     const answer = await from.changes(next);
     clearTimeout(slow);
     if (mine !== question) return;
@@ -176,8 +178,8 @@ export function createPerson({ ask, clientFor, mineFor, tryAgainMs = TRY_AGAIN_M
       // Thrown away while this was read: that asks again by itself.
       const isSettled = !isThrown || (canSettle && (await settle(from)));
       if (mine !== question) return;
-      if (isSettled) failures = 0;
-      else tryLater();
+      if (isSettled || isFirst) failures = 0;
+      if (!isSettled) tryLater();
       return;
     }
     if (answer.error === "signed_out" || answer.error === "another_person") {
@@ -210,7 +212,7 @@ export function createPerson({ ask, clientFor, mineFor, tryAgainMs = TRY_AGAIN_M
     },
     /** The person threw away what they typed. If the server may have it, the line finds out what is so. */
     throwAway(mine: Mine, unsaved: Unsaved) {
-      mine.entries.throwAway(unsaved);
+      mine.entries.throwAway(unsaved, person.mine === mine ? known.items.get(unsaved.id) : undefined, mine.album.has(unsaved.id));
       if (person.mine !== mine || unsaved.sent.length === 0) return;
       set({ entries: onTheLine() });
       void refresh();

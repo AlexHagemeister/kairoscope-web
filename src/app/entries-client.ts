@@ -78,8 +78,8 @@ export function createEntriesClient({
 
   const thrown = `kairoscope.thrown.${userId}.`;
   /**
-   * IDs the person was told are kept, after a try that got no answer. An older draft of one may still
-   * be around, here or on another page, and throwing that away must not take the entry along.
+   * IDs the person was told are kept. An older draft of one may still be around, here or on another
+   * page, and throwing that away must not take the entry along.
    */
   const told = `kairoscope.told.${userId}.`;
 
@@ -101,7 +101,6 @@ export function createEntriesClient({
 
     const sent = withSent(unsaved.sent, clean);
     let trying: Unsaved = { ...unsaved, sent };
-    const wasUnsure = drafts().some((draft) => draft.id === id && draft.sent.length > 0);
     const put = () => {
       keep(trying);
       return ask<{ entry: Entry }>("PUT", pathOf(id), "entry", { ...clean, version: trying.base?.version ?? null });
@@ -125,7 +124,7 @@ export function createEntriesClient({
       return { ...answer, unsaved: trying };
     }
     forget(trying);
-    if (wasUnsure) kept.write(told + id, { id });
+    rememberKept(id);
     return answer;
   }
 
@@ -142,9 +141,14 @@ export function createEntriesClient({
   }
   const drafts = () => kept.all<Unsaved>(mine);
   const discard = (unsaved: Unsaved) => kept.remove(keyOf(unsaved));
-  /** Whether throwing a draft away deletes the entry too. `there` is what the line has under its ID. */
-  const takesAlong = ({ id, ...draft }: Draft & { id: string }, there?: Entry) =>
-    goesWithDraft(draft, there) && kept.read(told + id) === null;
+  const rememberKept = (id: string) => void kept.write(told + id, { id });
+  /**
+   * Whether throwing a draft away deletes the entry too. `there` is what is known to be under its ID,
+   * and `isUsed` says that it has photos. Something else typed for it keeps it as well.
+   */
+  const takesAlong = (one: Draft & { id: string; draft?: string }, there: Entry | undefined, isUsed: boolean) =>
+    goesWithDraft(one, there) && !isUsed && kept.read(told + one.id) === null
+    && !drafts().some(({ id, draft }) => id === one.id && draft !== one.draft);
 
   return {
     /**
@@ -204,19 +208,21 @@ export function createEntriesClient({
     /** What this person typed that is not saved, from this visit or an earlier one. */
     unsaved: drafts,
     takesAlong,
+    /** The person was told that this is kept without a save, since there was nothing to change. */
+    rememberKept,
 
     /** Forgets something unsaved, and leaves what the server may have of it alone. */
     discard,
 
     /**
      * Forgets something unsaved because the person threw it away. If it was new and may be on the
-     * server, that is remembered until `settleThrown` has it deleted. A change is only forgotten:
-     * the entry was there before it.
+     * server, that is remembered until `settleThrown` has it deleted. Anything else is only forgotten,
+     * as `takesAlong` says.
      */
-    throwAway(unsaved: Unsaved) {
+    throwAway(unsaved: Unsaved, there: Entry | undefined, isUsed: boolean) {
       discard(unsaved);
       const { id, sent } = unsaved;
-      if (takesAlong(unsaved)) kept.write(thrown + id, { id, sent } satisfies Thrown);
+      if (takesAlong(unsaved, there, isUsed)) kept.write(thrown + id, { id, sent } satisfies Thrown);
     },
 
     /** The IDs of what was thrown away and may still be on the server. Do not show them. */
@@ -230,7 +236,7 @@ export function createEntriesClient({
      */
     async settleThrown(there: ReadonlyMap<string, Entry>, isUsed: (id: string) => boolean): Promise<{ ok: boolean; deleted: DeletedEntry[] }> {
       for (const { id, sent } of kept.all<Thrown>(thrown)) {
-        if (takesAlong({ id, base: null, sent }, there.get(id)) && !isUsed(id) && !drafts().some((draft) => draft.id === id)) {
+        if (takesAlong({ id, base: null, sent }, there.get(id), isUsed(id))) {
           const answer = await remove(id);
           return { ok: answer.ok && kept.all(thrown).length === 0, deleted: answer.ok ? [answer.deleted] : [] };
         }

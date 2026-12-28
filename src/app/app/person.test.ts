@@ -262,6 +262,7 @@ describe("something new that was thrown away, though its save had landed", () =>
     expect([person.get().userId, server.has, deletions()]).toEqual(["ben", ["a", "b"], []]);
     server.who = ana;
     await person.refresh();
+    await soon(30);
     expect([server.has, deletions()]).toEqual([["b"], ["ana DELETE"]]);
     person.stop();
   });
@@ -269,11 +270,13 @@ describe("something new that was thrown away, though its save had landed", () =>
   test("waits while its photos cannot be read, and stays when it has some", async () => {
     const { server, open, deletions } = phone();
     server.noPhotos = true;
-    const { person, names } = open(["a"]);
+    const used: string[] = [];
+    const { person, names } = open(used);
     await person.refresh();
     person.throwAway(person.get().mine!, draft("a"));
     await soon(20);
     expect([deletions(), names()]).toEqual([[], ["b"]]);
+    used.push("a");
     server.noPhotos = false;
     await soon(20);
     expect([deletions(), names()]).toEqual([[], ["a", "b"]]);

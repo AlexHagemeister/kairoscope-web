@@ -245,7 +245,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
       const draft = unsaved.current;
       const there = entries.get(id);
       setSentWords(!mine || !draft || draft.sent.length === 0 ? null
-        : !mine.entries.takesAlong(draft, there) ? COPY.leavingChangeUnsure
+        : !mine.entries.takesAlong(draft, there, mine.album.has(id)) ? COPY.leavingChangeUnsure
         : there ? COPY.leavingShown : COPY.leavingUnsure);
       setMessage(null);
       (document.activeElement as HTMLElement | null)?.blur?.();
@@ -308,6 +308,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     // Something that has left the line meanwhile is asked about, like a change of its words.
     if (base && !typed && !unsure && entries.has(id)) {
       if (good.length > 0) mine.album.add(id, good);
+      mine.entries.rememberKept(id);
       if (unsaved.current) mine.entries.discard(unsaved.current);
       unsaved.current = undefined;
       done.current = true;

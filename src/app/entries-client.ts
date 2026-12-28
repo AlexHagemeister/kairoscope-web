@@ -19,8 +19,8 @@ export interface Unsaved {
   /** The entry it is an edit of, or null for a new one. */
   base: Entry | null;
   /**
-   * What was sent for this draft. An answer can get lost after the save has landed, and this tells
-   * the person's own save from someone else's.
+   * What was sent for this draft and got no answer. It may have landed all the same, and this tells
+   * the person's own save from someone else's. What the server refused is not in it.
    */
   sent: EntryContent[];
   /** Names the draft. It stays the same through retries. */
@@ -50,6 +50,9 @@ export interface EntriesClientOptions {
   storage?: PhoneStorage;
   fetch?: Send;
 }
+
+/** With these, a save may have landed all the same. Any other failure is a refusal. */
+const NO_ANSWER = ["unreachable", "unavailable"];
 
 /** One for the page, so that what storage refuses is not lost between two clients of the same person. */
 let phone: ReturnType<typeof createKeeper> | undefined;
@@ -102,7 +105,15 @@ export function createEntriesClient({
         answer = await put();
       }
     }
-    if (!answer.ok) return { ...answer, unsaved: trying };
+    if (!answer.ok) {
+      if (!NO_ANSWER.includes(answer.error)) {
+        const wasKept = isKept(trying);
+        // What is deleted stays so, whatever was sent.
+        trying = { ...trying, sent: answer.error === "deleted" ? [] : unsaved.sent };
+        if (wasKept) keep(trying);
+      }
+      return { ...answer, unsaved: trying };
+    }
     forget(trying);
     return answer;
   }

@@ -289,6 +289,46 @@ describe("a save whose answer was lost", () => {
   });
 });
 
+describe("what the server may have of a draft", () => {
+  const signedOut = () => Response.json({ error: "signed_out", message: "You are signed out." }, { status: 401 });
+  const inStorage = () => client().unsaved().map(({ sent }) => sent.map(({ name }) => name));
+
+  test("is what got no answer, or none that says", async () => {
+    network = ["lost", "answer lost", new Response("<h1>Bad gateway</h1>", { status: 502 })];
+    let { unsaved } = lost(await client().save(ID, rain));
+    ({ unsaved } = lost(await client().retry(unsaved, named("Hail"))));
+    ({ unsaved } = lost(await client().retry(unsaved, named("Snow"))));
+    expect(unsaved.sent.map(({ name }) => name)).toEqual(["Rain", "Hail", "Snow"]);
+    expect(inStorage()).toEqual([["Rain", "Hail", "Snow"]]);
+  });
+
+  test("is nothing when the server refused it, but still what was sent before", async () => {
+    network = [signedOut(), "lost", signedOut()];
+    let { unsaved } = lost(await client().save(ID, rain));
+    expect([unsaved.sent, inStorage()]).toEqual([[], [[]]]);
+    ({ unsaved } = lost(await client().retry(unsaved)));
+    ({ unsaved } = lost(await client().retry(unsaved, named("Hail"))));
+    expect([unsaved.sent, inStorage()]).toEqual([[rain], [["Rain"]]]);
+  });
+
+  test("is nothing once it is deleted", async () => {
+    network = ["answer lost"];
+    const { unsaved } = lost(await client().save(ID, rain));
+    must(await otherPhone().remove(ID));
+    expect(lost(await client().retry(unsaved))).toMatchObject({ error: "deleted", unsaved: { sent: [] } });
+  });
+
+  test("a refusal does not bring back what was discarded meanwhile", async () => {
+    network = [signedOut()];
+    const open = client();
+    const draft = open.keep({ id: ID, content: rain, base: null });
+    const trying = open.retry(draft);
+    open.discard(draft);
+    await trying;
+    expect(open.unsaved()).toEqual([]);
+  });
+});
+
 describe("what is still being typed", () => {
   test("is kept without being sent, letter by letter, as one draft", async () => {
     const mine = client();

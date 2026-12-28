@@ -92,7 +92,7 @@ export function inventedLife(count: number, seed = 7): Item[] {
     const month = 1 + Math.floor(12 * next());
     const day = 1 + Math.floor((year === 2026 && month === 12 ? 26 : 28) * next());
     const date = next() < 0.6 ? on(year, month, day, Math.floor(24 * next()), Math.floor(60 * next())) : on(year, month, day);
-    items.push({ ...event(MOMENTS[Math.floor(next() * MOMENTS.length)], date), id: `m${i}`, hasPhoto: next() < 0.4 });
+    items.push({ ...event(MOMENTS[Math.floor(next() * MOMENTS.length)], date), id: `m${i}` });
   }
   return items;
 }

@@ -5,10 +5,10 @@
 // tells them apart, and nothing else here or in storage knows of a type.
 
 import {
-  countsFromBigBang, formatGiven, isSpan, sinceWords, unclippedExtent, UTC, type EntryTiming, type GivenDate,
+  formatGiven, isNearBigBang, isSpan, sinceWords, unclippedExtent, UTC, type EntryTiming, type GivenDate,
 } from "../time";
 import { justNow, type WhenContext } from "./build";
-import { decadeOf, inTheirWords, isPossible, readWhen, type Possible, type Unread } from "./read";
+import { inTheirWords, isPossible, readWhen, type Possible, type Unread } from "./read";
 import { trail } from "./steps";
 
 export type Side = "start" | "end";
@@ -73,10 +73,9 @@ export function say(state: Giving, words: string, context: WhenContext): Giving 
     // They have shown where these words go, and are only changing how they put it.
     const placed = state.unread && !state.unplaced ? current(state) : null;
     if (placed && read.reason !== "ahead" && isPossible(placed, read.years)) return { ...state, words, unread: read.reason, timing: put(state.timing, state.side, inTheirWords(placed, words)) };
-    const decade = read.years && decadeOf(read.years, context);
     const { start } = before.timing;
     // An end is only looked for after the beginning.
-    const near = decade && !(before.side === "end" && typeof start === "object" && decade.to!.year < start.from.year) ? decade : null;
+    const near = read.near && !(before.side === "end" && typeof start === "object" && (read.near.to ?? read.near.from).year < start.from.year) ? read.near : null;
     return { ...state, ...before, ...(near && { at: near }), before, turned: null, words, unread: read.reason, years: read.years, unplaced: true };
   }
   const { timing } = read;
@@ -150,10 +149,9 @@ export function covers(date: GivenDate, locale: string): string | null {
   const { said, ...rest } = date;
   const { from, to } = unclippedExtent(rest, { viewer: UTC, named: () => undefined });
   // As the ruler counts there. A calendar would say the year 13,787,000,000 BC.
-  if (countsFromBigBang(from, 1)) {
-    const since = sinceWords({ from, to });
-    return since === said ? null : since;
-  }
+  const since = sinceWords({ from, to });
+  if (since === said) return null;
+  if (isNearBigBang(from)) return since;
   const plainly = formatGiven(rest, locale);
   return plainly === said ? null : plainly;
 }

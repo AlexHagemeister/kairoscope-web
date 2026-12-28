@@ -3,6 +3,7 @@
 import { unclippedExtent } from "./extent";
 import { hasClock, parseGivenDate, readObject, type DateProblem, type GivenDate, type Parsed, type PartialDate } from "./given-date";
 import { add, compare, type Moment } from "./moment";
+import type { LineTiming } from "./since-date";
 import type { Zones } from "./zone";
 
 /** With a null end it is an event. With anything else it is a span. There is no type to store. */
@@ -12,6 +13,9 @@ export interface EntryTiming {
 }
 
 export const isSpan = (timing: EntryTiming) => timing.end !== null;
+
+/** Whether one of its ends says where it goes on the line. "Ongoing" does: it runs to now. */
+export const hasPlace = ({ start, end }: LineTiming) => start !== "unknown" || (end !== null && end !== "unknown");
 
 export type TimingProblem =
   | "shape"
@@ -39,10 +43,7 @@ export function parseTiming(input: unknown): Parsed<EntryTiming, TimingProblem> 
     if (!parsed.ok) return { ok: false, problem: { end: "end", problem: parsed.problem } };
     end = parsed.value;
   }
-  // Unknown to ongoing is fine: the dot is its known end.
-  if (start === "unknown" && (end === null || end === "unknown")) {
-    return { ok: false, problem: "no-known-end" };
-  }
+  if (!hasPlace({ start, end })) return { ok: false, problem: "no-known-end" };
   return { ok: true, value: { start, end } };
 }
 

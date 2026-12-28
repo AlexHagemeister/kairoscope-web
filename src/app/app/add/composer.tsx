@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
 import { MAX_NAME_LENGTH, MAX_WORDS_LENGTH, sameContent, type Entry, type EntryContent } from "@/core/entry";
-import { formatTiming, fromUnixMs, type EntryTiming, type GivenDate } from "@/core/time";
+import { formatTiming, fromUnixMs, hasPlace, type EntryTiming, type GivenDate } from "@/core/time";
 import { intlZones } from "@/core/time/intl-zones";
 import { given, place, say, type Giving, type WhenContext } from "@/core/when";
 import type { SaveAnswer, Unsaved } from "../../entries-client";
@@ -489,6 +489,6 @@ export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, on
 function whenWords({ timing, chosen, words, unplaced }: Giving, isNow = false): string {
   if (unplaced) return words.trim();
   if (isNow && !chosen && timing.end === null) return "just now";
-  if (timing.start === "unknown" && (timing.end === "unknown" || timing.end === null)) return "when?";
+  if (!hasPlace(timing)) return "when?";
   return formatTiming(timing, locale, intlZones);
 }

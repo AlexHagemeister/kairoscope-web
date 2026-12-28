@@ -2,8 +2,8 @@
 // day on a screen that shows a century, so the date is only as fine as what a finger can tell apart.
 
 import {
-  add, atTheBigBang, BIG_BANG, civilFromDays, countsFromBigBang, givenAt, latest, sinceWords, toLocal, unclippedExtent, UTC, YEAR_SECONDS,
-  type GivenDate, type Moment, type Precision,
+  add, atTheBigBang, BIG_BANG, civilFromDays, countsFromBigBang, diffSeconds, givenAt, latest, sinceWords, toLocal, unclippedExtent, UTC, YEAR_SECONDS,
+  type GivenDate, type Moment, type Precision, type View,
 } from "../time";
 import { compare, inYears, isAhead, isDeep, isHere, justNow, range, today, type WhenContext } from "./build";
 
@@ -23,15 +23,14 @@ const stretches = function* () {
   for (let count = 100; ; count *= 10) yield* [count, 2 * count, 5 * count];
 };
 
-/** What a finger at `at` means, or null where nothing has happened yet, or before anything did. */
-export function pointedAt(at: Moment, secPerPx: number, context: WhenContext): GivenDate | null {
+/** What a finger at `at` means in a view, or null where nothing has happened yet, or before anything did. */
+export function pointedAt(at: Moment, { center, secPerPx }: View, context: WhenContext): GivenDate | null {
   const { now, zones, tz } = context;
-  const ahead = (at.day - now.day) * DAY + (at.sec - now.sec);
-  if (Math.abs(ahead) <= NOW_PX * secPerPx) return justNow(context);
+  if (Math.abs(diffSeconds(at, now)) <= NOW_PX * secPerPx) return justNow(context);
   if (compare(at, now) > 0 || compare(at, BIG_BANG) < 0) return null;
   const least = FINGER_PX * secPerPx;
-  // The ruler counts from the Big Bang there, so this does too: no calendar reaches that far.
-  if (countsFromBigBang(at, secPerPx)) {
+  // Where the ruler counts from the Big Bang, this does too, right across the screen: no calendar reaches that far.
+  if (countsFromBigBang(center, secPerPx)) {
     const date = underFinger(at, least);
     // The words are kept for good, so they come from what is kept and not from the finger.
     return { ...date, said: atTheBigBang(at, secPerPx) ? "The Big Bang" : sinceWords(unclippedExtent(date, { viewer: UTC, named: () => undefined })) };
@@ -90,8 +89,8 @@ const LIFE_YEARS = 120;
  * What the button that adds something means while this is in the middle of the screen: that time, if
  * a person could have lived it and it can be told from the present. Otherwise null, for now.
  */
-export function lookedAt(at: Moment, secPerPx: number, context: WhenContext): GivenDate | null {
-  const date = pointedAt(at, secPerPx, context);
+export function lookedAt(at: Moment, view: View, context: WhenContext): GivenDate | null {
+  const date = pointedAt(at, view, context);
   if (!date || date.from.year < today(context).year - LIFE_YEARS) return null;
   return (date.to ?? date.from).year - date.from.year < 10 ? date : null;
 }

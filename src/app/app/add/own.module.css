@@ -54,6 +54,7 @@
 /* On a small phone the name of what would be erased stays in sight above the question. */
 @media (max-width: 360px) {
   .own > p {
+    margin-top: 4px;
     font-size: 16px;
     line-height: 1.3;
   }

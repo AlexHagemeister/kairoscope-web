@@ -38,9 +38,24 @@
 .foot:not(:empty) {
   /* What there is to read ends in a soft edge just above. */
   flex: none;
-  margin: -10px 0 -8px;
-  pointer-events: auto;
+  margin-top: -10px;
+  /* Over that edge, so that all of a button answers. */
+  position: relative;
   animation: arrive 0.8s ease 0.18s backwards;
+}
+
+/* Held sideways there is no room for it below, so it stands beside. */
+@media (max-height: 440px) {
+  .frame {
+    flex-direction: row;
+    align-items: flex-end;
+  }
+  .page {
+    align-self: stretch;
+  }
+  .foot:not(:empty) {
+    max-width: 40%;
+  }
 }
 
 .text {

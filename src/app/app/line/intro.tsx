@@ -31,7 +31,8 @@ async function fontsLoaded(cards: HTMLElement | null) {
   await Promise.allSettled([...faces, document.fonts.ready]);
 }
 
-export function Intro({ onGone }: { onGone(): void }) {
+/** `onLifting` once the line begins to show, and what is on it can be used. */
+export function Intro({ onLifting, onGone }: { onLifting(): void; onGone(): void }) {
   const [step, setStep] = useState<Step>({ at: "waiting" });
   const cover = useRef<HTMLDivElement>(null);
 
@@ -68,9 +69,10 @@ export function Intro({ onGone }: { onGone(): void }) {
         return wait(FADE + GAP, () => setStep(after(step.card)));
       case "lifting":
         remember("intro-seen", true);
+        onLifting();
         return wait(LIFT, onGone);
     }
-  }, [step, onGone]);
+  }, [step, onLifting, onGone]);
 
   function advance() {
     if (step.at === "showing") setStep({ at: "dissolving", card: step.card });

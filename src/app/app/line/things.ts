@@ -7,9 +7,9 @@ import {
   hits, layout, moreItems, openGroup, prepare, trace,
   type Entry, type Hit, type Item, type Layout, type Prepared, type Room,
 } from "@/core/layout";
-import { diffSeconds, type EntryTiming, type GivenDate, type Moment, type View } from "@/core/time";
+import { diffSeconds, moment, type EntryTiming, type GivenDate, type Moment, type View } from "@/core/time";
 import { intlZones } from "@/core/time/intl-zones";
-import { momentAt, type Gaze } from "@/core/view";
+import { momentAt, pxFromNow, rest, type Gaze } from "@/core/view";
 import { lookAt, lookAtPlaced, lookedAt, pointedAt } from "@/core/when";
 import type { Beginning } from "./beginning";
 import { drawCounts, drawMark, drawTrace, nameFont, type Brush } from "./draw-things";
@@ -97,6 +97,8 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   let draftEntry: Entry | null = null;
   let draftShown = 0;
   let composing = false;
+  /** Where they were looking when they began to add something, to go back to if they do not. */
+  let cameFrom: { gaze: Gaze; now: Moment } | null = null;
   let placed: { id: string; timing: string; since: number; settledAt: number | null } | null = null;
   let arrivesBy = 0;
   let held: { y: number; date: GivenDate | null } | null = null;
@@ -328,7 +330,17 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     lookingAt: () => (last ? meant(last.view.width / 2, lookedAt) : null),
     /** Something is being added or changed: the rest steps back, and the line takes it in. */
     setComposing(on: boolean) {
+      if (on === composing) return;
       composing = on;
+      if (on) cameFrom = last && { gaze: gazeOf(last.view, last.now), now: last.now };
+      else if (cameFrom && last) {
+        // Near the Big Bang they were looking at a time, and elsewhere at so long ago.
+        const back = rest(cameFrom.gaze, cameFrom.now, last.now);
+        const here = gazeOf(last.view, last.now);
+        const moved = Math.abs(pxFromNow(here) * here.secPerPx - pxFromNow(back) * back.secPerPx) / back.secPerPx;
+        if (moved >= 1 || Math.abs(Math.log(here.secPerPx / back.secPerPx)) > 0.001) events.goTo(back);
+        cameFrom = null;
+      }
     },
     /** When it is, as far as the person has said. The line goes there, unless it can be seen already. */
     setDraft(timing: EntryTiming | null) {
@@ -346,6 +358,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     },
     /** It is saved, and will be among the entries at once. */
     place(id: string, timing: EntryTiming) {
+      cameFrom = null;
       const gaze = last && lookAtPlaced(timing, last.view, intlZones, last.now);
       if (gaze) events.goTo(gaze);
       placed = { id, timing: JSON.stringify(timing), since: performance.now(), settledAt: null };
@@ -415,4 +428,9 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   };
 }
 
+const gazeOf = ({ center, secPerPx }: View, now: Moment): Gaze => {
+  const gaze = { offset: moment(center.day - now.day, center.sec - now.sec), secPerPx };
+  // Less than a pixel from the present is the present, and stays on it.
+  return Math.abs(pxFromNow(gaze)) < 1 ? { offset: moment(0, 0), secPerPx } : gaze;
+};
 const zoneName = () => Intl.DateTimeFormat().resolvedOptions().timeZone;

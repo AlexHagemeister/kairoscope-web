@@ -81,6 +81,19 @@ describe("saying when", () => {
     expect(says(tap(tap(stretch, "1990s"), "1998"))).toBe("from by the lake");
   });
 
+  test("a day still to come is not kept as the words for one that has been", () => {
+    const ahead = type(begin(), "tomorrow");
+    expect([ahead.unread, ahead.unplaced]).toEqual(["ahead", true]);
+    expect(says(tap(tap(ahead, "1990s"), "1998"))).toBe("1998");
+  });
+
+  test("before a year, the steps start in its decade and nothing is answered yet", () => {
+    const before = type(begin(), "before 1995");
+    expect([before.unplaced, before.at?.from.year]).toEqual([true, 1990]);
+    expect(says(tap(before, "1993"))).toBe("before 1995");
+    expect(type(before, "by the lake").at).toBeNull();
+  });
+
   test("a word about one end leaves the other alone", () => {
     const start = turnTo(reshape(say(begin(), "2003", context), true, context), "end");
     expect(says(say(start, "2007", context))).toBe("2003 to 2007");

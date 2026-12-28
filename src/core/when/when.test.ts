@@ -34,6 +34,26 @@ const covers = (text: string, more?: Partial<WhenContext>) => {
   return timing.end === null ? show(timing.start) : `${show(timing.start)} > ${show(timing.end)}`;
 };
 
+describe("what cannot be placed", () => {
+  test.each(["tomorrow", "Tomorrow morning", "the day after tomorrow", "next week", "next summer", "in 3 days", "later today"])(
+    "still to come: %s", (text) => expect(covers(text)).toBe("ahead"));
+  // One side of a year is not that year, and nobody said how far from it.
+  test.each([
+    ["before 1995", "1990..1999"], ["before 1990", "1980..1989"], ["sometime after 2003", "2000..2009"], ["after 1999", "2000..2009"],
+    ["before June 98", "1990..1999"],
+  ])("%s starts looking in its decade", (text, decade) => {
+    const read = readWhen(text, context);
+    if (read.ok || !read.near) throw new Error("placed, or no decade");
+    expect(read.reason).toBe("unclear");
+    expect(`${read.near.from.year}..${read.near.to!.year}`).toBe(decade);
+  });
+  test.each(["the year after 1995", "a while before the move of 1995", "not 1995", "the week after graduation 1995", "graduation 1995 or 1996"])(
+    "no year is taken from: %s", (text) => expect(covers(text)).toBe("unclear"));
+  test("their words stay with the year", () => expect(says("spring break 2008")).toBe("spring break 2008"));
+  test("tonight after midnight began the day before", () =>
+    expect(covers("tonight", { now: fromUnixMs(Date.parse("2026-12-27T09:00:00Z")) })).toBe("2026-12-26-17..2026-12-27-4"));
+});
+
 describe("reading words", () => {
   test.each([
     ["just now", "2026-12-27-12-0"],
@@ -63,6 +83,15 @@ describe("reading words", () => {
     ["11:59", "2026-12-27-11-59"],
     ["12:30", "2026-12-27-0-30"],
     ["17:30", "2026-12-26-17-30"],
+    ["tonight", "2026-12-27-17..2026-12-28-4"],
+    ["noon", "2026-12-27-12"],
+    ["at noon", "2026-12-27-12"],
+    ["noon yesterday", "2026-12-26-12"],
+    ["yesterday at noon", "2026-12-26-12"],
+    ["around noon", "~2026-12-27-12"],
+    ["midday on Friday", "2026-12-25-12"],
+    ["midnight", "2026-12-27-0"],
+    ["yesterday at midnight", "unclear"],
     ["an hour ago", "~2026-12-27-11-0"],
     ["3pm yesterday", "2026-12-26-15"],
     ["yesterday at 3:05 pm", "2026-12-26-15-5"],
@@ -91,6 +120,18 @@ describe("reading words", () => {
     ["the evening of June 14, 2009", "2009-6-14-17..2009-6-14-20"],
     ["2009", "2009"],
     ["'95", "1995"],
+    ["98", "1998"],
+    ["around 98", "~1998"],
+    ["summer 98", "1998-6..1998-8"],
+    ["June 98", "1998-6"],
+    ["12", "unclear"],
+    ["19", "unclear"],
+    ["spring break 2008", "2008"],
+    ["2008 spring break", "2008"],
+    ["spring break, 98", "1998"],
+    ["summer camp 1998", "1998"],
+    ["graduation, June 2009", "2009-6"],
+    ["the first week of June 2009", "2009-6"],
     ["around 2009", "~2009"],
     ["about June 2009", "~2009-6"],
     ["2009ish", "~2009"],
@@ -119,6 +160,9 @@ describe("reading words", () => {
     ["2003 to 2007", "2003 > 2007"],
     ["from 2003 to 2007", "2003 > 2007"],
     ["2003-2007", "2003 > 2007"],
+    ["98 to 02", "1998 > 2002"],
+    ["98 to 99", "1998 > 1999"],
+    ["since 98", "1998 > ongoing"],
     ["2003 – 2007", "2003 > 2007"],
     ["2003-07", "2003 > 2007"],
     ["June 2009 to August", "2009-6 > 2009-8"],
@@ -180,7 +224,7 @@ describe("reading words", () => {
     expect(says("around 2009")).toBe("around 2009");
   });
 
-  test.each(["", "  ", "?", "blue", "a while back", "February 30, 2009", "13/13/2009", "when we lived by the lake", "at 3", "25:00", "99", "a year ago today", "June 14 today", "June 2009 to 9", "June 28, 2009 to 3", "june 28 to 3", "dec 30, 2009 to 2", "summer 2009, still in high school", "yesterday 5:30", "to", "from", "until", "- -"])(
+  test.each(["", "  ", "?", "blue", "a while back", "February 30, 2009", "13/13/2009", "when we lived by the lake", "at 3", "25:00", "25", "a year ago today", "June 14 today", "June 2009 to 9", "June 28, 2009 to 3", "june 28 to 3", "dec 30, 2009 to 2", "summer 2009, still in high school", "yesterday 5:30", "to", "from", "until", "- -"])(
     "says so when it cannot read: %p", (text) => expect(typeof timingOf(text)).toBe("string"));
 
   test("whatever it reads can be saved, or is refused in the person's words", () => {

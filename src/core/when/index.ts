@@ -11,7 +11,7 @@
  */
 export { justNow, type WhenContext } from "./build";
 export { lookedAt, pointedAt } from "./point";
-export { inTheirWords, readWhen, type Reading } from "./read";
+export { inTheirWords, readWhen, type Reading, type Unread } from "./read";
 export { canBeAround, offers, trail, type Offer, type Step } from "./steps";
 export { lookAt, lookAtPlaced } from "./look";
 export {

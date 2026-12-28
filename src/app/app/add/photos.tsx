@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Photo } from "@/core/photo";
 import { formatTiming, type GivenDate } from "@/core/time";
 import { intlZones } from "@/core/time/intl-zones";
@@ -86,12 +86,29 @@ export function Strip({ photos, sending, album, client, onOpen }: {
   onOpen(id: string): void;
 }) {
   const [asked, setAsked] = useState<string | null>(null);
-  if (photos.length + sending.length === 0) return null;
+  const strip = useRef<HTMLUListElement>(null);
+  /** More of them stand past either edge. */
+  const [past, setPast] = useState({ left: false, right: false });
+  const count = photos.length + sending.length;
+  function look() {
+    const row = strip.current;
+    if (!row) return;
+    const [left, right] = [row.scrollLeft > 4, row.scrollLeft + row.clientWidth < row.scrollWidth - 4];
+    setPast((past) => (past.left === left && past.right === right ? past : { left, right }));
+  }
+  useLayoutEffect(() => {
+    look();
+    if (!strip.current) return;
+    const sizes = new ResizeObserver(look);
+    sizes.observe(strip.current);
+    return () => sizes.disconnect();
+  }, [count]);
+  if (count === 0) return null;
   /** The one the words below are about: what they tapped, or the first that needs them. */
   const about = sending.find(({ key }) => key === asked) ?? sending.find(({ problem }) => problem);
   return (
     <div className={styles.photos} onClick={(event) => event.stopPropagation()}>
-      <ul className={styles.strip}>
+      <ul ref={strip} className={`${styles.strip} ${past.left ? styles.pastLeft : ""} ${past.right ? styles.pastRight : ""}`} onScroll={look}>
         {photos.map((photo, i) => {
           const words = photoWords(photo, i, photos.length);
           const wide = Math.min(1.6, Math.max(0.6, photo.width / photo.height));
@@ -117,6 +134,8 @@ export function Strip({ photos, sending, album, client, onOpen }: {
           </li>
         ))}
       </ul>
+      {/* Three that fill the row look like all there are. */}
+      {(past.left || past.right) && <p className={styles.count}>{count} photos</p>}
       {about && (
         <p className={styles.trouble} role="status">
           {about.problem ?? COPY.moving}{" "}

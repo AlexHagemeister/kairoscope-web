@@ -41,6 +41,8 @@ function Screen({ children }: { children?: ReactNode }) {
   const ageText = useRef<HTMLParagraphElement>(null);
   const instrument = useRef<Instrument | null>(null);
   const [introGone, setIntroGone] = useState(false);
+  /** Nothing that can be seen is dead: the controls answer as soon as the black begins to lift. */
+  const [live, setLive] = useState(false);
   const [away, setAway] = useState(false);
   const [soundOn, setSoundOn] = useState(() => !recall("sound-off"));
   const [helpOpen, setHelpOpen] = useState(false);
@@ -91,7 +93,10 @@ function Screen({ children }: { children?: ReactNode }) {
         const height = canvas.current!.clientHeight;
         const below = Math.min(hint.current!.getBoundingClientRect().top, historyChip.current!.getBoundingClientRect().top);
         // Down to the caption. The line under it only shows near the beginning, where entries are few.
-        return { height, top: captionText.current!.parentElement!.getBoundingClientRect().bottom + CLEAR_PX, bottom: height - below + CLEAR_PX };
+        const caption = captionText.current!.parentElement!.getBoundingClientRect().bottom + CLEAR_PX;
+        // On a narrow screen signing out stands under the caption, and a finger must not find it by mistake.
+        const account = screen.current!.querySelector("[data-account]")?.getBoundingClientRect().bottom ?? 0;
+        return { height, top: Math.max(caption, account), bottom: height - below + CLEAR_PX };
       },
     });
     things.current = laid;
@@ -119,7 +124,6 @@ function Screen({ children }: { children?: ReactNode }) {
   useEffect(() => instrument.current?.setSoundOn(soundOn), [soundOn]);
   useEffect(() => things.current?.setOwn(userId, own), [userId, own]);
   useEffect(() => things.current?.setHistoryOn(historyOn), [historyOn]);
-  useEffect(() => things.current?.setComposing(composing), [composing]);
   useSeenScreen(screen, composing);
   useEffect(() => things.current?.setOpen(open.map(({ id }) => id)), [open]);
   useEffect(() => {
@@ -131,7 +135,14 @@ function Screen({ children }: { children?: ReactNode }) {
     if (introGone) instrument.current?.reveal();
   }, [introGone]);
 
+  const onIntroLifting = useCallback(() => setLive(true), []);
   const onIntroGone = useCallback(() => setIntroGone(true), []);
+  const onComposing = useCallback((on: boolean) => {
+    // At once, before the line goes anywhere: this is the view they come back to.
+    things.current?.setComposing(on);
+    setComposing(on);
+    if (on) setIntroGone(true);
+  }, []);
   const closeHelp = useCallback(() => setHelpOpen(false), []);
   const close = useCallback(() => setOpenIds([]), []);
   const onCover = useCallback((share: number) => {
@@ -171,7 +182,7 @@ function Screen({ children }: { children?: ReactNode }) {
       </header>
 
       {/* Out of reach behind the intro, for a keyboard or VoiceOver too. */}
-      <div className={styles.around} inert={!introGone || composing}>
+      <div className={styles.around} inert={!live || composing}>
         {/* Keyed by person, so nothing of one is left fading out in front of the next. */}
         <Opened
           key={userId}
@@ -256,12 +267,12 @@ function Screen({ children }: { children?: ReactNode }) {
         </button>
         {children}
       </div>
-      <div inert={!introGone}>
+      <div inert={!live}>
         <Adding
           ref={adding}
           hidden={isOpen || helpOpen}
           looking={() => (away ? (things.current?.lookingAt() ?? null) : null)}
-          onComposing={setComposing}
+          onComposing={onComposing}
           onTiming={onTiming}
           onSaved={onSaved}
           onOpen={(id) => things.current?.visit(id)}
@@ -272,7 +283,7 @@ function Screen({ children }: { children?: ReactNode }) {
         <Viewer key={photo.id} photos={photos} start={photo.id} album={mine.album} client={mine.photos} onClose={closePhoto} />
       )}
       <Help open={helpOpen} onClose={closeHelp} />
-      {!introGone && <Intro onGone={onIntroGone} />}
+      {!introGone && <Intro onLifting={onIntroLifting} onGone={onIntroGone} />}
     </div>
   );
 }

@@ -8,7 +8,7 @@ import {
   countsFromBigBang, formatGiven, isSpan, sinceWords, unclippedExtent, UTC, type EntryTiming, type GivenDate,
 } from "../time";
 import { justNow, type WhenContext } from "./build";
-import { inTheirWords, readWhen } from "./read";
+import { inTheirWords, readWhen, type Unread } from "./read";
 import { trail } from "./steps";
 
 export type Side = "start" | "end";
@@ -22,7 +22,7 @@ export interface Giving {
   /** What is in the field for their own words. */
   words: string;
   /** Why those words have no place yet. They are kept, and go with the next place given. */
-  unread: "unclear" | "birth" | null;
+  unread: Unread | null;
   /** The words above still wait for a place. */
   unplaced: boolean;
   /** Where the steps stand, or null at the beginning of them. */
@@ -71,7 +71,7 @@ export function say(state: Giving, words: string, context: WhenContext): Giving 
     // They have shown where these words go, and are only changing how they put it.
     const placed = state.unread && !state.unplaced ? current(state) : null;
     if (placed) return { ...state, words, unread: read.reason, timing: put(state.timing, state.side, inTheirWords(placed, words)) };
-    return { ...state, ...before, before, turned: null, words, unread: read.reason, unplaced: true };
+    return { ...state, ...before, ...(read.near && { at: read.near }), before, turned: null, words, unread: read.reason, unplaced: true };
   }
   const { timing } = read;
   const next: Giving = { ...state, ...before, before, turned: null, words, chosen: true, unread: null, unplaced: false };
@@ -87,7 +87,8 @@ export function say(state: Giving, words: string, context: WhenContext): Giving 
 export function place(state: Giving, date: GivenDate): Giving {
   const { words, unread } = state;
   const answer: Answer = { timing: put(state.timing, state.side, date), side: state.side, at: date, chosen: true };
-  if (!unread) return { ...answer, ...NO_WORDS };
+  // "Tomorrow" says nothing about a day that has been.
+  if (!unread || unread === "ahead") return { ...answer, ...NO_WORDS };
   return { ...answer, timing: put(state.timing, state.side, inTheirWords(date, words)), words, unread, unplaced: false, before: answer, turned: null };
 }
 

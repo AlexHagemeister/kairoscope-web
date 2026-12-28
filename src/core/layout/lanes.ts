@@ -4,8 +4,9 @@
 // run into each other at one exact zoom, because the further out you are the more time a name
 // covers. So each item has a window of zooms, and moving along the line changes nothing.
 //
-// Times are seconds from any one instant, and `dot` is now among them. Zoom is seconds per px, so larger is further out.
+// Zoom is seconds per px, so larger is further out. `dot` is now.
 
+import { compare, diffSeconds, type Moment } from "../time";
 import { GAP_PX, LEAST_WINDOW, MAX_NAME_PX, MIN_SHAPE_PX } from "./tuning";
 
 /** Shows when closest < zoom <= widest. */
@@ -16,16 +17,14 @@ export interface Window {
 
 export interface Request {
   /** Where the shape begins and ends in time. */
-  readonly from: number;
-  readonly to: number;
+  readonly from: Moment;
+  readonly to: Moment;
   /** Px it reaches past those, for ends that fade out. */
   readonly before: number;
   readonly after: number;
   readonly nameWidth: number;
   /** Where the name starts: the first part of the shape that can be seen. */
-  readonly nameFrom: number;
-  /** What rounding lost from each of them, early in time. */
-  readonly rest: { readonly from: number; readonly to: number; readonly nameFrom: number };
+  readonly nameFrom: Moment;
   /** The zooms at which it is in scale. */
   readonly scale: Window;
   /** Only lanes below this one. */
@@ -54,23 +53,23 @@ const size = ({ closest, widest }: Window) =>
   Math.max(0, Math.log(Math.min(widest, WIDEST) / Math.max(closest, CLOSEST)));
 
 /**
- * The zoom past which two items touch, with or without their names. 0 when they overlap in time.
+ * The zoom past which two items touch, `a` beginning no later than `b`: as they are, with the name of
+ * one of them, and with both. 0 when they overlap in time.
  * A name starts at its shape and runs to the right, but never past the dot, so close to now it
  * gets pushed left. Later on there is only more room, so an answer from an older `now` stays safe.
  */
-export function touch(a: Request, aNamed: boolean, b: Request, bNamed: boolean, dot: number): number {
-  if (later(a, b)) return touch(b, bNamed, a, aNamed, dot);
+function touch(a: Request, b: Request, dot: Moment) {
   const left = LEFT + b.before;
   const right = RIGHT + a.after;
-  let zoom = (b.from - a.to + (b.rest.from - a.rest.to)) / (left + right);
-  if (aNamed) zoom = Math.min(zoom, (b.from - a.nameFrom + (b.rest.from - a.rest.nameFrom)) / (a.nameWidth + RIGHT + left));
-  if (bNamed) zoom = Math.min(zoom, (dot - a.to) / (b.nameWidth + GAP_PX + right));
-  if (aNamed && bNamed) zoom = Math.min(zoom, (dot - a.nameFrom) / (a.nameWidth + b.nameWidth + GAP_PX + RIGHT));
-  return Math.max(0, zoom);
+  const shapes = Math.max(0, diffSeconds(b.from, a.to) / (left + right));
+  const nameOfA = Math.max(0, Math.min(shapes, diffSeconds(b.from, a.nameFrom) / (a.nameWidth + RIGHT + left)));
+  const nameOfB = Math.max(0, Math.min(shapes, diffSeconds(dot, a.to) / (b.nameWidth + GAP_PX + right)));
+  const names = Math.max(0, Math.min(nameOfA, nameOfB, diffSeconds(dot, a.nameFrom) / (a.nameWidth + b.nameWidth + GAP_PX + RIGHT)));
+  return { shapes, nameOfA, nameOfB, names };
 }
 
 /** Whether `a` begins after `b`. */
-const later = (a: Request, b: Request) => a.from - b.from + (a.rest.from - b.rest.from) > 0;
+const later = (a: Request, b: Request) => compare(a.from, b.from) > 0;
 
 /** The parts of `window` that no blocked window covers. */
 function gaps(window: Window, blocked: Window[]): Window[] {
@@ -95,7 +94,7 @@ const largest = (windows: Window[]) =>
 export class Lane {
   private readonly tiers = new Map<number, Placed[]>();
 
-  constructor(private readonly dot: number) {}
+  constructor(private readonly dot: Moment) {}
 
   add(placed: Placed) {
     const key = Math.floor(Math.log2(placed.shape.widest));
@@ -116,19 +115,22 @@ export class Lane {
     const shape: Window[] = [];
     const name: Window[] = [];
     const block = (list: Window[], from: number, during: Window) => {
-      if (from < during.widest) list.push({ closest: Math.max(from, during.closest), widest: during.widest });
+      // Two zooms that are the same can differ in their last digit, and leave no sliver between them.
+      if (from < during.widest * (1 - 1e-9)) list.push({ closest: Math.max(from, during.closest), widest: during.widest });
     };
     for (const [key, tier] of this.tiers) {
       const reach = FAR_REACH * 2 ** (key + 1);
-      for (let i = firstIndex(tier, ({ request: r }) => r.to - request.from + (r.rest.to - request.rest.from) >= -reach); i < tier.length; i++) {
+      for (let i = firstIndex(tier, ({ request: r }) => diffSeconds(r.to, request.from) >= -reach); i < tier.length; i++) {
         const other = tier[i];
-        if (other.request.from - request.to + (other.request.rest.from - request.rest.to) > reach) break;
+        if (diffSeconds(other.request.from, request.to) > reach) break;
         if (other === skip) continue;
-        block(shape, touch(request, false, other.request, false, this.dot), other.shape);
-        block(name, touch(request, true, other.request, false, this.dot), other.shape);
+        const isSecond = later(request, other.request);
+        const { shapes, nameOfA, nameOfB, names } = isSecond ? touch(other.request, request, this.dot) : touch(request, other.request, this.dot);
+        block(shape, shapes, other.shape);
+        block(name, isSecond ? nameOfB : nameOfA, other.shape);
         if (!other.name) continue;
-        block(shape, touch(request, false, other.request, true, this.dot), other.name);
-        block(name, touch(request, true, other.request, true, this.dot), other.name);
+        block(shape, isSecond ? nameOfA : nameOfB, other.name);
+        block(name, names, other.name);
       }
     }
     return { shape, name };
@@ -154,13 +156,12 @@ function firstIndex<T>(list: readonly T[], test: (item: T) => boolean): number {
  */
 export function assignLanes(
   requests: readonly Request[],
-  { needName, scaleIn = (scale) => scale, dot = 0 }: {
+  { needName, scaleIn = (scale) => scale, dot }: {
     /** Leave out an item whenever its name does not fit. */
     needName: boolean;
     /** The zooms at which an item may take a lane, when that is not the same in all of them. */
     scaleIn?: (scale: Window, lane: number) => Window;
-    /** Now, in the requests' own seconds. */
-    dot?: number;
+    dot: Moment;
   },
   lanes: Lane[],
 ): (Placed | null)[] {

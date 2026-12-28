@@ -56,7 +56,6 @@ const size = ({ closest, widest }: Window) =>
  */
 export function touch(a: Request, aNamed: boolean, b: Request, bNamed: boolean): number {
   if (b.from < a.from) return touch(b, bNamed, a, aNamed);
-  if (b.from <= a.to) return 0;
   const left = LEFT + b.before;
   const right = RIGHT + a.after;
   let zoom = (b.from - a.to) / (left + right);
@@ -177,11 +176,10 @@ export function assignLanes(
     for (const placed of waiting) {
       const { shape, name } = placed;
       const blocks = lanes[placed.lane].blocks(placed.request, placed);
-      const reachesEdge = name?.closest === shape.closest;
       const downTo = (blocked: Window[], widest: number) =>
         blocked.reduce((edge, b) => (b.closest < widest ? Math.max(edge, Math.min(b.widest, widest)) : edge), 0);
       shape.closest = downTo(blocks.shape, shape.closest);
-      if (name && reachesEdge) name.closest = Math.max(shape.closest, downTo(blocks.name, name.closest));
+      if (name) name.closest = Math.max(shape.closest, downTo(blocks.name, name.closest));
     }
   }
   return places;

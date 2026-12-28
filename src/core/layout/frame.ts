@@ -69,8 +69,7 @@ const ramp = (ratio: number) => clamp(Math.log(ratio) / Math.log(FADE_ZOOM), 0, 
 const strength = (window: Window | null, zoom: number) =>
   window ? Math.min(ramp(zoom / window.closest), ramp(window.widest / zoom)) : 0;
 
-/** Where each own item is at a zoom. Exactly one of these holds for each, whatever the zoom. */
-const SHOWN = 0;
+/** Where each own item is at a zoom. 0 when it shows, and otherwise one of these. */
 const IN_GROUP = 1;
 /** Hidden, and too long on the screen to stand at one place. */
 const ACROSS = 2;

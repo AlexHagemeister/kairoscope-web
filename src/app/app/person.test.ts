@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Entry } from "@/core/entry";
-import type { Answer, Changes } from "../entries-client";
+import type { Answer } from "../api-client";
+import type { Changes } from "../entries-client";
 import { createPerson, type Who } from "./person";
 
 const entry = (id: string, version = 1): Entry =>

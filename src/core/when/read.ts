@@ -50,9 +50,11 @@ const COUNT = `(\\d{1,3}|${Object.keys(FEW).sort((a, b) => b.length - a.length).
 const HOLIDAY = Object.keys(HOLIDAYS).join("|");
 /** Without its groups, for use where they would be counted. */
 const inside = (pattern: string) => pattern.replace(/\((?!\?)/g, "(?:");
-/** The words that say no more about when. After any other, "not sure when" may go on to say something: "maybe June", "it lasted two years". */
-const IDLE = "(?:exactly|the|it|that|this|i|we|they|he|she|was|were|is|did|had|have|been|may|might|if|when|what|which|how|long|for|or|and|sure|any|more|anymore|though|precise|exact|actual|day|date|month|year|hour|time|end|ended|ends|stop|stopped|finish|finished|over|start|started|starts|begin|began|happened|happen|there|here|moved|met|went|got|came|left)\\b";
-const FORGOTTEN = `(?:i |we )?(?:don'?t|do not|can'?t|cannot|can not) (?:remember|know|recall|say)(?: ${IDLE}){0,5}|(?:not sure|no idea)(?: when(?:,? ${IDLE})*)?|unknown|who knows|\\?+`;
+/** Words that say no more about when, wherever they stand after a doubt. After any other it may go on to say something: "not sure, early June", "not sure when, it lasted a year". */
+const IDLE = "(?:exactly|the|it|that|this|i|we|when|if|what|which|how|long|for|or|and|sure|any|more|anymore|though|precise|exact|actual|day|date|month|year|hour|time|was|were|is|did|had|have|been|may|might|end|ended|ends|stopped|finished|over|start|started|began|happened)\\b";
+/** "When we got married": what they do not know is told in any words, but for those that name a time or a length. */
+const CLAUSE = `(?!'?\\d|(?:for (?!how)|before|after|early|mid|late|last|lasted|third|(?:end|start|beginning|middle|half|rest) of|an? (?:hour|day|week|month|year|decade)|${inside(PART)}|${WEEKDAYS.join("|")}|${inside(MONTH)}|${inside(SEASON)}|${HOLIDAY}|${TENS.join("|")}|${NUMBERS.slice(2).join("|")})\\b)[\\w']+`;
+const FORGOTTEN = `(?:(?:i |we )?(?:don'?t|do not|can'?t|cannot|can not) (?:remember|know|recall|say)|not sure|no idea)(?:(?: exactly)? (?:when|if|what|which|how)(?: ${CLAUSE}){0,12})?(?:,? ${IDLE}){0,8}|unknown|who knows|\\?+`;
 /** What they do not remember is a side of it, and not the date itself. */
 const ABOUT_AN_END = /\b(?:end(?:ed|s)?|finish(?:ed)?|stop(?:ped)?|over|how long|until|start(?:ed)?|began|begin(?:ning)?)\b/i;
 const ONGOING = "(?:it'?s |i'?m |and |and it'?s |and i'?m )*(?:still (?:going|on|here|there|ongoing|today|now)|still|ongoing|now|today|the present|present)(?: on)?";
@@ -119,12 +121,12 @@ const AHEAD = `(?:sometime |some time |maybe |probably |early |late )*(?:the )?(
 const DOUBTS = /^(?:maybe|perhaps|probably|possibly|i think|i guess|(?:it )?(?:might|could|may|must) (?:be|have been))\b/i;
 const DOUBT = /(?:^|[ ,])(about|around|roughly|approximately|circa|ca\.?|c\.|~|maybe|probably|perhaps|i think|i guess)$/i;
 /** Right beside the year, these put it on one side of it, or leave it open. */
-const BESIDE = "before|after|since|until|till?|by|prior|than|from|to|through|thru|past|beyond|over|under|almost|nearly|towards?|(?:by|towards?) (?:the )?(?:end|start|beginning)|pre|post|or|and|between";
+const BESIDE = "before|after|since|until|till?|by|prior|than|from|to|through|thru|past|beyond|over|under|almost|nearly|towards?|pre|post|or|and|between";
 /** What can stand between one of those and the year: "to the end of", "or maybe early". */
 const ON_THE_WAY = "the|in|on|of|at|about|around|sometime|some time|maybe|probably|perhaps|early|mid|middle|late|start|beginning|end|first|second|third|last|week|weekend|half|part";
 const LEANS = new RegExp(`(?:^|\\b)(?:(?!(?:over|under)\\b)(?:${BESIDE}|into|starting|as of|beginning(?! of))(?:,? (?:${ON_THE_WAY}))*|${BESIDE})$`, "i");
 /** "Mid to late June" is all in June. */
-const PART_TO_PART = /\b(?:early|mid|middle|late) (?:to|or|and) (?=(?:early|mid|middle|late)$)/i;
+const PART_TO_PART = /\b(?:from )?(?:the )?(?:early|mid|middle|late|beginning|start) (?:to|or|and) (?:the )?(?=(?:early|mid|middle|late|end)(?: of)?$)/i;
 const LEANS_ON = new RegExp(`^(?:(?:${BESIDE}|bce?|ad|ce|onwards?)\\b|(?:on|forward)$)`, "i");
 /** Anywhere, these say it was not then, or count from it, or that nobody knows. */
 const NOT_THEN = /n't\b|\b(?:not?|never|cannot|except|unknown|forg[eo]t|remember|recall|know|before|after|since|until|till|prior|earlier|later|than|ago|next|following|previous|between)\b/i;
@@ -173,11 +175,11 @@ function saysMore(words: string, { from, to = from }: GivenDate, context: WhenCo
 }
 
 /** A month or a season with nothing but joining words between it and the date. "April and Tom's wedding" and "fall semester" are names. */
-const ANOTHER_TIME = new RegExp(`\\b(${HOLIDAY}|${inside(MONTH)}|${inside(SEASON)})(?:[\\s,/&+–-]+(?:${ON_THE_WAY}|${BESIDE}|into|then|plus|up|\\w+th)\\b)*[\\s,/&+–-]*$`, "i");
+const ANOTHER_TIME = new RegExp(`\\b(${HOLIDAY}|${inside(MONTH)}|${inside(SEASON)})(?:[\\s,/&+–-]+(?:${ON_THE_WAY}|${BESIDE}|into|then|plus|up|(?:four|fif|six|seven|eigh|nin|ten|eleven|twelf|[a-z]+teen|twentie|thirtie)th|twenty|thirty)\\b)*[\\s,/&+–-]*$`, "i");
 const DAYS_NAMED = new RegExp(`\\b(?:${WEEKDAYS.join("|")})\\b`, "gi");
 const UNIT_DAYS: Record<string, number> = { day: 1, night: 1, weekend: 2, week: 7, fortnight: 14, month: 31, year: 366, decade: 3653 };
-const LASTING = new RegExp(`(\\b(?:for|lasting) (?:about |around )?)?\\b${COUNT}[ -](${Object.keys(UNIT_DAYS).join("|")})s?\\b(?![ -](?:\\w+ ){0,2}(?:old|reunion|anniversary|birthday|sober|notice)\\b)( and a half)?`, "gi");
-const AGES = new RegExp(`\\bfor (?:(?:about|around|many|so|the|rest|of|whole|entire|${inside(COUNT)}) ){0,5}(?:years|decades?|century|ages|my life|while|long time|some time|time|summers|winters|semesters|seasons)\\b`, "i");
+const LASTING = new RegExp(`(\\b(?:for|lasting) (?:about |around )?)?\\b${COUNT}[ -](${Object.keys(UNIT_DAYS).join("|")})s?\\b(?![ -](?:(?:\\w+ ){0,2}(?:reunion|anniversary)|old|birthday|sober|notice)\\b)( and a half)?`, "gi");
+const AGES = /\bfor (?!the (?:first|second|last|only) time\b).*\b(?:years|decades?|century|ages|my life|while|(?:some|long) time|summers|winters|semesters|seasons)\b/i;
 
 /** Whether words say it went on for longer than the date they stand beside. */
 function outlasts(words: string, { from, to = from }: Pick<GivenDate, "from" | "to">): boolean {

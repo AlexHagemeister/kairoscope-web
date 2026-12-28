@@ -62,7 +62,7 @@ describe("what cannot be placed", () => {
     ["trip to Paris 2008", "2008"], ["moved to Oregon in 2011", "2011"], ["mom and dad's wedding 1985", "1985"], ["2015 move to Portland", "2015"],
     ["summer camp june 1998", "1998-6"], ["june trip to Paris 2009", "2009"], ["a year abroad 2009", "2009"], ["two weeks in Spain, june 2009", "2009-6"], ["my two year old's birthday, june 2009", "2009-6"],
     ["spring break, april 2009", "2009-4"], ["christmas trip, december 2009", "2009-12"], ["snowboarding for the first time 2009", "2009"], ["ten year reunion june 2009", "2009-6"], ["my two-year-old's birthday, june 2009", "2009-6"], ["one year wedding anniversary june 3 2009", "2009-6-3"],
-    ["trip in mid to late june 2009", "2009-6"], ["Spain in early to mid 2009", "2009"], ["camping over the weekend june 2009", "2009-6"], ["it may well have been june 2009", "2009-6"], ["we may have moved june 2009", "2009-6"],
+    ["trip in mid to late june 2009", "2009-6"], ["Spain in early to mid 2009", "2009"], ["camping over the weekend june 2009", "2009-6"], ["it may well have been june 2009", "2009-6"], ["we may have moved june 2009", "2009-6"], ["from early to late june 2009", "2009-6"], ["beginning to middle of june 2009", "2009-6"], ["in May with Beth, june 2009", "2009-6"],
     ["there for the first time in years, june 2009", "2009-6"], ["wedding of April and Tom, june 2009", "2009-6"], ["fall semester started august 2009", "2009-8"], ["christmas shopping november 2009", "2009-11"], ["moved out for good june 2009", "2009-6"],
     ["end of college 2012", "2012"], ["2008 June", "2008-6"], ["wedding around 2009", "~2009"], ["road trip, maybe 2009", "~2009"], ["our trip, June 98", "1998-6"],
     ["maybe the wedding 2009", "~2009"], ["wedding at the end of 2009", "2009"], ["moved start of 2015", "2015"], ["trip at the end of June 2009", "2009-6"], ["might be 2009", "~2009"], ["it could have been 2009", "~2009"],
@@ -97,7 +97,7 @@ describe("what cannot be placed", () => {
   test.each([
     ["feb 30 2020", "2020"], ["tuesday march 3 2025 at 9am", "2025"], ["june 3 2009 for two weeks", "2009"], ["our trips in '98 and so on", "1998"],
     ["2003 for two years", "2003"], ["2003 for a year", "2003"], ["june 2009 for a month", "2009"], ["two years in Spain, 2003", "2003"], ["from june 2009 for two weeks", "2009"],
-    ["our trip, early june to early july 2009", "2009"], ["between early june and early july 2009", "2009"], ["june, july 2009", "2009"], ["june into early july 2009", "2009"], ["late june to june 5 2009", "2009"], ["3-4 june 2009 9am", "2009"], ["2009 for two summers", "2009"], ["2009, not sure when, it lasted two years", "2009"], ["the week of june 3 2009", "2009"], ["saturday, sunday june 7 2009", "2009"], ["the wedding to the end of june 2009", "2009"],
+    ["our trip, early june to early july 2009", "2009"], ["between early june and early july 2009", "2009"], ["june, july 2009", "2009"], ["june into early july 2009", "2009"], ["late june to june 5 2009", "2009"], ["3-4 june 2009 9am", "2009"], ["2009 for two summers", "2009"], ["2009 for quite a while", "2009"], ["2009 for a few good years", "2009"], ["2009, not sure when, it went on a year", "2009"], ["two weeks in the old house, june 3 2009", "2009"], ["2009, not sure when, it lasted two years", "2009"], ["the week of june 3 2009", "2009"], ["saturday, sunday june 7 2009", "2009"], ["the wedding to the end of june 2009", "2009"],
     ["2009 onwards", "2009"], ["starting in 2009", "2009"], ["beginning in 2009", "2009"], ["2009, not sure when, maybe june", "2009"], ["2009, don't know if it was june or july", "2009"],
     ["the year after 1995", "1990..1999"], ["1995 or 1997", "1990..1999"], ["not 1995", "1990..1999"], ["summers in the 90s", "1990..1999"], ["our trips in the nineties", "1990..1999"],
     ["monday march 4 2025", "2025"], ["on monday march 4 2025", "2025"], ["it was monday march 4 2025", "2025"], ["mon. march 4 2025", "2025"], ["last monday march 4 2025", "2025"],
@@ -178,6 +178,9 @@ describe("reading words", () => {
     ["June 2009, don't know the day", "2009-6"],
     ["june 2009, don't remember the day or time", "2009-6"],
     ["2009, not sure when it may have been", "~2009"],
+    ["2009, not sure when we got married", "~2009"],
+    ["2009, can't remember when we bought the house", "~2009"],
+    ["june 2009, don't remember what day of the week", "2009-6"],
     ["sometime in 2009, I don't remember when", "~2009"],
     ["June 14 2009 at 3pm", "2009-6-14-15"],
     ["monday march 3 2025 at 9am", "2025-3-3-9"],
@@ -415,6 +418,15 @@ describe("reading words", () => {
 
   test.each(["", "  ", "?", "blue", "a while back", "February 30, 2009", "13/13/2009", "when we lived by the lake", "at 3", "25:00", "25", "a year ago today", "June 14 today", "June 2009 to 9", "June 28, 2009 to 3", "june 28 to 3", "dec 30, 2009 to 2", "summer 2009, still in high school", "yesterday 5:30", "to", "from", "until", "- -"])(
     "says so when it cannot read: %p", (text) => expect(typeof timingOf(text)).toBe("string"));
+
+  test("as much as the field holds is read at once, however it repeats itself", () => {
+    // The whole field is read again with every letter.
+    for (const [first, again, last] of [["june ", "by the end ", "zz june 2009"], ["2009, not sure when ", "it was, ", "x"], ["for ", "a couple of ", "june 2009"], ["june", ", - ", "x 2009"], ["to ", "the ", "x june 2009"]]) {
+      const start = performance.now();
+      readWhen(first + again.repeat((200 - first.length - last.length) / again.length) + last, context);
+      expect(performance.now() - start).toBeLessThan(200);
+    }
+  });
 
   test("whatever it reads can be saved, or is refused in the person's words", () => {
     for (const text of ["2025 to 2031", "2007 to 2003", "today", "this month", "2026", "last night", "the 2020s"]) {

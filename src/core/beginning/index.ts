@@ -22,7 +22,10 @@ export const FIRST_STARS = 100e6;
 /** By the oldest galaxy seen so far, at 280 million years, there are galaxies. Same page. */
 export const FIRST_GALAXIES = 280e6;
 
-/** After a day it was still about three times as hot as the middle of the Sun (see the PR for the sum). */
+/**
+ * About 10 billion K at one second (the chronology above), cooling with the square root of time, so
+ * still over 30 million K after a day. The middle of the Sun is 15 million: https://science.nasa.gov/sun/facts/
+ */
 const FIRST_DAY = 1 / 365.25;
 /** The light set free was a 3000 K glow. It stretched out of sight over the next few million years. */
 export const GLOW_IS_GONE = 5e6;

@@ -299,7 +299,7 @@ function onScreen(x: number, width: number, label: string): number {
   return Math.max(0, 1 - past / ((label.length * CHARACTER_PX) / 2) / GONE_BY);
 }
 /** The share of half a label that has slid off when the last of it fades out. */
-const GONE_BY = 0.65;
+const GONE_BY = 0.45;
 
 function ruler<T extends { readonly interval: number }, M extends { at: Moment; index: number }>(
   view: View,

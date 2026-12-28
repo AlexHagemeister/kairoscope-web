@@ -252,6 +252,6 @@ test("the widest view ends in no stray piece of a word, and a label still slides
   };
   // "in 20 billion years", its tick 47 px past the edge at 390.
   for (const width of [320, 390]) for (const opacity of strengths(width)) expect(opacity).toBe(0);
-  expect(strengths(390, 25)[0]).toBeGreaterThan(0.3);
+  expect(strengths(390, 30)[0]).toBeGreaterThan(0.3);
   expect(strengths(390, 60)[0]).toBe(1);
 });

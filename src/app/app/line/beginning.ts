@@ -11,8 +11,6 @@ import { xOf } from "@/core/view";
 /** How time opens. "edge" is the other answer, on /app?beginning=edge, waiting for Alex. */
 export type Shape = "opening" | "edge";
 
-/** The page's ground, #050403. The light is added to it. */
-const GROUND = [5, 4, 3] as const;
 const SEARING = "255,241,214";
 
 /** The opening's half height grows with the square root of the distance, so it looks the same at every zoom. */
@@ -153,7 +151,7 @@ function drawLight(
   ctx.save();
   // Nothing exists before it, so the light ends on the exact px.
   ctx.beginPath();
-  ctx.rect(from, height / 2 - reach, Math.ceil(end) - from, 2 * reach);
+  ctx.rect(from, height / 2 - reach, view.width - from, 2 * reach);
   ctx.clip();
   ctx.imageSmoothingQuality = "high";
   ctx.drawImage(field.canvas, 0, height / 2 - reach, columns * CELL_PX, rows * CELL_PX);
@@ -168,7 +166,7 @@ function fillCells(
   { x: x0, openAt }: Beginning,
   seconds: number,
 ) {
-
+  data.fill(0);
   const first = Math.max(0, Math.floor(x0 / CELL_PX) - SPARE);
   const last = Math.min(columns, Math.ceil(end / CELL_PX) + SPARE);
   const layers = cloudLayers(view);
@@ -190,9 +188,9 @@ function fillCells(
     // From the deep amber of the last of the light, through gold, to a warm white.
     const amber = (base / (base + glow)) * (1 - left);
     const white = clamp(0.15 * foggy + 0.4 * heat * foggy + wall + glow);
-    const red = 255 - 40 * amber - GROUND[0];
-    const green = 176 + 62 * white - 56 * amber - GROUND[1];
-    const blue = 84 + 124 * white - 48 * amber - GROUND[2];
+    const red = 255 - 40 * amber;
+    const green = 176 + 62 * white - 56 * amber;
+    const blue = 84 + 124 * white - 48 * amber;
     const clouds = CLOUDS * foggy * (1 - glow);
     const open = openAt(x);
 
@@ -202,15 +200,19 @@ function fillCells(
       let strength = 0;
       if (out < 1.3) {
         strength = light * FALLOFF[Math.floor(out * 200)];
-        if (clouds > 0) strength *= 1 + clouds * cloudAt(layers, x - view.width / 2, y, seconds);
+        if (clouds > 0) {
+          const cloud = cloudAt(layers, x - view.width / 2, y, seconds);
+          // Dark gaps can be deep. Bright billows stay dim enough to read a label over.
+          strength *= 1 + clouds * (cloud > 0 ? cloud * 0.6 : cloud);
+        }
       }
       const at = (row * columns + column) * 4;
-      // A grain below one step of color, so the dim light shows no bands. None where there is no light.
+      // A grain of half a step of strength, so the dim light shows no bands. None where there is no light.
       const grain = GRAIN[(row * 151 + column * 57) & 1023] * Math.min(1, strength * 60);
-      data[at] = GROUND[0] + red * strength + grain;
-      data[at + 1] = GROUND[1] + green * strength + grain;
-      data[at + 2] = GROUND[2] + blue * strength + grain;
-      data[at + 3] = 255;
+      data[at] = red;
+      data[at + 1] = green;
+      data[at + 2] = blue;
+      data[at + 3] = strength * 255 + grain;
     }
   }
 }

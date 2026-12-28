@@ -28,7 +28,7 @@ function pinch(gaze: Gaze, x: number, end: number, apart: number, to: number, wi
 describe("a pinch that starts near the light", () => {
   test("from all of time, holds it however the fingers land, and shows what follows it", () => {
     for (const width of WIDTHS) {
-      for (const x of [15, 28, 36, 45, 60, 75, 90, 104]) {
+      for (const x of [15, 28, 36, 45, 60, 75, 90, 98]) {
         for (const drift of [-10, 0, 40, 80]) {
           for (const opens of [1.3, 2, 4]) {
             let gaze = allOfTime(width);

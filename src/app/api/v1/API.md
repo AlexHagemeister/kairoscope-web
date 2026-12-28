@@ -2,7 +2,9 @@
 
 Everything an app reads or saves goes through here. Base address: `https://kairoscope.alexhagemeister.dev/api/v1`. All bodies are JSON.
 
-- **Who is asking.** Every request needs a signed-in person. Today that is the session cookie from `/api/auth`. A native app will send its own token, which is not built yet. A person can reach only their own entries and photos.
+- **Who is asking.** Every request needs a signed-in person. Today that is the session cookie from `/api/auth`. A person can reach only their own entries and photos.
+- **Signing in from a native app is not built.** There is no way yet for one to sign a person in or to get a token. The cookie comes from the web sign-in and is all this version accepts.
+- **Only `GET /api/auth/get-session` renews a session.** A session ends 60 days after it was last renewed, and no request to this API renews it, however often the app is used. So ask `get-session` each time the app opens or comes back to the front. At most once a day the answer carries a new `Set-Cookie`: keep it in place of the old one. `null` means nobody is signed in. After `signed_out`, have the person sign in again, and keep everything they typed that is not saved.
 - **Who you think is asking.** Send the person's user ID in a `Kairoscope-User` header (`user.id` in the answer of `/api/auth/get-session`). If someone else has signed in since, you get `another_person` and nothing is read or saved. Without it, a page left open could put one person's words in another's account. An app whose token belongs to one person can leave it out.
 - **Changes to this version** only add things. Ignore fields and error codes you don't know. Anything else gets a new version in the address.
 

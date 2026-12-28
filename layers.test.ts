@@ -72,13 +72,24 @@ test("a screen may import core, other screens, and React", async () => {
   expect(await boundaryErrors(screen, code)).toEqual([]);
 });
 
-test("a route or page may import src/server, unless it is a client component", async () => {
+test("a route may import src/server, unless it is a client component", async () => {
   const code = `import { readPrototype } from "@/server/prototype";`;
-  for (const file of ["src/app/api/example/route.ts", "src/app/app/page.tsx", "src/app/layout.tsx"]) {
-    expect(await boundaryErrors(file, code)).toEqual([]);
+  const file = "src/app/api/example/route.ts";
+  expect(await boundaryErrors(file, code)).toEqual([]);
+  expect(await boundaryErrors(file, `"use client";\n${code}`)).not.toBeEmpty();
+  expect(await boundaryErrors(file, `"use client";\nimport "../../server/prototype";`)).not.toBeEmpty();
+  expect(await boundaryErrors(file, `import "drizzle-orm";`)).not.toBeEmpty();
+});
+
+test.each(["src/app/app/page.tsx", "src/app/layout.tsx"])("%s may not read entries around the API", async (file) => {
+  for (const code of [
+    `import { changesSince } from "@/server/entries/store";`,
+    `import { getDb } from "@/server/db/client";`,
+    `import "${file.includes("app/app") ? "../../" : "../"}server/entries/store";`,
+    `void import("@/server/entries/store");`,
+  ]) {
+    expect(await boundaryErrors(file, code)).not.toBeEmpty();
     expect(await boundaryErrors(file, `"use client";\n${code}`)).not.toBeEmpty();
-    expect(await boundaryErrors(file, `"use client";\nimport "../../server/prototype";`)).not.toBeEmpty();
-    expect(await boundaryErrors(file, `import "drizzle-orm";`)).not.toBeEmpty();
   }
 });
 

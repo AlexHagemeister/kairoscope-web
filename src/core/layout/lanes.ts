@@ -115,7 +115,8 @@ export class Lane {
     const shape: Window[] = [];
     const name: Window[] = [];
     const block = (list: Window[], from: number, during: Window) => {
-      if (from < during.widest) list.push({ closest: Math.max(from, during.closest), widest: during.widest });
+      // Two zooms that are the same can differ in their last digit, and leave no sliver between them.
+      if (from < during.widest * (1 - 1e-9)) list.push({ closest: Math.max(from, during.closest), widest: during.widest });
     };
     for (const [key, tier] of this.tiers) {
       const reach = FAR_REACH * 2 ** (key + 1);

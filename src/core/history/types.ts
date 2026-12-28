@@ -1,4 +1,4 @@
-import type { GivenDate } from "../time";
+import type { HistoryDate } from "../time";
 
 /**
  * How much an item matters when there is not room for everything.
@@ -22,9 +22,9 @@ export interface HistoryItem {
   name: string;
   /** One sentence, read when the item is opened. */
   text: string;
-  start: GivenDate;
+  start: HistoryDate;
   /** null is an event. Anything else makes it a span. */
-  end: GivenDate | "ongoing" | null;
+  end: HistoryDate | "ongoing" | null;
   importance: Importance;
   /** The page that supports the date. */
   source: { title: string; url: string };

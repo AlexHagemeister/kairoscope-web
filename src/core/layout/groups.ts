@@ -4,6 +4,7 @@
 // the branches whose centers stand at least GROUP_SPACING_PX apart. The tree is built once from the
 // dates, so travel never changes a group, and zooming only joins or parts two at a time.
 
+import { between, shift, type Time } from "./early";
 import { FADE_ZOOM, GROUP_SPACING_PX } from "./tuning";
 
 interface Node {
@@ -11,7 +12,7 @@ interface Node {
   readonly first: number;
   readonly end: number;
   /** The mean time of the members. */
-  readonly center: number;
+  readonly center: Time;
   /** The two parts, and the zoom at which they join. */
   readonly parts: readonly [Node, Node] | null;
   readonly joins: number;
@@ -25,7 +26,7 @@ const NOTHING = 1e-6;
 const SLACK_PX = 10 * GROUP_SPACING_PX;
 
 /** `times` in order, earliest first. */
-export function buildTree(times: readonly number[]): Tree {
+export function buildTree(times: readonly Time[]): Tree {
   const n = times.length;
   if (n === 0) return null;
   const nodes: (Node | null)[] = times.map((center, i) => ({ first: i, end: i + 1, center, parts: null, joins: 0 }));
@@ -38,7 +39,7 @@ export function buildTree(times: readonly number[]): Tree {
   const heap: Pair[] = [];
   const before = (a: Pair, b: Pair) => a.gap < b.gap || (a.gap === b.gap && a.left < b.left);
   const push = (left: number, right: number) => {
-    const pair = { gap: nodes[right]!.center - nodes[left]!.center, left, right, stamp: version[left] + version[right] };
+    const pair = { gap: between(nodes[left]!.center, nodes[right]!.center), left, right, stamp: version[left] + version[right] };
     let i = heap.push(pair) - 1;
     while (i > 0) {
       const up = (i - 1) >> 1;
@@ -76,7 +77,7 @@ export function buildTree(times: readonly number[]): Tree {
     nodes[left] = {
       first: a.first,
       end: b.end,
-      center: a.center + (gap * (b.end - b.first)) / size,
+      center: shift(a.center, (gap * (b.end - b.first)) / size),
       parts: [a, b],
       joins: gap / GROUP_SPACING_PX,
     };
@@ -100,8 +101,8 @@ export interface Gathering {
   ranges: Range[];
   /** Members to show the number of while it speaks for none: the ones it is handing over or taking on. */
   passing: Range[];
-  /** In seconds, like the times the tree was built from. */
-  center: number;
+  /** Like the times the tree was built from. */
+  center: Time;
   opacity: number;
 }
 
@@ -118,7 +119,7 @@ interface Line {
 const FADE_SHARE = 0.4;
 
 /**
- * The groups between two times. `weight(first, end)` says how much of that range is hidden, from 0
+ * The groups within `reach` seconds of `middle`. `weight(first, end)` says how much of that range is hidden, from 0
  * for none to its full count. When two groups are about to join, the smaller number fades out where
  * it stands and the larger one takes over its members, then slides to where the joined one will be.
  * So two numbers never run into each other, and there is always one that can be read.
@@ -126,19 +127,19 @@ const FADE_SHARE = 0.4;
 export function gather(
   tree: Tree,
   zoom: number,
-  from: number,
-  to: number,
-  times: readonly number[],
+  middle: Time,
+  reach: number,
+  times: readonly Time[],
   weight: (first: number, end: number) => number,
 ): Gathering[] {
   if (!tree) return [];
-  const slack = SLACK_PX * zoom;
+  const far = reach + SLACK_PX * zoom;
   const lines: Line[] = [{ into: null, given: 0, leaf: null, weight: 0 }];
   // A loop and not recursion: a tree of evenly spaced days can be thousands deep.
   const stack = [{ node: tree, center: tree.center, opacity: 1, line: lines[0] }];
   while (stack.length > 0) {
     const { node, center, opacity, line } = stack.pop()!;
-    if (times[node.end - 1] < from - slack || times[node.first] > to + slack) continue;
+    if (between(middle, times[node.end - 1]) < -far || between(middle, times[node.first]) > far) continue;
     if (!node.parts || node.joins <= zoom) {
       line.weight = weight(node.first, node.end);
       line.leaf = { ranges: [[node.first, node.end]], passing: [], center, opacity };
@@ -149,7 +150,7 @@ export function gather(
     const joined = 1 - Math.min(1, Math.log(node.joins / zoom) / Math.log(FADE_ZOOM));
     const given = Math.min(1, joined / FADE_SHARE);
     const slid = Math.max(0, (joined - FADE_SHARE) / (1 - FADE_SHARE));
-    const at = (part: Node) => part.center + (center - part.center) * slid;
+    const at = (part: Node) => shift(part.center, between(part.center, center) * slid);
     const [a, b] = node.parts;
     const [large, small] = b.end - b.first > a.end - a.first ? [b, a] : [a, b];
     stack.push({ node: large, center: at(large), opacity, line });

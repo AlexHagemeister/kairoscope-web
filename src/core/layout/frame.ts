@@ -1,7 +1,8 @@
 // The fast half: run it every frame. It only moves, fades, and cuts to the screen what prepare()
 // decided. Every coordinate it gives is on the screen or a little past its edge.
 
-import { add, diffSeconds, type Moment, type View } from "../time";
+import { diffSeconds, type Moment, type View } from "../time";
+import { between, momentOf, timeOf, type Time } from "./early";
 import { gather, type Range } from "./groups";
 import type { Window } from "./lanes";
 import type { Entry, Item, Prepared } from "./prepare";
@@ -91,9 +92,9 @@ const ACROSS = 2;
  * Whether an entry that is ACROSS has to be counted: a person looking at its time would expect it
  * here. The others are hidden only while you are far inside them, and show from further out.
  */
-function isMissed({ place, from, to }: Entry, zoom: number): boolean {
+function isMissed({ place, from, to, rest }: Entry, zoom: number): boolean {
   if (!place || zoom > place.shape.closest * FADE_ZOOM) return true;
-  return Math.min(to, 0) - Math.min(from, 0) <= PHONE_PX * zoom;
+  return Math.min(to, 0) - Math.min(from, 0) + (rest.to - rest.from) <= PHONE_PX * zoom;
 }
 
 interface Whereabouts {
@@ -105,11 +106,11 @@ interface Whereabouts {
 function whereabouts({ own }: Prepared, zoom: number, now: number): Whereabouts {
   const state = new Uint8Array(own.length);
   const weight = new Float64Array(own.length);
-  own.forEach(({ place, from, to, anchor }, i) => {
+  own.forEach(({ place, from, to, anchor, rest }, i) => {
     const hidden = 2 * (1 - strength(place?.shape ?? null, zoom)) - 1;
     if (hidden <= 0) return;
     // What stands at the dot leaves its group behind as now moves on.
-    const seconds = from < now ? Math.min(to, now) - from : now - anchor;
+    const seconds = from < now ? Math.min(to, now) - from + (rest.to - rest.from) : now - anchor;
     const long = 2 * ramp(seconds / zoom / GROUP_SPACING_PX) - 1;
     state[i] = long <= 0 ? IN_GROUP : ACROSS;
     weight[i] = hidden * Math.min(1, 2 * Math.abs(long));
@@ -118,10 +119,10 @@ function whereabouts({ own }: Prepared, zoom: number, now: number): Whereabouts 
 }
 
 /** How much of the screen an own item covers. What stands at the dot counts as a little stretch before it. */
-function pxOnScreen({ from, to }: Entry, { secPerPx, width }: View, center: number, now: number): number {
-  const x = (time: number) => width / 2 + (time - center) / secPerPx;
-  const right = x(Math.min(to, now));
-  const left = Math.min(x(Math.min(from, now)), right - EDGE_PX);
+function pxOnScreen({ from, to, rest }: Entry, { secPerPx, width }: View, center: Time, now: number): number {
+  const x = (seconds: number, rest: number) => width / 2 + between(center, { seconds, rest }) / secPerPx;
+  const right = x(Math.min(to, now), rest.to);
+  const left = Math.min(x(Math.min(from, now), rest.from), right - EDGE_PX);
   return Math.min(right, width) - Math.max(left, 0);
 }
 
@@ -132,20 +133,28 @@ export function layout(prepared: Prepared, view: View, now: Moment): Layout {
   const dotX = xOf(now);
   // Times as `prepared` counts them.
   const nowTime = diffSeconds(now, epoch);
-  const centerTime = diffSeconds(center, epoch);
+  const middle = timeOf(center, epoch);
+  const centerTime = middle.seconds;
   const reach = (width / 2 + UNKNOWN_FADE_PX + EDGE_PX) * zoom;
 
   const marks: Mark[] = [];
   const show = (entry: Entry, laneRows: readonly number[]) => {
     const { place } = entry;
-    if (!place || Math.min(entry.from, nowTime) > centerTime + reach + entry.nameWidth * zoom || entry.to < centerTime - reach - entry.nameWidth * zoom) return;
+    if (!place) return;
     const opacity = strength(place.shape, zoom);
     if (opacity < FAINT) return;
     const mark = markOf(entry, xOf, dotX, width, opacity, place.lane, laneRows[place.lane], strength(place.name, zoom));
     if (mark) marks.push(mark);
   };
+  // `markOf` drops what is off the screen, by its exact place. Thousands of a person's own are worth
+  // a quick look first.
   for (const entry of history) show(entry, rows.history);
-  for (const entry of own) show(entry, rows.own);
+  // In deep time these seconds are too large to be exact, so look that much further.
+  const rough = Math.abs(centerTime) * 4 * Number.EPSILON;
+  for (const entry of own) {
+    const past = reach + entry.nameWidth * zoom + rough;
+    if (Math.min(entry.from, nowTime) <= centerTime + past && entry.to >= centerTime - past) show(entry, rows.own);
+  }
 
   const { state, weight: hidden } = whereabouts(prepared, zoom, nowTime);
   const weights = new Float64Array(own.length + 1);
@@ -157,7 +166,7 @@ export function layout(prepared: Prepared, view: View, now: Moment): Layout {
     weights[i + 1] = weights[i] + (state[i] === IN_GROUP ? hidden[i] : 0);
     counts[i + 1] = counts[i] + Number(state[i] === IN_GROUP);
     if (state[i] !== ACROSS || !isMissed(entry, zoom)) return;
-    const px = pxOnScreen(entry, view, centerTime, nowTime);
+    const px = pxOnScreen(entry, view, middle, nowTime);
     if (px <= 0) return;
     acrossWeight += hidden[i] * Math.min(1, px / EDGE_PX);
     acrossCount += 1;
@@ -169,14 +178,14 @@ export function layout(prepared: Prepared, view: View, now: Moment): Layout {
   const groups: Group[] = [];
   const half = (width / 2 + EDGE_PX) * zoom;
   const weight = (first: number, end: number) => weights[end] - weights[first];
-  for (const g of gather(prepared.tree, zoom, centerTime - half, centerTime + half, ownTimes, weight)) {
+  for (const g of gather(prepared.tree, zoom, middle, half, ownTimes, weight)) {
     const holds = countIn(g.ranges);
     const count = holds || countIn(g.passing);
     if (count === 0 || (holds === 0 && g.opacity < FAINT)) continue;
     const groupWidth = Math.max(MIN_SHAPE_PX, String(count).length * prepared.digitWidth);
-    const x = Math.min(xOf(add(epoch, g.center)), dotX - groupWidth / 2);
+    const x = Math.min(xOf(momentOf(g.center, epoch)), dotX - groupWidth / 2);
     if (x < -EDGE_PX || x > width + EDGE_PX) continue;
-    const [left, right] = reachOf(holds === 0 ? g.passing : g.ranges, state).map((i) => xOf(add(epoch, ownTimes[i])));
+    const [left, right] = reachOf(holds === 0 ? g.passing : g.ranges, state).map((i) => xOf(momentOf(ownTimes[i], epoch)));
     groups.push({
       left: Math.min(left, dotX), right: Math.min(right, dotX),
       count, passing: holds === 0, x, y: rows.groups, width: groupWidth, opacity: g.opacity,
@@ -321,7 +330,7 @@ export function entriesIn(prepared: Prepared, group: Group, view: View, now: Mom
 export function moreItems(prepared: Prepared, view: View, now: Moment): Item[] {
   const nowTime = diffSeconds(now, prepared.epoch);
   const { state } = whereabouts(prepared, view.secPerPx, nowTime);
-  const center = diffSeconds(view.center, prepared.epoch);
+  const center = timeOf(view.center, prepared.epoch);
   return prepared.own
     .filter((entry, i) => state[i] === ACROSS && isMissed(entry, view.secPerPx) && pxOnScreen(entry, view, center, nowTime) > 0)
     .map((entry) => entry.item);

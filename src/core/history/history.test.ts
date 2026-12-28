@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
-  BIG_BANG_UNCERTAINTY_YEARS, BIG_BANG_YEARS_AGO, checkNewEntry, compare, diffSeconds, extent, fromUnixMs, middle,
-  parseTiming, UTC, type GivenDate, type Zones,
+  BIG_BANG, checkNewEntry, compare, diffSeconds, extent, formatTiming, fromUnixMs, isSinceDate, middle, parseGivenDate,
+  parseTiming, secondsSince, unclippedExtent, UTC, YEAR_SECONDS, type GivenDate, type HistoryDate, type SinceDate, type Zones,
 } from "../time";
+import { HISTORY_FROM_BIG_BANG_PX } from "../layout/tuning";
 import { ago, bc, between, circa, mya, year } from "./dates";
 import { history } from "./index";
 import type { HistoryItem } from "./types";
@@ -12,10 +13,14 @@ const zones: Zones = { viewer: UTC, named: () => undefined };
 const YEAR = 365.2425 * 86_400;
 
 /** Years from the middle of a date to now. */
-const age = (d: GivenDate) => diffSeconds(NOW, middle(extent(d, zones, NOW))) / YEAR;
+const age = (d: HistoryDate) => diffSeconds(NOW, middle(extent(d, zones, NOW))) / YEAR;
 const latest = (d: GivenDate) => (d.to ?? d.from).year;
-const dates = (item: HistoryItem) =>
+const allDates = (item: HistoryItem) =>
   item.end === null || item.end === "ongoing" ? [item.start] : [item.start, item.end];
+/** Counted from now, or on the calendar. */
+const dates = (item: HistoryItem) => allDates(item).filter((d): d is GivenDate => !isSinceDate(d));
+/** Counted from the Big Bang. */
+const early = history.flatMap((i) => allDates(i).filter(isSinceDate).map((d) => [i.id, d] as const));
 
 describe("every item", () => {
   test("has its own id, in a form that can stay stable", () => {
@@ -24,14 +29,16 @@ describe("every item", () => {
   });
 
   test.each(history.map((i) => [i.id, i] as const))("%s is complete", (_, item) => {
-    const timing = parseTiming({ start: item.start, end: item.end });
-    expect(timing).toEqual({ ok: true, value: { start: item.start, end: item.end } });
-    // The start is before the end, and neither is in the future.
-    expect(checkNewEntry(item, zones, NOW)).toBeNull();
+    const { start, end } = item;
+    if (!isSinceDate(start) && !(typeof end === "object" && end && isSinceDate(end))) {
+      expect(parseTiming({ start, end })).toEqual({ ok: true, value: { start, end } });
+      // The start is before the end, and neither is in the future.
+      expect(checkNewEntry({ start, end }, zones, NOW)).toBeNull();
+    }
 
     // Short enough to sit beside others on a phone.
     expect(item.name.length).toBeGreaterThan(0);
-    expect(item.name.length).toBeLessThanOrEqual(28);
+    expect(item.name.length).toBeLessThanOrEqual(30);
 
     // One quiet sentence.
     expect(item.text).toMatch(/^[^.!?]+\.$/);
@@ -44,7 +51,7 @@ describe("every item", () => {
   });
 
   test("lies in the past", () => {
-    for (const item of history) for (const d of dates(item)) expect(age(d)).toBeGreaterThan(0);
+    for (const item of history) for (const d of allDates(item)) expect(age(d)).toBeGreaterThan(0);
   });
 });
 
@@ -59,10 +66,103 @@ test("the moments VISION.md names are there", () => {
   for (const id of ["big-bang", "earth-forms", "impact", "holocene", "fall-of-rome"]) expect(ids).toContain(id);
 });
 
-test("the Big Bang is where the time module puts it", () => {
-  const { from, to } = history[0]!.start;
-  expect(from.year).toBe(-BIG_BANG_YEARS_AGO - BIG_BANG_UNCERTAINTY_YEARS);
-  expect(to?.year).toBe(-BIG_BANG_YEARS_AGO + BIG_BANG_UNCERTAINTY_YEARS);
+describe("dates counted from the Big Bang", () => {
+  test("the first billion years are all dated that way, and the Big Bang is the start of it", () => {
+    expect(history[0]!.start).toEqual({ after: [0, 0], said: "13.8 billion years ago" });
+    expect(compare(unclippedExtent(history[0]!.start, zones).from, BIG_BANG)).toBe(0);
+    expect(early.length).toBeGreaterThanOrEqual(15);
+  });
+
+  test.each(early.slice(1))("%s says what it holds, and has some looseness", (_, date) => {
+    const [from, to] = date.after;
+    expect(from).toBeGreaterThan(0);
+    expect(to).toBeGreaterThan(from);
+    expect(to).toBeLessThan(1.5e9 * YEAR_SECONDS);
+    const [low, high] = secondsSaid(date.said);
+    if (low === high) {
+      // The dot stands at the middle, so that is what the words must name.
+      expect(Math.abs((from + to) / 2 / low - 1)).toBeLessThan(0.1);
+    } else {
+      expect([from / low, to / high].every((ratio) => Math.abs(ratio - 1) < 1e-9)).toBe(true);
+    }
+  });
+
+  test("they fall where they say wherever the phone is, to better than a millionth of a second", () => {
+    for (const [, { after: [from, to], said }] of early) {
+      const date = { after: [from, to], said } as const;
+      const there = unclippedExtent(date, { viewer: { offsetAt: () => 9 * 3600 }, named: () => undefined });
+      expect(Math.abs(secondsSince(there.from) - from)).toBeLessThanOrEqual(1e-9 + from * 1e-12);
+      expect(Math.abs(secondsSince(there.to) - to)).toBeLessThanOrEqual(1e-9 + to * 1e-12);
+      expect(formatTiming({ start: date, end: null }, "en-US")).toBe(said);
+    }
+  });
+
+  test("a person's entry cannot hold one", () => {
+    expect(parseGivenDate(early[1]![1]).ok).toBe(false);
+  });
+});
+
+/** What a date's words name, earliest and latest, in seconds after the Big Bang. */
+function secondsSaid(said: string): [number, number] {
+  const known: Record<string, [number, number]> = {
+    "about a hundred-thousandth of a second after the Big Bang": [3e-6, 24e-6],
+    "in the first thousandth of a second after the Big Bang": [1e-4, 1e-3],
+    "about a twentieth of a second after the Big Bang": [0.05, 0.05],
+    "about a second after the Big Bang": [1, 1],
+    "about a year after the Big Bang": [YEAR_SECONDS, YEAR_SECONDS],
+    "about a billion years after the Big Bang": [1e9 * YEAR_SECONDS, 1e9 * YEAR_SECONDS],
+  };
+  if (known[said]) return known[said];
+  const [, a, b, scale, unit] =
+    /^(?:about |between )?([\d,]+)(?: (?:to|and) ([\d,]+))? ?(million)? (second|minute|hour|day|year)s after(?: the Big Bang)?$/.exec(said)!;
+  const size = { second: 1, minute: 60, hour: 3600, day: 86_400, year: YEAR_SECONDS }[unit!]! * (scale ? 1e6 : 1);
+  const seconds = (n: string) => Number(n.replaceAll(",", "")) * size;
+  return [seconds(a!), seconds(b ?? a!)];
+}
+
+describe("the six dates that are our own sums", () => {
+  // The Planck 2018 universe: 67.66 km/s/Mpc, 31.11% matter, light at 2.7255 K and three kinds of neutrino.
+  const H0 = 67.66 / 3.0857e19;
+  const LIGHT = 2.4728e-5 / 0.6766 ** 2;
+  const RADIATION = LIGHT * (1 + 0.2271 * 3.046);
+  const rate = (a: number) => H0 * Math.sqrt(RADIATION / a ** 4 + 0.3111 / a ** 3 + 1 - 0.3111 - RADIATION);
+  /** Seconds from the Big Bang until lengths were this share of today's. */
+  const when = (size: number) => {
+    const [low, steps] = [Math.log(size) - 25, 20_000];
+    const step = 25 / steps;
+    return Array.from({ length: steps }, (_, i) => step / rate(Math.exp(low + (i + 0.5) * step))).reduce((sum, t) => sum + t, 0);
+  };
+  const TODAY_LIGHT_YEARS = 93e9;
+  const KELVIN_PER_MEV = 1.1605e10;
+  const holds = (id: string, seconds: number) => {
+    const [from, to] = (history.find((i) => i.id === id)!.start as SinceDate).after;
+    expect(seconds).toBeGreaterThan(from);
+    expect(seconds).toBeLessThan(to);
+  };
+
+  test("the sums give the age of the universe, and the known date of the first light", () => {
+    expect(when(1) / YEAR_SECONDS / 1e9).toBeCloseTo(13.79, 1);
+    expect(when(1 / 1090.8) / YEAR_SECONDS).toBeCloseTo(372_000, -4);
+  });
+
+  test("the widths", () => {
+    holds("milky-way-wide", when(87_400 / TODAY_LIGHT_YEARS));
+    holds("milky-way-wide", when(100_000 / TODAY_LIGHT_YEARS));
+    // As far as Andromeda each way, so twice that across.
+    holds("andromeda-away", when(5e6 / TODAY_LIGHT_YEARS));
+    // Before electrons met their antiparticles and heated the light, it was cooler for its size, by
+    // the cube root of 3.91 / 10.75. Then t = 2.4 / sqrt(10.75) / T^2, with T in MeV.
+    const mev = ((2.7255 * TODAY_LIGHT_YEARS) / 4.25 / KELVIN_PER_MEV) * (3.91 / 10.75) ** (1 / 3);
+    holds("next-star-wide", 2.4 / Math.sqrt(10.75) / mev ** 2);
+  });
+
+  test("the air, the Sun's heart, and the X-rays", () => {
+    // What light and neutrinos weigh, in kg a cubic meter, is 3 / (32 pi G t^2).
+    holds("thinner-than-air", Math.sqrt(3 / (32 * Math.PI * 6.674e-11 * 1.225)));
+    holds("cooler-than-the-sun", when(2.7255 / 15e6));
+    // The light is brightest at 2.898e6 / T nanometers, and X-rays end at 10.
+    holds("glow-softens", when(2.7255 / (2.898e6 / 10)));
+  });
 });
 
 describe("no date claims to know more than its source", () => {
@@ -158,7 +258,7 @@ describe("what the screen says agrees with where the line puts it", () => {
 });
 
 test("a few dates everyone can check are where they belong", () => {
-  const start = (id: string) => history.find((i) => i.id === id)!.start.from;
+  const start = (id: string) => (history.find((i) => i.id === id)!.start as GivenDate).from;
   expect(start("china-unified")).toEqual({ year: -220 });
   expect(start("roman-empire")).toEqual({ year: -26 });
   expect(start("fall-of-rome")).toEqual({ year: 476 });
@@ -171,6 +271,10 @@ test("a few dates everyone can check are where they belong", () => {
 // A phone is 390 px wide. Names closer than about 44 px cannot both be tapped.
 const WIDTH = 390;
 const GAP = 44;
+
+const apart = ({ start }: HistoryItem, years: number) =>
+  !isSinceDate(start) ||
+  secondsSince(middle(extent(start, zones, NOW))) / YEAR >= (years / WIDTH) * HISTORY_FROM_BIG_BANG_PX;
 
 /** What a simple layout would show for the last `years` years, by rank. A span that began earlier sits at the edge. */
 function shown(years: number): string[] {
@@ -199,7 +303,8 @@ describe("every zoom has a handful worth seeing", () => {
     const crowded = spans.filter((span) =>
       [0, 1, 2, 3].some((fifth) => {
         const oldest = span * (1 - fifth / 5);
-        return history.filter((i) => age(i.start) <= oldest && age(i.start) > oldest - span / 5).length > 16;
+        // What is dated from the Big Bang and too close to stand apart from it is not shown (core/layout).
+        return history.filter((i) => apart(i, span) && age(i.start) <= oldest && age(i.start) > oldest - span / 5).length > 16;
       }),
     );
     expect(crowded).toEqual([]);
@@ -211,6 +316,6 @@ describe("every zoom has a handful worth seeing", () => {
 
   test("the whole set stays curated", () => {
     expect(history.length).toBeGreaterThanOrEqual(90);
-    expect(history.length).toBeLessThanOrEqual(130);
+    expect(history.length).toBeLessThanOrEqual(150);
   });
 });

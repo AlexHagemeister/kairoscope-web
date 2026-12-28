@@ -1,5 +1,6 @@
-import { add, diffSeconds, type Moment, type View } from "../time";
+import { diffSeconds, type Moment, type View } from "../time";
 import { gazeOver, viewOf, type Gaze } from "../view";
+import { between, momentOf, type Time } from "./early";
 import { entriesIn, layout, type Group } from "./frame";
 import type { Item, Prepared } from "./prepare";
 
@@ -15,9 +16,12 @@ export function openGroup(prepared: Prepared, group: Group, view: View, now: Mom
   const items = entries.map((entry) => entry.item);
   if (items.length > 1) {
     const nowTime = diffSeconds(now, prepared.epoch);
-    const from = entries.reduce((least, entry) => Math.min(least, entry.from), nowTime);
-    const to = entries.reduce((most, entry) => Math.max(most, Math.min(entry.to, nowTime)), from);
-    const gaze = gazeOver(add(prepared.epoch, from), add(prepared.epoch, to), SHARE, now, view.width);
+    const dot: Time = { seconds: nowTime, rest: 0 };
+    const earlier = (a: Time, b: Time) => (between(a, b) < 0 ? b : a);
+    const later = (a: Time, b: Time) => (between(a, b) > 0 ? b : a);
+    const from = entries.reduce((least, { from: seconds, rest }) => earlier(least, { seconds, rest: rest.from }), dot);
+    const to = entries.reduce((most, { to: seconds, rest }) => later(most, earlier({ seconds, rest: rest.to }, dot)), from);
+    const gaze = gazeOver(momentOf(from, prepared.epoch), momentOf(to, prepared.epoch), SHARE, now, view.width);
     const held = new Set(items);
     const closer = layout(prepared, viewOf(gaze, now, view.width), now);
     if (closer.marks.some((mark) => held.has(mark.item) && mark.opacity >= 0.5)) return { gaze };

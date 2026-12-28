@@ -4,7 +4,9 @@
 // A moment and a stretch are two shapes of one thing (VISION, open tensions): `timing.end` alone
 // tells them apart, and nothing else here or in storage knows of a type.
 
-import { formatGiven, isSpan, type EntryTiming, type GivenDate } from "../time";
+import {
+  countsFromBigBang, formatGiven, isSpan, sinceWords, unclippedExtent, UTC, type EntryTiming, type GivenDate,
+} from "../time";
 import { justNow, type WhenContext } from "./build";
 import { inTheirWords, readWhen } from "./read";
 import { trail } from "./steps";
@@ -138,6 +140,12 @@ export function toggleAround(state: Giving): Giving {
 export function covers(date: GivenDate, locale: string): string | null {
   if (date.said === undefined) return null;
   const { said, ...rest } = date;
+  const { from, to } = unclippedExtent(rest, { viewer: UTC, named: () => undefined });
+  // As the ruler counts there. A calendar would say the year 13,787,000,000 BC.
+  if (countsFromBigBang(from, 1)) {
+    const since = sinceWords({ from, to });
+    return since === said ? null : since;
+  }
   const plainly = formatGiven(rest, locale);
   return plainly === said ? null : plainly;
 }

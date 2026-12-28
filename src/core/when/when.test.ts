@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { parseWhen } from "../entry";
-import { add, BIG_BANG, formatTiming, fromUnixMs, YEAR_SECONDS, type EntryTiming } from "../time";
+import { add, BIG_BANG, countsFromBigBang, diffSeconds, formatTiming, fromUnixMs, unclippedExtent, UTC, YEAR_SECONDS, type EntryTiming } from "../time";
 import { intlZones, namedZone } from "../time/intl-zones";
-import { justNow, lookedAt, offers, pointedAt, readWhen, trail, type WhenContext } from "./index";
+import { covers as spelled, justNow, lookAt, lookedAt, offers, pointedAt, readWhen, trail, type WhenContext } from "./index";
 
 // Sunday, December 27, 2026, 12:00:05 in Los Angeles.
 const now = fromUnixMs(Date.parse("2026-12-27T20:00:05.400Z"));
@@ -311,6 +311,108 @@ describe("pointing", () => {
     expect(point("-011500-06-20T19:30:00Z", 1)).toBe("12,000 BC to 11,001 BC");
     expect(after(13.72e9, 1e6)).toBe("100 million years ago to 50 million years ago");
     expect(after(13.72e9, 1e-4)).toBe("66.72 million years ago to 66.71 million years ago");
+  });
+
+  const SINCE_YEAR = 365.25 * 86_400;
+  const hold = (seconds: number, secPerPx: number, zone = "America/Los_Angeles") => {
+    const there = { ...context, zones: { ...zones, viewer: namedZone(zone)! } };
+    const at = add(BIG_BANG, seconds);
+    const date = pointedAt(at, secPerPx, there)!;
+    expect(parseWhen({ start: date, end: null }, { zones: there.zones, now }).ok).toBe(true);
+    const { from, to } = unclippedExtent(date, there.zones);
+    return { said: date.said, ends: [from, to].map((end) => diffSeconds(end, at) / secPerPx) as [number, number] };
+  };
+
+  test("wherever a finger is near the Big Bang, at any zoom and in any zone, what it means has it in the middle", () => {
+    for (const zone of ["America/Los_Angeles", "Pacific/Auckland"]) {
+      // From the closest zoom to the widest at which the ruler counts from there.
+      for (let secPerPx = 0.001 / 40; secPerPx < 8e6 * SINCE_YEAR; secPerPx *= 1.7) {
+        // Close to it, and as far from it as the ruler goes on counting from there.
+        for (const px of [0, 3, 14, 40, 111, 230, 380, 1e5, 1e7, ...[1e4, 1e6, 2e8, 1e9].map((years) => (years * SINCE_YEAR) / secPerPx)]) {
+          const seconds = px * secPerPx;
+          if (seconds > 1.1e9 * SINCE_YEAR) continue;
+          const [left, right] = hold(seconds, secPerPx, zone).ends;
+          // A date holds no less than a millisecond, which is 40 px at the closest.
+          const grain = 0.0011 / secPerPx;
+          expect(Math.abs(left + Math.min(13, px))).toBeLessThanOrEqual(2 + grain);
+          expect(Math.abs(right - 13)).toBeLessThanOrEqual(2 + grain);
+        }
+      }
+    }
+  });
+
+  test("a finger exactly on the Big Bang is a real date west of Greenwich, at every zoom", () => {
+    for (let secPerPx = 1e-5; secPerPx < 9e7 * SINCE_YEAR; secPerPx *= 2) hold(0, secPerPx);
+  });
+
+  test("it says the nearest, as the tick under it does", () => {
+    const [DAY, Y] = [86_400, SINCE_YEAR];
+    for (const [seconds, secPerPx, said] of [
+      [1.9 * Y, 0.03 * Y, "2 years"], [1.9 * DAY, 0.02 * DAY, "2 days"], [9 * DAY, 0.1 * DAY, "9 days"], [8.99 * DAY, 0.1 * DAY, "9 days"],
+      [14.9, 0.15, "15 seconds"], [235, 2, "4 minutes"], [Y, 0.01 * Y, "1 year"], [365 * DAY, DAY, "1 year"], [59.7, 0.5, "1 minute"],
+      [0.005, 2.5e-5, "0.005 seconds"], [0.052, 1e-3, "0.05 seconds"], [0.96, 0.01, "1 second"], [0.9992, 4e-4, "1 second"], [0.1, 0.004, "0.1 seconds"], [1.4 * Y, 0.005 * Y, "1 year 150 days"],
+      [94.6 * Y, 0.2 * Y, "95 years"], [94.6 * Y, 0.77 * Y, "90 years"], [380_000 * Y, 1000 * Y, "380,000 years"], [17.3e6 * Y, 1e4 * Y, "17.3 million years"],
+      // The ruler's "minute 30", a second hour in.
+      [5400, 60 / 26, "1 hour 30 minutes"], [90, 1 / 26, "1 minute 30 seconds"], [1.5 * DAY, 3600 / 26, "1 day 12 hours"], [7.5, 0.1 / 26, "7.5 seconds"],
+      [5400, 7200 / 26, "2 hours"], [380_000 * Y + 90.25 * DAY, 3600 / 26, "380,000 years 90 days 6 hours"],
+      // A hair before a year begins.
+      [5 * Y - 0.0253, 0.0487 / 26, "5 years"],
+      // Too close to the light for a finger to tell from it.
+      [180, 7200 / 26, "up to 1 hour"],
+    ] as const) expect(hold(seconds, secPerPx).said).toBe(`${said} after the Big Bang`);
+  });
+
+  /** The seconds that words made of units name. */
+  const named = (words: string) => {
+    const parts = [...words.matchAll(/([\d.,]+)( million| billion)? (year|day|hour|minute|second)s?/g)].map(([, digits, large, unit]) => {
+      const size = { year: SINCE_YEAR, day: 86_400, hour: 3600, minute: 60, second: 1 }[unit as "year"] * (large === " billion" ? 1e9 : large ? 1e6 : 1);
+      return Number(digits.replaceAll(",", "")) * size;
+    });
+    return parts.reduce((sum, seconds) => sum + seconds, 0);
+  };
+
+  test("from a millisecond to a billion years, the words name a time that is stored, as finely as a finger tells and no more", () => {
+    const utc = { ...context, zones: { ...zones, viewer: UTC } };
+    let looked = 0;
+    for (let seconds = 0.001; seconds < 1e9 * SINCE_YEAR; seconds *= 1.13) {
+      for (let finger = 0.00066; finger < seconds * 60; finger *= 1.37) {
+        const at = add(BIG_BANG, seconds);
+        if (!countsFromBigBang(at, finger / 26) || seconds < finger / 52) continue;
+        const date = pointedAt(at, finger / 26, utc)!;
+        const { from, to } = unclippedExtent(date, utc.zones);
+        const said = date.said!;
+        const time = named(said);
+        const wide = Math.max(0.001, diffSeconds(to, from));
+        // Years here and a calendar's differ by a day in 130 years, and one number this large rounds.
+        const slack = wide * 1e-6 + seconds * 1e-15;
+        const there = said.startsWith("up to") ? to : add(from, diffSeconds(to, from) / 2);
+        if (Math.abs(time - diffSeconds(there, BIG_BANG)) > wide / 2 + slack) throw new Error(`${seconds} by ${finger}: ${said}`);
+        // Told in the steps of the ruler's finest ticks a finger can tell apart.
+        const step = [1, 5, 10, 50, 100, 500].map((n) => n / 1000).concat(1, 5, 15, 30, 60, 300, 900, 1800, 3600, 10_800, 21_600, 43_200)
+          .concat([1, 5, 10, 50, 100].map((n) => n * 86_400), Array.from({ length: 19 }, (_, i) => (i % 2 ? 5 : 1) * 10 ** Math.floor(i / 2) * SINCE_YEAR))
+          .findLast((n) => n <= wide * 1.000001)!;
+        const within = step < SINCE_YEAR ? time % SINCE_YEAR : time;
+        const off = Math.abs(within / step - Math.round(within / step)) * step;
+        if (off > slack + step * 1e-6) throw new Error(`${seconds} by ${finger}: ${said} is finer than ${step}`);
+        expect(spelled(date, "en-US")).toBeNull();
+        looked++;
+      }
+    }
+    expect(looked).toBeGreaterThan(10_000);
+  });
+
+  test("a date there is told as the ruler tells it, even beside words nobody could read", () => {
+    const date = pointedAt(add(BIG_BANG, 7), 0.03, context)!;
+    expect(spelled({ ...date, said: "when it all began" }, "en-US")).toBe("7 seconds after the Big Bang");
+    expect(spelled(date, "en-US")).toBeNull();
+    const first = pointedAt(BIG_BANG, 1000 * SINCE_YEAR, context)!;
+    expect(spelled({ ...first, said: "when it all began" }, "en-US")).toBe("up to 10,000 years after the Big Bang");
+  });
+
+  test("looking at a second there does not draw back to minutes", () => {
+    const date = pointedAt(add(BIG_BANG, 1), 0.01, context)!;
+    const view = { center: add(BIG_BANG, 2.9), secPerPx: 0.01, width: 390 };
+    expect(lookAt({ start: date, end: null }, view, zones, now)!.secPerPx).toBeLessThan(0.02);
   });
 
   test("the button means the time in view only where someone could have lived it", () => {

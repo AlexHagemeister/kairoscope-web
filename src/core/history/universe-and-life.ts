@@ -1,29 +1,8 @@
 import { ago, mya } from "./dates";
 import type { HistoryItem } from "./types";
 
-/** From the Big Bang to the last ages before people. */
+/** From the Milky Way to the last ages before people. first-moments.ts has what came before. */
 export const universeAndLife: HistoryItem[] = [
-  {
-    id: "big-bang",
-    name: "The Big Bang",
-    text: "Space, time, and everything that would ever be made of them begin to unfold from a hot, dense beginning.",
-    start: mya(13_807, 13_767, "13.8 billion years ago"),
-    end: null,
-    importance: 1,
-    source: { title: "Age of the universe, Wikipedia (Planck 2018)", url: "https://en.wikipedia.org/wiki/Age_of_the_universe" },
-  },
-  {
-    id: "early-galaxy",
-    name: "A very early galaxy",
-    text: "A small, bright galaxy is already shining, less than 300 million years after the beginning, and its light is only now reaching us.",
-    start: mya(13_550, 13_450, "about 13.5 billion years ago"),
-    end: null,
-    importance: 4,
-    source: {
-      title: "Webb Finds Most Distant Known Galaxy, NASA",
-      url: "https://science.nasa.gov/blogs/webb/2024/05/30/nasas-james-webb-space-telescope-finds-most-distant-known-galaxy/",
-    },
-  },
   {
     id: "milky-way",
     name: "The Milky Way takes shape",

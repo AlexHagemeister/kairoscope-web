@@ -1,7 +1,7 @@
 // Where to look so that a date can be seen on the line, or null when it can be already. A line that
 // moves with every answer is hard to follow, so it moves only when it must.
 
-import { extent, latest, earliest, diffSeconds, spanExtent, add, type EntryTiming, type Moment, type View, type Zones } from "../time";
+import { countsFromBigBang, extent, latest, earliest, diffSeconds, spanExtent, add, type EntryTiming, type LineTiming, type Moment, type View, type Zones } from "../time";
 import { gazeOver, HOME, xOf, type Gaze } from "../view";
 
 /** Seen well enough: at least this wide, and at most this share of the screen. */
@@ -33,7 +33,7 @@ export function lookAtPlaced(timing: EntryTiming, view: View, zones: Zones, now:
   return lookAt(timing, view, zones, now);
 }
 
-export function lookAt({ start, end }: EntryTiming, view: View, zones: Zones, now: Moment): Gaze | null {
+export function lookAt({ start, end }: LineTiming, view: View, zones: Zones, now: Moment): Gaze | null {
   if (start === "unknown" && (end === null || end === "unknown")) return null;
   const { softFrom, softTo } = end === null ? extent(start as Exclude<typeof start, "unknown">, zones, now) : spanExtent(start, end, zones, now);
   const from = earliest(softFrom, now);
@@ -45,7 +45,10 @@ export function lookAt({ start, end }: EntryTiming, view: View, zones: Zones, no
   if (diffSeconds(now, to) < 1 && right >= 0 && right <= view.width && left < 0 && diffSeconds(to, from) < 120) return null;
 
   const share = end === null ? DATE_SHARE : STRETCH_SHARE;
-  const least = CLOSEST_SECONDS * share;
-  const short = least - diffSeconds(to, from);
+  const length = diffSeconds(to, from);
+  // In the first moments of all, a thing can be far shorter than anything in a life.
+  const closest = countsFromBigBang(from, 1) ? Math.min(CLOSEST_SECONDS, Math.max(0.01, 10 * length)) : CLOSEST_SECONDS;
+  const least = closest * share;
+  const short = least - length;
   return short > 0 ? gazeOver(add(from, -short / 2), add(to, short / 2), share, now, view.width) : gazeOver(from, to, share, now, view.width);
 }

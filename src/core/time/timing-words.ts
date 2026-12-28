@@ -1,7 +1,7 @@
-import type { EntryTiming } from "./entry-timing";
 import { unclippedExtent } from "./extent";
-import { hasClock, type GivenDate } from "./given-date";
+import { hasClock } from "./given-date";
 import { formatGiven } from "./labels";
+import { isSinceDate, type HistoryDate, type LineTiming } from "./since-date";
 import type { Zones } from "./zone";
 
 /**
@@ -11,12 +11,12 @@ import type { Zones } from "./zone";
  * With `zones`, a clock time that is not this phone's says whose it is, because the ruler beside it
  * is in the phone's own time.
  */
-export function formatTiming({ start, end }: EntryTiming, locale: string, zones?: Zones): string {
-  const whose = (date: EntryTiming["start"] | EntryTiming["end"]) => (zones && date && typeof date === "object" ? elsewhere(date, zones) : null);
+export function formatTiming({ start, end }: LineTiming, locale: string, zones?: Zones): string {
+  const whose = (date: LineTiming["start"] | LineTiming["end"]) => (zones && date && typeof date === "object" ? elsewhere(date, zones) : null);
   // Both ends in one place say it once.
   const [first, last] = [whose(start), whose(end)];
   const isOnce = first === last;
-  const write = (date: GivenDate, clock: string | null) => formatGiven(date, locale) + (clock && !isOnce ? `, ${clock}` : "");
+  const write = (date: HistoryDate, clock: string | null) => (isSinceDate(date) ? date.said : formatGiven(date, locale)) + (clock && !isOnce ? `, ${clock}` : "");
   const words = () => {
     if (start === "unknown") {
       if (end === "ongoing" || end === null || end === "unknown") return "still going";
@@ -36,7 +36,8 @@ export function formatTiming({ start, end }: EntryTiming, locale: string, zones?
 }
 
 /** Whose clock a time was read from, when it is not the one here: "Auckland time", or "19 hours ahead of here". */
-function elsewhere(date: GivenDate, zones: Zones): string | null {
+function elsewhere(date: HistoryDate, zones: Zones): string | null {
+  if (isSinceDate(date)) return null;
   const { tz, offsetMin } = date.from;
   if (date.said !== undefined || !hasClock(date.from)) return null;
   const { from } = unclippedExtent(date, zones);
@@ -53,5 +54,5 @@ function elsewhere(date: GivenDate, zones: Zones): string | null {
 }
 
 /** Written as one date to another. */
-const isRange = ({ to, said }: GivenDate) => to !== undefined && said === undefined;
-const isPlain = ({ to, said }: GivenDate) => to === undefined && said === undefined;
+const isRange = (date: HistoryDate) => !isSinceDate(date) && date.to !== undefined && date.said === undefined;
+const isPlain = (date: HistoryDate) => !isSinceDate(date) && date.to === undefined && date.said === undefined;

@@ -2,10 +2,10 @@
 // day on a screen that shows a century, so the date is only as fine as what a finger can tell apart.
 
 import {
-  BIG_BANG, caption, civilFromDays, countsFromBigBang, givenAt, toLocal, YEAR_SECONDS,
+  add, atTheBigBang, BIG_BANG, civilFromDays, countsFromBigBang, givenAt, latest, sinceWords, toLocal, unclippedExtent, UTC, YEAR_SECONDS,
   type GivenDate, type Moment, type Precision,
 } from "../time";
-import { compare, inYears, isAhead, isDeep, isHere, justNow, today, type WhenContext } from "./build";
+import { compare, inYears, isAhead, isDeep, isHere, justNow, range, today, type WhenContext } from "./build";
 
 /** The finest unit at least this wide is the one a finger means. */
 const FINGER_PX = 26;
@@ -25,34 +25,62 @@ const stretches = function* () {
 
 /** What a finger at `at` means, or null where nothing has happened yet, or before anything did. */
 export function pointedAt(at: Moment, secPerPx: number, context: WhenContext): GivenDate | null {
-  const { now, zones, tz, locale } = context;
+  const { now, zones, tz } = context;
   const ahead = (at.day - now.day) * DAY + (at.sec - now.sec);
   if (Math.abs(ahead) <= NOW_PX * secPerPx) return justNow(context);
   if (compare(at, now) > 0 || compare(at, BIG_BANG) < 0) return null;
   const least = FINGER_PX * secPerPx;
+  // The ruler counts from the Big Bang there, so this does too: no calendar reaches that far.
+  if (countsFromBigBang(at, secPerPx)) {
+    const date = underFinger(at, least);
+    // The words are kept for good, so they come from what is kept and not from the finger.
+    return { ...date, said: atTheBigBang(at, secPerPx) ? "The Big Bang" : sinceWords(unclippedExtent(date, { viewer: UTC, named: () => undefined })) };
+  }
   const { day } = toLocal(at, zones.viewer);
-  const { year } = civilFromDays(day);
-  // The ruler counts from the Big Bang there, so the words do too: no calendar reaches that far.
-  const said = countsFromBigBang(at, secPerPx) ? caption(at, secPerPx, zones.viewer, locale) : undefined;
+  const begins = civilFromDays(BIG_BANG.day).year;
+  // West of Greenwich the Big Bang itself is still in the year before.
+  const year = Math.max(begins, civilFromDays(day).year);
   const unit = UNITS.find(([, seconds]) => seconds >= least);
-  if (unit && (said || !isDeep(year))) {
+  if (unit && !isDeep(year)) {
     const date = givenAt(at, unit[0], zones.viewer, tz);
-    if (!said && !isHere(day, context)) {
+    if (!isHere(day, context)) {
       delete date.from.tz;
       delete date.from.offsetMin;
     }
-    return isAhead(date, context) ? null : { ...date, ...(said && { said }) };
+    return isAhead(date, context) ? null : date;
   }
   // Long ago is told to the thousand years, and millions of years ago to the ten thousand.
-  const finest = Math.max(least / YEAR_SECONDS, said || !isDeep(year) ? 0 : year < -1e6 ? 10_000 : 1000);
+  const finest = Math.max(least / YEAR_SECONDS, !isDeep(year) ? 0 : year < -1e6 ? 10_000 : 1000);
   let count = 0;
   for (count of stretches()) if (count >= finest) break;
   // There is no year 0, so a thousand years BC end with 1 BC and begin with 1000 BC.
   const bc = year <= 0 ? 1 : 0;
   const first = Math.floor((year - bc) / count) * count + bc;
-  const begins = civilFromDays(BIG_BANG.day).year;
   const from = Math.max(first, begins);
-  return inYears(from, first + count - from, said ?? sayYears(first, count));
+  return inYears(from, first + count - from, sayYears(first, count));
+}
+
+/** From this wide, whole years are fine enough to say where a finger is. */
+const IN_YEARS = 20 * YEAR_SECONDS;
+
+/**
+ * What a finger covers where the ruler counts from the Big Bang: a stretch with the finger in the
+ * middle, because no hour, day, or century of a calendar begins there. Its ends are
+ * hardly finer than its width calls for. A clock time is on one clock, since it happened once and not in each zone.
+ */
+function underFinger(at: Moment, seconds: number): GivenDate {
+  const ends = [-seconds / 2, seconds / 2].map((away) => latest(BIG_BANG, add(at, away)));
+  if (seconds < IN_YEARS) {
+    const unit = seconds < 30 ? "ms" : seconds < 1800 ? "second" : seconds < 30 * 3600 ? "minute" : "hour";
+    const [from, to] = ends.map((end) => givenAt(end, unit, UTC).from);
+    return range(from, to);
+  }
+  const step = 10 ** Math.floor(Math.log10(seconds / YEAR_SECONDS / 10));
+  // Read off the calendar they are saved in. Its years are a little shorter than the ruler's, and over
+  // a billion of them that adds up to 20,000.
+  const begins = civilFromDays(BIG_BANG.day).year;
+  const [first, last] = ends.map((end) => Math.round((civilFromDays(end.day).year - begins) / step) * step);
+  return inYears(begins + first, last - first);
 }
 
 /** Longer ago than this, nobody means their own life. */

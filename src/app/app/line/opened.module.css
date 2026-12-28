@@ -65,6 +65,7 @@
   font-family: var(--font-jost), system-ui, sans-serif;
   font-size: 13px;
   letter-spacing: 0.08em;
+  text-wrap: balance;
   overflow-wrap: anywhere;
 }
 .words {

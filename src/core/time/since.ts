@@ -6,14 +6,13 @@
 
 import { daysFromCivil } from "./civil";
 import { bigNumber, bigNumberStep, grouped, MILLION, YEAR_SECONDS } from "./numbers";
-import { DAY_SECONDS, diffSeconds, moment, type Moment } from "./moment";
+import { add, DAY_SECONDS, diffSeconds, moment, type Moment } from "./moment";
 
 /**
  * The Big Bang, 13.787 billion years ago, give or take 20 million (Planck 2018). The line starts
  * here, so travel stops here and no tick comes before it.
  */
 export const BIG_BANG_YEARS_AGO = 13_787_000_000;
-export const BIG_BANG_UNCERTAINTY_YEARS = 20_000_000;
 export const BIG_BANG: Moment = moment(daysFromCivil(1 - BIG_BANG_YEARS_AGO, 1, 1), 0);
 
 /** Seconds from the Big Bang to a moment. */
@@ -150,6 +149,61 @@ export function sinceCaption(center: Moment, secPerPx: number): string {
   const seconds = secondsSince(center);
   if (atTheBigBang(center, secPerPx)) return "The Big Bang";
   return `${distance(seconds, secPerPx)} after the Big Bang`;
+}
+
+/** No date is stored finer than this. */
+const FINEST = 0.001;
+
+/**
+ * What a stretch of time is called, such as the one a finger covers. Its middle, to the nearest tick
+ * of the finest ruler whose ticks stand no closer than the stretch is wide. So the words always name
+ * a time inside it, agree with the tick under the finger, and claim no more than the finger can tell.
+ * The caption rounds down instead, because it follows time as it passes.
+ */
+export function sinceWords({ from, to }: { from: Moment; to: Moment }): string {
+  const wide = Math.max(FINEST, diffSeconds(to, from));
+  // One that the Big Bang cuts short has no middle that anybody meant.
+  const cut = secondsSince(from) <= 0;
+  return `${cut ? "up to " : ""}${nearestTo(cut ? to : add(from, diffSeconds(to, from) / 2), wide)} after the Big Bang`;
+}
+
+/** In as few units as come within half of `wide`: "2 years", "1 hour 30 minutes". */
+function nearestTo(at: Moment, wide: number): string {
+  // Whole years and the rest kept apart, because a billion years in seconds has no room for a second.
+  let year = Math.floor(secondsSince(at) / YEAR_SECONDS);
+  if (diffSeconds(at, yearStart(year)) < 0) year--;
+  else if (diffSeconds(at, yearStart(year + 1)) >= 0) year++;
+  const rest = diffSeconds(at, yearStart(year)) * SEC;
+  // A minute between two moments can come out a hair under 60.
+  const tier = SINCE_LADDER.findLast(({ interval }) => interval <= wide * (1 + 1e-6)) ?? SINCE_LADDER[0];
+  const enough = (wide * SEC) / 2;
+
+  const step = tier.kind === "years" ? tier.years : 1;
+  const years = Math.round((year + rest / YEAR_MS) / step) * step;
+  if (years > 0 && (tier.kind === "years" || Math.abs((years - year) * YEAR_MS - rest) <= enough)) return countYears(years);
+
+  const finest = tier.kind === "years" ? YEAR_MS : tier.ms;
+  for (const unit of [...UNITS.map(({ ms }) => ms), 1]) {
+    const by = Math.max(unit, finest);
+    const ms = Math.round(rest / by) * by;
+    if (ms > 0 && (unit <= finest || Math.abs(ms - rest) <= enough)) {
+      // A hair before a year begins, the rest can round up to all of it.
+      return ms >= YEAR_MS ? countYears(year + 1) : inUnits(year, ms);
+    }
+  }
+  return year > 0 ? countYears(year) : inUnits(0, finest);
+}
+
+/** "1 year 150 days", "1 minute 0.5 seconds". */
+function inUnits(year: number, ms: number): string {
+  const parts = year > 0 ? [countYears(year)] : [];
+  let left = ms;
+  for (const { name, ms: size } of UNITS) {
+    const units = size === SEC ? left / SEC : Math.floor(left / size);
+    left -= units * size;
+    if (units > 0) parts.push(count(units, name));
+  }
+  return parts.join(" ");
 }
 
 function distance(seconds: number, secPerPx: number): string {

@@ -3,6 +3,7 @@
 Everything an app reads or saves goes through here. Base address: `https://kairoscope.alexhagemeister.dev/api/v1`. All bodies are JSON.
 
 - **Who is asking.** Every request needs a signed-in person. Today that is the session cookie from `/api/auth`. A native app will send its own token, which is not built yet. A person can reach only their own entries.
+- **Who you think is asking.** Send the person's user ID in a `Kairoscope-User` header (`user.id` in the answer of `/api/auth/get-session`). If someone else has signed in since, you get `another_person` and nothing is read or saved. Without it, a page left open could put one person's words in another's account. An app whose token belongs to one person can leave it out.
 - **Changes to this version** only add things. Ignore fields and error codes you don't know. Anything else gets a new version in the address.
 
 ## An entry
@@ -24,7 +25,7 @@ Everything an app reads or saves goes through here. Base address: `https://kairo
 - `id`: a UUID your device makes. Uppercase is accepted, and answers are lowercase.
 - `name`: required, up to 200 characters, with something visible in it.
 - `words`: up to 50,000 characters. Absent when there are none. Leave it out, or send null or blank text, for none.
-- `version`: a whole number that goes up with each change. It can skip.
+- `version`: a whole number that goes up with each save. It can skip.
 - `changedAt`: when the server saved the last change, by its own clock, in UTC with milliseconds (`ISO8601DateFormatter` needs `.withFractionalSeconds`). It is for showing. Never compare it to a device's clock or use it to decide which copy is newer.
 
 Lengths count UTF-16 units: `text.utf16.count` in Swift.
@@ -72,6 +73,7 @@ Creates and edits, with `Content-Type: application/json`. Send these four fields
 `version` is the version the person was editing. Leave it out for a new entry. If the server has no entry with this ID, the save creates one, whatever `version` says. The save replaces everything, so words you leave out are erased. The answer is `{ "entry": … }` with its new version.
 
 - **The same save again changes nothing** and answers with the entry. If no answer came, send it again.
+- **Always use the newest version you were given.** A save with the same content still gets a new version, which is what stops an older save of yours that is still on its way.
 - **A save made from an old version, or with none for an entry that exists, is refused** with `changed_elsewhere`, and `entry` in the answer is what the server has now. Nothing is overwritten. To put the person's text on top of it, save again with that entry's version. Clocks play no part, so a wrong one does no harm.
 - **After a lost answer, a newer save can meet your own older one.** If the `entry` in a `changed_elsewhere` holds what you sent earlier and heard nothing about, nobody else changed it. Save again with its version.
 - **A deleted entry stays deleted.** Saving it answers `deleted`. To keep the text, save it under a new ID.
@@ -92,6 +94,7 @@ Every error is `{ "error": code, "message": sentence }`. The sentence can be sho
 | 400 | `bad_since` | Read from the beginning. |
 | 401 | `signed_out` | |
 | 403 | `another_site` | A browser sent this from another site's page. |
+| 403 | `another_person` | The `Kairoscope-User` header names someone other than who is signed in. |
 | 409 | `changed_elsewhere` | Comes with `entry`. |
 | 410 | `deleted` | |
 | 422 | `name_missing` | |

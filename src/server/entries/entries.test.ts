@@ -81,6 +81,15 @@ describe("saving", () => {
     expect((await read("ada")).entries).toEqual([second.entry!]);
   });
 
+  test("a save that changes no words gets a new version and keeps the time", async () => {
+    const { entry } = await save("ada", ID, rain);
+    const body = { ...rain, version: entry!.version };
+    const again = await save("ada", ID, body);
+    expect(again.entry!.version).toBeGreaterThan(entry!.version);
+    expect({ ...again.entry!, version: 0 }).toEqual({ ...entry!, version: 0 });
+    expect(await save("ada", ID, body)).toEqual(again);
+  });
+
   test("an edit replaces everything, so words left out are gone", async () => {
     const { entry } = await save("ada", ID, { ...rain, words: "Everything smelled of it." });
     const edited = await save("ada", ID, { name: "Hail", timing: { ...timing, end: "ongoing" }, version: entry!.version });
@@ -309,6 +318,13 @@ describe("who is asking", () => {
       expect(answer).toMatchObject({ status: 401, error: "signed_out" });
     }
     expect(await db.select().from(entries)).toEqual([]);
+  });
+
+  test("a request meant for someone else than who is signed in is refused", async () => {
+    const meant = (user: string) => save("ada", ID, rain, { "kairoscope-user": user });
+    expect(await meant("grace")).toMatchObject({ status: 403, error: "another_person" });
+    expect(await db.select().from(entries)).toEqual([]);
+    expect((await meant("ada")).status).toBe(200);
   });
 
   test.each<[string, Record<string, string>, boolean]>([

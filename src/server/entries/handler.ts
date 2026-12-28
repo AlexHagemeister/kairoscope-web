@@ -15,6 +15,7 @@ export const API_ERRORS = {
   bad_since: [400, "Could not read what changed."],
   signed_out: [401, "You are signed out."],
   another_site: [403, "That did not come from Kairoscope."],
+  another_person: [403, "Someone else is signed in now."],
   changed_elsewhere: [409, "This was changed somewhere else."],
   deleted: [410, "This was deleted."],
   unavailable: [503, "Kairoscope is not working right now. You can try again."],
@@ -48,6 +49,9 @@ async function answerFor(
     if (request.method !== "GET" && isFromAnotherSite(request)) return refuse("another_site");
     const user = await backend.who(request.headers);
     if (!user) return refuse("signed_out");
+    // A page can stay open while someone else signs in, and the cookie is then theirs.
+    const expected = request.headers.get("kairoscope-user");
+    if (expected !== null && expected !== user.id) return refuse("another_person");
     return await run(backend.db(), user.id);
   } catch (error) {
     console.error(`entries ${request.method} failed:`, error instanceof Error ? error.message : "unknown error");

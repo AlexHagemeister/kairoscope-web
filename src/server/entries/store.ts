@@ -98,11 +98,14 @@ export async function saveEntry(
           timing: given(entries.timing),
           words: given(entries.words),
           version: given(entries.version),
-          changedAt: given(entries.changedAt),
+          changedAt: sql`case
+            when (${entries.name}, ${entries.timing}, ${entries.words})
+              is distinct from (${given(entries.name)}, ${given(entries.timing)}, ${given(entries.words)})
+            then ${given(entries.changedAt)} else ${entries.changedAt} end`,
         },
-        setWhere: sql`not ${entries.deleted} and ${entries.version} = ${version}::bigint
-          and (${entries.name}, ${entries.timing}, ${entries.words})
-            is distinct from (${given(entries.name)}, ${given(entries.timing)}, ${given(entries.words)})`,
+        // Taking an edit back can leave the content as it was. The version moves
+        // anyway, so the edit taken back is refused if it is still on its way.
+        setWhere: sql`not ${entries.deleted} and ${entries.version} = ${version}::bigint`,
       })
       .returning(),
   );

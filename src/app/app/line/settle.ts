@@ -8,9 +8,10 @@ const SAME_PX = 2;
 
 /**
  * Part of the way from one layout to another of the same view, after an entry was added, changed, or
- * deleted. What is in both slides to its new lane, and the rest fades. `t` runs from 0 to 1.
+ * deleted. What is in both slides to its new lane, and the rest fades. The one that was just placed
+ * rises to its lane from the line itself. `t` runs from 0 to 1.
  */
-export function between(from: Layout, to: Layout, t: number): Layout {
+export function between(from: Layout, to: Layout, t: number, placed: string | null = null): Layout {
   if (t >= 1) return to;
   const fade = <T extends { readonly opacity: number }>(thing: T, share: number): T => ({ ...thing, opacity: thing.opacity * share });
 
@@ -18,7 +19,7 @@ export function between(from: Layout, to: Layout, t: number): Layout {
   const marks = to.marks.map((mark): Mark => {
     const was = before.get(mark.item.id);
     // One whose date has changed is somewhere else in time, and does not slide through the years.
-    if (!was || Math.abs(was.center - mark.center) > SAME_PX) return fade(mark, t);
+    if (!was || Math.abs(was.center - mark.center) > SAME_PX) return { ...fade(mark, t), y: mark.item.id === placed ? mark.y * t : mark.y };
     before.delete(mark.item.id);
     return { ...mark, y: mix(was.y, mark.y, t), opacity: mix(was.opacity, mark.opacity, t), name: nameBetween(was.name, mark.name, t) };
   });

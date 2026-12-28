@@ -44,6 +44,11 @@ export interface Things {
   /** Touched, and it may yet be a double-tap. */
   press(x: number, y: number): void;
   tap(x: number, y: number): void;
+  /** A finger rests there. True when it means something. */
+  hold(x: number, y: number): boolean;
+  holdMove(x: number, y: number): void;
+  holdEnd(): void;
+  holdCancel(): void;
 }
 
 export interface Instrument {
@@ -143,6 +148,11 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
       if (!tapCaught) things.tap(x, y);
     },
     onDoubleTap: returnToNow,
+    // A finger that came down to stop the line is not pointing at anything.
+    onHold: (x, y) => !caught && things.hold(x, y),
+    onHoldMove: (x, y) => things.holdMove(x, y),
+    onHoldEnd: () => things.holdEnd(),
+    onHoldCancel: () => things.holdCancel(),
   });
 
   function move(elapsed: number) {

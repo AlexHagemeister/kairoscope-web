@@ -189,6 +189,13 @@ describe("tapping", () => {
     expect(labels(walk(["today"]), context)).toEqual([["morning", "afternoon"]]);
   });
 
+  test("days stand under their weekdays", () => {
+    // June 1, 2009 was a Monday.
+    const june = walk(["2000s", "2009", "Jun"]);
+    expect(offers(june, context)[0]).toMatchObject({ skip: 1, weekdays: ["S", "M", "T", "W", "T", "F", "S"] });
+    expect(offers(june, { ...context, weekStart: 1 })[0]).toMatchObject({ skip: 0, weekdays: ["M", "T", "W", "T", "F", "S", "S"] });
+  });
+
   test("an end is looked for after its start", () => {
     const after = walk(["2000s", "2003"]);
     expect(labels(null, context, { after })).toEqual([

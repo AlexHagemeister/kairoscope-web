@@ -1,0 +1,421 @@
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
+import { MAX_NAME_LENGTH, MAX_WORDS_LENGTH, sameContent, type Entry, type EntryContent } from "@/core/entry";
+import { formatGiven, formatTiming, fromUnixMs, type EntryTiming, type GivenDate } from "@/core/time";
+import { intlZones } from "@/core/time/intl-zones";
+import { given, place, type Giving, type WhenContext } from "@/core/when";
+import type { SaveAnswer, Unsaved } from "../../entries-client";
+import { takeIn, useAlbum, type Mine } from "../person";
+import { goSignIn, rememberIntent } from "../sign-in";
+import styles from "./add.module.css";
+import { Picked, Strip } from "./photos";
+import { UNPLACED, When } from "./when";
+
+const COPY = {
+  name: "What is it?",
+  words: "A few words, if you like",
+  keep: "keep",
+  keeping: "keeping",
+  close: "close",
+  photos: "add photos",
+  forLater: "keep it for later",
+  throwAway: "throw it away",
+  leaving: "This is not on the line yet.",
+  leavingPhotos: "This is not on the line yet. Photos would have to be chosen again.",
+  onlyPhotos: "These photos are not on the line yet.",
+  goBack: "go back",
+  signIn: "sign in",
+  signedOut: "You are signed out. What you wrote is kept on this phone, and is here when you sign in again.",
+  asking: "Still finding out who is signed in. Try again in a moment.",
+  changed: "This was changed somewhere else while you were writing. It is now:",
+  mine: "keep mine",
+  theirs: "keep that one",
+  deleted: "This was deleted somewhere else.",
+  anew: "put it back as it is here",
+  letGo: "let it go",
+};
+
+/** What the composer opens with. */
+export interface Start {
+  /** The entry being changed, or null for a new one. */
+  base: Entry | null;
+  timing: EntryTiming;
+  /** The person pointed at that time, so nothing else is offered in its place. */
+  chosen: boolean;
+  name?: string;
+  words?: string;
+  /** Typed on an earlier visit and never saved. */
+  unsaved?: Unsaved;
+}
+
+export interface ComposerHandle {
+  /** A finger on the line says when. */
+  point(date: GivenDate): void;
+  close(): void;
+}
+
+interface Props {
+  ref: Ref<ComposerHandle>;
+  start: Start;
+  /** How to save it. Null while nobody is known to be signed in. */
+  mine: Mine | null;
+  /** Nobody is, as it turned out. */
+  out: boolean;
+  /** Everything of theirs on the line, for "in college". */
+  entries: ReadonlyMap<string, Entry>;
+  onTiming(timing: EntryTiming | null): void;
+  onSaved(entry: Entry): void;
+  onOpenPhoto(entryId: string, photoId: string): void;
+  onClose(): void;
+}
+
+const { locale, timeZone } = new Intl.DateTimeFormat().resolvedOptions();
+const dayFirst = (() => {
+  const parts = new Intl.DateTimeFormat(locale).formatToParts(0).map(({ type }) => type);
+  return parts.indexOf("day") < parts.indexOf("month");
+})();
+/** Not every browser says, and then it is Sunday. 7 is Sunday too. */
+const weekStart = (() => {
+  const known = new Intl.Locale(locale) as Intl.Locale & { getWeekInfo?(): { firstDay: number }; weekInfo?: { firstDay: number } };
+  return ((known.getWeekInfo?.() ?? known.weekInfo)?.firstDay ?? 0) % 7;
+})();
+/** While a date is being typed, the line waits for a pause before it goes there. */
+const PAUSE_MS = 450;
+/** Typing is kept on the phone this often at least, and at once when the page is left. */
+const KEEP_MS = 300;
+
+/** Adding something, or changing it: what it is, when, and anything else that matters to them. */
+export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, onOpenPhoto, onClose }: Props) {
+  const { base } = start;
+  const [id] = useState(() => start.unsaved?.id ?? base?.id ?? crypto.randomUUID());
+  const [name, setName] = useState(start.unsaved?.content.name ?? start.name ?? base?.name ?? "");
+  const [words, setWords] = useState(start.unsaved?.content.words ?? start.words ?? base?.words ?? "");
+  const [giving, setGiving] = useState<Giving>(() => ({
+    ...given(start.timing, start.chosen),
+    ...(start.unsaved?.when && { words: start.unsaved.when, unread: "unclear" as const, unplaced: true }),
+  }));
+  const [files, setFiles] = useState<{ key: string; file: File; taken?: GivenDate; problem?: string }[]>([]);
+  const [asking, setAsking] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [failure, setFailure] = useState<Extract<SaveAnswer, { ok: false }> | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+
+  const nameField = useRef<HTMLTextAreaElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const page = useRef<HTMLDivElement>(null);
+  const unsaved = useRef<Unsaved | undefined>(start.unsaved);
+  const album = useAlbum(mine?.album);
+
+  const context = useMemo((): WhenContext => ({
+    now: fromUnixMs(now), zones: intlZones, tz: timeZone, locale, dayFirst, weekStart, known: [...entries.values()].filter((one) => one.id !== id),
+  }), [now, entries, id]);
+
+  const { timing } = giving;
+  const content: EntryContent = { name, timing, ...(words.trim() && { words }) };
+  const typed = base
+    ? !sameContent(content, { name: base.name, timing: base.timing, ...(base.words && { words: base.words }) }) || giving.unplaced
+    : Boolean(name.trim() || words.trim() || giving.words.trim());
+  const changed = typed || files.length > 0;
+
+  // --- what is typed is on the phone before anything can go wrong ---
+
+  const latest = useRef<() => void>(() => {});
+  useEffect(() => {
+    latest.current = () => {
+      if (!mine || saving) return;
+      if (typed) {
+        unsaved.current = mine.entries.keep({ id, content, base: unsaved.current?.base ?? base, when: giving.unplaced ? giving.words : undefined }, unsaved.current);
+      } else if (unsaved.current) {
+        mine.entries.discard(unsaved.current);
+        unsaved.current = undefined;
+      }
+    };
+  });
+  useEffect(() => {
+    const timer = setTimeout(() => latest.current(), KEEP_MS);
+    return () => clearTimeout(timer);
+  }, [name, words, giving, mine]);
+  useEffect(() => {
+    const keep = () => latest.current();
+    document.addEventListener("visibilitychange", keep);
+    window.addEventListener("pagehide", keep);
+    return () => {
+      document.removeEventListener("visibilitychange", keep);
+      window.removeEventListener("pagehide", keep);
+    };
+  }, []);
+
+  // --- the line follows ---
+
+  const shown = giving.unplaced ? null : timing;
+  const shownKey = JSON.stringify(shown);
+  useEffect(() => {
+    const isTyping = document.activeElement instanceof HTMLInputElement;
+    const timer = setTimeout(() => onTiming(JSON.parse(shownKey)), isTyping ? PAUSE_MS : 0);
+    return () => clearTimeout(timer);
+  }, [shownKey, onTiming]);
+
+  const close = useCallback(() => {
+    if (saving) return;
+    if (changed) {
+      latest.current();
+      (document.activeElement as HTMLElement | null)?.blur?.();
+      setLeaving(true);
+    } else onClose();
+  }, [saving, changed, onClose]);
+
+  useImperativeHandle(ref, () => ({
+    point(date) {
+      if (saving) return;
+      setMessage(null);
+      setGiving((giving) => place(giving, date));
+    },
+    close,
+  }), [saving, close]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => event.key === "Escape" && close();
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [close]);
+
+  // Fields grow with what is in them.
+  useLayoutEffect(() => {
+    for (const field of page.current?.querySelectorAll("textarea") ?? []) {
+      field.style.height = "0";
+      field.style.height = `${field.scrollHeight}px`;
+    }
+  }, [name, words]);
+
+  // --- photos ---
+
+  function pick(chosen: FileList | null) {
+    if (!mine || !chosen) return;
+    const added = [...chosen].map((file) => ({ key: crypto.randomUUID(), file }));
+    setFiles((files) => [...files, ...added]);
+    for (const { key, file } of added) {
+      void mine.photos.look(file).then((answer) => {
+        const found = answer.ok ? { taken: answer.facts.taken } : { problem: answer.message };
+        setFiles((files) => files.map((one) => (one.key === key ? { ...one, ...found } : one)));
+      });
+    }
+  }
+  // The date a photo carries is offered and never used without a word.
+  const taken = giving.chosen || base ? undefined : files.find((one) => one.taken)?.taken;
+  const offered = taken && toMinute(taken);
+
+  // --- saving ---
+
+  async function save(using: { content: EntryContent; base: Entry | null; id?: string } = { content, base: unsaved.current?.base ?? base }) {
+    if (saving) return;
+    setLeaving(false);
+    setFailure(null);
+    if (!mine) return setMessage(COPY.asking);
+    if (giving.unplaced && giving.unread) {
+      setAsking(true);
+      return setMessage(UNPLACED[giving.unread]);
+    }
+    const good = files.filter((one) => !one.problem).map(({ file }) => file);
+    if (base && !typed) {
+      if (good.length > 0) mine.album.add(id, good);
+      return onSaved(base);
+    }
+    setMessage(null);
+    setSaving(true);
+    const before = using.id ? undefined : unsaved.current;
+    const old = unsaved.current;
+    const draft = mine.entries.keep({ id: using.id ?? id, content: using.content, base: using.base, when: undefined }, before);
+    unsaved.current = draft;
+    // Under its new ID it is kept, so the old one can go.
+    if (using.id && old) mine.entries.discard(old);
+    const answer = await mine.entries.retry(draft);
+    setSaving(false);
+    if (answer.ok) {
+      unsaved.current = undefined;
+      if (good.length > 0) mine.album.add(answer.entry.id, good);
+      takeIn(mine, { entry: answer.entry });
+      return onSaved(answer.entry);
+    }
+    unsaved.current = answer.unsaved;
+    setFailure(answer);
+    if (/^date|^ends/.test(answer.error)) setAsking(true);
+    if (/^name/.test(answer.error)) nameField.current?.focus();
+  }
+
+  async function signIn() {
+    rememberIntent({ timing, ...(mine ? { draft: unsaved.current?.draft } : { name, words }) });
+    const problem = await goSignIn(setMessage);
+    if (problem) setMessage(problem);
+  }
+  function throwAway() {
+    if (unsaved.current) mine?.entries.discard(unsaved.current);
+    unsaved.current = undefined;
+    onClose();
+  }
+
+  const isOut = (!mine && out) || failure?.error === "signed_out" || failure?.error === "another_person";
+  const theirs = failure?.error === "changed_elsewhere" ? failure.entry : undefined;
+  const existing = (base && album.photos.get(id)) || [];
+  const sending = album.sending.filter((one) => one.entryId === id);
+  const said = message ?? (leaving ? (!typed ? COPY.onlyPhotos : files.length > 0 ? COPY.leavingPhotos : COPY.leaving) : isOut ? COPY.signedOut
+    : theirs ? COPY.changed : failure?.error === "deleted" ? COPY.deleted : failure?.message);
+
+  return (
+    <section role="dialog" aria-label={base ? "Change this" : "Add to the line"} className={styles.composer}>
+      <div className={styles.room} />
+      <div ref={page} className={styles.page} inert={saving} onFocus={() => setLeaving(false)}>
+        <textarea
+          ref={nameField}
+          data-name
+          className={styles.name}
+          rows={1}
+          value={name}
+          maxLength={MAX_NAME_LENGTH}
+          enterKeyHint="done"
+          aria-label={COPY.name}
+          placeholder={COPY.name}
+          onChange={(event) => setName(event.target.value.replace(/\n/g, " "))}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            event.currentTarget.blur();
+          }}
+        />
+        <button
+          type="button"
+          className={styles.whenLine}
+          aria-expanded={asking}
+          aria-label={`when: ${whenWords(giving)}`}
+          onClick={() => {
+            setNow(Date.now());
+            setMessage(null);
+            setAsking(!asking);
+          }}
+        >
+          <span className={giving.unplaced ? styles.waiting : ""}>{whenWords(giving)}</span>
+        </button>
+        {offered && (
+          <p className={styles.offer}>
+            <button type="button" onClick={() => setGiving(place(giving, offered))}>
+              <span>use when the photo was taken: {formatGiven(offered, locale)}</span>
+            </button>
+          </p>
+        )}
+        {asking && (
+          <When
+            giving={giving}
+            context={context}
+            onChange={(next) => {
+              setMessage(null);
+              setFailure(null);
+              setGiving(next);
+            }}
+          />
+        )}
+        <textarea
+          className={styles.words}
+          rows={1}
+          value={words}
+          maxLength={MAX_WORDS_LENGTH}
+          aria-label={COPY.words}
+          placeholder={COPY.words}
+          onFocus={() => setAsking(false)}
+          onChange={(event) => setWords(event.target.value)}
+        />
+        {mine && <Strip photos={existing} sending={sending} album={mine.album} client={mine.photos} onOpen={(photo) => onOpenPhoto(id, photo)} />}
+        {mine && files.length > 0 && (
+          <ul className={styles.files}>
+            {files.map(({ key, file, problem }, i) => (
+              <li key={key}>
+                {problem ? <p>{problem}</p> : <Picked file={file} photos={mine.photos} alt={`photo ${i + 1} to add`} />}
+                <button type="button" aria-label={`leave out photo ${i + 1}`} onClick={() => setFiles(files.filter((one) => one.key !== key))}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17" /></svg>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <button
+          type="button"
+          className={styles.addPhotos}
+          aria-disabled={!mine}
+          onClick={() => {
+            // The phone may drop this page while its photo library is open.
+            latest.current();
+            picker.current?.click();
+          }}
+        >
+          <span>{COPY.photos}</span>
+        </button>
+        {/* Naming HEIC asks the phone for the photo as it is, not as a converted copy. */}
+        <input
+          ref={picker}
+          type="file"
+          accept="image/*,image/heic,image/heif"
+          multiple
+          hidden
+          onChange={(event) => {
+            pick(event.target.files);
+            event.target.value = "";
+          }}
+        />
+      </div>
+
+      <footer className={styles.foot}>
+        <div role="status" className={styles.says}>
+          {said && <p>{said}</p>}
+          {theirs && !message && (
+            <p className={styles.theirs}><b>{theirs.name}</b> {formatTiming(theirs.timing, locale)}{theirs.words && <> · {theirs.words}</>}</p>
+          )}
+        </div>
+        <div className={styles.actions}>
+          {leaving ? (
+            <>
+              <button type="button" onClick={throwAway}><span>{COPY.throwAway}</span></button>
+              <button type="button" className={styles.main} onClick={() => (typed ? onClose() : setLeaving(false))}>
+                <span>{typed ? COPY.forLater : COPY.goBack}</span>
+              </button>
+            </>
+          ) : theirs ? (
+            <>
+              <button type="button" onClick={() => { takeIn(mine!, { entry: theirs }); throwAway(); }}><span>{COPY.theirs}</span></button>
+              <button type="button" className={styles.main} onClick={() => void save({ content, base: theirs })}><span>{COPY.mine}</span></button>
+            </>
+          ) : failure?.error === "deleted" ? (
+            <>
+              <button type="button" onClick={throwAway}><span>{COPY.letGo}</span></button>
+              <button type="button" className={styles.main} onClick={() => void save({ content, base: null, id: crypto.randomUUID() })}><span>{COPY.anew}</span></button>
+            </>
+          ) : (
+            <>
+              <button type="button" aria-disabled={saving} onClick={close}><span>{COPY.close}</span></button>
+              {isOut ? (
+                <button type="button" className={styles.main} onClick={() => void signIn()}><span>{COPY.signIn}</span></button>
+              ) : (
+                <button type="button" className={styles.main} aria-disabled={saving} onClick={() => void save()}>
+                  <span>{saving ? COPY.keeping : COPY.keep}</span>
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      </footer>
+    </section>
+  );
+}
+
+function whenWords({ timing, chosen, words, unplaced }: Giving): string {
+  if (unplaced) return words.trim();
+  if (!chosen && timing.end === null && typeof timing.start === "object" && timing.start.from.minute !== undefined && !timing.start.said) return "just now";
+  if (timing.start === "unknown" && (timing.end === "unknown" || timing.end === null)) return "when?";
+  return formatTiming(timing, locale);
+}
+
+/** As a person would say it: nobody remembers the second. */
+function toMinute({ from, about }: GivenDate): GivenDate {
+  const rest = { ...from };
+  delete rest.second;
+  delete rest.ms;
+  return { v: 1, from: rest, about };
+}

@@ -3,13 +3,12 @@
 import { useEffect, useState } from "react";
 import styles from "./account.module.css";
 import { leave, usePerson } from "./person";
+import { goSignIn, post, SIGN_IN_COPY } from "./sign-in";
 
 const COPY = {
   notInvited: "Kairoscope is not open to this account yet.",
-  notWorking: "Signing in is not working right now.",
-  notReached: "Could not reach Kairoscope. You can try again.",
+  ...SIGN_IN_COPY,
   notFinished: "Signing in did not finish. You can try again.",
-  openingGoogle: "Opening Google.",
   signingOut: "Signing out.",
   signedOut: "Signed out.",
   stillSignedIn: "Signing out did not work. You can try again.",
@@ -34,19 +33,6 @@ function takeErrorCode(): string | null {
     window.history.replaceState(window.history.state, "", address);
   }
   return code;
-}
-
-/** Longest to wait for an answer, in ms. */
-const WAIT = 10_000;
-
-/** Null when the request never got an answer. */
-function post(path: string, body: object): Promise<Response | null> {
-  return fetch(path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(WAIT),
-  }).catch(() => null);
 }
 
 /**
@@ -74,7 +60,7 @@ export function Account() {
   }, []);
 
   /** Runs one request, and says what is happening if it takes more than a second. */
-  async function waitFor(request: Promise<Response | null>, slow: string) {
+  async function waitFor<T>(request: Promise<T>, slow: string): Promise<T> {
     setBusy(true);
     setMessage(null);
     const timer = setTimeout(() => setMessage(slow), 1000);
@@ -84,24 +70,9 @@ export function Account() {
   }
 
   async function signIn() {
-    const response = await waitFor(
-      post("/api/auth/sign-in/social", {
-        provider: "google",
-        callbackURL: "/app",
-        errorCallbackURL: "/app",
-      }),
-      COPY.openingGoogle,
-    );
-    const answer = response?.ok ? await response.json().catch(() => null) : null;
-    if (answer?.url) {
-      // Still busy: Google's page can take a while to come. Safari stops drawing
-      // once it leaves, so give the sentence a moment to appear first.
-      setMessage(COPY.openingGoogle);
-      await new Promise((resolve) => setTimeout(resolve, 50));
-      window.location.assign(answer.url);
-      return;
-    }
-    setMessage(response ? COPY.notWorking : COPY.notReached);
+    const problem = await waitFor(goSignIn(setMessage), COPY.openingGoogle);
+    if (!problem) return; // Still busy: the page is leaving.
+    setMessage(problem);
     setBusy(false);
   }
 

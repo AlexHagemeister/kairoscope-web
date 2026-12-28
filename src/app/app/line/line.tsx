@@ -1,8 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import type { Entry } from "@/core/entry";
 import type { Item } from "@/core/layout";
-import { usePerson } from "../person";
+import { formatGiven, type EntryTiming, type GivenDate } from "@/core/time";
+import { Adding, type AddingHandle } from "../add/adding";
+import { Own } from "../add/own";
+import { Viewer } from "../add/photos";
+import { useAlbum, usePerson } from "../person";
 import { describeEntry, describeHistory, HISTORY_ITEMS, type Description } from "./describe";
 import { Help } from "./help";
 import { startInstrument, type Instrument } from "./instrument";
@@ -10,6 +15,7 @@ import { Intro } from "./intro";
 import styles from "./line.module.css";
 import { recall, remember } from "./memory";
 import { Opened } from "./opened";
+import { useSeenScreen } from "./seen-screen";
 import { createThings, type Things } from "./things";
 import { HELP_TITLE } from "./words";
 
@@ -41,12 +47,19 @@ function Screen({ children }: { children?: ReactNode }) {
   const [historySeen, setHistorySeen] = useState(() => recall("history-seen"));
   const [historySaid, setHistorySaid] = useState(false);
   const [openIds, setOpenIds] = useState<string[]>([]);
+  const [composing, setComposing] = useState(false);
+  /** What a finger resting on the line points at. */
+  const [pointed, setPointed] = useState<GivenDate | null>(null);
+  const [photo, setPhoto] = useState<{ entryId: string; id: string } | null>(null);
+  const screen = useRef<HTMLDivElement>(null);
+  const adding = useRef<AddingHandle>(null);
 
   const header = useRef<HTMLElement>(null);
   const hint = useRef<HTMLParagraphElement>(null);
   const historyChip = useRef<HTMLButtonElement>(null);
   const things = useRef<Things | null>(null);
-  const { userId, entries } = usePerson();
+  const { userId, entries, mine } = usePerson();
+  const album = useAlbum(mine?.album);
   const own = useMemo((): Item[] =>
     [...entries.values()].map(({ id, name, timing }) => ({ id, kind: "own", name, timing })), [entries]);
   // Straight from what is there now, so what is deleted or signed out of closes by itself.
@@ -61,6 +74,11 @@ function Screen({ children }: { children?: ReactNode }) {
       onOpen: setOpenIds,
       onClose: () => setOpenIds((ids) => (ids.length > 0 ? [] : ids)),
       goTo: (gaze) => instrument.current?.goTo(gaze),
+      onPoint(date, lifted) {
+        setPointed(lifted ? null : date);
+        if (date && lifted) adding.current?.at(date);
+      },
+      onUnseen: (id) => setOpenIds([id]),
       onHistorySeen: () => {
         if (!recall("history-seen")) remember("history-seen", true);
         setHistorySeen(true);
@@ -90,6 +108,8 @@ function Screen({ children }: { children?: ReactNode }) {
   useEffect(() => instrument.current?.setSoundOn(soundOn), [soundOn]);
   useEffect(() => things.current?.setOwn(userId, own), [userId, own]);
   useEffect(() => things.current?.setHistoryOn(historyOn), [historyOn]);
+  useEffect(() => things.current?.setComposing(composing), [composing]);
+  useSeenScreen(screen, composing);
   useEffect(() => things.current?.setOpen(open.map(({ id }) => id)), [open]);
   useEffect(() => {
     if (!historySaid) return;
@@ -107,7 +127,12 @@ function Screen({ children }: { children?: ReactNode }) {
     // Long words scroll up over the line, and it makes way for them.
     if (canvas.current) canvas.current.style.opacity = String(1 - 0.92 * share);
   }, []);
+  const onTiming = useCallback((timing: EntryTiming | null) => things.current?.setDraft(timing), []);
+  const onSaved = useCallback((entry: Entry) => things.current?.place(entry.id, entry.timing), []);
+  const closePhoto = useCallback(() => setPhoto(null), []);
   const isOpen = open.length > 0;
+  const locale = new Intl.DateTimeFormat().resolvedOptions().locale;
+  const photos = (photo && album.photos.get(photo.entryId)) || [];
 
   function toggleSound() {
     remember("sound-off", soundOn);
@@ -123,19 +148,36 @@ function Screen({ children }: { children?: ReactNode }) {
   }
 
   return (
-    <div className={styles.screen}>
+    <div ref={screen} className={`${styles.screen} ${composing ? styles.composing : ""}`}>
       <canvas ref={canvas} className={styles.stage} aria-hidden="true" />
       <header ref={header} className={styles.header}>
         <h1 className={styles.wordmark}>Kairoscope</h1>
         <p className={styles.caption}>
-          <span ref={captionText} />
+          <span ref={captionText} className={pointed ? styles.gone : ""} />
+          {pointed && <span className={styles.pointed}>{formatGiven(pointed, locale)}</span>}
         </p>
       </header>
 
       {/* Out of reach behind the intro, for a keyboard or VoiceOver too. */}
-      <div inert={!introGone}>
+      <div className={styles.around} inert={!introGone || composing}>
         {/* Keyed by person, so nothing of one is left fading out in front of the next. */}
-        <Opened key={userId} things={open} onPick={(id) => setOpenIds([id])} onClose={close} onCover={onCover} />
+        <Opened
+          key={userId}
+          things={open}
+          more={({ id, entry }) => entry && (
+            <Own
+              key={id}
+              entry={entry}
+              onChange={() => {
+                close();
+                adding.current?.edit(entry);
+              }}
+              onOpenPhoto={(photoId) => setPhoto({ entryId: id, id: photoId })}
+            />
+          )}
+          onPick={(id) => setOpenIds([id])} onClose={close}
+          onCover={onCover}
+        />
         {/* One row, one thing to do next: how to move at the present, how to return away from it. */}
         <button
           type="button"
@@ -201,6 +243,21 @@ function Screen({ children }: { children?: ReactNode }) {
         </button>
         {children}
       </div>
+      <div inert={!introGone}>
+        <Adding
+          ref={adding}
+          hidden={isOpen || helpOpen}
+          looking={() => (away ? (things.current?.lookingAt() ?? null) : null)}
+          onComposing={setComposing}
+          onTiming={onTiming}
+          onSaved={onSaved}
+          onOpen={(id) => setOpenIds([id])}
+          onOpenPhoto={(entryId, id) => setPhoto({ entryId, id })}
+        />
+      </div>
+      {photo && mine && (
+        <Viewer key={photo.id} photos={photos} start={photo.id} album={mine.album} client={mine.photos} onClose={closePhoto} />
+      )}
       <Help open={helpOpen} onClose={closeHelp} />
       {!introGone && <Intro onGone={onIntroGone} />}
     </div>

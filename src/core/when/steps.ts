@@ -1,13 +1,12 @@
 // Giving a date by tapping, one step at a time, from a decade down to an hour. Every step is an
 // answer already: the person stops where their memory does.
 
-import { formatGiven, precisionOf, type GivenDate } from "../time";
+import { formatGiven, precisionOf, unclippedExtent, type GivenDate } from "../time";
 import { clockTickLabel, monthTickLabel } from "../time/labels";
 import {
   clock, compare, dayOf, daysFromCivil, daysInMonth, inYears, isAhead, justNow, PART_NAMES, PARTS, partOf, plain, seasonOf, SEASONS, today,
   type Part, type Season, type WhenContext,
 } from "./build";
-import { unclippedExtent } from "../time";
 
 export interface Step {
   label: string;
@@ -20,6 +19,10 @@ export interface Offer {
   kind: "recent" | "decades" | "years" | "seasons" | "months" | "days" | "parts" | "hours" | "minutes";
   steps: Step[];
   columns: number;
+  /** Days stand under their weekdays, since people remember that it was a Saturday. */
+  weekdays?: string[];
+  /** Places left empty before the first one. */
+  skip?: number;
 }
 
 type Level =
@@ -139,7 +142,16 @@ export function offers(date: GivenDate | null, context: WhenContext, { page = 0,
     }
     case "month": {
       const first = daysFromCivil(level.year, level.month, 1);
-      return offer("days", 7, count(first, first + daysInMonth(level.year, level.month) - 1).map((d) => dayStep(d, context)));
+      const days = offer("days", 7, count(first, first + daysInMonth(level.year, level.month) - 1).map((d) => dayStep(d, context)));
+      // 1970 began on a Thursday.
+      const weekday = (day: number) => (((day + 4) % 7) + 7) % 7;
+      const begins = context.weekStart ?? 0;
+      const letters = new Intl.DateTimeFormat(context.locale, { weekday: "narrow", timeZone: "UTC" });
+      const weekdays = count(0, 6).map((i) => letters.format((3 + begins + i) * 86_400_000));
+      return days.map((one) => {
+        const { year, month, day } = one.steps[0].date.from;
+        return { ...one, weekdays, skip: (weekday(daysFromCivil(year, month!, day!)) - begins + 7) % 7 };
+      });
     }
     case "day":
       return offer("parts", 4, PART_NAMES.map((part) => partStep(level.days, part, context)));

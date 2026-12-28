@@ -1,0 +1,258 @@
+import { useEffect, useRef, useState } from "react";
+import type { Photo } from "@/core/photo";
+import { formatGiven } from "@/core/time";
+import type { AlbumStore, Sending } from "../album";
+import type { PhotosClient } from "../../photos-client";
+import styles from "./photos.module.css";
+
+const COPY = {
+  notLoaded: "That photo could not be loaded.",
+  again: "try again",
+  drop: "leave it out",
+  erase: "erase",
+  keep: "keep it",
+  erases: "This erases the photo for good. Nobody can open it any more.",
+};
+const locale = () => new Intl.DateTimeFormat().resolvedOptions().locale;
+const photoWords = (photo: Photo, index: number, count: number) =>
+  `photo ${index + 1} of ${count}${photo.taken ? `, taken ${formatGiven(photo.taken, locale())}` : ""}`;
+
+/** An address on this page for something that has to be loaded or made first. `undefined` while it is on its way. */
+function useAddress(make: () => Promise<string>, key: string): string | null | undefined {
+  const [found, setFound] = useState<{ key: string; url: string | null }>();
+  const latest = useRef(make);
+  useEffect(() => {
+    latest.current = make;
+  });
+  useEffect(() => {
+    let here = true;
+    latest.current().then((url) => here && setFound({ key, url }), () => here && setFound({ key, url: null }));
+    return () => {
+      here = false;
+    };
+  }, [key]);
+  return found?.key === key ? found.url : undefined;
+}
+
+/** The small copy of a file the person picked. */
+export function Picked({ file, photos, alt }: { file: Blob; photos: PhotosClient; alt: string }) {
+  const [url, setUrl] = useState<string>();
+  useEffect(() => {
+    let made: string | undefined;
+    let here = true;
+    void photos.look(file).then((answer) => {
+      if (here && answer.ok) setUrl((made = URL.createObjectURL(answer.small)));
+    });
+    return () => {
+      here = false;
+      if (made) URL.revokeObjectURL(made);
+    };
+  }, [file, photos]);
+  // A small copy made on this page: there is nothing for an image service to do.
+  // eslint-disable-next-line @next/next/no-img-element
+  return url ? <img src={url} alt={alt} /> : <span className={styles.blank} />;
+}
+
+function Small({ photo, album, alt }: { photo: Photo; album: AlbumStore; alt: string }) {
+  const [tries, setTries] = useState(0);
+  const url = useAddress(() => album.small(photo.id), `${photo.id} ${tries}`);
+  useEffect(() => {
+    if (url !== null || tries > 3) return;
+    const timer = setTimeout(() => setTries(tries + 1), 4000 * 2 ** tries);
+    return () => clearTimeout(timer);
+  }, [url, tries]);
+  // eslint-disable-next-line @next/next/no-img-element
+  return url ? <img src={url} alt={alt} /> : <span className={styles.blank} />;
+}
+
+/** An entry's photos in a row: what is there, and what is on its way. */
+export function Strip({ photos, sending, album, client, onOpen }: {
+  photos: readonly Photo[];
+  sending: readonly Sending[];
+  album: AlbumStore;
+  client: PhotosClient;
+  onOpen(id: string): void;
+}) {
+  const [asked, setAsked] = useState<string | null>(null);
+  if (photos.length + sending.length === 0) return null;
+  const stuck = sending.find(({ key, problem }) => problem && key === asked) ?? sending.find(({ problem }) => problem);
+  return (
+    <div className={styles.photos} onClick={(event) => event.stopPropagation()}>
+      <ul className={styles.strip}>
+        {photos.map((photo, i) => {
+          const words = photoWords(photo, i, photos.length);
+          const wide = Math.min(1.6, Math.max(0.6, photo.width / photo.height));
+          return (
+            <li key={photo.id} style={{ aspectRatio: wide }}>
+              <button type="button" aria-label={`open ${words}`} onClick={() => onOpen(photo.id)}>
+                <Small photo={photo} album={album} alt="" />
+              </button>
+            </li>
+          );
+        })}
+        {sending.map(({ key, file, sent, problem }) => (
+          <li key={key} className={styles.sending}>
+            <button
+              type="button"
+              aria-label={problem ? `a photo that was not added: ${problem}` : `adding a photo, ${Math.round(sent * 100)} percent`}
+              aria-pressed={problem ? stuck?.key === key : undefined}
+              onClick={() => setAsked(key)}
+            >
+              <Picked file={file} photos={client} alt="" />
+              {problem ? <span className={styles.stuck}>!</span> : <span className={styles.bar}><i style={{ transform: `scaleX(${sent})` }} /></span>}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {stuck && (
+        <p className={styles.trouble} role="status">
+          {stuck.problem}{" "}
+          <button type="button" onClick={() => album.retry(stuck.key)}>{COPY.again}</button>{" "}
+          <button type="button" onClick={() => void album.drop(stuck.key)}>{COPY.drop}</button>
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Photos over the whole screen, one at a time. Swipe goes from one to the next. */
+export function Viewer({ photos, start, album, client, onClose }: {
+  photos: readonly Photo[];
+  start: string;
+  album: AlbumStore;
+  client: PhotosClient;
+  onClose(): void;
+}) {
+  const row = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const [shown, setShown] = useState(start);
+  const [asking, setAsking] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const index = Math.max(0, photos.findIndex(({ id }) => id === shown));
+  const photo = photos[index];
+
+  useEffect(() => {
+    const from = document.activeElement;
+    panel.current?.focus({ preventScroll: true });
+    return () => {
+      if (from instanceof HTMLElement && from.isConnected) from.focus({ preventScroll: true });
+    };
+  }, []);
+  useEffect(() => {
+    if (photos.length === 0) onClose();
+  }, [photos.length, onClose]);
+  const order = photos.map(({ id }) => id).join();
+  useEffect(() => {
+    const at = photos.findIndex(({ id }) => id === shown);
+    if (row.current && at >= 0) row.current.scrollLeft = at * row.current.clientWidth;
+    // Only when they open it, or the order changes. Swiping scrolls by itself.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [order]);
+  if (!photo) return null;
+
+  function turn(to: number) {
+    const next = photos[to];
+    if (!next || !row.current) return;
+    row.current.scrollTo({ left: to * row.current.clientWidth, behavior: "smooth" });
+  }
+  async function run(action: Promise<{ ok: true } | { ok: false; message: string }>) {
+    setBusy(true);
+    const answer = await action;
+    setBusy(false);
+    setAsking(false);
+    setProblem(answer.ok ? null : answer.message);
+  }
+  function earlier() {
+    const [before, last] = [photos[index - 2], photos[index - 1]];
+    void run(client.move(photo, before ? (before.place + last.place) / 2 : last.place - 1).then((answer) => {
+      if (answer.ok || answer.photo) album.takeIn(answer.photo!);
+      return answer;
+    }));
+  }
+
+  return (
+    <div
+      ref={panel}
+      role="dialog"
+      aria-modal="true"
+      aria-label={photoWords(photo, index, photos.length)}
+      tabIndex={-1}
+      className={styles.viewer}
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        if (event.key === "Escape") onClose();
+        if (event.key === "ArrowLeft") turn(index - 1);
+        if (event.key === "ArrowRight") turn(index + 1);
+      }}
+    >
+      <div
+        ref={row}
+        className={styles.row}
+        onScroll={({ currentTarget: { scrollLeft, clientWidth } }) => {
+          const at = photos[Math.round(scrollLeft / clientWidth)];
+          if (at && at.id !== shown) {
+            setShown(at.id);
+            setAsking(false);
+            setProblem(null);
+          }
+        }}
+      >
+        {photos.map((one, i) => (
+          <figure key={one.id} aria-hidden={i !== index}>
+            {Math.abs(i - index) <= 1 && <Full photo={one} album={album} isShown={i === index} alt={photoWords(one, i, photos.length)} />}
+          </figure>
+        ))}
+      </div>
+      <div className={styles.top}>
+        <button type="button" onClick={onClose}><span>close</span></button>
+        {photos.length > 1 && <p aria-hidden="true">{index + 1} of {photos.length}</p>}
+      </div>
+      <div className={styles.bottom}>
+        <p role="status">{problem ?? (asking ? COPY.erases : photo.taken ? `taken ${formatGiven({ ...photo.taken, from: { ...photo.taken.from, second: undefined, ms: undefined } }, locale())}` : "")}</p>
+        {asking ? (
+          <div>
+            <button type="button" aria-disabled={busy} onClick={() => !busy && void run(album.remove(photo.id))}><span>{COPY.erase}</span></button>
+            <button type="button" onClick={() => setAsking(false)}><span>{COPY.keep}</span></button>
+          </div>
+        ) : (
+          <div>
+            {index > 0 && <button type="button" aria-disabled={busy} onClick={() => !busy && earlier()}><span>move earlier</span></button>}
+            <button type="button" onClick={() => setAsking(true)}><span>delete photo</span></button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** A photo passed by on the way to another is not worth sending. */
+const LINGER_MS = 350;
+
+/** The small copy at once, and the full-size photo over it once it has come. */
+function Full({ photo, album, isShown, alt }: { photo: Photo; album: AlbumStore; isShown: boolean; alt: string }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [state, setState] = useState<"loading" | "here" | "failed">("loading");
+  useEffect(() => {
+    if (!isShown || url) return;
+    let here = true;
+    const timer = setTimeout(async () => {
+      const found = await album.full(photo.id);
+      if (!here) return;
+      setUrl(found);
+      if (!found) setState("failed");
+    }, LINGER_MS);
+    return () => {
+      here = false;
+      clearTimeout(timer);
+    };
+  }, [isShown, url, photo.id, album]);
+  return (
+    <>
+      <span className={styles.small} style={{ aspectRatio: photo.width / photo.height }}><Small photo={photo} album={album} alt={state === "here" ? "" : alt} /></span>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      {url && <img src={url} alt={alt} className={state === "here" ? styles.here : ""} onLoad={() => setState("here")} onError={() => setState("failed")} />}
+      {state === "failed" && isShown && <figcaption>{COPY.notLoaded}</figcaption>}
+    </>
+  );
+}

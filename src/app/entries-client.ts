@@ -12,13 +12,9 @@ import { intlZones } from "@/core/time/intl-zones";
 const COPY = {
   unreachable: "Could not reach Kairoscope. You can try again.",
   unavailable: "Kairoscope is not working right now. You can try again.",
-  discarded: "That was not saved.",
 };
 
-/**
- * `error` is a code from API.md, "unreachable" when no answer came, or "discarded" when the person
- * dropped it before it was sent. `message` can be shown as it is.
- */
+/** `error` is a code from API.md, or "unreachable" when no answer came. `message` can be shown as it is. */
 export interface Failure {
   ok: false;
   error: string;
@@ -27,22 +23,24 @@ export interface Failure {
   entry?: Entry;
 }
 export type Answer<T> = ({ ok: true } & T) | Failure;
+/** A failed save comes with the kept draft, to pass to `retry` or `discard`. */
+export type SaveAnswer = { ok: true; entry: Entry } | (Failure & { unsaved: Unsaved });
 
-/** Something the person typed that the server does not have yet. An entry can have several, from several tabs. */
+/** Something the person typed that the server does not have yet. An entry can have several. */
 export interface Unsaved {
   id: string;
   content: EntryContent;
   /** The entry it is an edit of, or null for a new one. */
   base: Entry | null;
-  /** Which call to `save` it is from. */
-  token: string;
-}
-
-/** What this phone sent for an entry, to tell its own saves from someone else's when an answer was lost. */
-interface History {
+  /**
+   * What was sent for this draft. An answer can get lost after the save has landed, and this tells
+   * the person's own save from someone else's.
+   */
   sent: EntryContent[];
-  /** The newest version known to be one of its own. */
-  version: number;
+  /** Names the draft. It stays the same through retries. */
+  draft: string;
+  /** Names this one try. */
+  attempt: string;
 }
 
 export interface Changes {
@@ -75,32 +73,12 @@ export function createEntriesClient({
 }: EntriesClientOptions) {
   const kept = createKeeper(storage);
   // Filed by person, so what one typed is never offered to the next one to use this phone.
-  const draftsOf = (id: string) => `kairoscope.unsaved.${userId}.${id}`;
-  const draftKey = ({ id, token }: Unsaved) => `${draftsOf(id)}.${token}`;
-  const historyKey = (id: string) => `kairoscope.sent.${userId}.${id}`;
-
-  /** The draft this client wrote last for each entry. Its next save replaces that one and no other. */
-  const current = new Map<string, Unsaved>();
-  /** Counts up when `current` is discarded, so saves still waiting know not to go. */
-  const discards = new Map<string, number>();
-  /** Requests for one entry go one at a time, so an older save cannot land on a newer one. */
-  const queues = new Map<string, { length: number; last: Promise<unknown> }>();
-
-  function inTurn<T>(id: string, run: () => Promise<T>): Promise<T> {
-    const queue = queues.get(id) ?? { length: 0, last: Promise.resolve() };
-    queues.set(id, queue);
-    queue.length++;
-    const mine = queue.last.then(run).finally(() => {
-      if (--queue.length === 0) queues.delete(id);
-    });
-    // `run` does not throw, and if it ever did, the next one would still go.
-    queue.last = mine.catch(() => {});
-    return mine;
-  }
-
-  function forget(draft: Unsaved) {
-    kept.remove(draftKey(draft));
-    if (current.get(draft.id)?.token === draft.token) current.delete(draft.id);
+  const mine = `kairoscope.unsaved.${userId}.`;
+  const keyOf = ({ id, draft }: Unsaved) => `${mine}${id}.${draft}`;
+  const keep = (unsaved: Unsaved) => kept.write(keyOf(unsaved), unsaved);
+  /** Unless something newer has been typed in its place. */
+  function forget(unsaved: Unsaved) {
+    if (kept.read<Unsaved>(keyOf(unsaved))?.attempt === unsaved.attempt) kept.remove(keyOf(unsaved));
   }
 
   /** `part` is what a good answer must hold. Without it nothing counts as saved. */
@@ -132,76 +110,61 @@ export function createEntriesClient({
 
   const pathOf = (id: string) => `/api/v1/entries/${id}`;
 
-  async function sendSave(draft: Unsaved, discarded: () => boolean): Promise<Answer<{ entry: Entry }>> {
-    const { id, content, base } = draft;
-    const dropped: Failure = { ok: false, error: "discarded", message: COPY.discarded };
-    if (discarded()) return dropped;
+  async function trySave(unsaved: Unsaved): Promise<SaveAnswer> {
+    // Kept before anything can go wrong.
+    keep(unsaved);
+    const { id, content, base } = unsaved;
 
     // The same rules as the server's, but in the person's own zone.
     const text = parseText(content.name, content.words);
-    if (!text.ok) return refused(text.problem);
+    if (!text.ok) return { ...refused(text.problem), unsaved };
     const when = parseWhen(content.timing, { zones: intlZones, now: fromUnixMs(Date.now()) }, base?.timing);
-    if (!when.ok) return refused(when.problem);
+    if (!when.ok) return { ...refused(when.problem), unsaved };
     const clean: EntryContent = { ...text.value, timing: when.value };
 
-    const before = kept.read<History>(historyKey(id)) ?? { sent: [], version: 0 };
-    const sent = [...before.sent.filter((other) => !sameContent(other, clean)), clean].slice(-MOST_SENT);
-    const put = (version: number) => {
-      kept.write(historyKey(id), { sent, version } satisfies History);
-      return ask<{ entry: Entry }>("PUT", pathOf(id), "entry", { ...clean, version: version || null });
+    const sent = [...unsaved.sent.filter((other) => !sameContent(other, clean)), clean].slice(-MOST_SENT);
+    let trying: Unsaved = { ...unsaved, sent };
+    const put = () => {
+      keep(trying);
+      return ask<{ entry: Entry }>("PUT", pathOf(id), "entry", { ...clean, version: trying.base?.version ?? null });
     };
-    let answer = await put(Math.max(base?.version ?? 0, before.version));
+    let answer = await put();
     if (!answer.ok && answer.error === "changed_elsewhere" && answer.entry) {
-      // If what is there is an earlier save of ours whose answer got lost,
-      // nobody else changed it. Save on top of it.
       const { entry } = answer;
       if (sent.some((ours) => sameContent(ours, entry))) {
-        if (discarded()) return dropped;
-        answer = await put(entry.version);
+        // An earlier try of this draft did land. Nobody else changed it, so save on top of that.
+        trying = { ...trying, base: entry };
+        answer = await put();
       }
     }
-    if (answer.ok) {
-      forget(draft);
-      // Saves waiting behind this one were typed on top of it.
-      const waiting = (queues.get(id)?.length ?? 0) > 1;
-      if (waiting) kept.write(historyKey(id), { sent: [], version: answer.entry.version } satisfies History);
-      else kept.remove(historyKey(id));
-    }
+    if (!answer.ok) return { ...answer, unsaved: trying };
+    forget(trying);
     return answer;
   }
 
   return {
     /**
      * Creates an entry, or edits `base`, the entry the person was looking at. What they typed is kept
-     * before it is sent, and forgotten once it is saved. After any failure it is in `unsaved()`.
-     * To carry on with something from there, pass it as `resumed`, and this takes its place.
+     * before it is sent, and forgotten once it is saved. After any failure it stays in `unsaved()`
+     * until `retry` saves it or `discard` drops it: another save of the same entry leaves it alone.
+     * Wait for the answer before saving the same entry again.
      */
-    save(
-      id: string,
-      content: EntryContent,
-      base: Entry | null = null,
-      resumed?: Unsaved,
-    ): Promise<Answer<{ entry: Entry }>> {
-      const draft: Unsaved = { id, content, base, token: crypto.randomUUID() };
-      const replaced = [current.get(id), resumed];
-      const before = discards.get(id);
-      kept.write(draftKey(draft), draft);
-      current.set(id, draft);
-      for (const old of replaced) if (old) forget(old);
-      return inTurn(id, () => sendSave(draft, () => discards.get(id) !== before));
-    },
+    save: (id: string, content: EntryContent, base: Entry | null = null): Promise<SaveAnswer> =>
+      trySave({ id, content, base, sent: [], draft: crypto.randomUUID(), attempt: crypto.randomUUID() }),
+
+    /**
+     * Tries a kept draft again, as it was or as the person has since changed it. After
+     * "changed_elsewhere", pass the entry that came with it as `base` to put this one on top.
+     */
+    retry: (unsaved: Unsaved, content = unsaved.content, base = unsaved.base): Promise<SaveAnswer> =>
+      trySave({ ...unsaved, content, base, attempt: crypto.randomUUID() }),
 
     /** Deletes an entry for good, along with anything typed for it until now that was not saved. */
-    remove(id: string): Promise<Answer<{ deleted: DeletedEntry }>> {
-      const drafts = kept.all<Unsaved>(`${draftsOf(id)}.`);
-      return inTurn(id, async () => {
-        const answer = await ask<{ deleted: DeletedEntry }>("DELETE", pathOf(id), "deleted");
-        if (answer.ok) {
-          drafts.forEach(forget);
-          kept.remove(historyKey(id));
-        }
-        return answer;
-      });
+    async remove(id: string): Promise<Answer<{ deleted: DeletedEntry }>> {
+      const drafts = kept.all<Unsaved>(`${mine}${id}.`);
+      const answer = await ask<{ deleted: DeletedEntry }>("DELETE", pathOf(id), "deleted");
+      if (answer.ok) drafts.forEach(forget);
+      return answer;
     },
 
     /**
@@ -228,15 +191,10 @@ export function createEntriesClient({
     },
 
     /** What this person typed that is not saved, from this visit or an earlier one. */
-    unsaved: (): Unsaved[] => kept.all<Unsaved>(`kairoscope.unsaved.${userId}.`),
+    unsaved: (): Unsaved[] => kept.all<Unsaved>(mine),
 
-    /** Forgets something unsaved, because the person said to. If it is waiting to be sent, it is not sent. */
-    discard(draft: Unsaved) {
-      if (current.get(draft.id)?.token === draft.token) {
-        discards.set(draft.id, (discards.get(draft.id) ?? 0) + 1);
-      }
-      forget(draft);
-    },
+    /** Forgets something unsaved, because the person said to. */
+    discard: (unsaved: Unsaved) => kept.remove(keyOf(unsaved)),
   };
 }
 

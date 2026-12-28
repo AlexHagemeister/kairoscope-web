@@ -72,8 +72,8 @@ Creates and edits, with `Content-Type: application/json`. Send these four fields
 
 `version` is the version the person was editing. Leave it out for a new entry. If the server has no entry with this ID, the save creates one, whatever `version` says. The save replaces everything, so words you leave out are erased. The answer is `{ "entry": … }` with its new version.
 
-- **The same save again changes nothing** and answers with the entry. If no answer came, send it again.
-- **Always use the newest version you were given.** A save with the same content still gets a new version, which is what stops an older save of yours that is still on its way.
+- **The same request again, `version` included, changes nothing** and answers with the entry. If no answer came, send it again.
+- **Always use the newest version you were given.** A save made from the current version always gets a new one, even if the content is the same. That is what stops an older save of yours that is still on its way.
 - **A save made from an old version, or with none for an entry that exists, is refused** with `changed_elsewhere`, and `entry` in the answer is what the server has now. Nothing is overwritten. To put the person's text on top of it, save again with that entry's version. Clocks play no part, so a wrong one does no harm.
 - **After a lost answer, a newer save can meet your own older one.** If the `entry` in a `changed_elsewhere` holds what you sent earlier and heard nothing about, nobody else changed it. Save again with its version.
 - **A deleted entry stays deleted.** Saving it answers `deleted`. To keep the text, save it under a new ID.

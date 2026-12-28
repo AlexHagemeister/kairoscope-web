@@ -70,6 +70,12 @@ const must = <T extends { ok: boolean }>(answer: T) => {
   if (!answer.ok) throw new Error(JSON.stringify(answer));
   return answer as Extract<T, { ok: true }>;
 };
+const lost = <T extends { ok: boolean }>(answer: T) => {
+  if (answer.ok) throw new Error("Expected a failure");
+  return answer as Extract<T, { ok: false }>;
+};
+/** Another device of the same person's. */
+const otherPhone = () => createEntriesClient({ userId: "ada", storage: new FakeStorage(), fetch: send });
 const stored = async () => must(await client().changes()).entries;
 
 test("saves, reads, edits, and deletes, and keeps nothing once it is saved", async () => {
@@ -89,33 +95,41 @@ describe("what the person typed is kept", () => {
     expect(await client().save(ID, rain)).toMatchObject({ ok: false, error: "unreachable" });
     const [unsaved] = client().unsaved();
     expect(unsaved).toMatchObject({ id: ID, content: rain, base: null });
-    must(await client().save(unsaved.id, unsaved.content, unsaved.base, unsaved));
+    must(await client().retry(unsaved));
     expect(client().unsaved()).toEqual([]);
   });
 
   test("when the entry is refused, on the phone or by the server", async () => {
     const future = { ...rain, timing: { ...rain.timing, start: { v: 1, from: { year: 9999 }, about: false } as const } };
     const open = client();
-    expect(await open.save(ID, future)).toMatchObject({ ok: false, error: "date_in_future", message: "That has not happened yet." });
+    let failed = lost(await open.save(ID, future));
+    expect(failed).toMatchObject({ error: "date_in_future", message: "That has not happened yet." });
     expect(client().unsaved()).toMatchObject([{ content: future }]);
-    network = [Response.json({ error: "signed_out", message: "You are signed out." }, { status: 401 })];
-    expect(await open.save(ID, rain)).toMatchObject({ error: "signed_out", message: "You are signed out." });
-    network = [new Response("<h1>Bad gateway</h1>", { status: 502 })];
-    expect(await open.save(ID, rain)).toMatchObject({ error: "unavailable" });
-    network = [new Response("<h1>A sign-in page</h1>")];
-    expect(await open.save(ID, rain)).toMatchObject({ error: "unavailable" });
-    network = [Response.json({ hello: 1 })];
-    expect(await open.save(ID, rain)).toMatchObject({ error: "unavailable" });
-    expect(client().unsaved()).toMatchObject([{ content: rain }]);
+    for (const [response, error] of [
+      [Response.json({ error: "signed_out", message: "You are signed out." }, { status: 401 }), "signed_out"],
+      [new Response("<h1>Bad gateway</h1>", { status: 502 }), "unavailable"],
+      [new Response("<h1>A sign-in page</h1>"), "unavailable"],
+      [Response.json({ hello: 1 }), "unavailable"],
+    ] as const) {
+      network = [response];
+      failed = lost(await open.retry(failed.unsaved, rain));
+      expect(failed.error).toBe(error);
+      expect(client().unsaved()).toEqual([failed.unsaved]);
+    }
+    must(await open.retry(failed.unsaved));
+    expect(client().unsaved()).toEqual([]);
   });
 
-  test("when the phone's storage is full", async () => {
-    storage.full = true;
-    network = ["lost"];
+  test("when the phone's storage is full, without losing the older text in it", async () => {
+    network = ["lost", "lost"];
     const open = client();
-    await open.save(ID, rain);
-    expect(open.unsaved()).toMatchObject([{ content: rain }]);
-    must(await open.save(ID, rain));
+    const first = lost(await open.save(ID, rain));
+    storage.full = true;
+    const second = lost(await open.retry(first.unsaved, named("Hail")));
+    expect(open.unsaved()).toMatchObject([{ content: { name: "Hail" } }]);
+    // After a reload, what was in storage is still there.
+    expect(client().unsaved()).toMatchObject([{ content: rain }]);
+    must(await open.retry(second.unsaved));
     expect(open.unsaved()).toEqual([]);
   });
 
@@ -123,145 +137,126 @@ describe("what the person typed is kept", () => {
     network = ["lost"];
     await client().save(ID, rain);
     expect(client("grace").unsaved()).toEqual([]);
-    client().unsaved().forEach(client().discard);
-    expect(client().unsaved()).toEqual([]);
+    expect(client().unsaved()).toHaveLength(1);
   });
 
   test("when the entry changed or was deleted on another device", async () => {
     const open = client();
     const { entry } = must(await open.save(ID, rain));
-    const other = createEntriesClient({ userId: "ada", storage: new FakeStorage(), fetch: send });
-    const { entry: theirs } = must(await other.save(ID, named("Hail"), entry));
-    expect(await open.save(ID, named("Snow"), entry)).toMatchObject({ error: "changed_elsewhere", entry: theirs });
+    const { entry: theirs } = must(await otherPhone().save(ID, named("Hail"), entry));
+    const conflict = lost(await open.save(ID, named("Snow"), entry));
+    expect(conflict).toMatchObject({ error: "changed_elsewhere", entry: theirs });
     expect(await stored()).toEqual([theirs]);
     // Their choice to keep their own.
-    must(await open.save(ID, named("Snow"), theirs));
-    await other.remove(ID);
-    expect(await open.save(ID, named("Sleet"), theirs)).toMatchObject({ error: "deleted" });
-    expect(client().unsaved()).toMatchObject([{ content: { name: "Sleet" } }]);
+    const { entry: ours } = must(await open.retry(conflict.unsaved, undefined, theirs));
+    expect(ours.name).toBe("Snow");
+    await otherPhone().remove(ID);
+    expect(await open.save(ID, named("Sleet"), ours)).toMatchObject({ error: "deleted" });
+    expect(open.unsaved()).toMatchObject([{ content: { name: "Sleet" } }]);
   });
 
-  test("when another tab saves the same entry without it", async () => {
-    const { entry } = must(await client().save(ID, rain));
+  test("when the same entry is saved without it, from this page or another", async () => {
+    const open = client();
+    const { entry } = must(await open.save(ID, rain));
     network = ["lost"];
-    await client().save(ID, { ...rain, words: "Much more of it." }, entry);
-    must(await client().save(ID, named("Hail"), entry));
-    expect(client().unsaved()).toMatchObject([{ content: { words: "Much more of it." } }]);
+    await open.save(ID, { ...rain, words: "Much more of it." }, entry);
+    const { entry: renamed } = must(await open.save(ID, named("Hail"), entry));
+    must(await client().save(ID, named("Snow"), renamed));
+    expect(open.unsaved()).toMatchObject([{ content: { words: "Much more of it." } }]);
+  });
+
+  test("when more was typed while a try was on its way", async () => {
+    const open = client();
+    network = ["lost"];
+    const { unsaved } = lost(await open.save(ID, rain));
+    const first = open.retry(unsaved);
+    network = ["ok", "lost"];
+    await open.retry(unsaved, named("Hail"));
+    await first;
+    expect(open.unsaved()).toMatchObject([{ content: { name: "Hail" } }]);
   });
 });
 
-describe("a page left open while someone else signs in", () => {
-  test("neither saves into their account nor reads it", async () => {
-    const open = client();
-    signedIn = "grace";
-    expect(await open.save(ID, rain)).toMatchObject({ error: "another_person" });
-    expect(await open.remove(ID)).toMatchObject({ error: "another_person" });
-    expect(await open.changes()).toMatchObject({ error: "another_person" });
-    expect(must(await client("grace").changes())).toMatchObject({ entries: [], deleted: [] });
-    expect(client().unsaved()).toMatchObject([{ content: rain }]);
-  });
+test("discarded text leaves the phone", async () => {
+  const open = client();
+  network = ["lost"];
+  const { unsaved } = lost(await open.save(ID, rain));
+  open.discard(unsaved);
+  expect(storage.length).toBe(0);
+});
+
+test("deleting an entry takes what was typed for it along, but not what was typed for another", async () => {
+  const open = client();
+  const { entry } = must(await open.save(ID, rain));
+  network = ["lost", "lost", "lost"];
+  await open.save(ID, named("Hail"), entry);
+  await open.save("7f0c1d8e-93f7-4a7b-8f41-1c4a5b6d7e8f", named("Snow"));
+  expect((await open.remove(ID)).ok).toBe(false);
+  expect(open.unsaved()).toHaveLength(2);
+  must(await open.remove(ID));
+  expect(open.unsaved()).toMatchObject([{ content: { name: "Snow" } }]);
+});
+
+test("a page left open while someone else signs in neither saves into their account nor reads it", async () => {
+  const open = client();
+  signedIn = "grace";
+  expect(await open.save(ID, rain)).toMatchObject({ error: "another_person" });
+  expect(await open.remove(ID)).toMatchObject({ error: "another_person" });
+  expect(await open.changes()).toMatchObject({ error: "another_person" });
+  expect(must(await client("grace").changes())).toMatchObject({ entries: [], deleted: [] });
+  expect(client().unsaved()).toMatchObject([{ content: rain }]);
 });
 
 describe("a save whose answer was lost", () => {
-  test("does not look like someone else's change to the next one", async () => {
+  test("does not look like someone else's change to the next try, even after a reload", async () => {
     network = ["answer lost", "answer lost"];
     const open = client();
-    await open.save(ID, rain);
-    await open.save(ID, named("Hail"));
+    const first = lost(await open.save(ID, rain));
+    await open.retry(first.unsaved, named("Hail"));
     // The second was refused, since the first had arrived.
     expect(await stored()).toMatchObject([{ name: "Rain" }]);
-    // After a reload, picking up where they were.
-    const again = client();
-    must(await again.save(ID, named("Snow"), null, again.unsaved()[0]));
+    const [unsaved] = client().unsaved();
+    must(await client().retry(unsaved, named("Snow")));
     expect(await stored()).toMatchObject([{ name: "Snow" }]);
     expect(client().unsaved()).toEqual([]);
   });
 
-  test("nor when the person discarded it", async () => {
+  test("still does not overwrite what someone else did after it", async () => {
     network = ["answer lost"];
+    const { unsaved } = lost(await client().save(ID, rain));
+    const [entry] = await stored();
+    must(await otherPhone().save(ID, named("Hail"), entry));
+    expect(await client().retry(unsaved, named("Snow"))).toMatchObject({ error: "changed_elsewhere" });
+    expect(await stored()).toMatchObject([{ name: "Hail" }]);
+  });
+
+  test("does not let an older draft overwrite someone else's change", async () => {
     const open = client();
-    await open.save(ID, rain);
-    open.unsaved().forEach(open.discard);
-    must(await open.save(ID, named("Snow")));
-    expect(await stored()).toMatchObject([{ name: "Snow" }]);
+    const { entry } = must(await open.save(ID, rain));
+    network = ["lost"];
+    const old = lost(await open.save(ID, named("Old draft"), entry));
+    const { entry: theirs } = must(await otherPhone().save(ID, named("Hail"), entry));
+    network = ["lost"];
+    await open.save(ID, named("Snow"), theirs);
+    expect(await open.retry(old.unsaved)).toMatchObject({ error: "changed_elsewhere" });
+    expect(await stored()).toEqual([theirs]);
   });
 
   test("cannot undo what the person took back, however late it arrives", async () => {
     const open = client();
     const { entry } = must(await open.save(ID, rain));
     network = ["late"];
-    await open.save(ID, named("Hail"), entry);
-    const { entry: back } = must(await open.save(ID, rain, entry));
+    let failed = lost(await open.save(ID, named("Hail"), entry));
+    const { entry: back } = must(await open.retry(failed.unsaved, rain));
     expect((await arrive()).status).toBe(409);
     expect(await stored()).toMatchObject([{ name: "Rain", changedAt: entry.changedAt }]);
 
-    // The same, when the edit was itself sent on top of a save whose answer was lost.
+    // The same, when the late one was itself sent on top of a save whose answer was lost.
     network = ["answer lost", "ok", "late"];
-    await open.save(ID, named("Snow"), back);
-    await open.save(ID, named("Hail"), back);
-    must(await open.save(ID, named("Snow"), back));
+    failed = lost(await open.save(ID, named("Snow"), back));
+    failed = lost(await open.retry(failed.unsaved, named("Hail")));
+    must(await open.retry(failed.unsaved, named("Snow")));
     expect((await arrive()).status).toBe(409);
     expect(await stored()).toMatchObject([{ name: "Snow" }]);
   });
-
-  test("still does not overwrite what someone else did after it", async () => {
-    network = ["answer lost"];
-    await client().save(ID, rain);
-    const [entry] = await stored();
-    const other = createEntriesClient({ userId: "ada", storage: new FakeStorage(), fetch: send });
-    must(await other.save(ID, named("Hail"), entry));
-    expect(await client().save(ID, named("Snow"))).toMatchObject({ error: "changed_elsewhere" });
-    expect(await stored()).toMatchObject([{ name: "Hail" }]);
-  });
-});
-
-test("saves made while one is on its way land in order", async () => {
-  const open = client();
-  const answers = await Promise.all([open.save(ID, rain), open.save(ID, named("Hail")), open.save(ID, named("Snow"))]);
-  expect(answers.map((answer) => answer.ok)).toEqual([true, true, true]);
-  expect(await stored()).toMatchObject([{ name: "Snow" }]);
-  expect(open.unsaved()).toEqual([]);
-});
-
-test("typing something and taking it back leaves nothing old behind", async () => {
-  const open = client();
-  const answers = await Promise.all([open.save(ID, rain), open.save(ID, named("Hail")), open.save(ID, rain)]);
-  expect(answers.map((answer) => answer.ok)).toEqual([true, true, true]);
-  expect(await stored()).toMatchObject([{ name: "Rain" }]);
-  expect(open.unsaved()).toEqual([]);
-});
-
-test("what is discarded while it waits is never sent, and what is typed after that is", async () => {
-  const open = client();
-  network = ["lost"];
-  const first = open.save(ID, rain);
-  const waiting = open.save(ID, named("Hail"));
-  open.unsaved().forEach(open.discard);
-  const after = open.save(ID, named("Snow"));
-  expect(open.unsaved()).toMatchObject([{ content: { name: "Snow" } }]);
-  expect(await first).toMatchObject({ error: "discarded" });
-  expect(await waiting).toMatchObject({ error: "discarded" });
-  // The one request that never arrives is Snow's, since the others were not sent.
-  expect(await after).toMatchObject({ error: "unreachable" });
-  expect(await stored()).toEqual([]);
-  expect(open.unsaved()).toMatchObject([{ content: { name: "Snow" } }]);
-});
-
-test("a delete keeps what is typed after it", async () => {
-  const { entry } = must(await client().save(ID, rain));
-  const open = client();
-  const removed = open.remove(ID);
-  const typed = open.save(ID, named("Hail"), entry);
-  expect((await removed).ok).toBe(true);
-  expect(open.unsaved()).toMatchObject([{ content: { name: "Hail" } }]);
-  expect(await typed).toMatchObject({ error: "deleted" });
-  expect(open.unsaved()).toMatchObject([{ content: { name: "Hail" } }]);
-});
-
-test("a delete waits for the save before it", async () => {
-  const open = client();
-  const [saved, removed] = await Promise.all([open.save(ID, rain), open.remove(ID)]);
-  expect([saved.ok, removed.ok]).toEqual([true, true]);
-  expect(await stored()).toEqual([]);
-  expect(open.unsaved()).toEqual([]);
 });

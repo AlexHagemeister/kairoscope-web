@@ -177,6 +177,32 @@ describe("what the person typed is kept", () => {
   });
 });
 
+describe("a try that meets its own earlier save, once the person has moved on", () => {
+  const landed = async () => {
+    const open = client();
+    network = ["answer lost"];
+    return { open, unsaved: lost(await open.save(ID, rain)).unsaved };
+  };
+
+  test("does not take the place of newer text", async () => {
+    const { open, unsaved } = await landed();
+    const retrying = open.retry(unsaved, named("Hail"));
+    network = ["lost"];
+    await open.retry(unsaved, named("Snow"));
+    expect((await retrying).ok).toBe(false);
+    expect(open.unsaved()).toMatchObject([{ content: { name: "Snow" } }]);
+  });
+
+  test("does not bring back what was discarded", async () => {
+    const { open, unsaved } = await landed();
+    const retrying = open.retry(unsaved, named("Hail"));
+    open.discard(unsaved);
+    expect((await retrying).ok).toBe(false);
+    expect(open.unsaved()).toEqual([]);
+    expect(await stored()).toMatchObject([{ name: "Rain" }]);
+  });
+});
+
 test("discarded text leaves the phone", async () => {
   const open = client();
   network = ["lost"];

@@ -76,9 +76,10 @@ export function createEntriesClient({
   const mine = `kairoscope.unsaved.${userId}.`;
   const keyOf = ({ id, draft }: Unsaved) => `${mine}${id}.${draft}`;
   const keep = (unsaved: Unsaved) => kept.write(keyOf(unsaved), unsaved);
-  /** Unless something newer has been typed in its place. */
+  /** False once the person has discarded it, or typed something newer in its place. */
+  const isKept = (unsaved: Unsaved) => kept.read<Unsaved>(keyOf(unsaved))?.attempt === unsaved.attempt;
   function forget(unsaved: Unsaved) {
-    if (kept.read<Unsaved>(keyOf(unsaved))?.attempt === unsaved.attempt) kept.remove(keyOf(unsaved));
+    if (isKept(unsaved)) kept.remove(keyOf(unsaved));
   }
 
   /** `part` is what a good answer must hold. Without it nothing counts as saved. */
@@ -131,7 +132,7 @@ export function createEntriesClient({
     let answer = await put();
     if (!answer.ok && answer.error === "changed_elsewhere" && answer.entry) {
       const { entry } = answer;
-      if (sent.some((ours) => sameContent(ours, entry))) {
+      if (isKept(trying) && sent.some((ours) => sameContent(ours, entry))) {
         // An earlier try of this draft did land. Nobody else changed it, so save on top of that.
         trying = { ...trying, base: entry };
         answer = await put();

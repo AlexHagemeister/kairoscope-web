@@ -4,7 +4,7 @@
  *
  *   readWhen("around 2009", context)          // their words
  *   offers(date, context), trail(...)         // tapping, one step at a time
- *   pointedAt(moment, secPerPx, context)      // a finger on the line
+ *   pointedAt(moment, view, context)          // a finger on the line
  *
  * All of it is pure, so a native app reuses it or rebuilds it from the tests. `now`, the zone, and
  * what is already on the person's line are passed in.

@@ -1,7 +1,7 @@
 // Where to look so that a date can be seen on the line, or null when it can be already. A line that
 // moves with every answer is hard to follow, so it moves only when it must.
 
-import { countsFromBigBang, extent, latest, earliest, diffSeconds, spanExtent, add, type EntryTiming, type LineTiming, type Moment, type View, type Zones } from "../time";
+import { add, diffSeconds, extent, hasPlace, isNearBigBang, spanReach, type EntryTiming, type LineTiming, type Moment, type View, type Zones } from "../time";
 import { gazeOver, HOME, xOf, type Gaze } from "../view";
 
 /** Seen well enough: at least this wide, and at most this share of the screen. */
@@ -33,11 +33,11 @@ export function lookAtPlaced(timing: EntryTiming, view: View, zones: Zones, now:
   return lookAt(timing, view, zones, now);
 }
 
-export function lookAt({ start, end }: LineTiming, view: View, zones: Zones, now: Moment): Gaze | null {
-  if (start === "unknown" && (end === null || end === "unknown")) return null;
-  const { softFrom, softTo } = end === null ? extent(start as Exclude<typeof start, "unknown">, zones, now) : spanExtent(start, end, zones, now);
-  const from = earliest(softFrom, now);
-  const to = latest(from, earliest(softTo, now));
+export function lookAt(timing: LineTiming, view: View, zones: Zones, now: Moment): Gaze | null {
+  if (!hasPlace(timing)) return null;
+  const { start, end } = timing;
+  // An event reaches as far as its one date does.
+  const { from, to } = spanReach(start, end ?? "unknown", zones, now);
   const [left, right] = [xOf(from, view), xOf(to, view)];
   const width = right - left;
   if (left >= EDGE_PX && right <= view.width - EDGE_PX && width >= LEAST_PX && width <= view.width * MOST_SHARE) return null;
@@ -47,7 +47,7 @@ export function lookAt({ start, end }: LineTiming, view: View, zones: Zones, now
   const share = end === null ? DATE_SHARE : STRETCH_SHARE;
   const length = diffSeconds(to, from);
   // In the first moments of all, a thing can be far shorter than anything in a life.
-  const closest = countsFromBigBang(from, 1) ? Math.min(CLOSEST_SECONDS, Math.max(0.01, 10 * length)) : CLOSEST_SECONDS;
+  const closest = isNearBigBang(from) && length > 0 ? Math.min(CLOSEST_SECONDS, Math.max(0.01, 10 * length)) : CLOSEST_SECONDS;
   const least = closest * share;
   const short = least - length;
   return short > 0 ? gazeOver(add(from, -short / 2), add(to, short / 2), share, now, view.width) : gazeOver(from, to, share, now, view.width);

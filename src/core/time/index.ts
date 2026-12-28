@@ -48,10 +48,10 @@
  * WHERE IT FALLS is an `Extent`, worked out from the given date and now, never stored. It runs
  * from the first instant of the date to the first instant after it. A clock time lasts its own
  * unit in real time (3 PM is an hour), even across a clock change. "Around" adds a soft margin on
- * each side (`AROUND_SECONDS`). A span's solid `core` runs from the end of its start date to the
- * beginning of its end date. Loose dates are wide stretches, and they stay wide however far you
- * zoom in. The middle is only for placing and sorting. No extent passes now, because only the
- * past is drawn.
+ * each side (`AROUND_SECONDS`). Loose dates are wide stretches, and they stay wide however far you
+ * zoom in. No extent passes now, because only the past is drawn, and none begins before the Big Bang.
+ * `profileOf` in `layout/profile.ts` makes the shape that is drawn from it: which part of an entry is
+ * solid, and where it fades.
  *
  * THE RULER (`ticks`) is a pure function of a view, a zone, and a locale. Near the Big Bang it and
  * the caption count forward from there instead of back from now (`since.ts` says why and where).
@@ -63,14 +63,14 @@ export {
   givenAt, MAX_OFFSET_MIN, MAX_SAID_LENGTH, MAX_YEAR, parseGivenDate, precisionOf,
   type DateProblem, type GivenDate, type Parsed, type PartialDate, type Precision,
 } from "./given-date";
-export { AROUND_SECONDS, extent, middle, spanExtent, unclippedExtent, type Extent, type SpanExtent, type Stretch } from "./extent";
+export { AROUND_SECONDS, extent, sinceTheBeginning, spanReach, unclippedExtent, type Extent, type Stretch } from "./extent";
 export {
-  checkNewEntry, isSpan, parseTiming, SERVER_SLACK_SECONDS,
+  checkNewEntry, hasPlace, isSpan, parseTiming, SERVER_SLACK_SECONDS,
   type EntryTiming, type NewEntryProblem, type TimingProblem,
 } from "./entry-timing";
 export { caption, formatGiven, yearLabel } from "./labels";
 export { YEAR_SECONDS } from "./numbers";
-export { atTheBigBang, BIG_BANG, BIG_BANG_YEARS_AGO, countsFromBigBang, secondsSince, sinceWords } from "./since";
+export { atTheBigBang, BIG_BANG, BIG_BANG_YEARS_AGO, countsFromBigBang, isNearBigBang, secondsSince, sinceWords } from "./since";
 export { isSinceDate, type HistoryDate, type LineTiming, type SinceDate } from "./since-date";
 export { tickReach, ticks, type Ruler, type Tick, type View } from "./ticks";
 export { formatTiming } from "./timing-words";

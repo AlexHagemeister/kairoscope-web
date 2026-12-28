@@ -1,6 +1,6 @@
 // The slow half: run it when the entries, the time zone, or the screen's height change.
 
-import { BIG_BANG, diffSeconds, isSinceDate, tickReach, type LineTiming, type Moment, type Zones } from "../time";
+import { BIG_BANG, diffSeconds, isSinceDate, tickReach, YEAR_SECONDS, type LineTiming, type Moment, type Zones } from "../time";
 import { between, isEarly, shift, timeOf, type Time } from "./early";
 import { buildTree, type Tree } from "./groups";
 import { assignLanes, stayWhenClose, stayWhenFar, type Lane, type Place, type Placed, type Request, type Window } from "./lanes";
@@ -16,9 +16,8 @@ export interface Item {
   readonly kind: "own" | "history";
   readonly timing: LineTiming;
   readonly name: string;
-  /** 1 matters most. Without one, an item counts as 3. */
+  /** For history: 1 matters most. Without one, an item counts as 3. */
   readonly importance?: number;
-  readonly hasPhoto?: boolean;
 }
 
 export interface Room {
@@ -72,8 +71,6 @@ export interface Rows {
   readonly own: readonly number[];
   readonly history: readonly number[];
 }
-
-const YEAR_SECONDS = 31_556_952;
 
 function rowsFor({ height, top, bottom }: Room): Rows {
   const reach = tickReach(1, height);
@@ -200,8 +197,7 @@ export function prepare(
     i + 1 < own.length ? between(d.middle, own[i + 1].middle) : Infinity,
   )]));
   const ownOrder = [...own].sort((a, b) =>
-    (a.item.importance ?? 3) - (b.item.importance ?? 3)
-    || Number(!a.text) - Number(!b.text)
+    Number(!a.text) - Number(!b.text)
     || b.length - a.length
     || (alone.get(a) === alone.get(b) ? 0 : alone.get(b)! - alone.get(a)!)
     || byId(a, b));

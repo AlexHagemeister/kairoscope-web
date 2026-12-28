@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { parseWhen } from "../entry";
-import { add, BIG_BANG, countsFromBigBang, diffSeconds, formatTiming, fromUnixMs, unclippedExtent, UTC, YEAR_SECONDS, type EntryTiming } from "../time";
+import { add, BIG_BANG, caption, countsFromBigBang, diffSeconds, formatTiming, fromUnixMs, ticks, unclippedExtent, UTC, YEAR_SECONDS, type EntryTiming, type Moment } from "../time";
 import { intlZones, namedZone } from "../time/intl-zones";
 import { covers as spelled, justNow, lookAt, lookedAt, offers, pointedAt, readWhen, trail, type WhenContext } from "./index";
 import { decadeOf } from "./read";
@@ -34,6 +34,11 @@ const covers = (text: string, more?: Partial<WhenContext>) => {
   };
   return timing.end === null ? show(timing.start) : `${show(timing.start)} > ${show(timing.end)}`;
 };
+
+/** A view with this in its middle. */
+const viewOn = (center: Moment, secPerPx: number) => ({ center, secPerPx, width: 390 });
+const pointed = (at: Moment, secPerPx: number, there: WhenContext) => pointedAt(at, viewOn(at, secPerPx), there);
+const looked = (at: Moment, secPerPx: number, there: WhenContext) => lookedAt(at, viewOn(at, secPerPx), there);
 
 describe("what cannot be placed", () => {
   test.each(["tomorrow", "Tomorrow morning", "the day after tomorrow", "next week", "next summer", "in 3 days", "in two weeks time", "later today", "sometime tomorrow", "next christmas", "2030", "June 14, 2027", "2030 to 2035"])(
@@ -338,7 +343,7 @@ describe("pointing", () => {
   const YEAR = YEAR_SECONDS;
   const at = (iso: string) => fromUnixMs(Date.parse(iso));
   const point = (iso: string, secPerPx: number) => {
-    const date = pointedAt(at(iso), secPerPx, context);
+    const date = pointed(at(iso), secPerPx, context);
     return date && formatTiming({ start: date, end: null }, "en-US");
   };
 
@@ -355,7 +360,7 @@ describe("pointing", () => {
 
   test("in deep time says what the ruler says, and no more", () => {
     const after = (years: number, yearsPerPx: number) => {
-      const date = pointedAt(add(BIG_BANG, years * YEAR), yearsPerPx * YEAR, context);
+      const date = pointed(add(BIG_BANG, years * YEAR), yearsPerPx * YEAR, context);
       if (!date) return null;
       expect(parseWhen({ start: date, end: null }, { zones, now }).ok).toBe(true);
       expect(offers(date, context)).toEqual([]);
@@ -376,7 +381,7 @@ describe("pointing", () => {
   const hold = (seconds: number, secPerPx: number, zone = "America/Los_Angeles") => {
     const there = { ...context, zones: { ...zones, viewer: namedZone(zone)! } };
     const at = add(BIG_BANG, seconds);
-    const date = pointedAt(at, secPerPx, there)!;
+    const date = pointed(at, secPerPx, there)!;
     expect(parseWhen({ start: date, end: null }, { zones: there.zones, now }).ok).toBe(true);
     const { from, to } = unclippedExtent(date, there.zones);
     return { said: date.said, ends: [from, to].map((end) => diffSeconds(end, at) / secPerPx) as [number, number] };
@@ -402,6 +407,24 @@ describe("pointing", () => {
 
   test("a finger exactly on the Big Bang is a real date west of Greenwich, at every zoom", () => {
     for (let secPerPx = 1e-5; secPerPx < 9e7 * SINCE_YEAR; secPerPx *= 2) hold(0, secPerPx);
+  });
+
+  test("across a screen near 1.25 billion years after, every finger counts the way the ruler does", () => {
+    for (let years = 1.15e9; years < 1.35e9; years += 1e6) {
+      for (const yearsPerPx of [1e-3, 1, 1000, 1e5, 1e6, 5e6]) {
+        const view = viewOn(add(BIG_BANG, years * SINCE_YEAR), yearsPerPx * SINCE_YEAR);
+        const labels = ticks(view, UTC, "en-US").ticks.flatMap(({ at, label }) => (label === null ? [] : [{ at, label }]));
+        const counts = countsFromBigBang(view.center, view.secPerPx);
+        for (const x of [0, 60, 195, 330, 390]) {
+          const date = pointedAt(add(view.center, (x - 195) * view.secPerPx), view, { ...context, zones: { ...zones, viewer: UTC } });
+          if (!date) continue;
+          expect(/after the Big Bang|^The Big Bang$/.test(date.said ?? "")).toBe(counts);
+          expect(spelled(date, "en-US")).toBeNull();
+        }
+        expect(caption(view.center, view.secPerPx, UTC, "en-US").includes("after the Big Bang")).toBe(counts);
+        expect(labels.length).toBeGreaterThan(0);
+      }
+    }
   });
 
   test("it says the nearest, as the tick under it does", () => {
@@ -437,7 +460,7 @@ describe("pointing", () => {
       for (let finger = 0.00066; finger < seconds * 60; finger *= 1.37) {
         const at = add(BIG_BANG, seconds);
         if (!countsFromBigBang(at, finger / 26) || seconds < finger / 52) continue;
-        const date = pointedAt(at, finger / 26, utc)!;
+        const date = pointed(at, finger / 26, utc)!;
         const { from, to } = unclippedExtent(date, utc.zones);
         const said = date.said!;
         const time = named(said);
@@ -461,43 +484,51 @@ describe("pointing", () => {
   });
 
   test("a date there is told as the ruler tells it, even beside words nobody could read", () => {
-    const date = pointedAt(add(BIG_BANG, 7), 0.03, context)!;
+    const date = pointed(add(BIG_BANG, 7), 0.03, context)!;
     expect(spelled({ ...date, said: "when it all began" }, "en-US")).toBe("7 seconds after the Big Bang");
     expect(spelled(date, "en-US")).toBeNull();
-    const first = pointedAt(BIG_BANG, 1000 * SINCE_YEAR, context)!;
+    const first = pointed(BIG_BANG, 1000 * SINCE_YEAR, context)!;
     expect(spelled({ ...first, said: "when it all began" }, "en-US")).toBe("up to 10,000 years after the Big Bang");
   });
 
+  test("a date from before the Big Bang is looked for where the line starts, and no closer than anything else", () => {
+    const read = readWhen("13,950,000,000 bc", context);
+    if (!read.ok) throw new Error();
+    const gaze = lookAt(read.timing, viewOn(now, 1), zones, now)!;
+    expect(diffSeconds(add(now, diffSeconds(gaze.offset, { day: 0, sec: 0 })), BIG_BANG)).toBeCloseTo(0, -3);
+    expect(gaze.secPerPx).toBeGreaterThan(1);
+  });
+
   test("looking at a second there does not draw back to minutes", () => {
-    const date = pointedAt(add(BIG_BANG, 1), 0.01, context)!;
+    const date = pointed(add(BIG_BANG, 1), 0.01, context)!;
     const view = { center: add(BIG_BANG, 2.9), secPerPx: 0.01, width: 390 };
     expect(lookAt({ start: date, end: null }, view, zones, now)!.secPerPx).toBeLessThan(0.02);
   });
 
   test("the button means the time in view only where someone could have lived it", () => {
-    const look = (iso: string, secPerPx: number) => lookedAt(at(iso), secPerPx, context)?.from.year ?? null;
+    const look = (iso: string, secPerPx: number) => looked(at(iso), secPerPx, context)?.from.year ?? null;
     expect(look("2009-06-20T19:30:00Z", YEAR / 40)).toBe(2009);
     expect(look("1950-06-20T19:30:00Z", YEAR / 5)).toBe(1950);
     expect(look("1226-06-20T19:30:00Z", YEAR / 40)).toBeNull();
     expect(look("1950-06-20T19:30:00Z", YEAR)).toBeNull();
-    expect(lookedAt(BIG_BANG, 1, context)).toBeNull();
+    expect(looked(BIG_BANG, 1, context)).toBeNull();
   });
 
   test("keeps the zone for this week only: an older time could have been anywhere", () => {
-    expect(pointedAt(at("2026-12-26T19:30:00Z"), 100, context)!.from.tz).toBe("America/Los_Angeles");
-    expect(pointedAt(at("2009-06-20T19:30:00Z"), 1, context)!.from).toEqual({ year: 2009, month: 6, day: 20, hour: 12, minute: 30 });
+    expect(pointed(at("2026-12-26T19:30:00Z"), 100, context)!.from.tz).toBe("America/Los_Angeles");
+    expect(pointed(at("2009-06-20T19:30:00Z"), 1, context)!.from).toEqual({ year: 2009, month: 6, day: 20, hour: 12, minute: 30 });
   });
 
   test("near the dot is now, and past it is nothing", () => {
-    expect(pointedAt(at("2026-12-27T19:00:00Z"), 1000, context)).toEqual(justNow(context));
-    expect(pointedAt(at("2026-12-28T20:00:00Z"), 1000, context)).toBeNull();
+    expect(pointed(at("2026-12-27T19:00:00Z"), 1000, context)).toEqual(justNow(context));
+    expect(pointed(at("2026-12-28T20:00:00Z"), 1000, context)).toBeNull();
   });
 
   test("can always be saved", () => {
     for (let back = 100; back < 4e17; back *= 3.7) {
       for (const share of [30, 100, 300]) {
         const then = { day: now.day - Math.floor(back / 86400), sec: 0 };
-        const date = pointedAt(then, back / share, context);
+        const date = pointed(then, back / share, context);
         expect(date && parseWhen({ start: date, end: null }, { zones, now }).ok).toBe(true);
       }
     }

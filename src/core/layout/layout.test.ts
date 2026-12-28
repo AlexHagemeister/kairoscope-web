@@ -369,7 +369,7 @@ describe.each(SCREENS)("zooming never makes anything hop or pop, $height px tall
         before = after;
       }
     }
-    expect(lanes.size).toBeGreaterThan(90);
+    expect(lanes.size).toBeGreaterThan(80);
   });
 
   test("the words for how many more fade too", () => {

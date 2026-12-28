@@ -1,8 +1,9 @@
 // Where a given date falls on the line: always a stretch, never a point standing in for one.
 // Extents are worked out when needed and never stored.
 
-import { add, compare, diffSeconds, earliest, latest, type Moment } from "./moment";
+import { add, earliest, latest, type Moment } from "./moment";
 import { clockUnitSeconds, hasClock, localBounds, precisionOf, type PartialDate, type Precision } from "./given-date";
+import { BIG_BANG } from "./since";
 import { isSinceDate, sinceExtent, type HistoryDate } from "./since-date";
 import { fixedZone, toMoment, type Zone, type Zones } from "./zone";
 
@@ -47,7 +48,7 @@ function stretchOf(date: PartialDate, zones: Zones): Stretch {
   return { from, to: hasClock(date) ? add(from, clockUnitSeconds(date)) : toMoment(end, zone) };
 }
 
-/** The extent before it is clipped to now. For checks on a new entry, not for drawing. */
+/** The extent before it is clipped to the time there has been. For checks on a new entry, not for drawing. */
 export function unclippedExtent(given: HistoryDate, zones: Zones): Extent {
   if (isSinceDate(given)) return sinceExtent(given);
   const first = stretchOf(given.from, zones);
@@ -63,64 +64,24 @@ export function unclippedExtent(given: HistoryDate, zones: Zones): Extent {
   };
 }
 
-function clip(extent: Extent, now: Moment): Extent {
-  return {
-    from: earliest(extent.from, now),
-    to: earliest(extent.to, now),
-    softFrom: earliest(extent.softFrom, now),
-    softTo: earliest(extent.softTo, now),
-  };
-}
+const within = ({ from, to, softFrom, softTo }: Extent, bound: (at: Moment) => Moment): Extent =>
+  ({ from: bound(from), to: bound(to), softFrom: bound(softFrom), softTo: bound(softTo) });
 
-/** Where a date falls, never past `now`: "today" ends at the dot (VISION invariant 2). */
+/** The extent cut to where the line starts. There is no time before it to be looked at. */
+export const sinceTheBeginning = (extent: Extent) => within(extent, (at) => latest(BIG_BANG, at));
+
+/** Where a date falls, never past `now`: "today" ends at the dot (VISION invariant 2). Nor is it before the Big Bang. */
 export function extent(given: HistoryDate, zones: Zones, now: Moment): Extent {
-  return clip(unclippedExtent(given, zones), now);
+  return within(sinceTheBeginning(unclippedExtent(given, zones)), (at) => earliest(at, now));
 }
 
-/** For placing and sorting only. Never show it as a date. */
-export function middle(stretch: Stretch): Moment {
-  return add(stretch.from, diffSeconds(stretch.to, stretch.from) / 2);
-}
-
-export interface SpanExtent extends Extent {
-  /**
-   * The solid part, from the end of the start date to the beginning of the end date. Null when
-   * the two dates touch or overlap. It does not account for "around": the soft margins do.
-   */
-  readonly core: Stretch | null;
-  /** Nobody knows when it began: draw it fading out to the left of `from`. */
-  readonly startUnknown: boolean;
-  /** Nobody knows when it ended: draw it fading out to the right of `to`, no further than the dot. */
-  readonly endUnknown: boolean;
-  /** Still being lived: `to` is the dot. */
-  readonly ongoing: boolean;
-}
-
-/**
- * Where a span falls, from its start to its end, never past `now`. An unknown end adds no length
- * of its own, so `from` and `to` then cover only the end that is known.
- */
-export function spanExtent(
-  start: HistoryDate | "unknown",
-  end: HistoryDate | "unknown" | "ongoing",
-  zones: Zones,
-  now: Moment,
-): SpanExtent {
-  const dot: Extent = { from: now, to: now, softFrom: now, softTo: now };
+/** The outer reach of a stretch of time, from its start to its end, "around" included. An end nobody knows adds nothing. */
+export function spanReach(start: HistoryDate | "unknown", end: HistoryDate | "unknown" | "ongoing", zones: Zones, now: Moment): Stretch {
   const s = start === "unknown" ? null : extent(start, zones, now);
-  const e = end === "unknown" ? null : end === "ongoing" ? dot : extent(end, zones, now);
+  const e = end === "unknown" ? null : end === "ongoing" ? { softFrom: now, softTo: now } : extent(end, zones, now);
   const first = s ?? e;
   const last = e ?? s;
   if (!first || !last) throw new Error("A span needs at least one known end");
-  return {
-    // Two "around" ends may overlap the wrong way round, so take the outermost of each.
-    from: earliest(first.from, last.from),
-    to: latest(first.to, last.to),
-    softFrom: earliest(first.softFrom, last.softFrom),
-    softTo: latest(first.softTo, last.softTo),
-    core: s && e && compare(s.to, e.from) < 0 ? { from: s.to, to: e.from } : null,
-    startUnknown: start === "unknown",
-    endUnknown: end === "unknown",
-    ongoing: end === "ongoing",
-  };
+  // Two "around" ends may overlap the wrong way round, so take the outermost of each.
+  return { from: earliest(first.softFrom, last.softFrom), to: latest(first.softTo, last.softTo) };
 }

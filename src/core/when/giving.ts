@@ -5,7 +5,7 @@
 // tells them apart, and nothing else here or in storage knows of a type.
 
 import {
-  countsFromBigBang, formatGiven, isSpan, sinceWords, unclippedExtent, UTC, type EntryTiming, type GivenDate,
+  formatGiven, isNearBigBang, isSpan, sinceWords, unclippedExtent, UTC, type EntryTiming, type GivenDate,
 } from "../time";
 import { justNow, type WhenContext } from "./build";
 import { decadeOf, inTheirWords, isPossible, readWhen, type Possible, type Unread } from "./read";
@@ -150,10 +150,9 @@ export function covers(date: GivenDate, locale: string): string | null {
   const { said, ...rest } = date;
   const { from, to } = unclippedExtent(rest, { viewer: UTC, named: () => undefined });
   // As the ruler counts there. A calendar would say the year 13,787,000,000 BC.
-  if (countsFromBigBang(from, 1)) {
-    const since = sinceWords({ from, to });
-    return since === said ? null : since;
-  }
+  const since = sinceWords({ from, to });
+  if (since === said) return null;
+  if (isNearBigBang(from)) return since;
   const plainly = formatGiven(rest, locale);
   return plainly === said ? null : plainly;
 }

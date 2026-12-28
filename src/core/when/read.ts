@@ -6,7 +6,7 @@
 // year, they would be wrong.
 
 import { isStorableText, isVisibleText } from "../text";
-import { MAX_SAID_LENGTH, type EntryTiming, type GivenDate, type PartialDate } from "../time";
+import { add, MAX_SAID_LENGTH, type EntryTiming, type GivenDate, type PartialDate } from "../time";
 import {
   clock, dayOf, daysFromCivil, inYears, isAhead, isRealDay, justNow, monthsBack, partOf, plain, range, seasonOf, today,
   PARTS, type Part, type Season, type WhenContext,
@@ -373,9 +373,7 @@ function readAgo(text: string, context: WhenContext): Read | null {
     case "minute":
     case "hour": {
       const seconds = count * (/^m/i.test(m[2]) ? 60 : 3600);
-      const now = context.now;
-      const then = justNow({ ...context, now: { day: now.day + Math.floor((now.sec - seconds) / 86400), sec: (((now.sec - seconds) % 86400) + 86400) % 86400 } });
-      return { date: { ...then, about: true } };
+      return { date: { ...justNow({ ...context, now: add(context.now, -seconds) }), about: true } };
     }
     case "day":
       return read(dayOf(days - count));

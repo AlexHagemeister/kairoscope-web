@@ -307,11 +307,13 @@ test(".env.example lists every variable the code reads, with no values", () => {
   expect(lines.filter((line) => !/^[A-Z0-9_]+=$/.test(line))).toEqual([]);
   const read = readdirSync(path.join(root, "src"), { recursive: true, encoding: "utf8" })
     .filter((file) => /\.tsx?$/.test(file) && !file.includes(".test."))
+    // By name, or as files.ts does: need("PHOTOS_S3_BUCKET").
     .flatMap((file) => [
-      ...readFileSync(path.join(root, "src", file), "utf8").matchAll(/process\.env\.([A-Z_]+)/g),
+      ...readFileSync(path.join(root, "src", file), "utf8").matchAll(/(?:process\.env\.|\bneed\(")([A-Z0-9_]+)/g),
     ])
     .map(([, name]) => name)
     .filter((name) => name !== "NODE_ENV");
-  expect(read).not.toBeEmpty();
+  expect(read).toContain("ALLOWED_EMAILS");
+  expect(read.filter((name) => name.startsWith("PHOTOS_S3_"))).toHaveLength(5);
   for (const name of read) expect(lines).toContain(`${name}=`);
 });

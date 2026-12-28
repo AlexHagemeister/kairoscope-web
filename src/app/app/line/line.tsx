@@ -73,6 +73,8 @@ function Screen({ children }: { children?: ReactNode }) {
 
   useEffect(() => {
     if (!canvas.current) return;
+    // Asked once, since what is seen is told in every frame.
+    let noted = recall("history-seen");
     const laid = createThings(canvas.current, HISTORY_ITEMS, {
       onOpen: setOpenIds,
       onClose: () => setOpenIds((ids) => (ids.length > 0 ? [] : ids)),
@@ -85,9 +87,13 @@ function Screen({ children }: { children?: ReactNode }) {
         setHeld(true);
         adding.current?.at(date);
       },
+      // A tap while adding is not a finger resting on the line.
+      onSay: (date) => adding.current?.at(date),
       onUnseen: (id) => setOpenIds([id]),
       onHistorySeen: () => {
-        if (!recall("history-seen")) remember("history-seen", true);
+        if (noted) return;
+        noted = true;
+        remember("history-seen", true);
         setHistorySeen(true);
       },
       room() {

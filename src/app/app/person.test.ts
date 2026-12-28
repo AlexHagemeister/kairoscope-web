@@ -13,6 +13,7 @@ const soon = (ms = 1) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Answers in the order they are asked for. The last one repeats. */
 function setUp(whos: Who[], answers: (Answer<Changes> | Promise<Answer<Changes>>)[], tryAgainMs = [5]) {
+  const told: (string | null)[] = [];
   const asked: [string, string | undefined][] = [];
   const person = createPerson({
     ask: async () => (whos.length > 1 ? whos.shift()! : whos[0]),
@@ -23,8 +24,9 @@ function setUp(whos: Who[], answers: (Answer<Changes> | Promise<Answer<Changes>>
       },
     }),
     tryAgainMs,
+    onKnown: (userId) => told.push(userId),
   });
-  return { person, asked, names: () => [...person.get().entries.keys()].sort() };
+  return { person, asked, told, names: () => [...person.get().entries.keys()].sort() };
 }
 const ana: Who = { where: "in", userId: "ana" };
 const ben: Who = { where: "in", userId: "ben" };
@@ -136,4 +138,19 @@ test("a lost place starts over, and drops what does not come back", async () => 
   await person.refresh();
   await soon(20);
   expect(names()).toEqual(["b"]);
+});
+
+test("the phone is told who is here, and that nobody is, but not that nobody could be asked", async () => {
+  const { person, told } = setUp([ana, null, { where: "out" }], [page([])], [10_000]);
+  await person.refresh();
+  await person.refresh();
+  expect(told).toEqual(["ana"]);
+  await person.refresh();
+  expect(told).toEqual(["ana", null]);
+  const other = setUp([ana, null], [page([])], [10_000]);
+  await other.person.refresh();
+  other.person.leave();
+  expect(other.told).toEqual(["ana", null]);
+  other.person.stop();
+  person.stop();
 });

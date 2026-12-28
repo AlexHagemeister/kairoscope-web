@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import type { Db } from "@/server/db/client";
 import { users } from "@/server/db/schema";
 import { emptyDatabase } from "@/server/db/test-database";
@@ -216,4 +216,59 @@ test("moving, linking, deleting, and hearing what changed", async () => {
   expect(Object.keys(must(await photos.links("small", many)).links)).toEqual([photo.id]);
   must(await photos.remove(photo.id));
   expect(must(await photos.changes(start.next))).toMatchObject({ photos: [], deleted: [{ id: photo.id }] });
+});
+
+describe("an upload with nothing moving", () => {
+  /** The phone's own request, moved along by hand. */
+  class Request {
+    static all: Request[] = [];
+    upload: { onprogress?: (event: { loaded: number }) => void } = {};
+    onloadend = () => {};
+    status = 0;
+    open() {}
+    setRequestHeader() {}
+    send() {
+      Request.all.push(this);
+    }
+    abort() {
+      this.onloadend();
+    }
+  }
+  const real = globalThis.XMLHttpRequest;
+  afterEach(() => {
+    globalThis.XMLHttpRequest = real;
+    jest.useRealTimers();
+  });
+
+  test("is given up on after 30 seconds, but not while another one holds up the line", async () => {
+    globalThis.XMLHttpRequest = Request as unknown as typeof XMLHttpRequest;
+    const uploads = [{ copy: "full", method: "PUT", url: "https://bucket.test/", headers: {} }];
+    const photos = createPhotosClient({
+      userId: "ada", fetch: async () => Response.json({ uploads }),
+      shrink: async () => ({ small: new Blob(["small"]), width: 40, height: 30 }),
+    });
+    const ended: string[] = [];
+    for (const name of ["moves", "waits"]) void photos.add(picture(), ENTRY, 1).then((answer) => ended.push(`${name} ${answer.ok}`));
+    while (Request.all.length < 2) await Bun.sleep(1);
+    jest.useFakeTimers();
+    // Their clocks start again, on the made-up time.
+    const [moves] = Request.all;
+    for (let second = 0; second < 100; second += 20) {
+      moves.upload.onprogress!({ loaded: second });
+      jest.advanceTimersByTime(20_000);
+    }
+    expect(photos.unsent().length).toBe(2);
+    const given: number[] = [];
+    Request.all.forEach((one, i) => {
+      const end = one.onloadend;
+      one.onloadend = () => (given.push(i), end());
+    });
+    jest.advanceTimersByTime(9_000);
+    expect(given).toEqual([]);
+    jest.advanceTimersByTime(2_000);
+    expect(given).toEqual([0, 1]);
+    jest.useRealTimers();
+    while (ended.length < 2) await Bun.sleep(1);
+    expect(ended).toEqual(["moves false", "waits false"]);
+  });
 });

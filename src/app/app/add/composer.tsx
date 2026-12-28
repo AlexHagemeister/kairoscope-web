@@ -1,12 +1,14 @@
 import { Fragment, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
 import { MAX_NAME_LENGTH, MAX_WORDS_LENGTH, sameContent, type Entry, type EntryContent } from "@/core/entry";
-import { formatTiming, fromUnixMs, hasPlace, type EntryTiming, type GivenDate } from "@/core/time";
+import { formatTiming, hasPlace, type EntryTiming, type GivenDate } from "@/core/time";
 import { intlZones } from "@/core/time/intl-zones";
-import { given, place, say, type Giving, type WhenContext } from "@/core/when";
-import type { SaveAnswer, Unsaved } from "../../entries-client";
+import { given, place, say, type Giving } from "@/core/when";
+import type { EntriesClient, SaveAnswer, Unsaved } from "../../entries-client";
 import { takeIn, useAlbum, type Mine } from "../person";
-import { forgetIntent, goSignIn, keepForLater, rememberIntent } from "../sign-in";
+import { goSignIn } from "../sign-in";
+import { forgetIntent, forgetNote, keepNote, rememberIntent, type Typed } from "../typed-early";
 import styles from "./add.module.css";
+import { contextAt, locale, zoneNow } from "./context";
 import { Deliberate } from "./deliberate";
 import { Picked, Strip, toMinute } from "./photos";
 import { UNPLACED, When } from "./when";
@@ -30,6 +32,12 @@ const COPY = {
   signIn: "sign in",
   signedOut: "You are signed out. What you wrote is kept on this phone, and is here when you sign in again.",
   signInFirst: "You are signed out. What you wrote waits here while you sign in.",
+  signInFirstPhotos: "You are signed out. What you wrote waits here while you sign in. Photos would have to be chosen again.",
+  signInFirstOnlyPhotos: "You are signed out. Photos would have to be chosen again after you sign in.",
+  signedOutNotKept: "You are signed out, and this phone would not store what you wrote. Copy it before you sign in.",
+  leavingNotKept: "This is not on the line yet, and this phone would not store it. It is gone when Kairoscope closes.",
+  photosWait: (one: boolean) => `${one ? "This photo waits" : "These photos wait"} until it is known who is signed in.`,
+  photosLater: "You can add photos once you are signed in.",
   taken: (one: boolean) => (one ? "This photo was taken" : "The first photo with a date was taken"),
   putThere: "put it there",
   notDated: (one: boolean, now = false) => `${one ? "This photo does not say when it was taken. It goes" : "These photos do not say when they were taken. They go"} in ${now ? "as just now" : "at the time above"}, unless you say when.`,
@@ -52,10 +60,6 @@ export interface Start {
   chosen: boolean;
   /** Nobody said when, and the line stood at the present: "just now". */
   now?: boolean;
-  name?: string;
-  words?: string;
-  /** What they typed for when, while it has no place on the line yet. */
-  when?: string;
   /** Typed on an earlier visit and never saved. */
   unsaved?: Unsaved;
 }
@@ -71,6 +75,10 @@ interface Props {
   start: Start;
   /** How to save it. Null while nobody is known to be signed in. */
   mine: Mine | null;
+  /** Names what is typed while the phone cannot tell whose it is. */
+  note: string;
+  /** Until then, who keeps what is typed: the person this phone most likely belongs to, if it knows one. */
+  early: Early | null;
   /** Nobody is, as it turned out. False while that is not known. */
   out: boolean;
   /** Everything of theirs on the line, for "in college". */
@@ -78,38 +86,28 @@ interface Props {
   onTiming(timing: EntryTiming | null): void;
   onSaved(entry: Entry): void;
   onOpenPhoto(entryId: string, photoId: string): void;
-  onClose(): void;
+  /** With what they typed, when it was closed to go on with later. */
+  onClose(later?: Typed): void;
 }
+/** What of a person's client works without their being signed in. */
+export type Early = Pick<EntriesClient, "keep" | "discard" | "lasts">;
 
-const { locale, timeZone } = new Intl.DateTimeFormat().resolvedOptions();
-const dayFirst = (() => {
-  const parts = new Intl.DateTimeFormat(locale).formatToParts(0).map(({ type }) => type);
-  return parts.indexOf("day") < parts.indexOf("month");
-})();
-/** Not every browser says, and then it is Sunday. 7 is Sunday too. */
-const weekStart = (() => {
-  const known = new Intl.Locale(locale) as Intl.Locale & { getWeekInfo?(): { firstDay: number }; weekInfo?: { firstDay: number } };
-  return ((known.getWeekInfo?.() ?? known.weekInfo)?.firstDay ?? 0) % 7;
-})();
-const contextAt = (now: number, entries: ReadonlyMap<string, Entry>, id: string): WhenContext => ({
-  now: fromUnixMs(now), zones: intlZones, tz: timeZone, locale, dayFirst, weekStart, known: [...entries.values()].filter((one) => one.id !== id),
-});
 /** While a date is being typed, the line waits for a pause before it goes there. */
 const PAUSE_MS = 450;
 /** Typing is kept on the phone this often at least, and at once when the page is left. */
 const KEEP_MS = 300;
 
 /** Adding something, or changing it: what it is, when, and anything else that matters to them. */
-export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, onOpenPhoto, onClose }: Props) {
+export function Composer({ ref, start, mine, note, early, out, entries, onTiming, onSaved, onOpenPhoto, onClose }: Props) {
   /** Both change when something deleted elsewhere is put back: it is then a new entry. */
   const [base, setBase] = useState(start.unsaved ? start.unsaved.base : start.base);
   const [id, setId] = useState(() => start.unsaved?.id ?? base?.id ?? crypto.randomUUID());
-  const [name, setName] = useState(start.unsaved?.content.name ?? start.name ?? base?.name ?? "");
-  const [words, setWords] = useState((start.unsaved ? start.unsaved.content.words : (start.words ?? base?.words)) ?? "");
+  const [name, setName] = useState(start.unsaved?.content.name ?? base?.name ?? "");
+  const [words, setWords] = useState((start.unsaved ? start.unsaved.content.words : base?.words) ?? "");
   const [giving, setGiving] = useState<Giving>(() => {
-    const when = start.unsaved?.when ?? start.when;
+    const when = start.unsaved?.when;
     const from = given(start.timing, start.chosen);
-    return when ? say(from, when, contextAt(Date.now(), entries, id)) : from;
+    return when ? say(from, when, contextAt(Date.now(), zoneNow(), entries, id)) : from;
   });
   const [files, setFiles] = useState<{ key: string; file: File; looked?: boolean; taken?: GivenDate; problem?: string }[]>([]);
   /** Chosen on an earlier visit, and gone with that page. Said until photos are chosen again. */
@@ -119,9 +117,13 @@ export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, on
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<Extract<SaveAnswer, { ok: false }> | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  /** They wanted to add photos while nobody was signed in. */
+  const [photosAsked, setPhotosAsked] = useState(false);
   /** They wanted it kept before it was known who they are. */
   const [tooSoon, setTooSoon] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  /** What is typed would outlive the page. */
+  const [lasts, setLasts] = useState(true);
 
   const nameField = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -130,7 +132,8 @@ export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, on
   const unsaved = useRef<Unsaved | undefined>(start.unsaved);
   const album = useAlbum(mine?.album);
 
-  const context = useMemo(() => contextAt(now, entries, id), [now, entries, id]);
+  const zone = zoneNow();
+  const context = useMemo(() => contextAt(now, zone, entries, id), [now, zone, entries, id]);
 
   const { timing } = giving;
   const content: EntryContent = { name, timing, ...(words.trim() && { words }) };
@@ -141,43 +144,66 @@ export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, on
   /** There is more to it than photos that do not outlive the page. */
   const keeps = typed || gone > 0;
 
+  function lookAt(mine: Mine, some: readonly { key: string; file: File }[]) {
+    for (const { key, file } of some) {
+      void mine.photos.look(file).then((answer) => {
+        const found = answer.ok ? { looked: true, taken: answer.facts.taken } : { problem: answer.message };
+        setFiles((files) => files.map((one) => (one.key === key ? { ...one, ...found } : one)));
+      });
+    }
+  }
+
   // --- what is typed is on the phone before anything can go wrong ---
 
   const latest = useRef<() => void>(() => {});
-  const mineNow = useRef(mine);
-  /** What is typed waits in this tab, since nobody is known to own it yet. */
-  const inTab = useRef(false);
-  const intent = () => ({
-    timing, now: start.now && !giving.chosen, chosen: giving.chosen, name, words, when: giving.unplaced ? giving.words : undefined,
-  });
+  /** Saved or thrown away, so there is nothing left to keep. */
+  const done = useRef(false);
+  const mineNow = useRef<Mine | null>(null);
+  /** It is kept as a note, since the phone cannot tell whose it is. */
+  const isNote = useRef(false);
+  // Once it was certain that nobody is signed in, whoever is typing may be anyone.
+  const [isAnyone, setIsAnyone] = useState(false);
+  if (out && !isAnyone) setIsAnyone(true);
+  const owner = mine?.entries ?? (isAnyone ? null : early);
+  const when = giving.unplaced ? giving.words : undefined;
+  const photos = files.length || gone || undefined;
+  const asTyped = (): Typed => ({ timing, chosen: giving.chosen, name, words, when, photos });
   useEffect(() => {
+    // Photos chosen before it was known whose they are.
+    if (mine && mineNow.current !== mine) lookAt(mine, files.filter((one) => !one.looked && !one.problem));
     mineNow.current = mine;
     latest.current = () => {
       if (saving) return;
-      if (!mine) {
-        // Nobody's yet, so it waits in this tab until it is known whose it is.
-        if (typed) rememberIntent(intent());
-        else if (inTab.current) forgetIntent();
-        inTab.current = typed;
+      if (!owner) {
+        const stored = !changed || keepNote(note, asTyped());
+        setLasts(stored);
+        if (!changed && isNote.current) forgetNote(note);
+        isNote.current = changed;
+        // It was filed under the person who was here last. That was only likely.
+        if (unsaved.current && stored) {
+          early?.discard(unsaved.current);
+          unsaved.current = undefined;
+        }
         return;
       }
-      // It has an owner now, and is kept under their name.
-      if (inTab.current) forgetIntent();
-      inTab.current = false;
       if (changed) {
-        unsaved.current = mine.entries.keep({
-          id, content, base: unsaved.current ? unsaved.current.base : base, when: giving.unplaced ? giving.words : undefined, photos: files.length || gone || undefined, chosen: giving.chosen,
+        unsaved.current = owner.keep({
+          id, content, base: unsaved.current ? unsaved.current.base : base, when, photos, chosen: giving.chosen,
         }, unsaved.current);
+        setLasts(owner.lasts(unsaved.current));
       } else if (unsaved.current) {
-        mine.entries.discard(unsaved.current);
+        owner.discard(unsaved.current);
         unsaved.current = undefined;
       }
+      // Kept under their name, so it is no longer anyone's.
+      if (isNote.current) forgetNote(note);
+      isNote.current = false;
     };
   });
   useEffect(() => {
     const timer = setTimeout(() => latest.current(), KEEP_MS);
     return () => clearTimeout(timer);
-  }, [name, words, giving, files.length, gone, mine]);
+  }, [name, words, giving, files.length, gone, mine, out]);
   useEffect(() => {
     const keep = () => latest.current();
     document.addEventListener("visibilitychange", keep);
@@ -185,6 +211,8 @@ export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, on
     return () => {
       document.removeEventListener("visibilitychange", keep);
       window.removeEventListener("pagehide", keep);
+      // Someone else signed in and closed this. The last letters are kept too.
+      if (!done.current) keep();
     };
   }, []);
 
@@ -202,6 +230,7 @@ export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, on
     if (saving) return;
     if (changed) {
       latest.current();
+      setMessage(null);
       (document.activeElement as HTMLElement | null)?.blur?.();
       setLeaving(true);
     } else onClose();
@@ -233,16 +262,11 @@ export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, on
   // --- photos ---
 
   function pick(chosen: FileList | null) {
-    if (!mine || !chosen || chosen.length === 0) return;
+    if (!chosen || chosen.length === 0) return;
     setGone(0);
     const added = [...chosen].map((file) => ({ key: crypto.randomUUID(), file }));
     setFiles((files) => [...files, ...added]);
-    for (const { key, file } of added) {
-      void mine.photos.look(file).then((answer) => {
-        const found = answer.ok ? { looked: true, taken: answer.facts.taken } : { problem: answer.message };
-        setFiles((files) => files.map((one) => (one.key === key ? { ...one, ...found } : one)));
-      });
-    }
+    if (mine) lookAt(mine, added);
   }
   // The date a photo carries is offered and never used without a word.
   const taken = giving.chosen || base ? undefined : files.find((one) => one.taken)?.taken;
@@ -266,6 +290,7 @@ export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, on
       if (good.length > 0) mine.album.add(id, good);
       if (unsaved.current) mine.entries.discard(unsaved.current);
       unsaved.current = undefined;
+      done.current = true;
       return onSaved(base);
     }
     setMessage(null);
@@ -274,6 +299,8 @@ export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, on
     const old = unsaved.current;
     const draft = mine.entries.keep({ id: using.id ?? id, content: using.content, base: using.base, when: undefined, photos: files.length || gone || undefined, chosen: giving.chosen }, before);
     unsaved.current = draft;
+    if (isNote.current) forgetNote(note);
+    isNote.current = false;
     if (using.id) {
       // Under its new ID it is kept, so the old one can go. Whatever comes next is about the new one.
       if (old) mine.entries.discard(old);
@@ -284,6 +311,7 @@ export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, on
     setSaving(false);
     if (answer.ok) {
       unsaved.current = undefined;
+      done.current = true;
       // The same person may have been signed out and in again meanwhile.
       const owner = mineNow.current ?? mine;
       if (good.length > 0) owner.album.add(answer.entry.id, good);
@@ -291,6 +319,7 @@ export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, on
       return onSaved(answer.entry);
     }
     unsaved.current = answer.unsaved;
+    setLasts(mine.entries.lasts(answer.unsaved));
     setFailure(answer);
     if (/^date|^ends/.test(answer.error)) setAsking(true);
   }
@@ -300,23 +329,24 @@ export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, on
   }, [failure]);
 
   async function signIn() {
-    rememberIntent(mine ? { timing, draft: unsaved.current?.draft } : intent());
+    latest.current();
+    rememberIntent(owner && unsaved.current ? { timing, draft: unsaved.current.draft } : { timing, now: start.now && !giving.chosen, chosen: giving.chosen, note: isNote.current ? note : undefined });
     const problem = await goSignIn(setMessage);
-    if (problem) setMessage(problem);
+    if (!problem) return;
+    // Whoever signs in later may be someone else.
+    forgetIntent();
+    setMessage(problem);
   }
   function throwAway() {
-    if (unsaved.current) mine?.entries.discard(unsaved.current);
+    done.current = true;
+    if (unsaved.current) (owner ?? early)?.discard(unsaved.current);
     unsaved.current = undefined;
-    forgetIntent();
+    forgetNote(note);
     onClose();
   }
   function forLater() {
     latest.current();
-    if (!mine) {
-      keepForLater(intent());
-      forgetIntent();
-    }
-    onClose();
+    onClose(asTyped());
   }
 
   const isOut = (!mine && out) || failure?.error === "signed_out" || failure?.error === "another_person";
@@ -332,9 +362,14 @@ export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, on
   const existing = (base && album.photos.get(id)) || [];
   const sending = album.sending.filter((one) => one.entryId === id);
   const leavingWords = !keeps ? COPY.onlyPhotos
+    : !lasts ? COPY.leavingNotKept
     : base ? (files.length > 0 ? COPY.leavingChangePhotos : COPY.leavingChange)
     : files.length > 0 ? COPY.leavingPhotos : COPY.leaving;
-  const said = message ?? (leaving ? leavingWords : isOut ? (mine ? COPY.signedOut : COPY.signInFirst) : !mine && tooSoon ? COPY.asking
+  const signedOutWords = typed && !lasts ? COPY.signedOutNotKept
+    : files.length > 0 && !mine ? (typed ? COPY.signInFirstPhotos : COPY.signInFirstOnlyPhotos)
+    : owner ? COPY.signedOut : COPY.signInFirst;
+  const said = message ?? (leaving ? leavingWords : isOut ? `${signedOutWords}${photosAsked ? ` ${COPY.photosLater}` : ""}` : !mine && tooSoon ? COPY.asking
+    : files.length > 0 && !mine ? COPY.photosWait(files.length === 1)
     : theirs ? COPY.changed : failure?.error === "deleted" ? COPY.deleted : failure?.message);
 
   return (
@@ -403,11 +438,11 @@ export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, on
           onChange={(event) => setWords(event.target.value)}
         />
         {mine && <Strip photos={existing} sending={sending} album={mine.album} client={mine.photos} onOpen={(photo) => onOpenPhoto(id, photo)} />}
-        {mine && files.length > 0 && (
+        {files.length > 0 && (
           <ul className={styles.files}>
             {files.map(({ key, file, problem }, i) => (
               <li key={key}>
-                {problem ? <p>{problem}</p> : <Picked file={file} photos={mine.photos} alt={`photo ${i + 1} to add`} />}
+                {problem ? <p>{problem}</p> : <Picked file={file} photos={mine?.photos} alt={`photo ${i + 1} to add`} />}
                 <Deliberate aria-label={`leave out photo ${i + 1}`} onClick={() => setFiles(files.filter((one) => one.key !== key))}>
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17" /></svg>
                 </Deliberate>
@@ -419,8 +454,10 @@ export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, on
         <button
           type="button"
           className={styles.addPhotos}
-          aria-disabled={!mine}
+          aria-disabled={!mine && out}
           onClick={() => {
+            // They could not go along to signing in.
+            if (!mine && out) return setPhotosAsked(true);
             // The phone may drop this page while its photo library is open.
             latest.current();
             picker.current?.click();

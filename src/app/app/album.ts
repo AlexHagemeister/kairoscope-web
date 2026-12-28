@@ -4,7 +4,7 @@
 
 import { learn, NOTHING_KNOWN, type Known } from "@/core/entry";
 import type { Photo } from "@/core/photo";
-import type { OnProgress, PhotosClient } from "../photos-client";
+import type { OnProgress, PhotosClient, Unsent } from "../photos-client";
 
 /** A photo on its way to an entry. */
 export interface Sending {
@@ -14,8 +14,10 @@ export interface Sending {
   place: number;
   /** From 0 to 1. */
   sent: number;
-  /** Why it stopped, or null while it is moving. */
+  /** Why it stopped, or null while it is moving or waits for its turn. */
   problem: string | null;
+  /** It stopped because of the network, and is tried again without being asked. */
+  retries?: boolean;
 }
 
 /** What a closed page cut off: photos that never reached this entry. */
@@ -37,37 +39,76 @@ interface Options {
   userId: string;
   client: Client;
   storage?: PhoneStorage;
-  load?: (url: string) => Promise<Blob>;
+  load?: (url: string, signal?: AbortSignal) => Promise<Blob>;
   hold?: Hold;
   whenFree?: WhenFree;
+  againMs?: number;
 }
 
+const COPY = { retries: "Waiting to be added." };
+
+/**
+ * More at once make each one slower, and a phone keeps the rest waiting anyway. Two, so that one
+ * that is stuck does not hold up the others.
+ */
+const MOST_AT_ONCE = 2;
 /** The network's fault, so it is worth another try without being asked. */
 const PASSING = ["unreachable", "unavailable"];
 /** Small copies held at once. About 100 KB each. */
 const MOST_HELD = 150;
+/** Full-size photos held at once, in bytes. The last one opened stays, however large. */
+const MOST_FULL_BYTES = 100_000_000;
 
-/** After a failed read of what is new. */
+/** After a failure of the network. For photos it doubles each time nothing arrives. */
 const AGAIN_MS = 15_000;
+const MOST_AGAIN_MS = 60_000;
 
-const loadBlob = async (url: string) => {
-  const response = await fetch(url, { signal: AbortSignal.timeout(30_000) });
-  if (!response.ok) throw new Error(String(response.status));
-  return response.blob();
+/** Longest with nothing arriving, in ms. A slow photo is fine. A stuck one is not. */
+const STALLED = 30_000;
+const loadBlob = async (url: string, signal?: AbortSignal) => {
+  const stop = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const wait = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => stop.abort(), STALLED);
+  };
+  try {
+    wait();
+    // AbortSignal.any is not on iPhones before iOS 17.4.
+    signal?.addEventListener("abort", () => stop.abort());
+    if (signal?.aborted) stop.abort();
+    const response = await fetch(url, { signal: stop.signal });
+    if (!response.ok || !response.body) throw new Error(String(response.status));
+    const parts: BlobPart[] = [];
+    for (const reader = response.body.getReader(); ; wait()) {
+      const { done, value } = await reader.read();
+      if (done) return new Blob(parts, { type: response.headers.get("content-type") ?? "" });
+      parts.push(value);
+    }
+  } finally {
+    clearTimeout(timer);
+  }
 };
 
 export type AlbumStore = ReturnType<typeof createAlbum>;
 
 export function createAlbum({
   userId, client, storage = window.localStorage, load = loadBlob, hold: holdName = hold, whenFree: whenNameFree = whenFree,
+  againMs = AGAIN_MS,
 }: Options) {
   let known: Known<Photo> = NOTHING_KNOWN;
   let next: string | undefined;
+  /** What was known when the server lost the place. It is shown until everything has been read again. */
+  let old: Known<Photo> | null = null;
   let stopped = false;
   let reading: Promise<void> | null = null;
   let again: ReturnType<typeof setTimeout> | undefined;
   const listeners = new Set<() => void>();
   const held = new Map<string, Promise<string>>();
+  /** Which small copies are on the screen, and in how many places. */
+  const shown = new Map<string, number>();
+  /** Full-size photos opened on this page. They are not sent twice, since sending them is what costs. */
+  const opened = new Map<string, { url: Promise<string>; bytes: number; isHere: boolean; stop: AbortController }>();
   // Each page keeps its own list, because another one may be sending photos right now.
   const lists = `kairoscope.photos-sending.${userId}.`;
   const pending = createPending(storage, lists + crypto.randomUUID());
@@ -80,13 +121,18 @@ export function createAlbum({
     for (const listener of listeners) listener();
   }
 
-  function takeIn(photos: readonly Photo[], deleted: readonly { id: string }[] = []) {
-    const learned = learn(known, photos, deleted);
-    if (learned === known) return;
+  function takeIn(photos: readonly Photo[], deleted: readonly { id: string }[] = [], isAll = false) {
+    const wanted = photos.filter(({ id }) => ![...leftOut].some((unsent) => unsent.id === id));
+    const learned = learn(known, wanted, deleted);
+    // Everything there is can be less than what is shown.
+    if (learned === known && !isAll) return;
     known = learned;
     const byEntry = groupByEntry(known.items.values());
     for (const some of byEntry.values()) some.sort((a, b) => a.place - b.place || (a.id < b.id ? -1 : 1));
-    for (const { id } of deleted) letGo(id);
+    for (const { id } of deleted) {
+      letGo(id);
+      letGoFull(id);
+    }
     set({ photos: byEntry });
   }
 
@@ -122,30 +168,97 @@ export function createAlbum({
   async function run(one: Sending) {
     const onProgress: OnProgress = (sent) => change(one.key, { sent });
     const before = unsentOf(one);
-    change(one.key, { problem: null });
     const answer = await (before ? client.retry(before, onProgress) : client.add(one.file, one.entryId, one.place, onProgress));
     if (stopped || !album.sending.some(({ key }) => key === one.key)) return;
     if (answer.ok) {
       // Its small copy was made here, so it need not be loaded.
       const looked = await client.look(one.file);
       if (stopped) return;
-      if (looked.ok) held.set(answer.photo.id, Promise.resolve(URL.createObjectURL(looked.small)));
+      if (looked.ok) holdSmall(answer.photo.id, Promise.resolve(URL.createObjectURL(looked.small)));
+      misses = 0;
       takeIn([answer.photo]);
       finish(one.key);
+      // One that had failed got through, so the connection is back.
+      if (before && album.sending.some(({ retries }) => retries)) retryAll();
     } else if (answer.error !== "discarded") {
-      // Whoever dropped it takes it off the list, once the server knows.
-      failed.set(one.key, answer.error);
-      change(one.key, { problem: answer.message, sent: 0 });
+      const retries = PASSING.includes(answer.error);
+      change(one.key, { problem: retries ? COPY.retries : answer.message, retries, sent: 0 });
     }
   }
-  const failed = new Map<string, string>();
-  /** Left out by the person, though the server may not have heard it yet. */
-  const dropped = new Set<string>();
+
+  // --- a few at a time, in the order they were picked ---
+
+  const queue = new Set<string>();
+  let running = 0;
+  function start(some: readonly Sending[]) {
+    const keys = new Set(some.map(({ key }) => key));
+    for (const key of keys) queue.add(key);
+    set({ sending: album.sending.map((one) => (keys.has(one.key) ? { ...one, problem: null, retries: false } : one)) });
+    pump();
+  }
+  function pump() {
+    while (running < MOST_AT_ONCE && !stopped) {
+      const next = album.sending.find(({ key }) => queue.has(key));
+      if (!next) return;
+      queue.delete(next.key);
+      running++;
+      void run(next).finally(() => {
+        running--;
+        if (album.sending.some(({ retries }) => retries)) retryLater();
+        pump();
+      });
+    }
+  }
+
+  let misses = 0;
+  let retrying: ReturnType<typeof setTimeout> | undefined;
+  /** Not every lost connection says when it is back. So one photo goes ahead, a different one each time, and the rest follow once one arrives. */
+  function retryLater() {
+    if (retrying !== undefined || stopped) return;
+    retrying = setTimeout(() => {
+      retrying = undefined;
+      tellLeftOut();
+      const waiting = album.sending.filter(({ retries }) => retries);
+      if (waiting.length > 0) start([waiting[misses % waiting.length]]);
+    }, Math.min(againMs * 2 ** misses++, MOST_AGAIN_MS));
+  }
+  function retryAll() {
+    clearTimeout(retrying);
+    retrying = undefined;
+    tellLeftOut();
+    start(album.sending.filter(({ retries }) => retries));
+  }
+
+  /** Left out by the person, though the server has not heard it yet. It may have such a photo already, with only its answer lost. */
+  const leftOut = new Set<Unsent>();
+  function tellLeftOut() {
+    for (const unsent of leftOut) {
+      void client.discard(unsent).then((answer) => {
+        if (!answer.ok) return retryLater();
+        leftOut.delete(unsent);
+        takeIn([], [unsent]);
+      });
+    }
+  }
   const find = (key: string) => album.sending.find((one) => one.key === key);
 
   function letGo(id: string) {
     void held.get(id)?.then(URL.revokeObjectURL, () => {});
     held.delete(id);
+  }
+
+  function holdSmall(id: string, url: Promise<string>) {
+    held.set(id, url);
+    for (const old of held.keys()) {
+      if (held.size <= MOST_HELD) return;
+      if (old !== id && !shown.has(old)) letGo(old);
+    }
+  }
+  function letGoFull(id: string) {
+    const one = opened.get(id);
+    one?.stop.abort();
+    void one?.url.then(URL.revokeObjectURL, () => {});
+    opened.delete(id);
   }
 
   /** Links are asked for together, however many photos ask at once. */
@@ -176,21 +289,27 @@ export function createAlbum({
 
     /** Reads what is new, and tries again what the network stopped. */
     refresh(): Promise<void> {
-      for (const one of album.sending) {
-        if (one.problem && dropped.has(one.key)) void this.drop(one.key);
-        else if (one.problem && PASSING.includes(failed.get(one.key)!)) void run(one);
-      }
+      if (stopped) return Promise.resolve();
+      retryAll();
       clearTimeout(again);
       reading ??= (async () => {
         const answer = await client.changes(next);
         if (stopped) return;
         if (answer.ok) {
           next = answer.next;
-          takeIn(answer.photos, answer.deleted);
+          // What came or went since then still counts.
+          if (old) known = without(known, old);
+          const isAll = old !== null;
+          old = null;
+          takeIn(answer.photos, answer.deleted, isAll);
         } else {
-          if (answer.error === "bad_since") next = undefined;
+          if (answer.error === "bad_since") {
+            // From the beginning, and what does not come back is gone.
+            next = undefined;
+            old = known;
+          }
           // Being signed out is for person.ts to notice, and it stops this.
-          again = setTimeout(() => void this.refresh(), AGAIN_MS);
+          again = setTimeout(() => void this.refresh(), againMs);
         }
       })().finally(() => (reading = null));
       return reading;
@@ -205,23 +324,21 @@ export function createAlbum({
         ({ key: crypto.randomUUID(), entryId, file, place: last + 1 + i, sent: 0, problem: null }));
       set({ sending: [...album.sending, ...added] });
       remember();
-      for (const one of added) void run(one);
+      start(added);
     },
     retry(key: string) {
       const one = find(key);
       if (!one?.problem) return;
-      dropped.delete(key);
-      void run(one);
+      start([one]);
     },
-    /** Drops a photo that has not arrived. */
-    async drop(key: string) {
+    /** Drops a photo that has not arrived, at once. */
+    drop(key: string) {
       const one = find(key);
-      if (!one) return;
-      dropped.add(key);
-      const unsent = unsentOf(one);
-      const answer = unsent ? await client.discard(unsent) : { ok: true as const };
-      if (answer.ok) finish(key);
-      else change(key, { problem: answer.message });
+      const unsent = one && unsentOf(one);
+      finish(key);
+      if (!unsent) return;
+      leftOut.add(unsent);
+      tellLeftOut();
     },
     /** What the server said of a photo, such as where it stands now. */
     takeIn: (photo: Photo) => takeIn([photo]),
@@ -245,6 +362,15 @@ export function createAlbum({
       takeIn([], (album.photos.get(entryId) ?? []).map(({ id }) => ({ id })));
     },
 
+    /** While a small copy is on the screen it is never let go. Call what this returns when it no longer is. */
+    show(id: string): () => void {
+      shown.set(id, (shown.get(id) ?? 0) + 1);
+      return () => {
+        const left = shown.get(id)! - 1;
+        if (left > 0) shown.set(id, left);
+        else shown.delete(id);
+      };
+    },
     /** An address on this page for a photo's small copy. It is loaded once, however often it is shown. */
     small(id: string): Promise<string> {
       const have = held.get(id);
@@ -254,19 +380,48 @@ export function createAlbum({
         held.set(id, have);
         return have;
       }
-      const loading = linkTo(id).then(load).then((blob) => {
+      const loading = linkTo(id).then((url) => load(url)).then((blob) => {
         if (stopped) throw new Error("Signed out");
         return URL.createObjectURL(blob);
       });
-      held.set(id, loading);
+      holdSmall(id, loading);
       loading.catch(() => held.get(id) === loading && held.delete(id));
-      if (held.size > MOST_HELD) letGo(held.keys().next().value!);
       return loading;
     },
-    /** An address for the full-size file. Only for a photo someone opened: sending it is what costs. */
-    async full(id: string): Promise<string | null> {
-      const answer = await client.links("full", [id]);
-      return answer.ok ? (answer.links[id]?.url ?? null) : null;
+    /**
+     * An address on this page for the full-size file, or null when it cannot be loaded. Only for a
+     * photo someone opened: sending it is what costs, so opening it again does not send it again. `left` says
+     * that they have gone on to something else, and what has not arrived by then is not waited for.
+     */
+    async full(id: string, left?: AbortSignal): Promise<string | null> {
+      let one = opened.get(id);
+      if (!one) {
+        const stop = new AbortController();
+        const url = (async () => {
+          const answer = await client.links("full", [id]);
+          const link = answer.ok ? answer.links[id]?.url : undefined;
+          if (!link) throw new Error("No link");
+          const blob = await load(link, stop.signal);
+          if (stop.signal.aborted) throw new Error("Not wanted any more");
+          return URL.createObjectURL(blob);
+        })();
+        one = { url, bytes: known.items.get(id)?.bytes ?? 0, isHere: false, stop };
+        const made = one;
+        url.then(() => (made.isHere = true), () => {});
+        url.catch(() => opened.get(id)?.url === url && opened.delete(id));
+      }
+      const wanted = one;
+      left?.addEventListener("abort", () => !wanted.isHere && opened.get(id) === wanted && letGoFull(id));
+      // The last opened stays longest.
+      opened.delete(id);
+      opened.set(id, one);
+      let bytes = [...opened.values()].reduce((sum, { bytes }) => sum + bytes, 0);
+      for (const [old, { bytes: its }] of [...opened]) {
+        if (bytes <= MOST_FULL_BYTES || old === id) break;
+        bytes -= its;
+        letGoFull(old);
+      }
+      return one.url.catch(() => null);
     },
 
     /** The person has read what was cut off from this entry. */
@@ -279,13 +434,20 @@ export function createAlbum({
     stop() {
       stopped = true;
       clearTimeout(again);
+      clearTimeout(retrying);
       closed.abort();
       listeners.clear();
       for (const unsent of client.unsent()) void client.discard(unsent);
       for (const id of [...held.keys()]) letGo(id);
+      for (const id of [...opened.keys()]) letGoFull(id);
     },
   };
 }
+
+const without = <T>(known: Known<T>, old: Known<T>): Known<T> => ({
+  items: new Map([...known.items].filter(([id, item]) => old.items.get(id) !== item)),
+  gone: new Set([...known.gone].filter((id) => !old.gone.has(id))),
+});
 
 function groupByEntry<T extends { entryId: string }>(all: Iterable<T>): Map<string, T[]> {
   const groups = new Map<string, T[]>();

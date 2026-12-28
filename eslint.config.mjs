@@ -6,13 +6,14 @@ const CORE_MESSAGE =
   "src/core is pure: it may import only from src/core, by relative path (CLAUDE.md architecture rule 2).";
 
 const SCREEN_MESSAGE =
-  "Browser code must not reach the server or the database. Only the files Next.js runs on the server (route, page, layout) may import src/server, and none of them may be a client component. Screens go through the API.";
+  "Browser code must not reach the server or the database. Only a route file may import src/server, and it may not be a client component. Screens, pages and layouts included, go through the API, which checks who is asking.";
 const DATABASE_MESSAGE = "Only src/server talks to the database or the auth library.";
 const DATABASE_PACKAGES =
   "^(@neondatabase|drizzle-orm|drizzle-kit|better-auth|@better-auth|@electric-sql|pg|postgres)(/|$)";
-// The file names Next.js gives a meaning. Nothing imports them, so what they
-// import cannot end up in the browser unless they are client components.
-const SERVER_ENTRIES = ["src/app/**/{route,page,layout}.{ts,tsx}"];
+// The API. Nothing imports a route file, so what it imports cannot end up in the
+// browser. Pages and layouts run on the server too, but one that read entries
+// there would go around the check of who is asking.
+const SERVER_ENTRIES = ["src/app/**/route.{ts,tsx}"];
 const TESTS = ["**/*.test.{ts,tsx}"];
 
 export default defineConfig([
@@ -78,7 +79,7 @@ export default defineConfig([
         {
           patterns: [
             { regex: DATABASE_PACKAGES, message: DATABASE_MESSAGE },
-            // The server entries below are safe only while nothing imports them.
+            // Route files are safe only while nothing imports them.
             // src/core/layout only shares the name.
             { regex: "(?<!^@/core)/(route|page|layout)$", message: SCREEN_MESSAGE },
           ],

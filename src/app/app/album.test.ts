@@ -15,25 +15,35 @@ let fates: ("ok" | "unreachable" | "photo_unreadable" | "hangs")[];
 let calls: string[];
 let there: Photo[];
 let loads: number;
+/** What reading what is new is refused with, in turn. */
+let refusals: string[];
+/** Uploads open now, and the most there ever were. */
+let [busy, most] = [0, 0];
 let offline: boolean;
+let slow: boolean;
 /** The pages that are open, and who waits for each to close. */
 let open: Map<string, (() => void)[]>;
 beforeEach(() => {
   open = new Map();
-  offline = false;
+  offline = slow = false;
+  [refusals, busy, most] = [[], 0, 0];
   [items, unsent, fates, calls, there, loads] = [new Map(), [], [], [], [], 0];
 });
 
-function album(userId = "ada") {
+function album(userId = "ada", againMs = 60_000) {
   const send = async (one: Unsent) => {
     const fate = fates.shift() ?? "ok";
+    most = Math.max(most, ++busy);
     if (fate === "hangs") await new Promise(() => {});
+    await soon(0);
+    busy--;
     if (fate !== "ok") return { ...failure(fate), unsent: one };
     unsent = unsent.filter((other) => other !== one);
     return { ok: true as const, photo: photo(one.id, one.entryId, one.place) };
   };
   return createAlbum({
     userId,
+    againMs,
     storage: {
       getItem: (key) => items.get(key) ?? null,
       setItem: (key, value) => void items.set(key, value),
@@ -49,8 +59,9 @@ function album(userId = "ada") {
       if (waiting) waiting.push(then);
       else then();
     },
-    load: async (url) => {
+    load: async (url, signal) => {
       loads++;
+      if (slow) await new Promise((_, stop) => signal!.addEventListener("abort", stop));
       return new Blob([url]);
     },
     client: {
@@ -73,7 +84,11 @@ function album(userId = "ada") {
       },
       unsent: () => unsent,
       remove: async (id) => ({ ok: true, deleted: { id, deletedAt: "" } }),
-      changes: async () => ({ ok: true, photos: there, deleted: [], next: "1" }),
+      async changes(since) {
+        calls.push(`changes ${since}`);
+        const refusal = refusals.shift();
+        return refusal ? failure(refusal) : { ok: true, photos: since ? [] : there, deleted: [], next: "1" };
+      },
       async links(_, ids) {
         calls.push(`links ${ids.join()}`);
         return { ok: true, links: Object.fromEntries(ids.map((id) => [id, { url: id, until: "" }])) };
@@ -106,13 +121,139 @@ test("the network's failures are tried again by themselves, and a bad file is no
   const mine = album();
   mine.add("e", [file(), file()]);
   await soon();
-  expect(mine.get().sending.map(({ problem }) => problem)).toEqual(["unreachable", "photo_unreadable"]);
+  expect(mine.get().sending.map(({ retries }) => retries)).toEqual([true, false]);
+  expect(mine.get().sending[1].problem).toBe("photo_unreadable");
   await mine.refresh();
   await soon();
-  expect(calls).toEqual(["add 1", "add 2", "retry 1"]);
+  expect(calls.filter((call) => !call.startsWith("changes"))).toEqual(["add 1", "add 2", "retry 1"]);
   expect(mine.get().sending.length).toBe(1);
-  await mine.drop(mine.get().sending[0].key);
+  mine.drop(mine.get().sending[0].key);
+  await soon();
   expect([mine.get().sending, unsent]).toEqual([[], []]);
+});
+
+test("twenty photos go two at a time, in the order they were picked", async () => {
+  const mine = album();
+  mine.add("e", Array.from({ length: 12 }, file));
+  mine.add("f", Array.from({ length: 8 }, file));
+  await soon(100);
+  expect([most, mine.get().sending]).toEqual([2, []]);
+  const inOrder = (count: number) => Array.from({ length: count }, (_, i) => `add ${i + 1}`);
+  expect(calls).toEqual([...inOrder(12), ...inOrder(8)]);
+});
+
+test("after a dropped connection they go on by themselves, still two at a time, though nothing says it is back", async () => {
+  fates = ["ok", ...Array(9).fill("unreachable"), "unreachable"];
+  const mine = album("ada", 20);
+  mine.add("e", Array.from({ length: 10 }, file));
+  await soon(15);
+  expect(mine.get().sending.length).toBe(9);
+  await soon(150);
+  expect([most, mine.get().sending, idsOf(mine, "e").length]).toEqual([2, [], 10]);
+});
+
+test("while the connection is down one photo at a time looks whether it is back, and the first to arrive brings the rest", async () => {
+  fates = ["unreachable", "unreachable", "unreachable", "unreachable"];
+  const mine = album("ada", 30);
+  mine.add("e", [file(), file(), file()]);
+  await soon(45);
+  expect(calls).toEqual(["add 1", "add 2", "add 3", "retry 2"]);
+  expect(mine.get().sending.length).toBe(3);
+  await soon(80);
+  expect(calls.length).toBe(7);
+  expect(mine.get().sending).toEqual([]);
+});
+
+test("leaving out the one that goes ahead does not strand the rest", async () => {
+  fates = ["unreachable", "unreachable", "hangs"];
+  const mine = album("ada", 10);
+  mine.add("e", [file(), file()]);
+  await soon(18);
+  mine.drop(mine.get().sending.find((one) => !one.retries)!.key);
+  mine.retry(mine.get().sending[0].key);
+  await soon(20);
+  expect([mine.get().sending, idsOf(mine, "e").length]).toEqual([[], 1]);
+});
+
+test("one that waits for its turn can be left out, and one that is left out makes room", async () => {
+  fates = ["hangs", "hangs"];
+  const mine = album();
+  mine.add("e", [file(), file(), file(), file()]);
+  mine.drop(mine.get().sending[2].key);
+  mine.stop();
+  await soon();
+  expect(calls.filter((call) => call.startsWith("add"))).toEqual(["add 1", "add 2"]);
+});
+
+test("a lost place starts over, and drops what does not come back", async () => {
+  there = [photo("a", "e", 1, 9), photo("b", "e", 2, 9)];
+  const mine = album("ada", 5);
+  await mine.refresh();
+  // Restored from an earlier day, so with lower versions.
+  there = [photo("b", "e", 2, 3)];
+  refusals = ["bad_since"];
+  await mine.refresh();
+  // One that arrives meanwhile neither hides the others nor is lost.
+  mine.add("f", [file()]);
+  await soon(3);
+  expect([idsOf(mine, "e"), idsOf(mine, "f")]).toEqual([["a", "b"], ["p1"]]);
+  await soon(20);
+  expect(mine.get().photos.get("e")).toEqual(there);
+  expect(idsOf(mine, "f")).toEqual(["p1"]);
+  there = [];
+  refusals = ["bad_since"];
+  await mine.refresh();
+  await soon(20);
+  expect(mine.get().photos.size).toBe(0);
+});
+
+test("small copies on the screen are never let go, and the rest are past a limit, sent from here or not", async () => {
+  there = Array.from({ length: 170 }, (_, i) => photo(`a${i}`, "e", i));
+  const mine = album();
+  await mine.refresh();
+  const leaves = mine.show("a0");
+  const [first, second] = [await mine.small("a0"), await mine.small("a1")];
+  for (let i = 2; i < 170; i++) await mine.small(`a${i}`);
+  expect(await (await fetch(first)).text()).toBe("a0");
+  expect(fetch(second)).rejects.toThrow();
+  leaves();
+  mine.add("f", Array.from({ length: 150 }, file));
+  await soon(400);
+  expect(fetch(first)).rejects.toThrow();
+});
+
+test("a full-size photo is loaded once however often it is opened, and is gone with the person", async () => {
+  there = [photo("a", "e", 1), { ...photo("b", "e", 2), bytes: 90_000_000 }, { ...photo("c", "e", 3), bytes: 90_000_000 }];
+  const mine = album();
+  await mine.refresh();
+  const [first, again] = await Promise.all([mine.full("a"), mine.full("a")]);
+  expect(await mine.full("a")).toBe(first!);
+  expect([again, loads]).toEqual([first, 1]);
+  await mine.full("b");
+  expect(await mine.full("a")).toBe(first!);
+  // Too much to hold, so the ones opened longest ago go.
+  await mine.full("c");
+  await mine.full("b");
+  expect(loads).toBe(4);
+  const last = await mine.full("a");
+  mine.stop();
+  await soon();
+  expect(fetch(last!)).rejects.toThrow();
+});
+
+test("a full-size photo they have gone on from is not waited for, and can be opened again", async () => {
+  there = [photo("a", "e", 1)];
+  const mine = album();
+  await mine.refresh();
+  const left = new AbortController();
+  slow = true;
+  const asked = mine.full("a", left.signal);
+  await soon();
+  left.abort();
+  expect(await asked).toBeNull();
+  slow = false;
+  expect(await mine.full("a", new AbortController().signal)).toStartWith("blob:");
+  expect(loads).toBe(2);
 });
 
 test("a photo left out while offline is never added when the connection is back", async () => {
@@ -121,12 +262,39 @@ test("a photo left out while offline is never added when the connection is back"
   mine.add("e", [file()]);
   await soon();
   offline = true;
-  await mine.drop(mine.get().sending[0].key);
-  expect(mine.get().sending[0].problem).toBe("unreachable");
+  mine.drop(mine.get().sending[0].key);
+  await soon();
+  expect(mine.get().sending).toEqual([]);
   offline = false;
   await mine.refresh();
   await soon();
-  expect([calls, mine.get().sending, idsOf(mine, "e")]).toEqual([["add 1", "discard 1", "discard 1"], [], []]);
+  expect([calls.filter((call) => !call.startsWith("changes")), mine.get().sending, idsOf(mine, "e")]).toEqual([["add 1", "discard 1", "discard 1"], [], []]);
+});
+
+test("a photo left out does not come back when only the server's answer to it was lost", async () => {
+  fates = ["unreachable"];
+  const mine = album();
+  mine.add("e", [file()]);
+  await soon();
+  offline = true;
+  mine.drop(mine.get().sending[0].key);
+  await soon();
+  there = [photo("p1", "e", 1)];
+  await mine.refresh();
+  expect(idsOf(mine, "e")).toEqual([]);
+  offline = false;
+  await mine.refresh();
+  await soon();
+  expect([idsOf(mine, "e"), unsent]).toEqual([[], []]);
+});
+
+test("one that keeps failing is not sent again for each of the others that arrives", async () => {
+  fates = ["unreachable"];
+  const mine = album();
+  mine.add("e", Array.from({ length: 8 }, file));
+  await soon(60);
+  expect(calls.filter((call) => call.startsWith("retry"))).toEqual([]);
+  expect(mine.get().sending.length).toBe(1);
 });
 
 test("the next visit knows what a closed page cut off", async () => {
@@ -171,7 +339,7 @@ test("a small copy is loaded once, links are asked for together, and one made he
   await mine.refresh();
   const [first, , again] = await Promise.all([mine.small("a"), mine.small("b"), mine.small("a")]);
   expect(first).toBe(again);
-  expect([loads, calls]).toEqual([2, ["links a,b"]]);
+  expect([loads, calls]).toEqual([2, ["changes undefined", "links a,b"]]);
   mine.add("e", [file()]);
   await soon();
   await mine.small("p3");

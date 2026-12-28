@@ -272,6 +272,8 @@
   color: var(--gold);
   border-bottom: 1px solid var(--dim);
   max-width: 270px;
+  /* So that what was read from it, under it, can be seen too. */
+  scroll-margin-bottom: 48px;
 }
 .page .said:focus {
   border-bottom-color: var(--gold);

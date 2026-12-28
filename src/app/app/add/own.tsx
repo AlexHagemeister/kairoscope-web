@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Entry } from "@/core/entry";
 import { takeIn, useAlbum, usePerson } from "../person";
 import styles from "./own.module.css";
@@ -21,6 +21,10 @@ export function Own({ entry, onChange, onOpenPhoto }: { entry: Entry; onChange()
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const actions = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (asking) actions.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [asking]);
   if (!mine) return null;
   const photos = album.photos.get(entry.id) ?? [];
 
@@ -45,7 +49,7 @@ export function Own({ entry, onChange, onOpenPhoto }: { entry: Entry; onChange()
         onOpen={onOpenPhoto}
       />
       <p role="status">{problem ?? (asking ? (photos.length > 0 ? COPY.erasesPhotos : COPY.erases) : "")}</p>
-      <div className={styles.actions}>
+      <div ref={actions} className={styles.actions}>
         {asking ? (
           <>
             <button key="erase" type="button" aria-disabled={busy} onClick={() => void erase()}><span>{busy ? COPY.erasing : COPY.erase}</span></button>

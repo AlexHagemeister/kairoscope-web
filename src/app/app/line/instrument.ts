@@ -4,7 +4,10 @@
 import { ageAt } from "@/core/beginning";
 import { caption, fromUnixMs, type Moment, type View } from "@/core/time";
 import { deviceZone } from "@/core/time/intl-zones";
-import { flight, glideHome, HOME, isHome, isWidest, limit, pxFromNow, rest, travel, viewOf, zoom, type Gaze } from "@/core/view";
+import {
+  endOf, flight, HOME, isWidest, limit, pxFromNow, rest, startReturn, stepReturn, strengthOf, travel, viewOf, zoom, zoomFrom,
+  type Gaze, type Return, type Zoom,
+} from "@/core/view";
 import type { Beginning } from "./beginning";
 import { draw } from "./draw";
 import { createGestures, type Motion } from "./gestures";
@@ -20,6 +23,8 @@ const GLIDE_FROM = 0.05;
 const ZOOM_PX = 300;
 /** How long it takes to go to something that was tapped. */
 const FLIGHT_MS = 900;
+/** How long the fog's clouds take to go while the line rushes through them, and to come back. */
+const CLOUDS_MS = 90;
 
 /** Pinching out by about a seventh is meant. Less is a wobble. */
 const GATHER_FROM = 0.15;
@@ -57,6 +62,8 @@ export interface Things {
 export interface Instrument {
   returnToNow(): void;
   goTo(gaze: Gaze): void;
+  /** Where a return or a flight under way will end. Without one, where the line is. */
+  heading(): Gaze;
   setSoundOn(on: boolean): void;
   /** The intro is gone and the line is on the screen, so the ticking may start. */
   reveal(): void;
@@ -77,7 +84,11 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
   let gaze = HOME;
   let width = 0;
   let height = 0;
-  let returning = false;
+  let returning: Return | null = null;
+  /** How the pinch zooms, and the glide after it. One that began near the beginning holds the light. */
+  let pinchZoom: Zoom = zoom;
+  /** How much the fog billows, 0 to 1. */
+  let clouds = 1;
   let glide: Motion | null = null;
   let going: { from: Gaze; to: Gaze; t: number } | null = null;
   /** The finger came down on a moving line, to stop it and not to touch what was passing. */
@@ -99,18 +110,19 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
 
   function returnToNow() {
     glide = going = null;
-    returning = true;
+    // The second tap on "double-tap to return" asks for what the first began.
+    returning ??= startReturn(gaze, present(), calm.matches);
   }
 
   function goTo(to: Gaze) {
     glide = null;
-    returning = false;
+    returning = null;
     if (calm.matches) gaze = to;
     else going = { from: gaze, to, t: 0 };
   }
 
   function zoomBy(factor: number, fromX: number, toX: number) {
-    gaze = zoom(gaze, factor, fromX, toX, present(), width);
+    gaze = pinchZoom(gaze, factor, fromX, toX, present(), width);
   }
 
   /**
@@ -123,12 +135,12 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
 
   const gestures = createGestures({
     onTouch() {
-      caught = returning || glide !== null || going !== null;
+      caught = returning !== null || glide !== null || going !== null;
       glide = null;
     },
     // Not on touch: the second tap on "double-tap to return" would stop the return the first began.
     onGrab() {
-      returning = false;
+      returning = null;
       going = null;
       zoomedOut = 0;
     },
@@ -136,6 +148,9 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
       if (!returning) gaze = travel(gaze, -dx);
       draggedSincePinch += dx;
       if (Math.abs(draggedSincePinch) > DRAG_ON_PX) zoomedOut = 0;
+    },
+    onPinchStart(x) {
+      pinchZoom = zoomFrom(gaze, x, present(), width);
     },
     onPinch(factor, fromX, toX) {
       zoomBy(factor, fromX, toX);
@@ -163,9 +178,13 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
   });
 
   function move(elapsed: number) {
+    // A journey crosses powers of ten in a few frames, and the clouds of each would flash by.
+    const rushing = returning?.by === "journey";
+    clouds += ((rushing ? 0 : 1) - clouds) * (1 - Math.exp(-elapsed / CLOUDS_MS));
     if (returning) {
-      gaze = glideHome(gaze, elapsed);
-      returning = !isHome(gaze);
+      const step = stepReturn(returning, gaze, elapsed, present());
+      gaze = step.gaze;
+      returning = step.next;
     } else if (going) {
       going.t = Math.min(1, going.t + elapsed / FLIGHT_MS);
       gaze = flight(going.from, going.to, going.t * going.t * (3 - 2 * going.t));
@@ -182,14 +201,25 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
     }
   }
 
+  /** Leaves this much of what is drawn. */
+  function fadeTo(strength: number) {
+    if (strength >= 1) return;
+    ctx.save();
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.globalAlpha = 1 - strength;
+    ctx.fillRect(0, 0, width, height);
+    ctx.restore();
+  }
+
   function render() {
     const now = present();
-    if (lastNow && !returning && !going) gaze = rest(gaze, lastNow, now);
+    if (lastNow && (!returning || returning.by === "dissolve") && !going) gaze = rest(gaze, lastNow, now);
     lastNow = now;
     gaze = limit(gaze, now, width);
     const view = viewOf(gaze, now, width);
-    const beginning = draw(ctx, { view, now, height, zone: deviceZone, locale, fontFamily, shape, ms: performance.now(), calm: calm.matches });
+    const beginning = draw(ctx, { view, now, height, zone: deviceZone, locale, fontFamily, shape, ms: performance.now(), calm: calm.matches, clouds });
     things.draw(ctx, view, now, height, beginning);
+    fadeTo(strengthOf(returning));
 
     const text = caption(view.center, view.secPerPx, deviceZone, locale, now);
     if (text !== shownCaption) events.onCaption((shownCaption = text));
@@ -251,8 +281,9 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
   canvas.addEventListener("pointercancel", (e) => gestures.cancel(e.pointerId), { signal });
   canvas.addEventListener("wheel", (e) => {
     e.preventDefault();
-    returning = false;
+    returning = null;
     glide = going = null;
+    pinchZoom = zoom;
     if (e.ctrlKey || Math.abs(e.deltaY) >= Math.abs(e.deltaX)) {
       zoomBy(Math.exp(e.deltaY * 0.0015), e.clientX, e.clientX);
     } else {
@@ -274,6 +305,7 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
   return {
     returnToNow,
     goTo,
+    heading: () => going?.to ?? (returning ? endOf(returning, gaze) : gaze),
     setSoundOn: sound.setOn,
     reveal() {
       revealed = true;

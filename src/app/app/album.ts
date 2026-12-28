@@ -4,7 +4,7 @@
 
 import { learn, NOTHING_KNOWN, type Known } from "@/core/entry";
 import type { Photo } from "@/core/photo";
-import type { OnProgress, PhotosClient } from "../photos-client";
+import type { OnProgress, PhotosClient, Unsent } from "../photos-client";
 
 /** A photo on its way to an entry. */
 export interface Sending {
@@ -45,7 +45,7 @@ interface Options {
   againMs?: number;
 }
 
-const COPY = { retries: "Not added yet. It is tried again by itself." };
+const COPY = { retries: "Waiting to be added." };
 
 /**
  * More at once make each one slower, and a phone keeps the rest waiting anyway. Two, so that one
@@ -59,9 +59,9 @@ const MOST_HELD = 150;
 /** Full-size photos held at once, in bytes. The last one opened stays, however large. */
 const MOST_FULL_BYTES = 100_000_000;
 
-/** After a failure of the network. For photos on their way it doubles each time nothing arrives. */
+/** After a failure of the network. For photos it doubles each time nothing arrives. */
 const AGAIN_MS = 15_000;
-const MOST_AGAIN_MS = 5 * 60_000;
+const MOST_AGAIN_MS = 60_000;
 
 /** Longest with nothing arriving, in ms. A slow photo is fine. A stuck one is not. */
 const STALLED = 30_000;
@@ -177,11 +177,11 @@ export function createAlbum({
       misses = 0;
       takeIn([answer.photo]);
       finish(one.key);
+      // The connection is back.
+      if (album.sending.some(({ retries }) => retries)) retryAll();
     } else if (answer.error !== "discarded") {
-      // Whoever dropped it takes it off the list, once the server knows.
       const retries = PASSING.includes(answer.error);
       change(one.key, { problem: retries ? COPY.retries : answer.message, retries, sent: 0 });
-      if (retries) retryLater();
     }
   }
 
@@ -203,6 +203,7 @@ export function createAlbum({
       running++;
       void run(next).finally(() => {
         running--;
+        if (album.sending.some(({ retries }) => retries)) retryLater();
         pump();
       });
     }
@@ -210,31 +211,30 @@ export function createAlbum({
 
   let misses = 0;
   let retrying: ReturnType<typeof setTimeout> | undefined;
-  /** Not every lost connection says when it is back, so this looks. */
+  /** Not every lost connection says when it is back. So one photo goes ahead, a different one each time, and the rest follow once one arrives. */
   function retryLater() {
-    if (retrying !== undefined) return;
-    retrying = setTimeout(retryAll, Math.min(againMs * 2 ** misses++, MOST_AGAIN_MS));
+    if (retrying !== undefined || stopped) return;
+    retrying = setTimeout(() => {
+      retrying = undefined;
+      tellLeftOut();
+      const waiting = album.sending.filter(({ retries }) => retries);
+      if (waiting.length > 0) start([waiting[misses % waiting.length]]);
+    }, Math.min(againMs * 2 ** misses++, MOST_AGAIN_MS));
   }
   function retryAll() {
     clearTimeout(retrying);
     retrying = undefined;
-    for (const { key, problem } of album.sending) if (problem && dropped.has(key)) void drop(key);
-    start(album.sending.filter(({ key, retries }) => retries && !dropped.has(key)));
-  }
-  async function drop(key: string) {
-    const one = find(key);
-    if (!one) return;
-    dropped.add(key);
-    queue.delete(key);
-    const unsent = unsentOf(one);
-    const answer = unsent ? await client.discard(unsent) : { ok: true as const };
-    if (answer.ok) return finish(key);
-    change(key, { problem: answer.message, retries: false });
-    if (PASSING.includes(answer.error)) retryLater();
+    tellLeftOut();
+    start(album.sending.filter(({ retries }) => retries));
   }
 
-  /** Left out by the person, though the server may not have heard it yet. */
-  const dropped = new Set<string>();
+  /** Left out by the person, though the server has not heard it yet. It may have such a photo already, with only its answer lost. */
+  const leftOut = new Set<Unsent>();
+  function tellLeftOut() {
+    for (const unsent of leftOut) {
+      void client.discard(unsent).then((answer) => (answer.ok ? leftOut.delete(unsent) : retryLater()));
+    }
+  }
   const find = (key: string) => album.sending.find((one) => one.key === key);
 
   function letGo(id: string) {
@@ -324,11 +324,17 @@ export function createAlbum({
     retry(key: string) {
       const one = find(key);
       if (!one?.problem) return;
-      dropped.delete(key);
       start([one]);
     },
-    /** Drops a photo that has not arrived. */
-    drop,
+    /** Drops a photo that has not arrived, at once. */
+    drop(key: string) {
+      const one = find(key);
+      const unsent = one && unsentOf(one);
+      finish(key);
+      if (!unsent) return;
+      leftOut.add(unsent);
+      tellLeftOut();
+    },
     /** What the server said of a photo, such as where it stands now. */
     takeIn: (photo: Photo) => takeIn([photo]),
     /** Erases a photo for good. */

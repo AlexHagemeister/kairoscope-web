@@ -117,6 +117,8 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<Extract<SaveAnswer, { ok: false }> | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  /** They wanted to add photos while nobody was signed in. */
+  const [photosAsked, setPhotosAsked] = useState(false);
   /** They wanted it kept before it was known who they are. */
   const [tooSoon, setTooSoon] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -154,10 +156,14 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   // --- what is typed is on the phone before anything can go wrong ---
 
   const latest = useRef<() => void>(() => {});
+  /** Saved or thrown away, so there is nothing left to keep. */
+  const done = useRef(false);
   const mineNow = useRef<Mine | null>(null);
   /** It is kept as a note, since the phone cannot tell whose it is. */
   const isNote = useRef(false);
-  const owner = mine?.entries ?? early;
+  const lasting = useRef(true);
+  // Once it is certain that nobody is signed in, whoever is typing may be anyone.
+  const owner = mine?.entries ?? (out ? null : early);
   const when = giving.unplaced ? giving.words : undefined;
   const photos = files.length || gone || undefined;
   const asTyped = (): Typed => ({ timing, chosen: giving.chosen, name, words, when, photos });
@@ -168,9 +174,12 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     latest.current = () => {
       if (saving) return;
       if (!owner) {
-        if (changed) setLasts(keepNote(note, asTyped()));
+        if (changed) setLasts((lasting.current = keepNote(note, asTyped())));
         else if (isNote.current) forgetNote(note);
         isNote.current = changed;
+        // It was filed under the person who was here last. That was only likely.
+        if (unsaved.current && (!changed || lasting.current)) early?.discard(unsaved.current);
+        unsaved.current = undefined;
         return;
       }
       if (changed) {
@@ -190,7 +199,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   useEffect(() => {
     const timer = setTimeout(() => latest.current(), KEEP_MS);
     return () => clearTimeout(timer);
-  }, [name, words, giving, files.length, gone, mine]);
+  }, [name, words, giving, files.length, gone, mine, out]);
   useEffect(() => {
     const keep = () => latest.current();
     document.addEventListener("visibilitychange", keep);
@@ -198,6 +207,8 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     return () => {
       document.removeEventListener("visibilitychange", keep);
       window.removeEventListener("pagehide", keep);
+      // Someone else signed in and closed this. The last letters are kept too.
+      if (!done.current) keep();
     };
   }, []);
 
@@ -275,6 +286,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
       if (good.length > 0) mine.album.add(id, good);
       if (unsaved.current) mine.entries.discard(unsaved.current);
       unsaved.current = undefined;
+      done.current = true;
       return onSaved(base);
     }
     setMessage(null);
@@ -295,6 +307,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     setSaving(false);
     if (answer.ok) {
       unsaved.current = undefined;
+      done.current = true;
       // The same person may have been signed out and in again meanwhile.
       const owner = mineNow.current ?? mine;
       if (good.length > 0) owner.album.add(answer.entry.id, good);
@@ -321,6 +334,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     setMessage(problem);
   }
   function throwAway() {
+    done.current = true;
     if (unsaved.current) owner?.discard(unsaved.current);
     unsaved.current = undefined;
     forgetNote(note);
@@ -350,7 +364,8 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   const signedOutWords = typed && !lasts ? COPY.signedOutNotKept
     : files.length > 0 && !mine ? (typed ? COPY.signInFirstPhotos : COPY.signInFirstOnlyPhotos)
     : owner ? COPY.signedOut : COPY.signInFirst;
-  const said = message ?? (leaving ? leavingWords : isOut ? signedOutWords : !mine && tooSoon ? COPY.asking
+  const said = message ?? (leaving ? leavingWords : isOut ? `${signedOutWords}${photosAsked ? ` ${COPY.photosLater}` : ""}` : !mine && tooSoon ? COPY.asking
+    : files.length > 0 && !mine ? COPY.photosWait(files.length === 1)
     : theirs ? COPY.changed : failure?.error === "deleted" ? COPY.deleted : failure?.message);
 
   return (
@@ -431,7 +446,6 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
             ))}
           </ul>
         )}
-        {files.length > 0 && !mine && !out && <p className={styles.note}>{COPY.photosWait(files.length === 1)}</p>}
         {gone > 0 && <p className={styles.note}>{COPY.photosGone(gone)}</p>}
         <button
           type="button"
@@ -439,7 +453,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
           aria-disabled={!mine && out}
           onClick={() => {
             // They could not go along to signing in.
-            if (!mine && out) return setMessage(COPY.photosLater);
+            if (!mine && out) return setPhotosAsked(true);
             // The phone may drop this page while its photo library is open.
             latest.current();
             picker.current?.click();

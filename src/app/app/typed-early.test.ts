@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, expect, test } from "bun:test";
 import {
-  forgetIntent, forgetNote, keepNote, leaveIntent, likelyPerson, notesFor, notMine, rememberIntent, rememberPerson, takeIntent, type Typed,
+  forgetIntent, forgetNote, keepNote, leaveIntent, likelyPerson, notes, rememberIntent, rememberPerson, takeIntent, type Typed,
 } from "./typed-early";
 
 const store = () => {
@@ -40,7 +40,7 @@ test("whoever goes to sign in from what they typed comes back to it, once", () =
   keepNote("n", typed);
   rememberIntent({ timing, now: true, note: "n" });
   expect(takeIntent()).toEqual({ timing, now: true, note: "n", typed });
-  expect([takeIntent(), notesFor("ada")]).toEqual([null, []]);
+  expect([takeIntent(), notes()]).toEqual([null, []]);
 });
 
 test("after sixteen minutes a time alone is forgotten, and what was typed is not", () => {
@@ -52,14 +52,14 @@ test("after sixteen minutes a time alone is forgotten, and what was typed is not
   rememberIntent({ timing, note: "n" });
   later(16);
   expect(takeIntent()).toBeNull();
-  expect(notesFor("ada")).toMatchObject([{ typed }]);
+  expect(notes()).toMatchObject([{ typed }]);
 });
 
 test("what is typed stays when the tab is gone", () => {
   keepNote("n", typed);
   keepNote("m", { ...typed, name: "Hail" });
   place.sessionStorage = store();
-  expect(notesFor(null).map((note) => note.typed.name).sort()).toEqual(["Hail", "Rain"]);
+  expect(notes().map((note) => note.typed.name).sort()).toEqual(["Hail", "Rain"]);
 });
 
 test("someone who comes back without signing in leaves nothing for the next one to come back to", () => {
@@ -67,17 +67,11 @@ test("someone who comes back without signing in leaves nothing for the next one 
   rememberIntent({ timing, note: "n" });
   leaveIntent();
   expect(takeIntent()).toBeNull();
-  expect(notesFor("grace")).toHaveLength(1);
+  expect(notes()).toHaveLength(1);
   // A time alone is nobody's words.
   rememberIntent({ timing });
   leaveIntent();
   expect(takeIntent()).toEqual({ timing });
-});
-
-test("a note someone says is not theirs is still there for the others", () => {
-  keepNote("n", typed);
-  notMine(notesFor("grace")[0], "grace");
-  expect([notesFor("grace").length, notesFor("ada").length]).toEqual([0, 1]);
 });
 
 test("what was thrown away does not come back", () => {
@@ -86,14 +80,14 @@ test("what was thrown away does not come back", () => {
   forgetNote("n");
   expect(takeIntent()).toBeNull();
   forgetIntent();
-  expect(notesFor(null)).toEqual([]);
+  expect(notes()).toEqual([]);
 });
 
 test("says so when the phone refuses storage, and holds it for as long as the page is open", () => {
   expect(keepNote("n", typed)).toBe(true);
   phone.full = true;
   expect(keepNote("n", { ...typed, name: "Hail" })).toBe(false);
-  expect(notesFor(null)[0].typed.name).toBe("Hail");
+  expect(notes()[0].typed.name).toBe("Hail");
   forgetNote("n");
 });
 

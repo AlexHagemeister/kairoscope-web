@@ -118,7 +118,7 @@
 }
 .count + .trouble {
   /* Below the count, which takes no room of its own. */
-  margin-top: 18px;
+  margin-top: 6px;
 }
 .trouble button {
   display: inline-block;

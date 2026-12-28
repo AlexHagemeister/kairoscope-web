@@ -38,8 +38,8 @@ export interface Intent {
 export interface Note {
   id: string;
   typed: Typed;
-  /** Who said that it is not theirs. */
-  notOf: string[];
+  /** When it was last typed in, in ms since 1970. */
+  at: number;
 }
 
 const INTENT = "kairoscope.adding";
@@ -74,12 +74,11 @@ export function rememberPerson(id: string | null) {
 
 /** Keeps a note, or what it has become. False when the phone would not store it: it is then gone with the page. */
 export function keepNote(id: string, typed: Typed): boolean {
-  return phone.write(NOTE + id, { id, typed, notOf: [] } satisfies Note);
+  return phone.write(NOTE + id, { id, typed, at: Date.now() } satisfies Note);
 }
 export const forgetNote = (id: string) => phone.remove(NOTE + id);
-/** What nobody has claimed, without what this person said is not theirs. */
-export const notesFor = (userId: string | null) => phone.all<Note>(NOTE).filter(({ notOf }) => !userId || !notOf.includes(userId));
-export const notMine = (note: Note, userId: string) => phone.write(NOTE + note.id, { ...note, notOf: [...note.notOf, userId] });
+/** What nobody has claimed, the oldest first. */
+export const notes = () => phone.all<Note>(NOTE).sort((a, b) => a.at - b.at);
 
 // --- on the way to sign in ---
 
@@ -96,7 +95,7 @@ export function takeIntent(): (Intent & { typed?: Typed }) | null {
   const intent: Intent = { ...found };
   delete (intent as Partial<typeof found>).at;
   if (!intent.note) return intent;
-  const note = notesFor(null).find(({ id }) => id === intent.note);
+  const note = notes().find(({ id }) => id === intent.note);
   if (!note) return null;
   forgetNote(note.id);
   return { ...intent, typed: note.typed };

@@ -127,7 +127,8 @@ test("the network's failures are tried again by themselves, and a bad file is no
   await soon();
   expect(calls.filter((call) => !call.startsWith("changes"))).toEqual(["add 1", "add 2", "retry 1"]);
   expect(mine.get().sending.length).toBe(1);
-  await mine.drop(mine.get().sending[0].key);
+  mine.drop(mine.get().sending[0].key);
+  await soon();
   expect([mine.get().sending, unsent]).toEqual([[], []]);
 });
 
@@ -151,11 +152,34 @@ test("after a dropped connection they go on by themselves, still two at a time, 
   expect([most, mine.get().sending, idsOf(mine, "e").length]).toEqual([2, [], 10]);
 });
 
+test("while the connection is down one photo at a time looks whether it is back, and the first to arrive brings the rest", async () => {
+  fates = ["unreachable", "unreachable", "unreachable", "unreachable"];
+  const mine = album("ada", 30);
+  mine.add("e", [file(), file(), file()]);
+  await soon(45);
+  expect(calls).toEqual(["add 1", "add 2", "add 3", "retry 2"]);
+  expect(mine.get().sending.length).toBe(3);
+  await soon(80);
+  expect(calls.length).toBe(7);
+  expect(mine.get().sending).toEqual([]);
+});
+
+test("leaving out the one that goes ahead does not strand the rest", async () => {
+  fates = ["unreachable", "unreachable", "hangs"];
+  const mine = album("ada", 10);
+  mine.add("e", [file(), file()]);
+  await soon(18);
+  mine.drop(mine.get().sending.find((one) => !one.retries)!.key);
+  mine.retry(mine.get().sending[0].key);
+  await soon(20);
+  expect([mine.get().sending, idsOf(mine, "e").length]).toEqual([[], 1]);
+});
+
 test("one that waits for its turn can be left out, and one that is left out makes room", async () => {
   fates = ["hangs", "hangs"];
   const mine = album();
   mine.add("e", [file(), file(), file(), file()]);
-  await mine.drop(mine.get().sending[2].key);
+  mine.drop(mine.get().sending[2].key);
   mine.stop();
   await soon();
   expect(calls.filter((call) => call.startsWith("add"))).toEqual(["add 1", "add 2"]);
@@ -238,8 +262,9 @@ test("a photo left out while offline is never added when the connection is back"
   mine.add("e", [file()]);
   await soon();
   offline = true;
-  await mine.drop(mine.get().sending[0].key);
-  expect(mine.get().sending[0].problem).toBe("unreachable");
+  mine.drop(mine.get().sending[0].key);
+  await soon();
+  expect(mine.get().sending).toEqual([]);
   offline = false;
   await mine.refresh();
   await soon();

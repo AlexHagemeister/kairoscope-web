@@ -7,7 +7,7 @@ import { createEntriesClient, type Unsaved } from "../../entries-client";
 import { useAlbum, usePerson, type Mine } from "../person";
 import { goSignIn } from "../sign-in";
 import {
-  forgetIntent, forgetNote, leaveIntent, likelyPerson, notesFor, notMine, rememberIntent, takeIntent, type Note, type Typed,
+  forgetIntent, forgetNote, leaveIntent, likelyPerson, notes as notesHere, rememberIntent, takeIntent, type Note, type Typed,
 } from "../typed-early";
 import styles from "./add.module.css";
 import { Composer, type ComposerHandle, type Early, type Start } from "./composer";
@@ -17,10 +17,10 @@ const COPY = {
   signIn: "sign in",
   notNow: "not now",
   saved: "On the line.",
-  whose: "Something was written on this phone while nobody was signed in. Is it yours?",
+  whose: (when: string) => `Something was written on this phone while nobody was signed in, on ${when}. Is it yours?`,
   isMine: "it is mine",
   notMine: "it is not mine",
-  someones: "words here are waiting for their owner",
+  someones: "something is not kept yet. Is it yours?",
   waits: "words wait here until you sign in",
 };
 /**
@@ -66,8 +66,10 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
   /** Closed for later on this page before it was known whose they are. They can be opened once that is. */
   const [early, setEarly] = useState<Typed[]>([]);
   /** What the phone cannot name an owner for. Nobody is shown what it says before they say that it is theirs. */
-  const [notes, setNotes] = useState<{ of: string | null; all: Note[] }>(() => ({ of: null, all: notesFor(null) }));
-  const ownerless = notes.of === userId ? notes.all : [];
+  const [notes, setNotes] = useState(notesHere);
+  /** What this person said is not theirs. It is asked again on the next visit, since a slip must not lose anything. */
+  const [passed, setPassed] = useState<{ of: string | null; ids: string[] }>({ of: null, ids: [] });
+  const ownerless = passed.of === userId ? notes.filter(({ id }) => !passed.ids.includes(id)) : notes;
   const [claiming, setClaiming] = useState<Note | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [saidSaved, setSaidSaved] = useState(false);
@@ -94,8 +96,8 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
 
   const lookForWaiting = useCallback(() => {
     setDrafts({ of: mine, all: mine?.entries.unsaved() ?? [] });
-    setNotes({ of: userId, all: notesFor(userId) });
-  }, [mine, userId]);
+    setNotes(notesHere());
+  }, [mine]);
 
   function begin(start: Start, type: boolean) {
     // Not known yet, or not reached: what is typed is most likely by whoever was here last.
@@ -180,9 +182,8 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
     resume(draft);
   }
   function disown(note: Note) {
-    if (userId) notMine(note, userId);
+    setPassed({ of: userId, ids: [...(passed.of === userId ? passed.ids : []), note.id] });
     setClaiming(null);
-    lookForWaiting();
     focusPlus.current = true;
   }
 
@@ -206,8 +207,8 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
     : draft ? { text: notKept({ ...draft.content, when: draft.when, photos: draft.photos }, others.length), resumes: draft }
     : !mine && early.length > 0 ? { text: notKept(early[0], early.length - 1) }
     : where === "out" && ownerless.length > 0 ? { text: COPY.waits }
-    : mine && ownerless.length > 0 ? { text: COPY.someones, claims: ownerless[0] }
     : saidSaved ? { text: COPY.saved }
+    : mine && ownerless.length > 0 ? { text: COPY.someones, claims: ownerless[0] }
     : null;
   function follow() {
     if (corner?.resumes) resume(corner.resumes);
@@ -246,8 +247,8 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
         </section>
       )}
       {claiming && (
-        <section role="dialog" aria-label={COPY.whose} className={styles.invite}>
-          <p>{COPY.whose}</p>
+        <section role="dialog" aria-label={COPY.whose(whenWritten(claiming))} className={styles.invite}>
+          <p>{COPY.whose(whenWritten(claiming))}</p>
           <div>
             <button type="button" onClick={() => disown(claiming)}><span>{COPY.notMine}</span></button>
             <button type="button" className={styles.main} onClick={() => claim(claiming)}><span>{COPY.isMine}</span></button>
@@ -283,6 +284,8 @@ function adopt(mine: Mine, { name = "", words, timing, ...typed }: Typed): Unsav
   const content = { name: name.slice(0, MAX_NAME_LENGTH), timing, ...(words?.trim() && { words }) };
   return mine.entries.keep({ id: crypto.randomUUID(), content, base: null, ...typed });
 }
+const whenWritten = ({ at }: Note) =>
+  new Intl.DateTimeFormat(undefined, { month: "long", day: "numeric", hour: "numeric", minute: "2-digit" }).format(at);
 const countOf = (photos: number) => (photos === 1 ? "1 photo" : `${photos} photos`);
 const short = (text: string) => (text.length > 24 ? `${text.slice(0, 22).trimEnd()}…` : text);
 const notKept = ({ name, words, when, photos = 0 }: { name?: string; words?: string; when?: string; photos?: number }, others: number) =>

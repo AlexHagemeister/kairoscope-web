@@ -52,7 +52,8 @@ function levelOf({ from, to }: GivenDate): Level {
     if (precisionOf(from) === "hour" && precisionOf(to) === "hour") {
       const days = daysFromCivil(from.year, from.month!, from.day!);
       const last = (daysFromCivil(to.year, to.month!, to.day!) - days) * 24 + to.hour!;
-      const part = PART_NAMES.find((name) => PARTS[name][0] === from.hour && PARTS[name][1] === last);
+      // Nights saved before December 28, 2026 end an hour sooner.
+      const part = PART_NAMES.find((name) => PARTS[name][0] === from.hour && (PARTS[name][1] === last || (name === "night" && last === 27)));
       if (part) return { at: "part", days, part };
     }
     return { at: "other" };

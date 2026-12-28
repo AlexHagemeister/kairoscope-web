@@ -44,8 +44,8 @@ export const dayOf = (days: number): PartialDate => ({ ...civilFromDays(days) })
 /** So long ago that months, days, and single years say nothing. */
 export const isDeep = (year: number) => year <= -10_000;
 
-/** The parts of a day, as hours that are in them. Night runs past midnight. */
-export const PARTS = { morning: [5, 11], afternoon: [12, 16], evening: [17, 20], night: [21, 27] } as const;
+/** The parts of a day, as hours that are in them. Night runs past midnight, up to morning: every hour is in one. */
+export const PARTS = { morning: [5, 11], afternoon: [12, 16], evening: [17, 20], night: [21, 28] } as const;
 export type Part = keyof typeof PARTS;
 export const PART_NAMES = Object.keys(PARTS) as Part[];
 

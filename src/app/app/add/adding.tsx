@@ -10,6 +10,7 @@ import {
   forgetIntent, forgetNote, leaveIntent, likelyPerson, notes as notesHere, rememberIntent, takeIntent, type Note, type Typed,
 } from "../typed-early";
 import styles from "./add.module.css";
+import { isRepeat } from "./deliberate";
 import { Composer, type ComposerHandle, type Early, type Start } from "./composer";
 
 const COPY = {
@@ -230,7 +231,8 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
             type="button"
             className={styles.plus}
             aria-label="add to the line"
-            onClick={() => add(PLUS_ADDS_THERE ? looking() : null, false)}
+            // It comes to stand where "let it go" and "close" were.
+            onClick={({ nativeEvent }) => !isRepeat(nativeEvent) && add(PLUS_ADDS_THERE ? looking() : null, false)}
           >
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5v11M6.5 12h11" /></svg>
           </button>

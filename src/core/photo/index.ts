@@ -88,11 +88,13 @@ interface PickedPhoto {
   taken?: GivenDate;
 }
 /**
- * What the photos someone just picked say about when it was: a date to offer, the first there is, or
+ * What the photos of an entry say about when it was: a date to offer, the first there is, or
  * "undated" to say that they have none. Null when there is nothing to say. The date is only ever
  * offered: using it is up to the person.
  */
-export function whenTaken(photos: readonly PickedPhoto[], { base, timing, chosen, unplaced }: {
+export function whenTaken(photos: readonly PickedPhoto[], { kept, base, timing, chosen, unplaced }: {
+  /** The photos the entry being changed has already, in order. One just picked comes before them. */
+  kept: readonly Pick<Photo, "taken">[];
   /** When the entry being changed was, or null for a new one. */
   base: EntryTiming | null;
   /** When it is now, as far as they have said. */
@@ -106,11 +108,11 @@ export function whenTaken(photos: readonly PickedPhoto[], { base, timing, chosen
   if (base ? unplaced || !sameTiming(base, timing) : chosen) return null;
   // One moment out of a stretch of time is not when the stretch was.
   if (base && base.end !== null) return null;
-  const taken = photos.find((one) => one.taken)?.taken;
-  if (taken) {
-    const date = toMinute(taken);
-    return base && sameTiming(base, { start: date, end: null }) ? null : date;
-  }
+  const isThere = ({ taken }: Pick<Photo, "taken">) => base !== null && taken !== undefined && sameTiming(base, { start: toMinute(taken), end: null });
+  const picked = photos.find((one) => one.taken);
+  // When it has the date of one of its photos, that has been answered.
+  const from = picked ?? (base && !kept.some(isThere) ? kept.find((one) => one.taken) : undefined);
+  if (from?.taken) return isThere(from) ? null : toMinute(from.taken);
   const allRead = photos.length > 0 && photos.every((one) => one.looked);
   return !base && !unplaced && allRead ? "undated" : null;
 }

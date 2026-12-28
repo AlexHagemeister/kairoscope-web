@@ -47,6 +47,9 @@
   padding-bottom: 3px;
   border-bottom: 1px solid var(--dim);
 }
+.actions [aria-disabled="true"] span {
+  border-color: transparent;
+}
 .actions button:focus-visible {
   outline: 1px solid var(--gold-bright);
   outline-offset: -2px;

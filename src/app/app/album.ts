@@ -43,6 +43,8 @@ interface Options {
   hold?: Hold;
   whenFree?: WhenFree;
   againMs?: number;
+  /** A photo was refused because it is deleted, or its entry is. Only the server knows which. */
+  onDeleted?: () => void;
 }
 
 const COPY = { retries: "Waiting to be added." };
@@ -94,7 +96,7 @@ export type AlbumStore = ReturnType<typeof createAlbum>;
 
 export function createAlbum({
   userId, client, storage = window.localStorage, load = loadBlob, hold: holdName = hold, whenFree: whenNameFree = whenFree,
-  againMs = AGAIN_MS,
+  againMs = AGAIN_MS, onDeleted = () => {},
 }: Options) {
   let known: Known<Photo> = NOTHING_KNOWN;
   let next: string | undefined;
@@ -183,6 +185,7 @@ export function createAlbum({
     } else if (answer.error !== "discarded") {
       const retries = PASSING.includes(answer.error);
       change(one.key, { problem: retries ? COPY.retries : answer.message, retries, sent: 0 });
+      if (answer.error === "deleted") onDeleted();
     }
   }
 

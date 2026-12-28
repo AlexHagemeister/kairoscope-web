@@ -11,7 +11,7 @@ const soon = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms));
 let items: Map<string, string>;
 let unsent: Unsent[];
 /** What happens to each photo sent, in turn. */
-let fates: ("ok" | "unreachable" | "photo_unreadable" | "hangs")[];
+let fates: ("ok" | "unreachable" | "photo_unreadable" | "deleted" | "hangs")[];
 let calls: string[];
 let there: Photo[];
 let loads: number;
@@ -21,11 +21,13 @@ let refusals: string[];
 let [busy, most] = [0, 0];
 let offline: boolean;
 let slow: boolean;
+let refused: number;
 /** The pages that are open, and who waits for each to close. */
 let open: Map<string, (() => void)[]>;
 beforeEach(() => {
   open = new Map();
   offline = slow = false;
+  refused = 0;
   [refusals, busy, most] = [[], 0, 0];
   [items, unsent, fates, calls, there, loads] = [new Map(), [], [], [], [], 0];
 });
@@ -44,6 +46,7 @@ function album(userId = "ada", againMs = 60_000) {
   return createAlbum({
     userId,
     againMs,
+    onDeleted: () => refused++,
     storage: {
       getItem: (key) => items.get(key) ?? null,
       setItem: (key, value) => void items.set(key, value),
@@ -366,4 +369,13 @@ test("after signing out nothing more is taken in", async () => {
   closePages();
   mine.add("f", [file()]);
   expect(album().get().lost).toContainEqual({ entryId: "f", count: 1 });
+});
+
+test("a photo refused because something was deleted has someone find out what", async () => {
+  fates = ["photo_unreadable", "deleted"];
+  const mine = album();
+  mine.add("e", [file(), file()]);
+  await soon(20);
+  // Until then it stays, since only the photo itself may be gone.
+  expect([refused, mine.get().sending.length]).toEqual([1, 2]);
 });

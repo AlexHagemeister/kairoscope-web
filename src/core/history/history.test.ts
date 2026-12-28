@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-  BIG_BANG, checkNewEntry, compare, diffSeconds, extent, formatTiming, fromUnixMs, isSinceDate, middle, parseGivenDate,
+  add, BIG_BANG, checkNewEntry, compare, diffSeconds, extent, formatTiming, fromUnixMs, isSinceDate, parseGivenDate,
   parseTiming, secondsSince, unclippedExtent, UTC, YEAR_SECONDS, type GivenDate, type HistoryDate, type SinceDate, type Zones,
 } from "../time";
 import { HISTORY_FROM_BIG_BANG_PX } from "../layout/tuning";
@@ -12,8 +12,12 @@ const NOW = fromUnixMs(Date.UTC(2026, 11, 27));
 const zones: Zones = { viewer: UTC, named: () => undefined };
 const YEAR = 365.2425 * 86_400;
 
+const middleOf = (d: HistoryDate) => {
+  const { from, to } = extent(d, zones, NOW);
+  return add(from, diffSeconds(to, from) / 2);
+};
 /** Years from the middle of a date to now. */
-const age = (d: HistoryDate) => diffSeconds(NOW, middle(extent(d, zones, NOW))) / YEAR;
+const age = (d: HistoryDate) => diffSeconds(NOW, middleOf(d)) / YEAR;
 const latest = (d: GivenDate) => (d.to ?? d.from).year;
 const allDates = (item: HistoryItem) =>
   item.end === null || item.end === "ongoing" ? [item.start] : [item.start, item.end];
@@ -274,7 +278,7 @@ const GAP = 44;
 
 const apart = ({ start }: HistoryItem, years: number) =>
   !isSinceDate(start) ||
-  secondsSince(middle(extent(start, zones, NOW))) / YEAR >= (years / WIDTH) * HISTORY_FROM_BIG_BANG_PX;
+  secondsSince(middleOf(start)) / YEAR >= (years / WIDTH) * HISTORY_FROM_BIG_BANG_PX;
 
 /** What a simple layout would show for the last `years` years, by rank. A span that began earlier sits at the edge. */
 function shown(years: number): string[] {

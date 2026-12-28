@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { checkNewEntry, isSpan, parseTiming, SERVER_SLACK_SECONDS, type EntryTiming } from "./entry-timing";
-import { AROUND_SECONDS, extent, middle, spanExtent } from "./extent";
+import { checkNewEntry, hasPlace, isSpan, parseTiming, SERVER_SLACK_SECONDS, type EntryTiming } from "./entry-timing";
+import { AROUND_SECONDS, extent, spanReach } from "./extent";
 import type { GivenDate, PartialDate } from "./given-date";
 import { namedZone } from "./intl-zones";
-import { compare, diffSeconds, fromUnixMs } from "./moment";
+import { compare, diffSeconds, fromUnixMs, toUnixMs } from "./moment";
+import { BIG_BANG } from "./since";
 import { UTC, type Zones } from "./zone";
 
 const at = (iso: string) => fromUnixMs(Date.parse(iso));
@@ -31,8 +32,15 @@ describe("extent", () => {
       expect(e.to).toEqual(NOW);
       expect(e.softTo).toEqual(NOW);
       expect(compare(e.from, NOW)).toBeLessThan(0);
-      expect(compare(middle(e), NOW)).toBeLessThan(0);
     }
+  });
+
+  test("nothing is before the Big Bang, however a date was given", () => {
+    const before = extent(given({ year: -13_949_999_999 }), LA, NOW);
+    expect(before).toEqual({ from: BIG_BANG, to: BIG_BANG, softFrom: BIG_BANG, softTo: BIG_BANG });
+    const across = extent(given({ year: -13_800_000_000 }, { to: { year: -13_000_000_000 } }), LA, NOW);
+    expect(across.from).toEqual(BIG_BANG);
+    expect(compare(across.to, BIG_BANG)).toBeGreaterThan(0);
   });
 
   test("a stored date wholly after now sits at the dot with no length", () => {
@@ -97,52 +105,39 @@ describe("extent", () => {
   });
 });
 
-describe("spanExtent", () => {
-  test("solid between two loose ends, from the earliest start to the latest end", () => {
-    const s = spanExtent(given({ year: 2001 }), given({ year: 2005 }), LA, NOW);
-    expect(s).toMatchObject({
-      from: at("2001-01-01T08:00Z"), to: at("2006-01-01T08:00Z"),
-      core: { from: at("2002-01-01T08:00Z"), to: at("2005-01-01T08:00Z") },
-      startUnknown: false, endUnknown: false, ongoing: false,
-    });
-  });
-
-  test("no solid part when the ends touch or blur into each other", () => {
-    expect(spanExtent(given({ year: 2001 }), given({ year: 2002 }), LA, NOW).core).toBeNull();
-    expect(spanExtent(given({ year: 2001 }), given({ year: 2001 }), LA, NOW).core).toBeNull();
+describe("spanReach", () => {
+  test("runs from the earliest start to the latest end, loose ends included", () => {
+    expect(spanReach(given({ year: 2001 }), given({ year: 2005 }), LA, NOW)).toEqual({ from: at("2001-01-01T08:00Z"), to: at("2006-01-01T08:00Z") });
   });
 
   test("around ends the wrong way round still run left to right", () => {
-    const s = spanExtent(given({ year: 2011 }, { about: true }), given({ year: 2009 }, { about: true }), LA, NOW);
-    expect(s.from).toEqual(at("2009-01-01T08:00Z"));
-    expect(s.to).toEqual(at("2012-01-01T08:00Z"));
-    expect(compare(s.softFrom, s.softTo)).toBeLessThan(0);
-    expect(s.core).toBeNull();
+    const { from, to } = spanReach(given({ year: 2011 }, { about: true }), given({ year: 2009 }, { about: true }), LA, NOW);
+    expect([from, to].map((end) => new Date(toUnixMs(end)).getUTCFullYear())).toEqual([2008, 2012]);
   });
 
-  test("ongoing runs to the dot", () => {
-    const s = spanExtent(given({ year: 2020 }), "ongoing", LA, NOW);
-    expect(s).toMatchObject({ to: NOW, ongoing: true, core: { from: at("2021-01-01T08:00Z"), to: NOW } });
-    expect(spanExtent(given({ year: 2026 }), "ongoing", LA, NOW).core).toBeNull();
+  test("ongoing runs to the dot, and nothing passes it", () => {
+    expect(spanReach(given({ year: 2020 }), "ongoing", LA, NOW).to).toEqual(NOW);
+    expect(spanReach(given({ year: 2025 }, { about: true }), given({ year: 2026 }, { about: true }), LA, NOW).to).toEqual(NOW);
   });
 
   test("an unknown end leaves only the end that is known", () => {
-    const end = spanExtent("unknown", given({ year: 2005 }), LA, NOW);
-    expect(end).toMatchObject({ from: at("2005-01-01T08:00Z"), to: at("2006-01-01T08:00Z"), core: null, startUnknown: true });
-    const start = spanExtent(given({ year: 2005 }), "unknown", LA, NOW);
-    expect(start).toMatchObject({ from: at("2005-01-01T08:00Z"), to: at("2006-01-01T08:00Z"), core: null, endUnknown: true });
-    expect(spanExtent("unknown", "ongoing", LA, NOW)).toMatchObject({ from: NOW, to: NOW, startUnknown: true, ongoing: true });
-    expect(() => spanExtent("unknown", "unknown", LA, NOW)).toThrow();
-  });
-
-  test("never passes the dot", () => {
-    const s = spanExtent(given({ year: 2025 }, { about: true }), given({ year: 2026 }, { about: true }), LA, NOW);
-    expect(s.to).toEqual(NOW);
-    expect(s.softTo).toEqual(NOW);
+    const year = { from: at("2005-01-01T08:00Z"), to: at("2006-01-01T08:00Z") };
+    expect(spanReach("unknown", given({ year: 2005 }), LA, NOW)).toEqual(year);
+    expect(spanReach(given({ year: 2005 }), "unknown", LA, NOW)).toEqual(year);
+    expect(spanReach("unknown", "ongoing", LA, NOW)).toEqual({ from: NOW, to: NOW });
+    expect(() => spanReach("unknown", "unknown", LA, NOW)).toThrow();
   });
 });
 
 describe("entry timing", () => {
+  test("one known end is a place on the line, and so is still going", () => {
+    const y = given({ year: 2009 });
+    for (const timing of [{ start: y, end: null }, { start: y, end: "unknown" }, { start: "unknown", end: y }, { start: "unknown", end: "ongoing" }] as const) {
+      expect(hasPlace(timing)).toBe(true);
+    }
+    for (const end of [null, "unknown"] as const) expect(hasPlace({ start: "unknown", end })).toBe(false);
+  });
+
   const y2009 = given({ year: 2009 });
 
   test("reads events and spans back as they were", () => {

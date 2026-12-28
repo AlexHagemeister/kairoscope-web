@@ -27,6 +27,18 @@ describe("moment", () => {
     expect(Object.is(moment(-0, -0).day, 0)).toBe(true);
   });
 
+  test("the day is whole for any distance a fling can throw the line, both ways", () => {
+    for (let sec = 1e15; sec < 5e19; sec *= 1.0007) {
+      for (const far of [sec, -sec]) {
+        for (const from of [moment(0, 0), BIG_BANG]) {
+          const at = add(from, far);
+          if (!Number.isInteger(at.day) || at.sec < 0 || at.sec >= 86400) throw new Error(`day ${at.day}, sec ${at.sec} at ${far}`);
+          expect(() => add(at, 1)).not.toThrow();
+        }
+      }
+    }
+  });
+
   test("refuses what is not a moment", () => {
     for (const [day, sec] of [[0.5, 0], [NaN, 0], [0, NaN], [0, Infinity], [2 ** 53, 0]]) {
       expect(() => moment(day, sec)).toThrow(RangeError);

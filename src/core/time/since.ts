@@ -26,14 +26,18 @@ const CLOSE_YEARS_PER_PX = [9e6, 10e6] as const;
 const falling = (value: number, [from, to]: readonly [number, number]) =>
   Math.min(1, Math.max(0, (to - value) / (to - from)));
 
+const nearness = (at: Moment) => falling(secondsSince(at) / YEAR_SECONDS, NEAR_YEARS);
+
 /** 0 where time is counted back from now, 1 where it is counted from the Big Bang, and a fade between. */
 export function sinceWeight(center: Moment, secPerPx: number): number {
-  return (
-    falling(secondsSince(center) / YEAR_SECONDS, NEAR_YEARS) * falling(secPerPx / YEAR_SECONDS, CLOSE_YEARS_PER_PX)
-  );
+  return nearness(center) * falling(secPerPx / YEAR_SECONDS, CLOSE_YEARS_PER_PX);
 }
 
+/** How time is counted on a screen, all of it, by what is in its middle. */
 export const countsFromBigBang = (center: Moment, secPerPx: number) => sinceWeight(center, secPerPx) > 0.5;
+
+/** Whether a time itself is best told from the Big Bang, with no screen to go by. */
+export const isNearBigBang = (at: Moment) => nearness(at) > 0.5;
 
 // --- the ruler ---
 

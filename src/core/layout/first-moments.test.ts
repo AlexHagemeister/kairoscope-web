@@ -85,7 +85,7 @@ describe("a crowd of a person's own, held close together near the Big Bang", () 
   /** Held at each of these seconds past `base`, by a finger this many seconds wide. */
   const held = (base: number, seconds: readonly number[], finger: number): Item[] => seconds.map((past, i) => ({
     id: String(i), kind: "own", name: `Moment ${i}`,
-    timing: { start: pointedAt(add(add(BIG_BANG, base), past), finger / 26, { now, zones, tz: "UTC", locale: "en-US" })!, end: null },
+    timing: { start: pointedAt(add(add(BIG_BANG, base), past), { center: add(BIG_BANG, base), secPerPx: finger / 26, width: WIDTH }, { now, zones, tz: "UTC", locale: "en-US" })!, end: null },
   }));
 
   /** Every one of them on the screen is shown, or counted by a number near its place, exactly once. */
@@ -168,6 +168,14 @@ test("nor is it lost where seconds from now are too large to tell its place from
   for (let second = 1; second < 400; second++) {
     const prepared = prepareAt([placed(second * 1000)], START + 321);
     expect(shown(prepared, 0.01, 200 - second * 100).map(({ item }) => item.id)).toEqual(["mine"]);
+  }
+});
+
+test("a date from before the Big Bang stands at it, at every zoom", () => {
+  const prepared = prepareAt([{ id: "before", kind: "own", name: "Before", timing: { start: { v: 1, from: { year: -13_949_999_999 }, about: false }, end: null } }], START);
+  for (let zoom = CLOSEST; zoom < widest(fromUnixMs(START), WIDTH); zoom *= 7) {
+    const [mark] = shown(prepared, zoom, 100);
+    expect(mark!.center).toBeCloseTo(100, 3);
   }
 });
 

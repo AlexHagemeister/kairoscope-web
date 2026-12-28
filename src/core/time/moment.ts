@@ -16,7 +16,8 @@ export function moment(day: number, sec: number): Moment {
   }
   // `%` is exact on doubles, so the whole days and the rest split without error.
   let rest = sec % DAY_SECONDS;
-  let whole = day + (sec - rest) / DAY_SECONDS;
+  // Past 1e18 seconds what is left of the subtraction rounds too, and only the whole days count.
+  let whole = day + Math.round((sec - rest) / DAY_SECONDS);
   if (rest < 0) {
     whole -= 1;
     rest += DAY_SECONDS;

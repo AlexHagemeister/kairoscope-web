@@ -1,6 +1,6 @@
 // How strongly an entry shows along its length. A loose date is a slope, never an edge.
 
-import { add, compare, diffSeconds, earliest, latest, moment, unclippedExtent, type LineTiming, type Extent, type Moment, type Zones } from "../time";
+import { add, compare, diffSeconds, earliest, latest, moment, sinceTheBeginning, unclippedExtent, type LineTiming, type Extent, type Moment, type Zones } from "../time";
 
 export interface Stop {
   readonly at: Moment;
@@ -40,7 +40,7 @@ function hill(from: Moment, to: Moment): Stop[] {
 }
 
 export function profileOf({ start, end }: LineTiming, zones: Zones): Profile {
-  const s = start === "unknown" ? null : unclippedExtent(start, zones);
+  const s = start === "unknown" ? null : sinceTheBeginning(unclippedExtent(start, zones));
   if (end === null) {
     if (!s) throw new Error("An event needs a date");
     return { stops: hill(s.softFrom, s.softTo), span: false, fadesBefore: false, fadesAfter: false };
@@ -48,7 +48,7 @@ export function profileOf({ start, end }: LineTiming, zones: Zones): Profile {
   const e: Extent | null =
     end === "unknown" ? null
     : end === "ongoing" ? { from: NEVER, to: NEVER, softFrom: NEVER, softTo: NEVER }
-    : unclippedExtent(end, zones);
+    : sinceTheBeginning(unclippedExtent(end, zones));
   const ends = { span: true, fadesBefore: !s, fadesAfter: !e };
   if (s && e) {
     // Dates that touch or overlap leave no part that is certain.

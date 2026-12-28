@@ -7,9 +7,9 @@ import {
   hits, layout, moreItems, openGroup, prepare, trace,
   type Entry, type Hit, type Item, type Layout, type Prepared, type Room,
 } from "@/core/layout";
-import { diffSeconds, type EntryTiming, type GivenDate, type Moment, type View } from "@/core/time";
+import { diffSeconds, hasPlace, type EntryTiming, type GivenDate, type Moment, type View } from "@/core/time";
 import { intlZones } from "@/core/time/intl-zones";
-import { momentAt, rest, type Gaze } from "@/core/view";
+import { momentAt, rest, viewOf, type Gaze } from "@/core/view";
 import { lookAt, lookAtPlaced, lookedAt, pointedAt } from "@/core/when";
 import type { Beginning } from "./beginning";
 import { drawCounts, drawMark, drawTrace, nameFont, type Brush } from "./draw-things";
@@ -189,18 +189,25 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   }
 
   /** Follows what was just placed until it is in its lane, and says so when it has none. */
-  function followPlaced(time: number, mine: Layout) {
+  function followPlaced(time: number, mine: Layout, view: View, now: Moment) {
     if (!placed) return;
     const { id, timing, since } = placed;
     // After a change of date it is laid out where it was until the new layout comes.
     if (own?.own.some(({ item }) => item.id === id && JSON.stringify(item.timing) === timing)) {
-      if (settling < 1) return;
+      // The line may still be on its way there, and what shows now says nothing about what will.
+      if (settling < 1 || !hasArrived(view, now)) return;
       placed.settledAt ??= time;
       if (placed.settledAt === time && !mine.marks.some((mark) => mark.item.id === id && mark.opacity > 0.4)) {
         placed = null;
         events.onUnseen(id);
       } else if (time - placed.settledAt > PLACED_MS) placed = null;
     } else if (time - since > PLACING_MS) placed = null;
+  }
+  function hasArrived(view: View, now: Moment) {
+    const heading = events.heading();
+    if (!heading) return true;
+    const { center, secPerPx } = viewOf(heading, now, view.width);
+    return secPerPx === view.secPerPx && diffSeconds(center, view.center) === 0;
   }
   /** Until it is in its lane, its place on the line stays lit. */
   const isPlacing = () => placed !== null && placed.settledAt === null;
@@ -226,7 +233,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     const historyOpacity = historyShown * (1 - opened);
     const world = past && historyOpacity > 0 ? layout(past, view, now) : NO_LAYOUT;
     const mine = ownLayout(view, now, elapsed);
-    followPlaced(time, mine);
+    followPlaced(time, mine, view, now);
     const shown: Layout = {
       marks: [...world.marks.map((mark) => ({ ...mark, opacity: mark.opacity * historyOpacity })), ...mine.marks],
       groups: mine.groups,
@@ -288,13 +295,12 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   const meant = (x: number, reads: typeof pointedAt): GivenDate | null => {
     if (!last) return null;
     const { view, now } = last;
-    return reads(momentAt(x, view), view.secPerPx, { now, zones: intlZones, tz: zoneName(), locale });
+    return reads(momentAt(x, view), view, { now, zones: intlZones, tz: zoneName(), locale });
   };
   const pointed = (x: number) => meant(x, pointedAt);
   function setDraft(timing: EntryTiming | null) {
     draft = timing;
-    const isPlaced = timing && !(timing.start === "unknown" && (timing.end === null || timing.end === "unknown"));
-    if (isPlaced && last && ready) draftEntry = entryFor(timing, last.now);
+    if (timing && hasPlace(timing) && last && ready) draftEntry = entryFor(timing, last.now);
     else if (timing) draftEntry = null;
   }
   function point(date: GivenDate | null, lifted: boolean) {

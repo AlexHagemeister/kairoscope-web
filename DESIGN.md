@@ -1,104 +1,129 @@
-# Kairoscope: design notes
+# Kairoscope: design
 
-This document explains the choices in `index.html` and what each one is for. Read it before changing the visualization. The code says what happens. This file says why.
+How Kairoscope looks, sounds, and moves, and why. The screens in `src/app` will be thrown away when the native app comes. This file and `src/core` are what it inherits, so together they have to be enough to build the same thing.
 
-Lineage: the concept and the etymology text come from Alex's 2025 iOS attempts (`~/dev/kairoscope` and `~/dev/kairoscope-2.0`, see `kairoscope-2.0/docs/PRD.md`). This web build was made 2026-08-29 so the idea could be shown and touched without Xcode. The refinements below came from an interactive session with Alex that same morning.
+**Every behavior is marked.**
+
+- *Settled* means Alex ruled on it, on the date given. Changing it is his call. What came from the prototype, `index.html`, he tuned by eye and ear in an interactive session on 2026-08-29.
+- *To judge* means it is the crew's first answer. The other answer stands beside it. When Alex picks, mark it *settled* with the date and delete the other answer.
+
+Where the rules live in `src/core`, this file says what they are for and names the module. The numbers are in [Values](#values) at the end. Sizes are in px on a phone 390 wide and 844 tall, where the screen's size matters.
 
 ## The idea
 
-A kairoscope is an instrument for observing the lived moment. Kairos is the Greek word for the moment as lived, opposed to chronos, time as measured. The screen shows the machinery of chronos (ticks, scales, labels) flowing through a single fixed point of kairos (a gold dot, the present). The instrument's whole job is that contrast.
+A kairoscope is an instrument for observing the lived moment. Kairos is the Greek word for the moment as lived, opposed to chronos, time as measured. The screen shows the machinery of chronos (ticks, scales, labels) flowing through a single point of kairos (a gold dot, the present). The instrument's whole job is that contrast.
 
 ## The metaphor's laws
 
-These are content rules, not styling. Breaking one breaks the meaning, and each earlier draft that broke one read as wrong to Alex within seconds.
+*Settled (Alex, 2026-08-29).* These are content, not styling. Each early draft that broke one read as wrong to Alex within seconds.
 
-1. **The dot is the present, and it lives on the timeline, not on the screen.** Scrubbing moves your gaze, never the present. Scroll into the past and the dot slides off the right edge and keeps existing there. An earlier draft kept the dot glued to screen center as a cursor. Alex's correction: "when you go back you arent really reversing time, youre just looking backward."
-2. **Only the past is drawn.** The horizontal baseline exists to the left of the dot only. Ticks approach from the right as free-floating marks, pass through the dot, and leave the drawn line behind them. The dot is the pen. The future has no line under it.
-3. **The present does not alter what passes through it.** Ticks and labels keep full strength through the dot. An early draft dimmed them near the anchor and it read as a rendering bug.
+1. **The dot is the present, and it lives on the timeline, not on the screen.** Travel moves your gaze, never the present. Go into the past and the dot slides off the right edge and keeps existing there. An early draft kept the dot at the middle of the screen as a cursor. Alex's correction: "when you go back you arent really reversing time, youre just looking backward."
+2. **Only the past is drawn.** The line exists to the left of the dot only. Ticks come from the right as free-floating marks, pass through the dot, and leave the drawn line behind them. The dot is the pen.
+3. **The present does not alter what passes through it.** Ticks and labels keep full strength through the dot. An early draft dimmed them there, and it read as a rendering bug.
 
 ## Design sensibility
 
-The register is contemplative: a dark room, one gold instrument, nothing asking for attention. Every choice below serves calm.
+*Settled (Alex, 2026-08-29).* The register is contemplative: a dark room, one gold instrument, nothing asking for attention. Every choice serves calm.
 
-- **Color.** Warm near-black ground (#050403), champagne gold ticks (#E8C56A), brighter gold for the dot and emphasis (#FFD780), muted gold for labels (#9C8A5E), and a dim tone for hints (#3A3020). Single theme on purpose. The page commits to its own visual world, so there is no light mode and no theme media query.
-- **Type.** Cormorant Garamond for the wordmark and the intro (the timeless, bookish voice), Jost for labels and controls (quiet geometric utility). The intro's definition prose sits at the face's light weight in the muted label gold; only headwords are semibold and bright. When Alex asked for "thinner" text that was already at minimum weight, the answer was lowering color contrast, not weight.
-- **Motion.** Everything eases. The dot breathes (a 4 percent pulse). Returning to the present glides rather than snaps. Nothing blinks or bounces.
-- **The clock caption floors at whole seconds** at every zoom. Milliseconds whizzing by in a readout read as stress, not flow. The sub-second detail lives in the ruler's tick labels, where it is scale information rather than an ambient counter.
-- **The glow around the dot is faint** (radius about 1.4x the old ring size, peak alpha 0.10). It marks warmth, not a spotlight. There is no circle around the dot; there was one, and it was clutter.
-- **The ruler sits close.** In the 2026-08-29 morning polish session Alex said the first build's timeline "feels a bit far away," so the whole instrument gained roughly 15–20% presence. Later the same morning he asked for one more step of the same ("a bit too small... a little closer to the observer"), landing at: top-tier ticks ~65px, 15px labels, dot radius 6, glow to match, tick strokes 1.8/1.15px. Both times the calibration was a modest step, never a jump. If it ever feels far away again, scale everything together, not one element.
-- **Words are restrained.** The final definition card writes "kairoscope" lowercase and italic, styled exactly like the Greek roots before it. Lowercase reads as an established word rather than a product name. The capital-K "Kairoscope" appears only in the wordmark, where being a title is the point.
+- **Color.** Warm near-black ground, champagne gold ticks, a brighter gold for the dot and emphasis, muted gold for labels, and a dim tone for hints. One dark theme on purpose, and no light mode.
+- **Type.** Cormorant Garamond for the wordmark and the intro (the timeless, bookish voice), Jost for labels and controls (quiet geometric utility). Prose is in the light weight and the muted gold. Only headwords are semibold and brighter. When Alex asked for "thinner" text that was already at minimum weight, the answer was lowering color contrast, not weight.
+- **Motion.** Everything eases. The dot breathes. Nothing blinks or bounces.
+- **The caption stops at whole seconds** at every zoom. Milliseconds whizzing by in a readout read as stress, not flow. They live in the ruler's labels, where they are scale and not a counter.
+- **The glow around the dot is faint.** It marks warmth, not a spotlight. There was a circle around the dot, and it was clutter.
+- **The ruler sits close.** Alex said the first build's timeline "feels a bit far away," and later that it was still "a bit too small... a little closer to the observer". Both times the answer was a modest step, 15 to 20 percent the first time. If it ever feels far away again, scale everything together, not one element.
+- **Words are restrained.** The last intro card writes "kairoscope" lowercase and italic, like the Greek roots before it, because lowercase reads as an established word and not a product name. On the instrument, the capital K belongs to the wordmark.
 
 ## The intro
 
-Four dissolving cards on black, then the instrument fades in already running. Sequence: the syllable-dotted headword card (holds about 1.3s), then one card per root, then the assembled definition (each holds 2.2 to 2.5s after fully forming). Tap or click anywhere to advance; the first tap dissolves the current card, so an impatient viewer flips through in a few taps.
+*Settled (Alex, 2026-08-29).* Four cards dissolve on black, then the instrument fades in already running. The words are Alex's and change only at his direction:
 
-Rhythm rule: the bold headword fades in first and sits alone for 1.0s, then the definition blooms in slowly over 2.2s. The mind lands on the word, then receives its meaning. (The linger was 0.7s originally; Alex lengthened it in the morning polish session and took 0.3s off each definition card's hold, now 2.2/1.9/2.2s, so the total runtime stayed put.) Cards dissolve out as one piece, because a staggered exit reads as the sentence decomposing. The full run is about 23 seconds; Alex tuned the holds down from an earlier 28 because "as a user i start to feel a little impatient."
+1. **kai·ro·scope (n.)**
+2. ***kairos*:** the opportune, lived moment; distinguished from *chronos*, quantitative clock time.
+3. ***-scope*:** from *skopein*, to look at, to observe.
+4. ***kairoscope*:** an instrument for observing the lived moment.
 
-The intro is the only place the etymology appears. The main screen does not repeat it. The instrument explains itself once and gets out of the way.
+- **The word, then its meaning.** The headword fades in over 1 s and sits alone. The definition begins to bloom in 1.0 s after the word began, over 2.2 s. Alex lengthened that wait from 0.7 s and took 0.3 s off each definition's hold, so that the whole stayed as long.
+- **Holds, once everything is on the screen:** 1.3, 2.2, 1.9, and 2.2 s. The whole runs about 23 seconds. Alex cut it from 28 because "as a user i start to feel a little impatient."
+- **A card dissolves in one piece,** over 1 s, and the next begins 0.25 s later. A staggered exit reads as the sentence decomposing.
+- **A tap anywhere moves on.** One dissolves the card, and one during the dissolve brings the next. After the last, the black lifts over 1.6 s.
+- **The etymology appears only here.** The instrument explains itself once and gets out of the way.
+- **It plays once on each device** *(to judge; the other answer: every time, as in the prototype)*. After that the black simply lifts. Skipping to the end counts as seen, and leaving halfway does not.
 
 ## The main screen
 
-*This describes the prototype's screen. The app adds the few controls VISION.md's Core needs (adding something, signing in, turning history off), as few and as quiet as they can be. The laws, colors, type, motion, and sound stand. Hints name touch gestures, since the app is for a phone.*
+From top to bottom: the wordmark, the caption right under it (the nameplate over the dial), the stream across the exact middle, and one guidance row at the bottom. That much is *settled (Alex, 2026-08-29)*, and so are the sound control at the top right and the "?" at the bottom right. The app adds only what VISION.md's Core needs, as few controls as it can and as quiet.
 
-Top to bottom: wordmark, then the moment caption directly under it (the nameplate over the dial), the stream across the vertical center, and one guidance row at the bottom. Nothing else.
+- **It opens on the present,** at the middle of the screen, with one second every 60 px. *Settled (Alex, 2026-08-29).*
+- **The caption tells the time in the middle of the screen.** Up close "Sunday 11:00:03 PM", from 40 s a px "Sun, December 27 at 11:00 PM", and from 20,000 s a px "December 27, 2026". `caption` in `src/core/time` writes it. *Settled (Alex, 2026-08-29).*
+- **The caption names the year when you are close in on another one:** "Dec 21, 1226 at 4:02 PM" *(to judge; the other answer: no year, as in the prototype, where any past reads as this year)*.
+- **A million years off or more, the caption never names a day or a year,** however close one looks: "11.145 billion years ago" *(to judge; the other answer: a year and a clock time, which nobody knows)*.
+- **The guidance row helps with one thing at a time.** At the present it says how to move. More than 30 px away it says how to return, as quiet underlined text and not a filled button. The text can be tapped. It never teaches the return where you do not need it. *Settled (Alex, 2026-08-29).*
+- **Its words name touch only:** "Pinch to zoom" over "drag to travel", and "double-tap to return" over "to the present moment" *(to judge; the other answer: the prototype's "Pinch or scroll to zoom" and "double-click to return to the present moment")*.
+- **The first hint is "Pinch to see all of time"** until this device has shown some history once *(to judge; the other answer: an opening that zooms out by itself)*. The line opens at one second, where nothing shows that the past is full. This hint is in the label gold and not the dim tone, so that a newcomer can read it.
+- **The second hint is "hold the line to add there"** for someone signed in who has seen some history, until a finger has added that way once *(to judge; the other answer: always "drag to travel")*.
+- **Signing in and out** is small underlined text at the top left, across from the sound *(to judge; the other answer: out of sight, behind the "?")*. What it has to say appears under the caption, below the name of the time in view.
+- **The "+"** for adding something is in the bottom left corner, under the thumb: a thin gold ring like the "?", a little larger *(to judge; the other answer: no button, and only holding the line)*.
+- **History is turned off and on by a small ringed planet above the "?",** drawn like the sound icon and struck through when off *(to judge; the other answer: a word, or a line in the "?" text)*. It says "history off" beside itself for a moment, because up close no history leaves the screen to show it. The device remembers.
+- **Every control takes a touch at least 44 px wide,** larger than what is drawn *(to judge; the other answer: the prototype's smaller areas)*.
 
-The guidance row always shows the one useful next action, never two things at once:
+## Moving
 
-- At the present: "Pinch or scroll to zoom · drag to travel".
-- Away from the present (more than 30px of offset): "double-click to return to the present moment", as quiet underlined text, not a filled button. Double-click or double-tap anywhere works; the text is also clickable.
+One number, the seconds in a px, is the zoom. The gaze is how far the middle of the screen is from now. `src/core/view` holds both, with every way of changing them.
 
-The row never teaches the return gesture while you are at the present, because you do not need it there.
+- **Drag to travel, pinch to zoom, double-tap anywhere to return.** *Settled (Alex, 2026-08-29).*
+- **A drag that lifts while still moving glides on,** and settles in about a second. The prototype stopped dead. *Settled: Alex, 2026-12-27, "yes this is a nice touch".* The speed is the finger's average over its last 80 ms.
+- **A pinch glides on too** *(to judge; the other answer: it stops with the fingers)*.
+- **A pinch holds the time between the fingers under them,** so two fingers also drag *(to judge; the other answer: two fingers only zoom, or the dot holds still while it is near the middle)*. A pinch near the light at the beginning is different, below.
+- **The widest zoom fits all of time** between the left edge and a dot in the middle, on any screen *(to judge; the other answer: a little wider, with more room on the left to get two fingers around the light)*.
+- **A pinch that ends all the way out brings the present to the middle,** the way a return does *(to judge; the other answer: everything stays where the fingers left it, and part of time may be off the screen)*. A wobble does not count, only a pinch of a seventh or more.
+- **Travel stops** with the Big Bang in the middle of the screen, and as far ahead of the present as the Big Bang is behind it *(to judge; the other answer: stop ahead at the present, since nothing is there)*.
+- **Looking back, the past keeps flowing by,** as in the prototype: the gaze is so long ago, not a date *(to judge; the other answer: the view holds still on a date, as it does near the Big Bang)*.
+- **The return glides,** quickly and then slowly, closing 12 percent of the distance every sixtieth of a second. It keeps the zoom. *Settled (Alex, 2026-08-29).*
+- **The return takes the same time at any frame rate** *(to judge; the other answer: the prototype's, which took twice as long on a phone in Low Power Mode)*.
+- **From very far, the return is a journey** *(to judge; the other answer: the plain glide, which is seconds of blank line from there)*. More than 100,000 px from the present, the gaze draws out until both ends are in view, crosses, and closes in on the dot, in 1.4 to 3.4 seconds. From near the Big Bang that shows all of time on the way. It arrives as closely as one was looking, and never closer than the line opens at, so one comes home to a clock.
+- **A tap never stops a return.** Only a drag or a pinch does *(to judge; the other answer: any touch does, as in the prototype, where the second tap on the return text stopped it short)*.
+- **Two quick swipes are not a double-tap** *(to judge; the other answer: they are, as in the prototype)*.
+- **A tap that catches a moving line only stops it,** and opens nothing *(to judge; the other answer: it opens what was passing)*.
+- **When the phone asks for reduced motion,** nothing glides. The return fades the line out where it was and in at the present, and going to something is a jump *(to judge; the other answer: the same motion for everyone)*.
+- **A scroll wheel zooms and travels,** unmentioned, for looking at it on a computer *(to judge; the other answer: touch only)*.
 
 ## The tick system
 
-Continuous zoom from about 16 milliseconds across the screen to about 3,000 years. One state variable, `secPerPx`, drives everything.
+The ruler is `ticks` in `src/core/time`: a view in, and every tick's place, rank, strength, and label out. *Settled (Alex, 2026-08-29)*, up to the list of what the app changed:
 
-Travel stops at 250,000 years either side of 1970 (`DATE_REACH`), measured to the screen's edge, so the caption tops out near 248,500 years from today. JavaScript's Date ends at about 273,000 years from 1970, and past that edge the date formatters throw and the animation loop dies (found 2026-10-19 by dragging at full zoom-out). This is a guard in the prototype, not a design choice. The app has its own year arithmetic (`src/core/time`), so its line has no such stop and runs to the Big Bang.
+- **Tiers.** A ladder of intervals. In seconds and minutes: 1, 5, 10, 50, 100, and 500 ms, then 1, 5, 15, and 30 s, then 1, 5, 15, and 30 min. Then 1, 3, 6, and 12 hours, a day, a week, a month, a year, and up by tens. A tier is live while its ticks are more than 7 and less than 40,000 px apart. The upper limit is that high so that a lone landmark, like the one new year in a month's view, stays until it is off the screen.
+- **Rank.** The live tiers in order of size, from 0 for the smallest to 1 for the largest, evenly spaced: the third of five has rank 0.5.
+- **Height encodes rank.** A tick reaches 7 px above and below the line, plus its rank times 65. (On a screen under about 750 px tall, times 8.7 percent of the height.)
+- **Strength.** A tier fades in from 0 at 7 px apart to full at 20, so ranks emerge and dissolve while zooming. That is multiplied by 0.35 plus 0.65 times its rank, so small ticks are always fainter.
+- **Label tier.** The densest tier whose ticks are at least 86 px apart sets the scale. Its ticks draw in the brighter gold.
+- **One label row.** Every label sits centered under its tick on one baseline, 24 px below the reach of the tallest live tick. Labels at each tier's own height let tall ticks stab through the words beside them. The row is as strong as the label tier's ticks.
+- **Calendar honesty.** Hour ticks land on real clock hours, a month tick is the first of the month, and a year tick is January 1.
+- **Larger ticks win.** Tiers draw largest first, and a smaller tier's tick within about 4 px of a drawn one is left out. The tiers do not all nest (a week is no whole part of a month), and near-doubles smudge. A tick left out still draws its label, so midnight stays named under the day tick. Ticks of one tier never hide each other.
 
-- **Tiers.** A ladder of intervals (`UNIFORM` for fixed spans up to a week, plus calendar-aligned month, year, decade, century, millennium tiers). A tier is live when its pixel spacing sits between the cull floor (7px) and a generous ceiling (40,000px). The ceiling is high so a lone landmark tick, such as the single year boundary visible at a month zoom, survives until genuinely off-screen.
-- **Fade, not pop.** A tier's opacity ramps from 0 at 7px spacing to 1 at 20px, so tick ranks emerge and dissolve smoothly while zooming.
-- **Height encodes rank.** Taller means a larger unit. Height comes from the tier's index among currently live tiers.
-- **Calendar honesty.** Sub-day intervals align to local midnight so hour ticks land on real clock hours. Month, year, decade, century, and millennium ticks come from real Date arithmetic, not fixed spans, so a month tick is the actual first of the month. Years at or before year 1 label as BC.
-- **Occupancy suppression.** Tiers draw largest first. A smaller tier's tick landing within about 4px of an already-drawn larger tick is skipped. This exists because the tiers do not all nest (a week is not a whole number of months, the 3-day grid drifts against the week grid), and near-coincident tall ticks smudge into doubles. A suppressed tick that carries a label still draws its label, so midnight stays named under the day tick. Same-tier neighbors never suppress each other.
-- **One label row.** All tick labels sit on a single baseline computed each frame from the tallest live tick. Per-tier label heights let tall ticks stab through neighboring labels; the shared row is the fix.
-- **Label tier.** Exactly one tier gets labels: the densest tier with at least 86px spacing. Its ticks draw in the brighter gold.
+To check a build against: the opening screen has seven live tiers, from half a second to five minutes. The half seconds are 30 px apart, reach 7 px, at strength 0.35. The seconds are 60 px apart, reach 18, at 0.46. The fives are 300 px apart, reach 29, at 0.57, and they are the label tier, in bright gold. The labels stand 96 px below the line.
 
-The app's ruler (`src/core/time`) keeps all of this and differs in seven ways:
+What the app changed:
 
-- **The ladder goes on** past millennia, by tens, to 10 billion years. The new tiers rank above the old ones once they are live, so from about a century across a phone screen outward, millennium ticks are shorter than the prototype drew them.
-- **Deep years.** Tiers up to 100,000 years count in BC ("100,000 BC"). From a million years up they read "66 million", "65.999 million", and "in 2 million", single years read "65,999,900", and the tick at the present reads "now". The caption says "years ago". Where even that has no room for two, the words around the number go, and at a few zooms a number of billions takes a fourth decimal ("4.5405 billion") or gives only its last six digits ("…890,400"), which never come twice on a screen. Long labels keep only every second, fifth, or tenth tick's label, so they never touch. Only the widest view has room for "10 billion years ago", which always keeps its label, because it gives that view its scale.
-- **Two labels can always be read** *(to judge)*, on a phone 390 px wide, at every zoom and place but a few narrow ones just after the Big Bang, where the second runs partly off the edge. The label tier's own ticks can be most of a screen apart, and then the prototype showed one label or none. There, a smaller tier labels its rounder ticks instead: the even years, every fifth, the quarters of a year. No tick changes its height, strength, or color for it, and the row is as strong as the label tier's. Where two labels already had a sure place, nothing changed. It goes by the zoom and not by what is on the screen, so a drag does not make labels come and go, except in the rare place where the words grow longer on the way, such as from "9000 BC" to "10,000 BC". The line opens at such a zoom: it used to say the time every 5 seconds, about one label on the screen, and now says it every 2. Where the Big Bang is on the screen it is one of the two.
-- **BC ticks stand on round BC years.** The prototype's stood a year off, on 1001 BC. The tick between the two sides reads "1 BC".
-- **Days and weeks start at local midnight,** and clock ticks use the offset in force at their own date.
-- **Labels slide off the edge** of the screen instead of vanishing when their tick crosses it, and fade as they go, so no stray piece of a word is left.
-- **Near the Big Bang the ruler counts forward from it** ("500,000 years", "3 minutes", "day 12"), and so does the caption ("380,000 years after the Big Bang"). How long ago it was is uncertain by 20 million years. How long after it things happened is known far better. This holds within the first 1.25 billion years, once less than about 4 billion years are on a phone's screen. Where the two ways of counting meet, one ruler fades out and the other fades in (`since.ts`).
-
-## Where the app's line differs
-
-The app (`/app`, `src/app/app/line`) carries over the prototype's drawing, sound, intro, and gestures. It differs in these ways. The ones marked *to judge* are the crew's first answers, waiting for Alex's hands and eyes.
-
-- **The whole of time.** The widest zoom fits the Big Bang between the left edge and the dot, on any screen. When a pinch ends all the way out, the present glides to the middle, so all of time is in view. Travel stops with the Big Bang in the middle of the screen, and as far ahead of the present as the Big Bang is behind it.
-- **The beginning** *(to judge)* has its own section below.
-- **The line glides on** when a drag or a pinch lifts while still moving, and settles in about a second. The prototype stops dead. Settled: Alex, 2026-12-27, "this is a nice touch". One constant, `GLIDE_MS` in `instrument.ts`, turns it off. It is off when the phone asks for reduced motion.
-- **A pinch holds what is under the fingers,** so two fingers also drag. The prototype only zoomed. The one exception is a pinch that means the light at the beginning (below).
-- **A double-tap is two taps.** Two quick swipes no longer count as one. A tap never stops a return, only a drag or a pinch does.
-- **The return takes the same time at any frame rate.** The prototype's took twice as long on a phone in Low Power Mode.
-- **From very far, the return is a journey** *(to judge)*. More than 100,000 px from the present, the glide would be seconds of blank line. So the gaze draws out until both ends are in view, crosses, and closes in on the dot, in 1.5 to 4 seconds. From the first second that is all of time, with the light on one side and the dot on the other. It arrives as closely as one was looking, and never closer than one second every 60 px, where the line opens, so one comes home to a clock. Nearer than that the return is the glide Alex tuned, unchanged. `journey.ts` in `src/core/view` holds the numbers.
-- **When the phone asks for reduced motion, the return eases in place:** the line fades out where it was, and in at the present.
-- **The hints name touch only:** "Pinch to zoom", "drag to travel", and "double-tap to return to the present moment", which sits on two even lines.
-- **The intro plays once on each device.** After that the line fades in from black. Sound still needs a first touch, and swells in from it.
-- **Muting is remembered** on the device.
-- **The caption names the year** when you are zoomed in on another one: "Dec 21, 1226 at 4:02 PM". The prototype leaves it out there, and any past reads as this year. A million years off or more it never names a day or a year, however close one looks: "11.145 billion years ago". Nobody knows them that well.
-- **Signing in and out** is small text at the top left, across from the sound, and its messages appear under the caption, below the name of the time in view. The bottom left corner is for adding something.
-- **Controls look the same and take a touch 44 px wide or more.**
+- **The ladder goes on past millennia,** by tens, to 10 billion years *(to judge; the other answer: millennia keep the prototype's height)*. The new tiers rank above the old ones as soon as they are live, so from about a century across a phone outward, millennium ticks are shorter than in the prototype.
+- **Two labels can always be read** *(to judge; the other answer: only the label tier's own, as in the prototype, where often one or none was on the screen)*. Where the label tier's ticks stand too far apart to be sure of two, a smaller tier labels its rounder ticks: the even years, every fifth, the quarters of a year. No tick changes for it. It goes by the zoom and not by what is on the screen, so labels do not come and go under a drag. **The opening screen is one of these zooms:** it says the time every 2 seconds, where the prototype said it every 5. Just after the Big Bang there are a few narrow places where the second runs partly off the edge. The Big Bang counts as one of the two when it is on the screen.
+- **Deep years are numbers alone:** "66 million", "65.999 million", "65,999,900", and "in 2 million", with "now" at the present *(to judge; the other answer: "66 million years ago" on fewer ticks)*. The caption says "years ago". Up to 100,000 years they count in BC: "100,000 BC". Long labels thin out to every second, fifth, or tenth. Only the widest view has room for "10 billion years ago", which always stays, because it gives that view its scale.
+- **Where whole billions do not fit twice,** a label takes a fourth decimal, "4.5405 billion", or at a few zooms gives only its last six digits, "…890,400" *(to judge; the other answer: one label there)*.
+- **January says its year** where months stand in for years *(to judge; the other answer: "Jan")*.
+- **Close in, deep time still has hours and weekdays on its ticks** *(to judge; the other answer: none, since nobody knows them)*. They show the scale.
+- **BC ticks stand on round BC years** *(to judge; the other answer: the prototype's, a year off, on 1001 BC)*. The tick between the two sides reads "1 BC".
+- **Days and weeks start at local midnight,** and clock ticks use the offset of their own date *(to judge; the other answer: today's offset everywhere, as in the prototype, which is an hour off across a clock change)*. Weeks turn on Thursday, as in the prototype.
+- **Labels slide off the edge of the screen** and fade as they go *(to judge; the other answer: they vanish when their tick crosses it)*.
+- **Near the Big Bang the ruler and the caption count forward from it:** "500,000 years", "3 minutes", "day 12", and "380,000 years after the Big Bang" *(to judge; the other answer: "13.7866 billion years ago", which is uncertain by 20 million years)*. This holds within the first 1.25 billion years, once less than about 4 billion years are on a phone's screen. Where the two ways of counting meet, one ruler fades out, then the other fades in. There the ladder goes 1, 5, 10, 50, 100 in days and then in years, up to a billion, the label tier needs only 43 px, and it is never weaker than 0.8, because in the long dark the labels are all there is.
 
 ## The beginning
 
-Alex on the first version, a haze over the far end (2026-12-27): "It doesn't look quite fitting going to haze," and "make it more of an indication that it's the Big Bang. Or that it's like the birth of the universe in whatever form it happened." This is the answer to that, and it waits for his eyes *(to judge)*.
+The first version was a haze over the far end. Alex, 2026-12-27: "It doesn't look quite fitting going to haze," and "make it more of an indication that it's the Big Bang. Or that it's like the birth of the universe in whatever form it happened." And: "There's a real opportunity here."
 
-**Time opens from a point.** At the Big Bang there is a hair of white light, and everything there is widens out from it to the right. Its height grows with the square root of the distance, so the shape is the same at every zoom, from all of time to the first second. No tick is taller than what has opened. **Left of it there is nothing:** no light, no line, no ticks. Time starts there, so the edge is exact.
+**A light at the start of time replaces the haze.** *Settled: Alex, 2026-12-27, "The new Big Bang is definitely better".* He said it of the whole, and before the pinch that holds the light and the physics moments were built. So the parts are marked one by one.
 
-**What is inside is what happened,** each part at its true time, so zooming in reveals it:
+**Time opens from a point** *(to judge; the other answer is at `/app?beginning=edge`: time starts as a wall of light the height of the instrument, like a door ajar. It is more dramatic up close, and says "edge" where this says "birth")*. At the Big Bang there is a hair of white light, and everything there is widens out from it to the right. Its height grows with the square root of the distance in px, up to the middle half of the screen, so it has the same shape at every zoom. No tick is taller than what has opened. **Left of it there is nothing:** no light, no line, no ticks. Time starts there, so the edge is exact. A third take bent the ticks into arcs around the Big Bang. It was dropped because it bent the tick at the present too.
+
+**What is inside is what happened,** each part at its true time, so zooming in reveals it. *Settled with the whole (Alex, 2026-12-27).* The figures and their sources are in `src/core/beginning`.
 
 | After the Big Bang | What you see |
 |---|---|
@@ -107,92 +132,293 @@ Alex on the first version, a haze over the far end (2026-12-27): "It doesn't loo
 | about 380,000 years | a bright torn wall where the fog ends. This is the oldest light there is. |
 | to about 5 million years | that first light, dim, clear, and even, sinking through amber into the dark |
 | to about 100 million years | the long dark: only the ruler |
-| from 100 million years on | the first stars, a few at first, then small galaxies. They thin out by 3 billion years, and the ruler goes on alone. |
+| from 100 million years on | the first stars, a few at first, then small galaxies. They are gone by about 3 billion years, and the ruler goes on alone. |
 
-- **The fog is the veil.** VISION.md says the line fades into a veil of uncertainty. The line is lost in the fog because nothing from before the wall can ever be seen by its own light. The veil now stands where it truly is.
-- **The glow at the point is sized in px,** like the dot's, and not in time. In the widest view the whole story above is 40 px wide, and the glow and the first stars make it read as a birth. It has no pulse and it is smaller than the dot, which stays the one thing that is alive.
-- **The colors are the line's own:** gold, amber, and a warm white. The oldest light really was a warm glow, at 3000 K. The fog stays dim enough to read over, and words and ticks over it go pale so they stay readable.
-- **The fog moves with time.** Drag, and it goes with the ruler. Zoom, and it grows. Left alone it churns slowly, and it is still when the phone asks for reduced motion. Everywhere else the light is worked out once and rests. When something leaves the fog in one frame, its light fades out over about half a second. On the journey home from very far (above) the fog is smooth, because the clouds of every power of ten would flash past.
-- **Here the gaze rests on a time.** Elsewhere the past flows by as you look back. Near the beginning that would carry the first second off the screen in a second, so where the ruler counts from the Big Bang, the view holds still (`rest` in `src/core/view`).
-- **A pinch that starts near the light holds on to it** *(to judge)*. In the widest view the light is 28 px from the edge, and two fingers cannot close around it, so an ordinary pinch would push it off the screen. Near is within 44 px of the light, a touch's width. While the whole first billion years is narrower than a touch, it is within 44 px of the closest that fingers get to the edge, about 60 px. Left of the light it is always near, since nothing else is there. As the fingers open, the light eases in to stand between them, a quarter to half of the way across. It moves only as they do. Which it is gets decided when the second finger lands, so a pinch never changes its mind, and a pinch on the first galaxies goes to the galaxies as soon as they stand a touch away. Every other pinch is as it was (`light.ts` in `src/core/view`).
-- **A line in italics under the caption names the time in view:** "the long dark, before any star", "a glowing fog no light can cross". It says what that time was like, and history below the ruler says what happened then, so the two never repeat each other. It appears only within the first billion years, and fades out between one name and the next. The figures and names are in `src/core/beginning`, with their sources.
-- **Something happens at almost every zoom.** History has moments from the first protons, about a hundred-thousandth of a second in, to the first billion years, spread so that zooming in on the light keeps meeting one more. Each is dated by how long after the Big Bang it was, as loosely as that is known, and says so when opened: "about 380,000 years after the Big Bang". One stands apart only once it is 8 px from the light. Before that it is as good as the Big Bang, and stays away. The protons, the hearts of hydrogen atoms, are too early for that at any zoom, so they stand beside the light over the last stretch.
-- **A finger there means what it covers.** Where the ruler counts from the Big Bang, holding the line stores the stretch under the finger, down to the millisecond, so what a person places stands right above what happened then. Its words are kept with it, so they come from the stretch that is stored: the nearest tick a finger can tell apart, in one unit where that is close enough and in more where it is not ("2 years", "1 hour 30 minutes", "0.005 seconds"). Too close to the light to tell from it, they say "up to 1 hour".
-- **What is only a guess is not placed on the line.** A burst of growth before the first instant (inflation) is in the Big Bang's own words, with "perhaps".
-- **It keeps to about the middle half of the screen's height,** leaving room for entries and history above and below.
-- **The other answer** is at `/app?beginning=edge`: time starts as a wall of light the height of the instrument, like a door ajar or the edge of a sunrise. It is more dramatic up close, and says "edge" where the opening says "birth". Once Alex picks, delete the `Shape` type in `beginning.ts` and what it switches.
-
-A third take bent the ticks into arcs around the Big Bang. It was dropped because it bent the tick at the present too, and the ruler should not change near what it measures.
+- **The fog is VISION.md's veil of uncertainty.** The line is lost in it, because nothing from before the wall can ever be seen by its own light. In the widest view the fog is thinner than a px, so there the line runs at full strength to the light *(to judge; the other answer: the line also fades out toward the light in the widest view)*.
+- **The glow at the point is sized in px and not in time.** In the widest view the whole story above is 40 px wide, and the glow and the first stars make it read as a birth. It has no pulse, so the dot stays the one thing that is alive there.
+- **The colors are the line's own:** gold, amber, and a warm white. The oldest light really was a warm glow, at 3000 K. The fog stays dim enough to read over, and words and ticks over it go pale.
+- **The fog moves with time.** Drag, and it goes with the ruler. Zoom, and it grows. Left alone it churns slowly *(to judge; the other answer: it lies still)*. It is still when the phone asks for reduced motion. On a journey home it goes smooth, because the clouds of every power of ten would flash past. When something leaves the fog in one frame, its light fades behind it.
+- **Here the gaze rests on a time** *(to judge; the other answer: it flows by as everywhere else, and the first second is gone in a second)*. Wherever the ruler counts from the Big Bang, the view holds still.
+- **A pinch that starts near the light holds on to it** *(to judge; the other answer: an ordinary pinch, which pushes the light off the screen in two goes)*. In the widest view the light is 28 px from the edge, and two fingers cannot close around it.
+  - *Near* means the middle of the two fingers is no more than 44 px right of the light, or anywhere left of it. While the first billion years is narrower than 44 px, it is no more than 44 px right of the closest that fingers get to the edge, 60 px: so within 104 px of the edge. It is decided when the second finger lands, and a pinch never changes its mind.
+  - As the fingers open, the light goes where they go and eases in to stand between them, a quarter to half of the way across the screen. It moves only as they do. Pinching out is an ordinary pinch.
+- **A line in italics under the caption names the time in view:** "the long dark, before any star", "a glowing fog no light can cross" *(to judge; the other answer: only the caption)*. It says what that time was like, and history below the ruler says what happened then, so the two never repeat each other. It appears only within the first billion years, and fades between one name and the next.
+- **Physics happens near the Big Bang.** Wanting that is *settled: Alex, 2026-12-27, "I think it'd be cool to have some other events that happen like closer to the Big Bang too, like physics stuff."* Which moments, and how they are said, is *to judge; the other answer: fewer, and only the famous ones*. They run from the first protons, a hundred-thousandth of a second in, to the first billion years, spread so that zooming in on the light keeps meeting one more. Three of them say how small everything we can see once was. Each says how long after the Big Bang it was, as loosely as that is known.
+- **A moment stands apart only once it is 8 px from the light** *(to judge; the other answer: names crowd the light)*. The protons are too early for that at any zoom, so they stand beside the light over the last stretch.
+- **What is only a guess is not placed on the line.** The burst of growth before the first instant (inflation) is in the Big Bang's own words, with "perhaps" *(to judge; the other answer: its own mark, and one for the forces separating)*.
+- **"The Big Bang" stands under the light at every zoom,** with no dot or stretch, because the light is its mark *(to judge; the other answer: a mark 20 million years wide, which is how uncertain the date is)*.
 
 ## What is on the line
 
-How entries and history look and answer a finger in the app. All of it is the crew's first answer, *to judge*. Where things go is worked out in `src/core/layout`, whose header explains the rules and whose `tuning.ts` holds the numbers. The colors and strengths are in `draw-things.ts`.
+Where things go is worked out in `src/core/layout`. Its header explains the rules, and `tuning.ts` holds the numbers.
 
-- **Yours above, the world's below.** A person's own entries stand above the ruler: shapes in the dot's gold (#FFD780), names in champagne gold (#E8C56A), 13px Jost. History stands below the ruler's labels in their muted gold (#9C8A5E), smaller and thinner.
-- **An event is a small dot, and a span is a thin line.** A loose date is never an edge: a loose event is a soft stretch, strongest in the middle, and a span's vague end fades out. A span still being lived runs into the dot. Nothing is drawn to the right of the dot.
-- **A number stands for entries there is no room for,** at their place on the line. One alone is a plain dot. Tapping a number goes closer until what it holds comes apart. Where no zoom would part them, it lists them. Zoomed out until a whole life is one number, a short gold stretch under it shows how much of the line that life is.
-- **Zoomed out, a life reads as its chapters.** With about 20 years or more across the phone, long stretches come before moments in every lane, the longest first, so nearly all of the ten longest show, most by name. The moments wait in the numbers. Closer in, moments get room again, one lane after another, and the top lane is theirs first. What is still going keeps to the lower three unless a higher lane is free, and stretches that are over may stand higher, among the moments of their time.
-- **"and 3 more"**, in muted gold above the rest, counts what belongs at this zoom and has no lane left. When it is only one, it gives its name: "and The studio". Tapping it opens them. What you are far inside of, at least three screens wide, leaves without a word, and comes back as you zoom out.
-- **A loose moment gives way** once it is wider than the screen and something else needs its lane, and leaves at twice the screen's width. "Around 2021" is a bar from edge to edge by then, and says nothing about when. Something dated to the day stays.
-- **Opening something lights its place on the line.** The rest dims, its stretch of time glows on the line itself, and its words come up under the ruler where history was, in the intro's voice: the name in bold gold, then when, then the words in the light face. There is no box. Tapping anywhere closes it, and the guidance row says so. Under a person's own things stand their photos, and "change" and "delete" as quiet words. The line still moves under the fingers, and closes it by carrying it off the screen.
-- **When** reads exactly as loosely as it was given, or in the person's own words. A span still going is "since August 2017". An end nobody knows is left out: "from 2007", "until 1999". A clock time from another time zone says so, since the ruler beside it is in the phone's own: "3:32 PM, Auckland time", or "3:32 PM, 19 hours ahead of here" when only the offset is known, as in most photos.
-- **Long words scroll up over the line,** and the line makes way for them.
-- **A touched thing glows at once.** It opens a moment later, once it is clear that no second tap is coming. A tap that catches a moving line opens nothing. When a tap could mean two things about equally near, both light up and their names are listed to choose from.
-- **Everything eases.** When entries change, the ones that stay slide to their new lanes and the others fade. Only signing out is sudden: that person's entries are gone at once.
-- **At the beginning** the light is the Big Bang's own mark, so it has a name under it, at every zoom, and no dot or stretch. How long ago it was is uncertain by 20 million years, but the line starts there, so the name stays with the light. A vague date that reaches back past the start of time is drawn from the start on. Names over the light go pale, like the ruler's.
-- **History is turned off and on** by a small ringed planet above the "?", drawn like the sound icon and struck through when off. It says "history off" beside itself for a moment, because at the closest zooms there is no history to see leave. It is remembered on the device.
-- **The first hint is "Pinch to see all of time"** until this device has shown some history once. The line opens at one second, where nothing shows that the past is full. After that it is "Pinch to zoom". The first hint is in the muted label gold and not the dim hint tone, so that a newcomer can read it.
+- **Yours above, the world's below** *(to judge; the other answer: both on one side, told apart by color alone)*. A person's own entries stand above the ruler: shapes in the dot's bright gold, names in champagne gold. History stands below the ruler's labels, in their muted gold, with thinner shapes. The names are the same size.
+- **An event is a small dot, and a span is a thin line** *(to judge; the other answer: photos or cards on the line)*. A loose date is never an edge: a loose event is a soft stretch, strongest in the middle, and a span's vague end fades out. A span still being lived runs into the dot. Nothing is drawn to the right of the dot.
+- **Traveling never changes what shows, only zooming does** *(to judge; the other answer: fill whatever room is on the screen)*. An entry has one lane, and at a zoom it shows there wherever you are, so nothing comes or goes under a drag. The cost is that a lane can look free while something is missing.
+- **A number stands for entries there is no room for,** at their place on the line *(to judge; the other answer: leave them out until there is room)*. One alone is a plain dot. Tapping a number goes closer until what it holds comes apart. Where no zoom would part them, it lists them.
+- **Zoomed out, a life reads as its chapters** *(to judge; the other answer: moments keep some lanes at every zoom)*. With about 20 years or more across the phone, long stretches come before moments in every lane, the longest first, each where its name fits. The moments wait in the numbers. Closer in, the lanes above the lower half go back to moments one after another, at about 30, 20, and 13 years, and the top one is theirs first.
+- **Only length decides what is big** *(to judge; the other answers: let a person say what matters, or fill every lane at home)*. What is still going keeps to the lower half of the lanes, three of five or six, unless a higher one is free. So at home a hobby can stand where the house is missing.
+- **How long a stretch stays as you go closer:** what is still going gives up its lane at three screens wide, and what is over, in the upper lanes, at six, if something else needs it *(to judge; the other answer: 1.5 screens, so the short things of the time take over sooner)*.
+- **A loose moment gives way** once it is wider than the screen and something else needs its lane, and leaves at twice the screen's width *(to judge; the other answer: it stays as a bar from edge to edge, which says nothing about when)*. Something dated to the day stays.
+- **"and 3 more",** in muted gold above the rest, counts what belongs at this zoom and has no lane left *(to judge; the other answer: say nothing)*. When it is only one, it gives its name: "and The studio". Tapping it opens them. What you are far inside of leaves without a word, and comes back as you zoom out.
+- **Zoomed out until a whole life is narrower than a name,** 80 px, it is one number, with a short gold stretch under it as long as that life is on the line *(to judge; the other answer: the number alone)*.
+- **Opening something lights its place on the line** *(to judge; the other answer: a card or a page of its own)*. The rest dims, its stretch of time glows on the line itself, and its words come up under the ruler where history was, in the intro's voice: the name in bold gold, then when, then the words in the light face. There is no box. Under a person's own things stand their photos, and "change" and "delete" as quiet words.
+- **Tapping anywhere closes it,** and the guidance row says so. The line still moves under the fingers, and carrying the thing off the screen closes it too *(to judge; the other answer: a "close" of its own)*.
+- **Long words scroll up over the line,** and the line dims to make way *(to judge; the other answer: they scroll inside the space under the ruler)*.
+- **A touched thing glows at once and opens 300 ms later,** once it is clear that no second tap is coming *(to judge; the other answer: open at once, and return some other way than by a double-tap)*.
+- **When a tap could mean two things about equally near,** both light up and their names are listed to choose from *(to judge; the other answer: open the nearest)*.
+- **When something was is said exactly as loosely as it was given,** or in the person's own words. That follows VISION invariant 4. The phrasing is *to judge; the other answer: "2007 to unknown"*: a span still going is "since August 2017", and an end nobody knows is left out, "from 2007", "until 1999".
+- **A clock time from another time zone says so,** since the ruler is in the phone's own: "3:32 PM, Auckland time", or "3:32 PM, 19 hours ahead of here" when only the offset is known, as in most photos *(to judge; the other answer: "UTC+12")*.
+- **When entries change, the ones that stay slide to their new lanes** and the others fade. Only signing out is sudden: that person's entries are gone at once *(to judge; the other answer: they fade too)*.
+- **A failure to reach a person's entries is said only while there is nothing to show** *(to judge; the other answer: always)*.
 
 ## Adding something
 
-How a person puts their life on the line. All of it is the crew's first answer, *to judge*. How dates are read, stepped through, and pointed at is in `src/core/when`, and the screen is in `src/app/app/add`.
+How dates are read, stepped through, and pointed at is in `src/core/when`.
 
-- **Two ways in.** The "+" in the bottom left corner, a thin gold ring like the "?" and a little larger. And holding the line: after half a second the time under the finger lights up and the caption names it, sliding adjusts it, lifting adds there, and sliding well up or down lets it go. Half a second, a drag, a second finger, a moving line, or a finger on something that is there already never adds.
-- **Until a finger has rested on the line once,** the second hint reads "hold the line to add there", for someone signed in who has seen the past.
-- **The "+" always means just now,** wherever the person is looking, since holding the line covers "there". Settled by the crew, *to judge*. The other answer is the time in the middle of the screen: one line, `PLUS_ADDS_THERE` in `adding.tsx`.
-- **Closing without keeping gives the view back,** as it was before. If the line was on its way somewhere, such as back to the present, it ends there.
-- **How far you are zoomed in sets how exact a finger is:** the smallest unit at least 26 px wide, from a minute to billions of years. Long ago it is told in thousands of years. Near the Big Bang it says what the ruler says, such as "380,000 years after the Big Bang". Nothing can be put before it, or after now.
-- **The instrument glides up and keeps running,** and what is being added stands under it in the voice of an opened thing: the name in bold gold, when, a few words, photos. There is no box, no label beside a field, and no filled button. The line shows where the answer falls, exactly as loosely as it was given, and moves only when that cannot be seen already. Touching it says when.
-- **Saying when is one answer reached three ways.** Tapping steps down from a decade to an hour, and every step is an answer already, so a person stops where their memory does. Their own words do the same: "around 2009", "yesterday evening", "2003 to 2007", "in college". And so does a finger on the line. Nothing has to be filled in, and no date is made up.
-- **Words that cannot be read are kept** and shown as they are. The person only shows about when. A year in them is used: "spring break 2008" is in 2008. "Before 1995" is no date, so the steps open at the 1990s and the person says. "Tomorrow" is answered with what the line holds: what has happened. Words for an end that is "still going" or not remembered go below, with the rest of what they wrote. Words that would be wrong later, such as "yesterday", become the date they meant.
-- **A moment or a stretch of time** are two quiet words under the answers, so nobody has to choose before they have said when, and "2003 to 2007" picks the second by itself. Turning one into the other makes no date up: "the 90s" becomes "from the 90s", and turning back undoes it. An end can be "still going". It starts as "not sure", and "I don't remember" goes back to that.
-- **When it is saved the instrument glides back,** and the thing rises from its place on the line to its lane, lit for a moment. Something from just now would be out of sight at the closest zooms, so the line draws back a little. What has no lane at this zoom opens instead.
-- **A photo's date is offered and never used by itself.** It stands under "just now" in bright gold. A photo with no date says so, and where it will go. Photos chosen do not outlive the page, so what comes back after a reload says they have to be chosen again.
-- **What cannot be taken back answers only a tap of its own.** What loses nothing stands where the finger already is, and for six tenths of a second the other fades in and does nothing (`deliberate.tsx`). So a double-tap on "close", "delete", or "delete photo" throws nothing away.
-- **Deleting takes two taps.** The first is answered with what it means: "This erases it for good. Nobody can open it any more." It never says more than that about how soon storage forgets.
-- **One quiet line above the "+"** says what is not on the line yet: photos on their way, one that was not added, or something typed and not kept, by name, and how many more there are. Tapping it goes there, wherever on the line that is.
-- **Photos** stand in a row under the words, as small copies. When they do not all fit, the row fades where it goes on and says how many there are. One opened fills the screen, and only then does the full-size file load. One still on its way can be tapped and left out.
+- **Holding the line adds there** *(to judge; the other answer: a tap does)*. After half a second the time under the finger lights up and the caption names it, sliding adjusts it, lifting adds there, and sliding well up or down lets it go. A drag, a second finger, a moving line, or a finger on something that is there already never adds.
+- **The "+" always means just now,** wherever the person is looking, since holding the line covers "there" *(to judge; the other answer: the time in the middle of the screen, `PLUS_ADDS_THERE` in `adding.tsx`)*.
+- **How far you are zoomed in sets how exact a finger is:** the smallest unit at least 26 px wide, from a minute to billions of years *(to judge; the other answer: always the day, and refine by hand)*. Nothing can be put before the Big Bang, or after now.
+- **Where the ruler counts from the Big Bang, a finger means what it covers** *(to judge; the other answer: the exact figure in the middle)*. The stretch under it is stored, and its words come from that stretch: the nearest tick a finger can tell apart, so 380,000 years can read "400,000 years". Closer in the words can grow long, "1 hour 30 minutes". Too close to the light to tell from it, they say "up to 1 hour".
+- **The instrument glides up and keeps running,** and what is being added stands under it, in the voice of an opened thing: the name in bold gold, when, a few words, photos *(to judge; the other answer: a screen of its own)*. There is no box, no label beside a field, and no filled button. The line shows where the answer falls, as loosely as it was given, and moves only when that cannot be seen already. Touching it says when.
+- **Saying when is one answer reached three ways** *(to judge; the other answer: a date picker)*. Tapping steps down from a decade to an hour or finer, and every step is an answer already, so a person stops where their memory does. Their own words do the same: "around 2009", "yesterday evening", "2003 to 2007", "in college". And so does a finger on the line. Nothing has to be filled in, and no date is made up.
+- **"A moment" or "a stretch of time"** are two quiet words under the answers, so nobody has to choose before they have said when *(to judge; the other answer: no choice at all, where everything starts as a point and dragging its edge makes it a span)*. "2003 to 2007" picks the second by itself. Turning one into the other makes no date up. An end can be "still going", and starts as "not sure".
+- **Words that cannot be read are kept** and shown as they are, and the person only shows about when *(to judge; the other answer: ask for a date that can be read)*. A year in them is used: "spring break 2008" is in 2008. "Before 1995" is no date, so the steps open at the 1990s. "Tomorrow" is answered with what the line holds: what has happened. Words that would be wrong later, such as "yesterday", become the date they meant. Seasons are the northern ones, and only English is read.
+- **Closing without keeping gives the view back,** as it was before *(to judge; the other answer: stay where the line went)*.
+- **Closing with something typed asks once:** "throw it away" or "keep it for later" *(to judge; the other answer: always keep it, without asking)*.
+- **When it is saved the instrument glides back,** and the thing rises from its place on the line to its lane, lit for a moment. Something from just now would be out of sight at the closest zooms, so the line draws back a little *(to judge; the other answer: the line stays, and the new thing cannot be seen)*. What has no lane at this zoom opens instead.
+- **A photo's date is offered and never used by itself** *(to judge; the other answer: use it, and say so)*. It stands under "just now" in bright gold. A photo with no date says so.
+- **What cannot be taken back answers only a tap of its own** *(to judge; the other answer: at once)*. What loses nothing stands where the finger already is, and for 0.6 s the rest fades in and does nothing. So a double-tap on "close" or "delete" throws nothing away.
+- **Deleting takes two taps,** and there is no undo *(to judge; the other answer: one tap, and a while to undo it)*. The first is answered with what it means: "This erases it for good. Nobody can open it any more." It never says more than that about how soon storage forgets.
+- **One quiet line above the "+"** says what is not on the line yet: photos on their way, one that was not added, or something typed and not kept, by name *(to judge; the other answer: a mark on the entry itself)*. Tapping it goes there.
+- **Photos stand in a row under the words,** as small copies in the order they were picked *(to judge; the other answer: in the order they were taken)*. When they do not all fit, the row fades where it goes on and says how many there are. One opened fills the screen, and only then does the full-size file load. It cannot be pinched into.
 
 ## Sound
 
-Added in the 2026-08-29 morning polish session, restoring a feature Alex loved from the original iOS app. Every parameter below was tuned by his ear across five listening rounds that session; change them only with him listening.
+*Settled (Alex, 2026-08-29 and 2026-12-27).* Tuned by his ear, in five rounds the first time and from nine sounds the second. Change it only with him listening.
 
-- **The tick is the present's heartbeat, not the ruler's.** One soft tick on every whole second, at every zoom level, always. Alex's ruling: "the tick sound should always tick seconds, regardless of zoom level. its just that they should remain synced when you zoom in and see them pass through the dot." Second boundaries land exactly on the drawn 1-second ticks, so the sync with ticks passing the dot falls out for free when zoomed in. An earlier design tied the sound to the densest drawn tier (slowing and silencing it as you zoomed out); Alex heard the resulting gaps as a bug, and the misread was conceptual: the sound belongs to kairos, not chronos.
-- The tick is band-passed noise (1450 Hz center, Q 4.5, low-passed at 2300 Hz), a dull woody tap with a 14 ms attack, gone 82 ms after it begins, peak gain 0.213. On 2026-12-27 Alex compared nine sounds in the app's own place on the line and kept this one, with the attack shortened from 22 ms to 14 ms. The noise is the same every time the app opens, since each random draw is a slightly different and differently loud tick. One constant sound: an alternating tick-tock pitch existed and Alex rejected it. The hollow, tube-like quality of an early draft was the bandpass being too narrow (Q 8), fixed by widening, not by pitch alone.
-- Web Audio synthesis in-file, no samples, so the artifact CSP never sees it. Browsers gate audio behind a first tap; the intro tap satisfies it.
-- Silent until the intro has fully dissolved ("the ticking shouldnt start till the timeline actually appears"), then it swells in over 4 seconds. The same swell applies whenever ticking restarts, including unmute.
-- The toggle is a thin-stroke gold speaker icon, upper right, in the muted label gold, brightening on hover; muting fades the waves out and a slash in. It began as dim "sound on/off" text bottom-right and Alex asked for the icon.
+- **The tick is the present's heartbeat, not the ruler's.** One soft tick on every whole second, at every zoom. Alex's ruling: "the tick sound should always tick seconds, regardless of zoom level. its just that they should remain synced when you zoom in and see them pass through the dot." Whole seconds are where the 1-second ticks are drawn, so that follows by itself. An earlier design tied the sound to the ruler, slowing and silencing it as you zoomed out. Alex heard the gaps as a bug. The sound belongs to kairos, not chronos.
+- **A dull woody tap,** gone 82 ms after it begins. Alex's choice, 2026-12-27: "The one now, pitch 0, length 100%, softness 14 ms, volume 100%", which is the tick from before with its attack cut from 22 ms to 14. The recipe is under [The tick](#the-tick).
+- **One constant sound.** An alternating tick-tock was tried and Alex rejected it. The hollow, tube-like quality of an early draft came from too narrow a band (Q 8), and widening it fixed that, not pitch alone.
+- **The noise is the same every time the app opens,** because each random draw is a slightly different and differently loud tick, and this draw is the one he chose from *(to judge; the other answer: a new draw each time, as in the prototype)*.
+- **Silent until the intro is gone** ("the ticking shouldnt start till the timeline actually appears"), then it swells in over 4 seconds. The same swell comes whenever ticking starts again, as after unmuting.
+- **The control** is a thin-stroke gold speaker at the upper right. Muting fades the waves out and a slash in. It began as dim "sound on/off" text at the bottom right, and Alex asked for the icon.
+- **Muting is remembered on the device** *(to judge; the other answer: it ticks again at the next visit, as in the prototype)*.
+
+On the web a phone allows sound only after a touch, so on a visit without an intro the ticking begins at the first one.
 
 ## The help overlay
 
-Added 2026-08-29, later the same morning. A small "?" in a thin gold circle sits bottom right (mirroring the sound chip top right). It opens "Where does this go from here?", Alex's short text on the shape difference between a feed and the line, and where the instrument is headed: notes and photos dropped on the dot or placed back on the line, recurring marks, optional photo and calendar sync. The copy is Alex's, word for word; change it only at his direction.
+*Settled (Alex, 2026-08-29).* A small "?" in a thin gold circle at the bottom right opens Alex's short text on the difference between a feed and the line, and where the instrument is headed. It speaks in the intro's register, left-aligned, on a near-opaque ground with the instrument still running beneath. A tap anywhere returns, and "tap anywhere to return" in the hint style is the only chrome. This is the one place the product's future is described. The words are Alex's, and change only at his direction:
 
-Presentation follows the intro's register: Cormorant prose in the muted label gold, left-aligned at a ~30em measure, on a near-opaque scrim with the instrument still running beneath. Tap anywhere or press Escape to return ("tap anywhere to return" in the hint style is the only chrome). The document-level double-click-to-return gesture is suppressed while the overlay is open. This is the one place the product's future is described; the main screen still says nothing about it.
+> **Where does this go from here?**
+>
+> Most software shows your life as a feed: a stack with the newest thing on top and everything else sinking. A feed can tell you what is recent. It cannot show you how far apart two moments were, or what a season of your life looked like.
+>
+> Kairoscope is a different shape. A line instead of a stack. Anything you set down lands on the present moment and moves into the past with everything else, holding its place. Distance on the line is distance in your life.
+>
+> So the instrument becomes a place to put things. Drop a note or a photo onto the dot as it happens, or reach back and set one on the line where it belongs. Mark what recurs, birthdays and holidays, and watch them approach from the future, pass through the present, and repeat down the years like rings in a tree.
+>
+> And, if you choose, let the line fill itself: sync with your photos so they land on the line when they were taken, calendar events waiting up ahead. All of that is optional.
+>
+> Empty, it is still a clock. What it carries is up to you.
 
 ## What is deliberately absent
 
-- A "N units across the screen" scale readout (existed, removed as noise).
-- The etymology on the main screen (moved wholly into the intro).
-- A visible ring around the present dot.
-- A grab-hand or pointer-hand cursor. The canvas, intro, and help scrim use the plain arrow (Alex, 2026-09-22: the hand looked "cheap and weird"). Only the small chips keep `pointer`, since they are buttons.
-- Sub-second digits in the moment caption.
-- Any second accent color, filled buttons, or persistent chrome beyond the four elements listed above.
+*Settled (Alex, 2026-08-29).*
+
+- An "N units across the screen" readout. It existed, and was noise.
+- The etymology on the main screen.
+- A ring around the dot.
+- Parts of a second in the caption.
+- A second accent color, filled buttons, or any lasting control beyond those listed under "The main screen".
+- A grab hand or pointer hand over the line, on a computer (Alex, 2026-09-22: the hand looked "cheap and weird").
 
 When adding anything, the bar is: does it serve observing the moment, or does it serve the interface? The second kind loses.
 
-## Practical notes
+## Values
 
-- These notes describe the prototype in `index.html`. The full app keeps the design and not the one-file shape.
-- Single self-contained file. Fonts come from Google Fonts (the one external host the Claude artifact CSP allows); everything else is inline. Canvas 2D, one `requestAnimationFrame` loop, no libraries.
-- Canonical home since 2026-09-22: this repo, deployed at https://kairoscope.alexhagemeister.dev. The original Claude artifact (https://claude.ai/artifact/FN6fMXDwoAzztx2bhsGXnG) is a mirror.
-- Local run: open the file, or serve the folder with any static server. No build step.
+Read from the code. *Smooth* between a and b means t²(3 − 2t), with t running from 0 at a to 1 at b. "h" is the screen's height.
+
+### Color and type
+
+*Settled (Alex, 2026-08-29).*
+
+| Name | Color | For |
+|---|---|---|
+| ground | #050403 | behind everything |
+| gold | #E8C56A | the line, ticks, headwords in the intro |
+| bright gold | #FFD780 | the dot, the wordmark, the label tier's ticks |
+| label gold | #9C8A5E | labels, the caption, prose, icons |
+| dim | #3A3020 | hints, thin underlines, the ring of the "?" |
+
+| Text | Face and weight | Size | Letter spacing |
+|---|---|---|---|
+| wordmark | Cormorant Garamond 500 | 28 | 0.32 em |
+| caption | Jost 300, digits of one width | 12 | 0.12 em |
+| tick labels | Jost 300 | 15 | none |
+| hints, uppercase | Jost 300 | 10 | 0.24 em |
+| the return, uppercase, underlined 1 px in dim | Jost 300 | 11 | 0.24 em |
+| intro cards | Cormorant 300, headword 600, "(n.)" italic at 0.8 em | 19, line height 1.7, at most 26 em wide | 0.04 em |
+| help text | Cormorant 300, title 600 italic at 1.25 em in gold | 17, line height 1.75, at most 30 em wide | 0.02 em |
+| "?" | Cormorant 500 | 15, in a ring 27 wide | none |
+
+*To judge, like the behaviors they belong to; the other answer for each is another size:*
+
+| Text | Face and weight | Size | Letter spacing |
+|---|---|---|---|
+| names on the line, numbers, "and 3 more" | Jost 300 | 13 | none |
+| the name of the time in view | Cormorant 500 italic, label gold | 17 | none |
+| an opened thing: name, when, words | Cormorant 600 in bright gold, Jost 300, Cormorant 300 | 24, 13, 19 | 0.02, 0.08, 0.02 em |
+| adding: name, when, words | the same faces, "when" in gold | 24, 15, 19 | 0.02, 0.06, 0.02 em |
+| "Sign in" | Jost 300, underlined in dim | 12 | 0.06 em |
+
+### Places on the screen
+
+*Settled (Alex, 2026-08-29)*, but for the last four rows, which are *to judge* with their controls.
+
+| What | Where |
+|---|---|
+| wordmark, top | 4% of h, or 16 below the safe area, whichever is lower |
+| caption | 1.2 em (14 px) under the wordmark |
+| the line | exactly h / 2 |
+| guidance row, "?", bottom | 5% of h, or 24 above the safe area, whichever is higher |
+| guidance row, sides | 64 in, clear of the corners. Two lines, 0.5 em apart. |
+| sound, "?" | 20 from the right. The icon is 19 wide in 6 of padding. |
+| planet | 20 above the "?", the same size as the sound icon |
+| "+" | 18 from the left, a ring 33 wide, gold on a label gold ring |
+| "Sign in" | 20 from the left, level with the sound icon |
+| the name of the time in view | 0.7 em under the caption |
+
+The icons are drawn in a 24 by 24 box, 1.3 thick, round ends, in label gold. Muted, the waves (and the planet's ring) go and the slash comes, over 0.3 s.
+
+```svg
+<!-- sound -->
+<path d="M11.5 6.5 8 9.5H5.5v5H8l3.5 3v-11z" /> <path class="wave" d="M14.5 9.8a3.6 3.6 0 0 1 0 4.4" /> <path class="wave" d="M16.8 7.8a6.6 6.6 0 0 1 0 8.4" /> <line class="slash" x1="5" y1="5" x2="20" y2="19" />
+<!-- history -->
+<circle cx="12" cy="12" r="4.6" /> <path class="wave" d="M16.1 9.7c2.7-.5 4.5-.3 4.8.6.5 1.4-3 3.7-7.8 5.2s-9.2 1.7-9.7.3c-.3-.9 1-2.2 3.4-3.5" /> <line class="slash" x1="5" y1="5" x2="19" y2="19" />
+<!-- + -->
+<path d="M12 6.5v11M6.5 12h11" />
+```
+
+### The line, the ticks, the dot
+
+*Settled (Alex, 2026-08-29).* The rules for tiers, height, and strength are under "The tick system".
+
+| What | Value |
+|---|---|
+| line | gold, 1 px, strength 0.22 |
+| tick | gold, or bright gold in the label tier, round ends, at its strength |
+| tick width | 1.8 above rank 0.7, else 1.15 |
+| label | label gold, at 0.95 of the row's strength |
+| dot | bright gold, radius 6 |
+| glow | bright gold, strength 0.10 at the middle to 0 at the edge. Radius 1.4 × (8 + the lesser of 30 and 4.2% of h), so 53. |
+| breath | dot and glow radius × (1 + 0.04 sin(π × seconds)): once every 2 s, on the clock |
+| opening zoom | 1 s every 60 px |
+| closest zoom | 1 ms every 40 px, about 10 ms across a phone |
+
+### Motion
+
+| What | Value | |
+|---|---|---|
+| glide after a drag | speed falls by a factor of e every 250 ms, from 0.05 px a ms or faster | settled (Alex, 2026-12-27) |
+| glide after a pinch | the same constant, with 1 in the zoom's natural log counted as 300 px | to judge |
+| return | what is left × 0.88 every 1/60 s, done within half a px | settled (Alex, 2026-08-29) |
+| away from the present | more than 30 px | settled (Alex, 2026-08-29) |
+| hint fades, return text fades | 1.2 s, 0.35 s with 8 px of rise | settled (Alex, 2026-08-29) |
+| help fades | 0.9 s, over the ground at 0.94 | settled (Alex, 2026-08-29) |
+| double-tap | the second tap lands within 300 ms | settled (Alex, 2026-08-29) |
+| double-tap | and within 40 px | to judge |
+| tap | within 10 px and 500 ms. Longer is a hold. | to judge |
+| pinch all the way out | gathers from 0.15 of natural log outward in one touch | to judge |
+| widest zoom | the Big Bang 28 px from the left edge | to judge |
+| going to something tapped | 900 ms, smooth, the zoom even to the eye | to judge |
+| return without motion | 700 ms, out and in | to judge |
+| journey: starts at | 100,000 px from the present | to judge |
+| journey: path | van Wijk and Nuij's, rho² = 4.5, worked out for a screen of 390 | to judge |
+| journey: time | each leg 500 ms, and 27 ms for every factor of e in zoom. It passes the top at 0.004 e a ms. | to judge |
+| holding the light | the light goes to rest + (light − rest) × r^(1/0.6). Here r is the new zoom over the old, in seconds a px, so below 1. Rest is the fingers' middle, kept between 0.25 and 0.5 of the width. Light is where the light was, plus what the fingers' middle moved. All of it at every move. | to judge |
+
+### The tick
+
+*Settled (Alex, 2026-12-27)*, but for the fixed noise and the 10 ms of notice, which are *to judge*.
+
+1. **Noise:** 0.12 s at 48,000 samples a second, 5,760 in all. Start with s = 20261227. For each sample, s = (s × 1664525 + 1013904223) mod 2³², and the sample is s / 2³¹ − 1, from the new s.
+2. **Band-pass:** 1450 Hz, Q 4.5, with a gain of 1 at the middle.
+3. **Low-pass:** 2300 Hz, second order. Its Q is 0.5 in Web Audio, which counts a low-pass's Q in decibels, so elsewhere it is 10^(0.5/20) = 1.06.
+4. **Envelope:** exponential both ways, a straight line in decibels. From 0.0001 up to the peak in 14 ms, and down to 0.0001 in 68 ms. The peak is 0.213. It was 0.16 with the longer attack, and the higher peak keeps it as loud.
+5. **When:** once each time the clock's whole second changes. It is asked for 10 ms ahead, since a busy phone that starts late begins partway up the curve and sounds louder.
+6. **Swell:** the peak × a straight line from 0 to 1 over 4 s, from when ticking starts.
+
+### The light
+
+What Alex called better is the whole. The numbers are *to judge; the other answers are other numbers*, and for the shape the edge, where the opening is 0.25 h everywhere and the hair is as tall.
+
+For a place d px right of the Big Bang, with a the power of ten of its years after it (d counted as at least 0.5 px):
+
+| What | Value |
+|---|---|
+| half height of the opening | 0.25 h × tanh((14 √d + 2) / 0.25 h) |
+| a tick's reach | at most 0.8 of that |
+| hair | #FFF1D6, 1.3 wide, 9 up and 9 down, strength 0.9 fading to 0 at its ends |
+| fog F | 1 to 290,000 years, smooth in a to 0 at 380,000 |
+| fade G of the first light | 0 at 380,000 years, smooth in a to 1 at 5 million |
+| heat H | 1 at the first second or before, straight in a to 0 at 380,000 years |
+| light without the glow, B | F × (0.31 + 0.25 H) + (1 − F) × 0.20 (1 − G)^1.6 |
+| glow g | (0.72 e^(−d/8) + 0.20 e^(−d/44)), going smoothly to 0 from d = 120 to 240 |
+| strength at height y | (B + g (1 − B)) × e^(−1.9 o²), going smoothly to 0 from o = 0.6 to 1.3, where o is y over the opening's half height |
+| color | with A = G B / (B + g) and W = 0.8 H F + g, at most 1: red 255 − 40 A, green 178 + 54 W − 56 A, blue 82 + 104 W − 44 A |
+| the line in the fog | its strength × (1 − 0.75 F) |
+| words and ticks over the light | their color moves toward #FFEBC2 by twice (1 − G)^1.6, at most all the way. A label's strength is then the row's to the power of 1 − half of that. |
+| light left behind | fades over 450 ms |
+
+- **Clouds** are soft noise c, from about −1 to 1, none at the light itself and whole from 70 px on. They multiply the fog's light by 1 + 0.62 c, or 1 + 0.37 c where c is above 0. They multiply o by 1 − 0.17 F c. They tear the wall by reading F at a + 0.1 c, and the wall itself adds 0.64 F (1 − F).
+- **The noise** is five sizes of soft value noise, 6 to 96 knots across a tile, each 0.52 as strong as the one before. A tile is a stretch of time, a power of two of seconds that covers 640 to 1,280 px, blended with the next larger one, so the clouds stay with the ruler. Two copies drift past each other at about one tile step a second, of 256 to a tile. On a journey c goes to 0, by a factor of e every 90 ms.
+- **Stars** are 230 sparks at 100 million × 32^(u^0.8) years, u random from 0 to 1 and the same every time. Those after 280 million years have a 45 percent chance of being a galaxy, five grains in a tilted oval 10 by 3 px. A star's radius is 0.55 to 1.3, white-gold when bright and bright gold when not. They are at 0.3 of their strength at 80 million years and full at 280, fade out from 1 to 3.2 billion, and lie anywhere in the opening, most near the line. The widest views show about half, at three quarters of the size.
+
+### Things on the line
+
+*To judge, with the behaviors under "What is on the line"; the other answers are other numbers.* `tuning.ts` says what a larger or smaller one would do. Here R is the reach of the tallest tick, 72.
+
+| What | Value |
+|---|---|
+| lanes, yours | as many as fit, at most 6. The shape in lane k stands R + 32 + 28 k above the line, k from 0. |
+| lanes, history | at most 4. The shape in lane k stands R + 54 + 28 k below the line. |
+| name | baseline 7 above its shape, starting at the shape's left end, cut at 170 with "…". It stays 16 from the screen's edge while its shape runs off, and never passes the dot. |
+| row of numbers | R + 13 above the line |
+| "and 3 more" | 16 from the left, 32 above the highest lane's shape |
+| room | from 14 below the caption to 14 above the guidance row or the planet |
+| your shapes | bright gold, strength 0.92, dot radius 3, span 2 thick |
+| history's shapes | label gold, strength 0.85, dot radius 2.5, span 1.5 thick |
+| loose event | 5 thick, a dot under 6 wide, turning into a stretch by 18 |
+| least gap in a lane | 14 |
+| an unknown end | fades out over 70 |
+| numbers | gold, strength 0.85. They join when closer than 44. A plain dot has radius 2.5. |
+| whole life | one number once the life, counted as 30 years at least, is under 80 wide. The stretch under it is bright gold, 3 thick, at least 5 wide, 7 below the number's place, and comes in from 80 to 65. |
+| fading in and out | over a factor of 1.5 in zoom. Nothing shows for less than a factor of 3. |
+| chapters | from 20 years across 390 px. The upper lanes change a factor of 1.5 apart. One lane is for moments first. |
+| a loose moment | gives way at 1 screen, leaves at 2. Loose is more than 25 hours long. |
+| a span | gives way at 3 screens, at 6 when it is over and in an upper lane. The lower lanes give way a factor of 2.25 apart. |
+| history | leaves at 30 screens wide, within 8 px of the dot, and within 8 px of the light |
+| a finger | reaches 22. Two things within 8 of equally near are both meant. |
+| while something is open | the rest at 0.3, history gone, easing by a factor of e every 160 ms |
+| an opened thing's mark | on the line itself, bright gold, 3 thick or a dot of radius 3.5, with a glow reaching 14: twelve layers from 14 down to 3, each at 0.025 |
+| its words | from R + 44 below the line, 28 in from the sides. Centered, or from a straight left edge past 160 letters. They fade over 0.45 s, name first. |
+| slide to a new lane | 700 ms, smooth. What was just placed stays lit for 1.6 s. |
+
+### Adding
+
+*To judge, with the behaviors under "Adding something"; the other answers are other numbers.*
+
+| What | Value |
+|---|---|
+| hold | 500 ms. Sliding 130 px up or down lets go. |
+| a finger's width | 26. Within 22 of the dot it means now. |
+| the instrument glides up | over 0.7 s. It keeps the top 184 px of the screen, plus the safe area or 24, whichever is more, and the line stands 112 above the end of that. When the keyboard leaves under 520 of the screen it keeps 148, and under 300 nothing. |
+| what cannot be taken back | answers after 0.6 s |
+| something from just now | is shown 120 px from the dot |
+| "On the line." | stays for 4 s |
+
+## The prototype
+
+`index.html` is the prototype: one file with no build step, made on 2026-08-29 so the idea could be shown and touched without Xcode. The concept and the etymology come from Alex's 2025 iOS attempts (`~/dev/kairoscope` and `~/dev/kairoscope-2.0`, see `kairoscope-2.0/docs/PRD.md`). It is served at `/`, and it stays the reference for anything *settled (Alex, 2026-08-29)*, but for the tick, which Alex changed on 2026-12-27. Its two limits, 3,000 years across a screen and travel within 250,000 years, were never design choices. The original Claude artifact (https://claude.ai/artifact/FN6fMXDwoAzztx2bhsGXnG) is a mirror that may lag.

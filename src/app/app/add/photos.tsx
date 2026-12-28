@@ -120,9 +120,15 @@ export function Strip({ photos, sending, album, client, onOpen }: {
     sizes.observe(strip.current);
     return () => sizes.disconnect();
   }, [count]);
-  if (count === 0) return null;
   /** The one the words below are about: what they tapped, or the first that needs them. */
   const about = sending.find(({ key }) => key === asked) ?? sending.find(({ problem }) => problem);
+  const trouble = useRef<HTMLParagraphElement>(null);
+  const isAbout = about !== undefined;
+  useEffect(() => {
+    // Under long words, or on a small phone, what can be done about it is out of sight.
+    if (isAbout) trouble.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [isAbout]);
+  if (count === 0) return null;
   return (
     <div className={styles.photos} onClick={(event) => event.stopPropagation()}>
       <ul ref={strip} className={`${styles.strip} ${past.left ? styles.pastLeft : ""} ${past.right ? styles.pastRight : ""}`} onScroll={look}>
@@ -154,7 +160,7 @@ export function Strip({ photos, sending, album, client, onOpen }: {
       {/* Three that fill the row look like all there are. */}
       {(past.left || past.right) && <p className={styles.count}>{count} photos</p>}
       {about && (
-        <p className={styles.trouble} role="status">
+        <p ref={trouble} className={styles.trouble} role="status">
           {about.problem ?? COPY.moving}{" "}
           {about.problem && <><button type="button" onClick={() => album.retry(about.key)}>{COPY.again}</button>{" "}</>}
           <Deliberate key={about.key} onClick={() => album.drop(about.key)}>{COPY.drop}</Deliberate>

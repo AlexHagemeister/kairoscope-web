@@ -271,6 +271,32 @@ test("a photo left out while offline is never added when the connection is back"
   expect([calls.filter((call) => !call.startsWith("changes")), mine.get().sending, idsOf(mine, "e")]).toEqual([["add 1", "discard 1", "discard 1"], [], []]);
 });
 
+test("a photo left out does not come back when only the server's answer to it was lost", async () => {
+  fates = ["unreachable"];
+  const mine = album();
+  mine.add("e", [file()]);
+  await soon();
+  offline = true;
+  mine.drop(mine.get().sending[0].key);
+  await soon();
+  there = [photo("p1", "e", 1)];
+  await mine.refresh();
+  expect(idsOf(mine, "e")).toEqual([]);
+  offline = false;
+  await mine.refresh();
+  await soon();
+  expect([idsOf(mine, "e"), unsent]).toEqual([[], []]);
+});
+
+test("one that keeps failing is not sent again for each of the others that arrives", async () => {
+  fates = ["unreachable"];
+  const mine = album();
+  mine.add("e", Array.from({ length: 8 }, file));
+  await soon(60);
+  expect(calls.filter((call) => call.startsWith("retry"))).toEqual([]);
+  expect(mine.get().sending.length).toBe(1);
+});
+
 test("the next visit knows what a closed page cut off", async () => {
   fates = ["ok", "hangs", "hangs"];
   album().add("e", [file(), file(), file()]);

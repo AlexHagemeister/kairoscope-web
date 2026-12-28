@@ -161,9 +161,10 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   const mineNow = useRef<Mine | null>(null);
   /** It is kept as a note, since the phone cannot tell whose it is. */
   const isNote = useRef(false);
-  const lasting = useRef(true);
-  // Once it is certain that nobody is signed in, whoever is typing may be anyone.
-  const owner = mine?.entries ?? (out ? null : early);
+  // Once it was certain that nobody is signed in, whoever is typing may be anyone.
+  const [isAnyone, setIsAnyone] = useState(false);
+  if (out && !isAnyone) setIsAnyone(true);
+  const owner = mine?.entries ?? (isAnyone ? null : early);
   const when = giving.unplaced ? giving.words : undefined;
   const photos = files.length || gone || undefined;
   const asTyped = (): Typed => ({ timing, chosen: giving.chosen, name, words, when, photos });
@@ -174,12 +175,15 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     latest.current = () => {
       if (saving) return;
       if (!owner) {
-        if (changed) setLasts((lasting.current = keepNote(note, asTyped())));
-        else if (isNote.current) forgetNote(note);
+        const stored = !changed || keepNote(note, asTyped());
+        setLasts(stored);
+        if (!changed && isNote.current) forgetNote(note);
         isNote.current = changed;
         // It was filed under the person who was here last. That was only likely.
-        if (unsaved.current && (!changed || lasting.current)) early?.discard(unsaved.current);
-        unsaved.current = undefined;
+        if (unsaved.current && stored) {
+          early?.discard(unsaved.current);
+          unsaved.current = undefined;
+        }
         return;
       }
       if (changed) {
@@ -326,7 +330,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
 
   async function signIn() {
     latest.current();
-    rememberIntent(unsaved.current ? { timing, draft: unsaved.current.draft } : { timing, now: start.now && !giving.chosen, chosen: giving.chosen, note: isNote.current ? note : undefined });
+    rememberIntent(owner && unsaved.current ? { timing, draft: unsaved.current.draft } : { timing, now: start.now && !giving.chosen, chosen: giving.chosen, note: isNote.current ? note : undefined });
     const problem = await goSignIn(setMessage);
     if (!problem) return;
     // Whoever signs in later may be someone else.
@@ -335,7 +339,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   }
   function throwAway() {
     done.current = true;
-    if (unsaved.current) owner?.discard(unsaved.current);
+    if (unsaved.current) (owner ?? early)?.discard(unsaved.current);
     unsaved.current = undefined;
     forgetNote(note);
     onClose();

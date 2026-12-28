@@ -122,7 +122,8 @@ export function createAlbum({
   }
 
   function takeIn(photos: readonly Photo[], deleted: readonly { id: string }[] = [], isAll = false) {
-    const learned = learn(known, photos, deleted);
+    const wanted = photos.filter(({ id }) => ![...leftOut].some((unsent) => unsent.id === id));
+    const learned = learn(known, wanted, deleted);
     // Everything there is can be less than what is shown.
     if (learned === known && !isAll) return;
     known = learned;
@@ -177,8 +178,8 @@ export function createAlbum({
       misses = 0;
       takeIn([answer.photo]);
       finish(one.key);
-      // The connection is back.
-      if (album.sending.some(({ retries }) => retries)) retryAll();
+      // One that had failed got through, so the connection is back.
+      if (before && album.sending.some(({ retries }) => retries)) retryAll();
     } else if (answer.error !== "discarded") {
       const retries = PASSING.includes(answer.error);
       change(one.key, { problem: retries ? COPY.retries : answer.message, retries, sent: 0 });
@@ -232,7 +233,11 @@ export function createAlbum({
   const leftOut = new Set<Unsent>();
   function tellLeftOut() {
     for (const unsent of leftOut) {
-      void client.discard(unsent).then((answer) => (answer.ok ? leftOut.delete(unsent) : retryLater()));
+      void client.discard(unsent).then((answer) => {
+        if (!answer.ok) return retryLater();
+        leftOut.delete(unsent);
+        takeIn([], [unsent]);
+      });
     }
   }
   const find = (key: string) => album.sending.find((one) => one.key === key);

@@ -74,7 +74,8 @@ describe("what cannot be placed", () => {
   test.each([
     ["feb 30 2020", "2020"], ["tuesday march 3 2025 at 9am", "2025"], ["june 3 2009 for two weeks", "2009"], ["our trips in '98 and so on", "1998"],
     ["the year after 1995", "1990..1999"], ["1995 or 1997", "1990..1999"], ["not 1995", "1990..1999"], ["summers in the 90s", "1990..1999"], ["our trips in the nineties", "1990..1999"],
-    ["monday march 4 2025", "2025"], ["wed march 4 2025 to friday march 8 2025", "2025"], ["80s party 2009 or so we think", "2009"], ["june 5-98", null],
+    ["monday march 4 2025", "2025"], ["on monday march 4 2025", "2025"], ["it was monday march 4 2025", "2025"], ["mon. march 4 2025", "2025"], ["last monday march 4 2025", "2025"],
+    ["wed march 4 2025 to friday march 8 2025", "2025"], ["80s party 2009 or so we think", "2009"], ["june 5-98", null],
     ["in my late twenties", null], ["her mid-30s", null], ["march for two weeks", null],
     ["1999 or 2005", null], ["flight 1549", null], ["class of 2027", null], ["summers in my twenties", null], ["a while back", null], ["yesterday 5:30", null],
   ])("not a date, and starts looking where it names one: %s", (text, near) => {
@@ -267,7 +268,7 @@ describe("reading words", () => {
       ["10pm to yesterday 2am", "2026-12-25-22 > 2026-12-26-2"],
       // A number no clock of twelve hours has, or right after the date, is a day.
       ["june 3 2009 9am to 15", "2009-6-3-9 > 2009-6-15"],
-      ["9pm june 3 to 4", "2026-6-3-21 > 2026-6-4"],
+      ["9am june 3 2009 to 15", "2009-6-3-9 > 2009-6-15"],
       ["june 3 2009 9pm to 4", "2009-6-3-21 > 2009-6-4-4"],
       // Overnight.
       ["last night 10pm to 2am", "2026-12-26-22 > 2026-12-27-2"],
@@ -302,8 +303,12 @@ describe("reading words", () => {
       }
     });
 
-    test.each(["yesterday from 8 to 10", "june 3 from 8 to 10", "yesterday 5:30 to 7:30", "june 3 2009 to 9:30", "9 to 5", "last night 8am to 10am", "dinner 7pm to 9pm"])(
+    test.each(["yesterday from 8 to 10", "june 3 from 8 to 10", "yesterday 5:30 to 7:30", "june 3 2009 to 9:30", "9 to 5", "last night 8am to 10am", "dinner 7pm to 9pm",
+      "9pm june 3 to 4", "9am june 3 2009 to 11", "9am christmas 2009 to 11", "9am christmas 2009 to 15"])(
       "nobody said which half of the day, or which day: %s", (text) => expect(covers(text)).toBe("unclear"));
+
+    test("midnight does not say which half the other side is in", () =>
+      expect(covers("yesterday 10:30 to midnight", { locale: "en-GB" })).toBe("2026-12-26-10-30 > 2026-12-27-0"));
 
     test("later today is still to come", () => expect(covers("1pm to 2pm today")).toBe("ahead"));
     test("a last night in the evening", () => expect(covers("last night at 10pm")).toBe("2026-12-26-22"));

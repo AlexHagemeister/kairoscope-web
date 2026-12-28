@@ -136,8 +136,10 @@ function readNamed(text: string, context: WhenContext): GivenDate | null {
   const doubt = DOUBTS.test(name) ? "maybe" : last && DOUBT.exec(name)?.[1];
   const date = readDate(doubt ? `${doubt} ${when}` : when, context);
   const now = today(context).year;
-  // A weekday that does not fit its date is no name for it.
-  if (date && date !== "birth" && date.from.day !== undefined && match(name, `${WEEKDAY},?`)) return null;
+  // "On Monday March 4 2025" was a Tuesday, so one of the two is wrong. "The sun" is no Sunday.
+  const weekday = new RegExp(`(?:(?:^|\\b(?:on|last) )${WEEKDAY}|\\b(${WEEKDAYS.join("|")}))[.,]?$`, "i").exec(name);
+  if (weekday && date && date !== "birth" && date.from.day !== undefined
+    && weekdayOf(daysFromCivil(date.from.year, date.from.month!, date.from.day)) !== weekdayNumber(weekday[1] ?? weekday[2])) return null;
   // "Class of 2027" may well have happened already, and only they know when.
   if (!date || date === "birth" || date.from.year < now - LIFE_YEARS || isAhead(date, context)) return null;
   return { ...date, said: text };
@@ -256,8 +258,8 @@ function pair(first: string, second: string, read: (words: string) => GivenDate 
   if (era && /^(?:about |around )?\d[\d,]*$/i.test(a)) a = `${a} ${era}`;
   const begins = /^(?:about |around )?(\d{4})$/i.exec(a)?.[1] ?? (HAS_A_SEASON.test(a) ? /\b(\d{4})$/.exec(a)?.[1] : undefined);
   if (begins && /^\d{1,2}$/.test(b)) {
-    // "June 3, 2009 to 9" is about the 9th. "June 2009 to 9" could be anything.
-    const day = new RegExp(`^(?:${MONTH} (?:the )?${DAY}|${DAY} (?:of )?${MONTH}),? \\d{4}$`, "i").test(a);
+    // "June 3, 2009 to 9" is about the 9th, and so is "9am June 3, 2009 to 15". "June 2009 to 9" could be anything.
+    const day = /^(?:at )?(?:\d{1,2}(?::\d{2}| ?[ap]\.?m\b)|noon\b|midday\b|midnight\b)/i.test(a) || new RegExp(`^(?:${MONTH} (?:the )?${DAY}|${DAY} (?:of )?${MONTH}),? \\d{4}$`, "i").test(a);
     if (!day) {
       if (b.length === 1 && HAS_A_SEASON.test(a)) return null;
       const year = Number(begins.slice(0, 4 - b.length) + b);
@@ -306,7 +308,7 @@ function clockPair(first: string, second: string, read: (words: string) => Given
   const start = undoubted(first.replace(/ from (?=(?:about |around )?(?:\d|noon|mid))/i, " "));
   const end = undoubted(second);
   // Whoever says "am" once counts to 12, wherever they are.
-  const isTwelve = countsToTwelve(context.locale) || /\d ?[ap]\.?m\b|\b(?:noon|midday|midnight)\b/i.test(`${first} ${second}`);
+  const isTwelve = countsToTwelve(context.locale) || /\d ?[ap]\.?m\b|\b(?:noon|midday)\b/i.test(`${first} ${second}`);
   const [a, b] = [clockIn(start.text, context, isTwelve), clockIn(end.text, context, isTwelve)];
   // "10" is a time only beside one that surely is.
   if (!b || (b.isBare && (a?.isBare ?? true)) || (a?.day !== null && b.day !== null)) return undefined;
@@ -320,8 +322,8 @@ function clockPair(first: string, second: string, read: (words: string) => Given
   const dateOf = (clockTime: Clock, day: number, at: number, about: boolean): GivenDate =>
     ({ ...plain(clock(day, Math.floor(at / 60), clockTime.minute, context)), about });
 
-  // "9pm June 3 to 4" goes on with the date.
-  if (a && !a.isDayFirst && b.isBare && HAS_A_SEASON.test(first)) return undefined;
+  // "9am June 3 to 11" could end at 11 or on the 11th.
+  if (a && !a.isDayFirst && b.isBare && HAS_A_SEASON.test(first)) return null;
 
   if (!a) {
     // "Yesterday evening until 2am".

@@ -8,7 +8,7 @@ function slow() {
   return { answer, erase: () => (times++, asked), times: () => times };
 }
 
-test("what is being erased says so until the answer comes, and is asked for once", async () => {
+test("what is being erased says so until it is gone, and is asked for once", async () => {
   const erasing = createErasing();
   const { answer, erase, times } = slow();
   const done = erasing.run("a", erase);
@@ -19,7 +19,8 @@ test("what is being erased says so until the answer comes, and is asked for once
   expect(erasing.get("a").busy).toBe(true);
   answer({ ok: true });
   await done;
-  expect(erasing.get("a")).toEqual({ busy: false, problem: null });
+  // Nor does it look kept while it fades from the screen.
+  expect(erasing.get("a").busy).toBe(true);
 });
 
 test("a failure is said until it is cleared, or tried again", async () => {

@@ -29,7 +29,8 @@ export function createErasing() {
       if (get(id).busy) return;
       set(id, { busy: true, problem: null });
       const answer = await erase();
-      set(id, answer.ok ? null : { busy: false, problem: answer.message });
+      // What is erased stays so, and must not offer anything again while it fades from the screen.
+      if (!answer.ok) set(id, { busy: false, problem: answer.message });
     },
     /** What went wrong has been read. It never hides that something is being erased. */
     clear(id: string) {

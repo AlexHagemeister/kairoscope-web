@@ -16,7 +16,7 @@ const COOLING = {
  * How sure science is differs, and the sentences say so where it matters. The light set free with the
  * first atoms has been seen, and so has the galaxy. From a second on, the amounts of helium and
  * hydrogen there are today, and that light, agree closely with the theory. The first stars and the
- * first molecule are expected and have not been seen. What came before a millionth of a second is a
+ * first molecule are expected, and have not been seen for certain. What came before a millionth of a second is a
  * guess, or closer to the Big Bang than any zoom can show, so it is only in the Big Bang's own words.
  *
  * Six dates are our own sums from the figures in their sources, and history.test.ts does them again:

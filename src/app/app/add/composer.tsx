@@ -4,9 +4,9 @@ import { formatTiming, hasPlace, type EntryTiming, type GivenDate } from "@/core
 import { whenTaken } from "@/core/photo";
 import { intlZones } from "@/core/time/intl-zones";
 import { given, place, say, type Giving } from "@/core/when";
-import type { EntriesClient, SaveAnswer, Unsaved } from "../../entries-client";
+import { isNew, isUnanswered, type EntriesClient, type SaveAnswer, type Unsaved } from "../../entries-client";
 import { useErasing } from "../erasing";
-import { takeIn, useAlbum, type Mine } from "../person";
+import { takeIn, throwAway, useAlbum, type Mine } from "../person";
 import { goSignIn } from "../sign-in";
 import { forgetIntent, forgetNote, keepNote, rememberIntent, type Typed } from "../typed-early";
 import styles from "./add.module.css";
@@ -31,6 +31,11 @@ const COPY = {
   leavingChange: "This change is not kept yet.",
   leavingChangePhotos: "This change is not kept yet. Photos would have to be chosen again.",
   dropChange: "drop the change",
+  // It was sent, and no answer came.
+  leavingUnsure: "This may not be on the line yet.",
+  leavingUnsurePhotos: "This may not be on the line yet. Photos would have to be chosen again.",
+  leavingChangeUnsure: "This change may be kept already. Letting it go here does not undo it.",
+  leavingChangeUnsurePhotos: "This change may be kept already. Letting it go here does not undo it. Photos would have to be chosen again.",
   signIn: "sign in",
   signedOut: "You are signed out. What you wrote is kept on this phone, and is here when you sign in again.",
   signInFirst: "You are signed out. What you wrote waits here while you sign in.",
@@ -102,7 +107,7 @@ const KEEP_MS = 300;
 /** Adding something, or changing it: what it is, when, and anything else that matters to them. */
 export function Composer({ ref, start, mine, note, early, out, entries, onTiming, onSaved, onOpenPhoto, onClose }: Props) {
   /** Both change when something deleted elsewhere is put back: it is then a new entry. */
-  const [base, setBase] = useState(start.unsaved ? start.unsaved.base : start.base);
+  const [base, setBase] = useState(!start.unsaved ? start.base : isNew(start.unsaved) ? null : start.unsaved.base);
   const [id, setId] = useState(() => start.unsaved?.id ?? base?.id ?? crypto.randomUUID());
   const [name, setName] = useState(start.unsaved?.content.name ?? base?.name ?? "");
   const [words, setWords] = useState((start.unsaved ? start.unsaved.content.words : base?.words) ?? "");
@@ -114,6 +119,8 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   const [files, setFiles] = useState<{ key: string; file: File; looked?: boolean; taken?: GivenDate; problem?: string }[]>([]);
   /** Chosen on an earlier visit, and gone with that page. Said until photos are chosen again. */
   const [gone, setGone] = useState(start.unsaved?.photos ?? 0);
+  /** Sent, and no answer came. So it may be on the line, whatever the fields say now. */
+  const [unsure, setUnsure] = useState(() => start.unsaved !== undefined && isUnanswered(start.unsaved));
   const [asking, setAsking] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -142,9 +149,9 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   const typed = base
     ? !sameContent(content, { name: base.name, timing: base.timing, ...(base.words && { words: base.words }) }) || giving.unplaced
     : Boolean(name.trim() || words.trim() || giving.words.trim());
-  const changed = typed || files.length > 0 || gone > 0;
+  const changed = typed || files.length > 0 || gone > 0 || unsure;
   /** There is more to it than photos that do not outlive the page. */
-  const keeps = typed || gone > 0;
+  const keeps = typed || gone > 0 || unsure;
 
   function lookAt(mine: Mine, some: readonly { key: string; file: File }[]) {
     for (const { key, file } of some) {
@@ -291,7 +298,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     }
     const good = files.filter((one) => !one.problem).map(({ file }) => file);
     // Something that has left the line meanwhile is asked about, like a change of its words.
-    if (base && !typed && entries.has(id)) {
+    if (base && !typed && !unsure && entries.has(id)) {
       if (good.length > 0) mine.album.add(id, good);
       if (unsaved.current) mine.entries.discard(unsaved.current);
       unsaved.current = undefined;
@@ -324,6 +331,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
       return onSaved(answer.entry);
     }
     unsaved.current = answer.unsaved;
+    setUnsure(isUnanswered(answer.unsaved));
     setLasts(mine.entries.lasts(answer.unsaved));
     setFailure(answer);
     if (/^date|^ends/.test(answer.error)) setAsking(true);
@@ -344,12 +352,19 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     forgetIntent();
     setMessage(problem);
   }
-  function throwAway() {
+  /** Lets go of what is typed here, and of nothing else. */
+  function drop() {
     done.current = true;
     if (unsaved.current) (owner ?? early)?.discard(unsaved.current);
     unsaved.current = undefined;
     forgetNote(note);
     onClose();
+  }
+  /** What was to be new is thrown away wherever it has got to. */
+  function throwAll() {
+    const draft = unsaved.current;
+    drop();
+    if (mine && draft) throwAway(mine, draft);
   }
   function forLater() {
     latest.current();
@@ -369,6 +384,8 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   const sending = album.sending.filter((one) => one.entryId === id);
   const leavingWords = !keeps ? COPY.onlyPhotos
     : !lasts ? COPY.leavingNotKept
+    : unsure && base ? (files.length > 0 ? COPY.leavingChangeUnsurePhotos : COPY.leavingChangeUnsure)
+    : unsure ? (files.length > 0 ? COPY.leavingUnsurePhotos : COPY.leavingUnsure)
     : base ? (files.length > 0 ? COPY.leavingChangePhotos : COPY.leavingChange)
     : files.length > 0 ? COPY.leavingPhotos : COPY.leaving;
   const signedOutWords = typed && !lasts ? COPY.signedOutNotKept
@@ -503,16 +520,16 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
               <Deliberate className={styles.main} onClick={() => (keeps ? forLater() : setLeaving(false))}>
                 <span>{keeps ? COPY.forLater : COPY.goBack}</span>
               </Deliberate>
-              <Deliberate onClick={throwAway}><span>{base && keeps ? COPY.dropChange : COPY.throwAway}</span></Deliberate>
+              <Deliberate onClick={throwAll}><span>{!base || !keeps ? COPY.throwAway : unsure ? COPY.letGo : COPY.dropChange}</span></Deliberate>
             </Fragment>
           ) : theirs ? (
             <Fragment key="theirs">
-              <Deliberate onClick={() => { takeIn(mine!, { entry: theirs }); throwAway(); }}><span>{COPY.theirs}</span></Deliberate>
+              <Deliberate onClick={() => { takeIn(mine!, { entry: theirs }); drop(); }}><span>{COPY.theirs}</span></Deliberate>
               <Deliberate className={styles.main} onClick={() => void save({ content, base: theirs })}><span>{COPY.mine}</span></Deliberate>
             </Fragment>
           ) : failure?.error === "deleted" ? (
             <Fragment key="deleted">
-              <Deliberate onClick={throwAway}><span>{COPY.letGo}</span></Deliberate>
+              <Deliberate onClick={drop}><span>{COPY.letGo}</span></Deliberate>
               <button type="button" className={styles.main} onClick={() => void save({ content, base: null, id: crypto.randomUUID() })}><span>{COPY.anew}</span></button>
             </Fragment>
           ) : (

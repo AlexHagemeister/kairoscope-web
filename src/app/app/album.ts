@@ -103,7 +103,7 @@ export function createAlbum({
   /** What was known when the server lost the place. It is shown until everything has been read again. */
   let old: Known<Photo> | null = null;
   let stopped = false;
-  let reading: Promise<void> | null = null;
+  let reading: Promise<boolean> | null = null;
   let again: ReturnType<typeof setTimeout> | undefined;
   const listeners = new Set<() => void>();
   const held = new Map<string, Promise<string>>();
@@ -290,14 +290,14 @@ export function createAlbum({
       return () => void listeners.delete(listener);
     },
 
-    /** Reads what is new, and tries again what the network stopped. */
-    refresh(): Promise<void> {
-      if (stopped) return Promise.resolve();
+    /** Reads what is new, and tries again what the network stopped. True once everything has been read. */
+    refresh(): Promise<boolean> {
+      if (stopped) return Promise.resolve(false);
       retryAll();
       clearTimeout(again);
       reading ??= (async () => {
         const answer = await client.changes(next);
-        if (stopped) return;
+        if (stopped) return false;
         if (answer.ok) {
           next = answer.next;
           // What came or went since then still counts.
@@ -314,6 +314,7 @@ export function createAlbum({
           // Being signed out is for person.ts to notice, and it stops this.
           again = setTimeout(() => void this.refresh(), againMs);
         }
+        return answer.ok;
       })().finally(() => (reading = null));
       return reading;
     },
@@ -364,6 +365,9 @@ export function createAlbum({
       remember();
       takeIn([], (album.photos.get(entryId) ?? []).map(({ id }) => ({ id })));
     },
+
+    /** Whether an entry has photos, or some were on their way to it. */
+    has: (entryId: string) => album.photos.has(entryId) || [...album.sending, ...album.lost].some((one) => one.entryId === entryId),
 
     /** While a small copy is on the screen it is never let go. Call what this returns when it no longer is. */
     show(id: string): () => void {

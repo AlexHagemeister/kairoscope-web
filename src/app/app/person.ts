@@ -5,7 +5,7 @@
 
 import { useSyncExternalStore } from "react";
 import { learn, NOTHING_KNOWN, without, type DeletedEntry, type Entry, type Known } from "@/core/entry";
-import { createEntriesClient, type EntriesClient } from "../entries-client";
+import { createEntriesClient, isUnanswered, type EntriesClient, type Unsaved } from "../entries-client";
 import { createPhotosClient, type PhotosClient } from "../photos-client";
 import { createAlbum, type Album, type AlbumStore } from "./album";
 import { rememberPerson } from "./typed-early";
@@ -39,6 +39,9 @@ export interface Mine {
   album: AlbumStore;
 }
 
+/** What this needs of a person's client. */
+type Client = Pick<EntriesClient, "changes" | "thrown" | "settleThrown">;
+
 const NOBODY: Person = { where: "asking", unreached: false, userId: null, entries: NOTHING_KNOWN.items, note: null, mine: null };
 
 /** An answer to "who is signed in?", or null when none came. */
@@ -51,8 +54,8 @@ const SLOW_MS = 1_500;
 
 interface Options {
   ask: () => Promise<Who>;
-  clientFor: (userId: string) => Pick<EntriesClient, "changes">;
-  mineFor?: (userId: string, entries: Pick<EntriesClient, "changes">) => Mine;
+  clientFor: (userId: string) => Client;
+  mineFor?: (userId: string, entries: Client) => Mine;
   tryAgainMs?: readonly number[];
   /** Told who is signed in, and null once nobody is. Not told while that is only unknown. */
   onKnown?: (userId: string | null) => void;
@@ -60,7 +63,7 @@ interface Options {
 
 export function createPerson({ ask, clientFor, mineFor, tryAgainMs = TRY_AGAIN_MS, onKnown = () => {} }: Options) {
   let person = NOBODY;
-  let client: Pick<EntriesClient, "changes"> | null = null;
+  let client: Client | null = null;
   let known: Known<Entry> = NOTHING_KNOWN;
   let next: string | undefined;
   /** What was known when the server lost the place. It is shown until everything has been read again. */
@@ -76,6 +79,12 @@ export function createPerson({ ask, clientFor, mineFor, tryAgainMs = TRY_AGAIN_M
   function set(change: Partial<Person>) {
     person = { ...person, ...change };
     for (const listener of listeners) listener();
+  }
+
+  /** What is known, but for what was thrown away and may still be on the server. */
+  function onTheLine(): Person["entries"] {
+    const thrown = client?.thrown() ?? [];
+    return thrown.some((id) => known.items.has(id)) ? new Map([...known.items].filter(([id]) => !thrown.includes(id))) : known.items;
   }
 
   /** From here on nothing of this person's is held, and nothing on its way will be let in. */
@@ -128,7 +137,21 @@ export function createPerson({ ask, clientFor, mineFor, tryAgainMs = TRY_AGAIN_M
     await read(client);
   }
 
-  async function read(from: Pick<EntriesClient, "changes">) {
+  /** Has the server delete what was thrown away. Only right after a read, which says whether it was kept since. */
+  async function settle(from: Client): Promise<boolean> {
+    if (from.thrown().length === 0) return true;
+    const album = person.mine?.album;
+    // Without its photos it is not known whether it has any.
+    if (!album || !(await album.refresh()) || client !== from) return false;
+    const { ok, deleted } = await from.settleThrown(known.items, album.has);
+    if (client !== from) return false;
+    known = learn(known, [], deleted);
+    for (const { id } of deleted) album.entryGone(id);
+    set({ entries: onTheLine() });
+    return ok;
+  }
+
+  async function read(from: Client) {
     const mine = ++question;
     const slow = setTimeout(() => {
       if (mine === question && !haveRead && !person.note) set({ note: COPY.finding });
@@ -137,7 +160,6 @@ export function createPerson({ ask, clientFor, mineFor, tryAgainMs = TRY_AGAIN_M
     clearTimeout(slow);
     if (mine !== question) return;
     if (answer.ok) {
-      failures = 0;
       haveRead = true;
       // What came or went since then still counts.
       if (old) known = without(known, old);
@@ -146,7 +168,12 @@ export function createPerson({ ask, clientFor, mineFor, tryAgainMs = TRY_AGAIN_M
       // Photos still on their way to something deleted elsewhere have nowhere to go.
       for (const { id } of answer.deleted) person.mine?.album.entryGone(id);
       next = answer.next;
-      return set({ entries: known.items, note: null });
+      set({ entries: onTheLine(), note: null });
+      const isSettled = await settle(from);
+      if (mine !== question) return;
+      if (!isSettled) return tryLater();
+      failures = 0;
+      return;
     }
     if (answer.error === "signed_out" || answer.error === "another_person") {
       forget("out", COPY.signedOut);
@@ -174,7 +201,14 @@ export function createPerson({ ask, clientFor, mineFor, tryAgainMs = TRY_AGAIN_M
       if (person.mine !== mine) return;
       known = learn(known, entry ? [entry] : [], deleted ? [deleted] : []);
       if (deleted) mine.album.entryGone(deleted.id);
-      set({ entries: known.items });
+      set({ entries: onTheLine() });
+    },
+    /** The person threw away what they typed. If the server may have it, the line finds out what is so. */
+    throwAway(mine: Mine, unsaved: Unsaved) {
+      mine.entries.throwAway(unsaved);
+      if (person.mine !== mine || !isUnanswered(unsaved)) return;
+      set({ entries: onTheLine() });
+      void refresh();
     },
     /** The person signed out here. */
     leave: () => forget("out"),
@@ -239,6 +273,7 @@ function subscribe(listener: () => void) {
 export const usePerson = (): Person => useSyncExternalStore(subscribe, shared.get, () => NOBODY);
 export const leave = shared.leave;
 export const takeIn = shared.takeIn;
+export const throwAway = shared.throwAway;
 
 const EMPTY_ALBUM: Album = { photos: new Map(), sending: [], lost: [] };
 const nothing = () => () => {};

@@ -23,6 +23,11 @@ export interface Unsaved {
    * the person's own save from someone else's.
    */
   sent: EntryContent[];
+  /**
+   * For something new whose own save turned out to be on the server: the version of that save, which
+   * is then its `base`. The person never heard that it was kept, so it is still new to them.
+   */
+  own?: number;
   /** Names the draft. It stays the same through retries. */
   draft: string;
   /** Names this one try. */
@@ -34,6 +39,18 @@ export interface Unsaved {
   /** Whether they said when themselves. Drafts from before this was kept do not say, and then they did. */
   chosen?: boolean;
 }
+
+/** Something new that was sent and thrown away before any answer came. It may be on the server, or still arrive there. */
+interface Thrown {
+  id: string;
+  /** What was sent. Anything else under this ID is not what was thrown away. */
+  sent: EntryContent[];
+}
+
+/** Whether a draft is something new to the person, and not a change of something they have. */
+export const isNew = ({ base, own }: Pick<Unsaved, "base" | "own">) => base === null || base.version === own;
+/** Whether the server may have some of a draft: it was sent, and no answer came. */
+export const isUnanswered = ({ sent }: Pick<Unsaved, "sent">) => sent.length > 0;
 
 export interface Changes {
   entries: Entry[];
@@ -50,6 +67,9 @@ export interface EntriesClientOptions {
   storage?: PhoneStorage;
   fetch?: Send;
 }
+
+/** With these, a save may have happened all the same. Any other failure is a refusal. */
+const NO_ANSWER = ["unreachable", "unavailable"];
 
 /** One for the page, so that what storage refuses is not lost between two clients of the same person. */
 let phone: ReturnType<typeof createKeeper> | undefined;
@@ -73,12 +93,16 @@ export function createEntriesClient({
     if (isKept(unsaved)) kept.remove(keyOf(unsaved));
   }
 
+  const thrown = `kairoscope.thrown.${userId}.`;
+
   const pathOf = (id: string) => `/api/v1/entries/${id}`;
 
   async function trySave(unsaved: Unsaved): Promise<SaveAnswer> {
     // Kept before anything can go wrong.
     keep(unsaved);
     const { id, content, base } = unsaved;
+    // Thrown away on another page, and kept on this one after that.
+    kept.remove(thrown + id);
 
     // The same rules as the server's, but in the person's own zone.
     const text = parseText(content.name, content.words);
@@ -98,14 +122,32 @@ export function createEntriesClient({
       const { entry } = answer;
       if (isKept(trying) && isOwnSave(entry, sent)) {
         // An earlier try of this draft did land. Nobody else changed it, so save on top of that.
-        trying = { ...trying, base: entry };
+        trying = { ...trying, base: entry, ...(isNew(trying) && { own: entry.version }) };
         answer = await put();
       }
     }
-    if (!answer.ok) return { ...answer, unsaved: trying };
+    if (!answer.ok) {
+      // Refused, so the server does not have this one. It may still have what was sent before.
+      if (!NO_ANSWER.includes(answer.error)) {
+        const wasKept = isKept(trying);
+        trying = { ...trying, sent: unsaved.sent };
+        if (wasKept) keep(trying);
+      }
+      return { ...answer, unsaved: trying };
+    }
     forget(trying);
     return answer;
   }
+
+  /** Deletes an entry for good, along with anything typed for it until now that was not saved. */
+  async function remove(id: string): Promise<Answer<{ deleted: DeletedEntry }>> {
+    const drafts = unsaved().filter((draft) => draft.id === id);
+    const answer = await ask<{ deleted: DeletedEntry }>("DELETE", pathOf(id), "deleted");
+    if (answer.ok) drafts.forEach(forget);
+    return answer;
+  }
+  const unsaved = () => kept.all<Unsaved>(mine);
+  const discard = (unsaved: Unsaved) => kept.remove(keyOf(unsaved));
 
   return {
     /**
@@ -137,13 +179,7 @@ export function createEntriesClient({
     retry: (unsaved: Unsaved, content = unsaved.content, base = unsaved.base): Promise<SaveAnswer> =>
       trySave({ ...unsaved, content, base, attempt: crypto.randomUUID() }),
 
-    /** Deletes an entry for good, along with anything typed for it until now that was not saved. */
-    async remove(id: string): Promise<Answer<{ deleted: DeletedEntry }>> {
-      const drafts = kept.all<Unsaved>(`${mine}${id}.`);
-      const answer = await ask<{ deleted: DeletedEntry }>("DELETE", pathOf(id), "deleted");
-      if (answer.ok) drafts.forEach(forget);
-      return answer;
-    },
+    remove,
 
     /**
      * Everything, or what changed since the `next` of an earlier answer. A save made meanwhile can be
@@ -169,10 +205,43 @@ export function createEntriesClient({
     },
 
     /** What this person typed that is not saved, from this visit or an earlier one. */
-    unsaved: (): Unsaved[] => kept.all<Unsaved>(mine),
+    unsaved,
 
-    /** Forgets something unsaved, because the person said to. */
-    discard: (unsaved: Unsaved) => kept.remove(keyOf(unsaved)),
+    /** Forgets something unsaved, and leaves what the server may have of it alone. */
+    discard,
+
+    /**
+     * Forgets something unsaved because the person threw it away. If it was new and may be on the
+     * server, that is remembered until `settleThrown` has it deleted. A change is only forgotten:
+     * the entry was there before it.
+     */
+    throwAway(unsaved: Unsaved) {
+      discard(unsaved);
+      const { id, sent } = unsaved;
+      if (isNew(unsaved) && isUnanswered(unsaved)) kept.write(thrown + id, { id, sent } satisfies Thrown);
+    },
+
+    /** The IDs of what was thrown away and may still be on the server. Do not show them. */
+    thrown: () => kept.all<Thrown>(thrown).map(({ id }) => id),
+
+    /**
+     * Deletes what was thrown away, so that a save that arrives late is refused too. `there` is what
+     * the server has, from a read that has just been made. What was changed, given photos (`isUsed`),
+     * or typed for since then was kept by someone, and stays. Not ok when it has to be tried again.
+     */
+    async settleThrown(there: ReadonlyMap<string, Entry>, isUsed: (id: string) => boolean): Promise<{ ok: boolean; deleted: DeletedEntry[] }> {
+      const deleted: DeletedEntry[] = [];
+      let ok = true;
+      for (const { id, sent } of kept.all<Thrown>(thrown)) {
+        const entry = there.get(id);
+        const isKeptNow = (entry && !isOwnSave(entry, sent)) || isUsed(id) || unsaved().some((draft) => draft.id === id);
+        const answer = isKeptNow ? null : await remove(id);
+        if (answer?.ok) deleted.push(answer.deleted);
+        if (answer && !answer.ok) ok = false;
+        else kept.remove(thrown + id);
+      }
+      return { ok, deleted };
+    },
   };
 }
 

@@ -1,11 +1,11 @@
-import { beforeEach, describe, expect, test } from "bun:test";
-import type { EntryContent } from "@/core/entry";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import type { Entry, EntryContent } from "@/core/entry";
 import type { Db } from "@/server/db/client";
 import { users } from "@/server/db/schema";
 import { emptyDatabase } from "@/server/db/test-database";
 import { handleChanges, handleDelete, handleSave } from "@/server/entries/handler";
 import { testBucket } from "@/server/photos/test-files";
-import { createEntriesClient } from "./entries-client";
+import { createEntriesClient, isNew } from "./entries-client";
 
 const ID = "0b8f4c1e-5a53-4d0c-9d3e-2f6f3a8f1c11";
 const rain: EntryContent = {
@@ -38,16 +38,20 @@ let network: ("ok" | "lost" | "answer lost" | "late" | Response)[];
 let arrive: () => Promise<Response>;
 /** Whose cookie the browser holds. */
 let signedIn: string;
+/** The IDs the server was asked to delete. */
+let deletions: string[];
 beforeEach(async () => {
   db = await emptyDatabase();
   await db.insert(users).values(["ada", "grace"].map((id) => ({ id, name: id, email: `${id}@example.com` })));
   storage = new FakeStorage();
   network = [];
   signedIn = "ada";
+  deletions = [];
 }, 60_000);
 
 // The real server, with only the network between them made up.
 async function send(path: string, init: RequestInit): Promise<Response> {
+  if (init.method === "DELETE") deletions.push(path.split("/")[4]);
   const fate = network.shift() ?? "ok";
   if (fate instanceof Response) return fate;
   if (fate === "lost") throw new TypeError("Load failed");
@@ -314,5 +318,168 @@ describe("what is still being typed", () => {
     expect(mine.unsaved().length).toBe(1);
     must(await mine.retry(more));
     expect((await stored()).map(({ name }) => name)).toEqual(["Rain again"]);
+  });
+});
+
+describe("thrown away", () => {
+  const nothing = () => false;
+  /** What person.ts does once the server can be reached: it reads, and then settles what was thrown away. */
+  const settle = async (from = client(), isUsed: (id: string) => boolean = nothing) =>
+    from.settleThrown(new Map((await stored()).map((entry) => [entry.id, entry])), isUsed);
+  /** Something new, sent, with no answer. */
+  const unanswered = async (fate: "answer lost" | "lost" | "late" = "answer lost") => {
+    network = [fate];
+    return lost(await client().save(ID, rain)).unsaved;
+  };
+
+  describe("a change never deletes the entry", () => {
+    let entry: Entry;
+    beforeEach(async () => void ({ entry } = must(await client().save(ID, rain))));
+    afterEach(async () => {
+      expect(await settle()).toMatchObject({ ok: true, deleted: [] });
+      expect([deletions, client().thrown()]).toEqual([[], []]);
+      expect((await stored()).map(({ id }) => id)).toEqual([ID]);
+    });
+
+    test.each(["answer lost", "lost", "late"] as const)("when its save was: %s", async (fate) => {
+      network = [fate];
+      client().throwAway(lost(await client().save(ID, named("Hail"), entry)).unsaved);
+      expect(client().unsaved()).toEqual([]);
+    });
+
+    test("when it found its own earlier save on the server", async () => {
+      network = ["answer lost", "ok", "answer lost"];
+      const { unsaved } = lost(await client().save(ID, named("Hail"), entry));
+      client().throwAway(lost(await client().retry(unsaved, named("Snow"))).unsaved);
+    });
+
+    test("when it goes back to what was there", async () => {
+      network = ["answer lost", "ok", "answer lost"];
+      const { unsaved } = lost(await client().save(ID, named("Hail"), entry));
+      client().throwAway(lost(await client().retry(unsaved, rain)).unsaved);
+    });
+  });
+
+  describe("something new that turned out to be kept is left alone", () => {
+    afterEach(async () => {
+      expect([deletions, client().thrown()]).toEqual([[], []]);
+      expect(await stored()).toHaveLength(1);
+    });
+
+    test("when another device changed it", async () => {
+      const unsaved = await unanswered();
+      const [entry] = await stored();
+      must(await otherPhone().save(ID, named("Hail"), entry));
+      client().throwAway(unsaved);
+      expect(await settle()).toMatchObject({ ok: true, deleted: [] });
+    });
+
+    test("when the person put theirs on top of what another device had", async () => {
+      // Its first save landed, and a second found it there and got no answer either.
+      const first = await unanswered();
+      network = ["ok", "lost"];
+      const second = lost(await client().retry(first, named("Sleet"))).unsaved;
+      must(await otherPhone().save(ID, named("Hail"), (await stored())[0]));
+      const { unsaved, entry: theirs } = lost(await client().retry(second));
+      network = ["answer lost"];
+      const mine = lost(await client().retry(unsaved, named("Snow"), theirs)).unsaved;
+      expect(await stored()).toMatchObject([{ name: "Snow" }]);
+      client().throwAway(mine);
+      expect(await settle()).toMatchObject({ ok: true, deleted: [] });
+    });
+
+    test("when it has photos", async () => {
+      client().throwAway(await unanswered());
+      expect(await settle(client(), (id) => id === ID)).toMatchObject({ ok: true, deleted: [] });
+    });
+
+    test("when something else was typed for it since", async () => {
+      const unsaved = await unanswered();
+      const [entry] = await stored();
+      client().keep({ id: ID, content: named("Hail"), base: entry });
+      client().throwAway(unsaved);
+      expect(await settle()).toMatchObject({ ok: true, deleted: [] });
+      expect(client().unsaved()).toMatchObject([{ content: { name: "Hail" } }]);
+    });
+
+    test("when it is kept after all, from another page", async () => {
+      const unsaved = await unanswered("lost");
+      client().throwAway(unsaved);
+      must(await client().retry(unsaved));
+      expect(await settle()).toMatchObject({ ok: true, deleted: [] });
+    });
+  });
+
+  test("something new that was never sent is only dropped", async () => {
+    client().throwAway(client().keep({ id: ID, content: rain, base: null }));
+    expect([storage.length, client().thrown()]).toEqual([0, []]);
+  });
+
+  test("something new that the server refused is only dropped", async () => {
+    network = [Response.json({ error: "signed_out", message: "You are signed out." }, { status: 401 })];
+    const { unsaved } = lost(await client().save(ID, rain));
+    client().throwAway(unsaved);
+    expect([storage.length, client().thrown()]).toEqual([0, []]);
+  });
+
+  test("a refusal does not make an earlier try with no answer forgotten", async () => {
+    const unsaved = await unanswered();
+    network = [Response.json({ error: "signed_out", message: "You are signed out." }, { status: 401 })];
+    client().throwAway(lost(await client().retry(unsaved)).unsaved);
+    expect(client().thrown()).toEqual([ID]);
+  });
+
+  test.each(["answer lost", "lost"] as const)("something new is gone when its save was: %s", async (fate) => {
+    client().throwAway(await unanswered(fate));
+    expect(client().unsaved()).toEqual([]);
+    expect(await settle()).toMatchObject({ ok: true, deleted: [{ id: ID }] });
+    expect(await stored()).toEqual([]);
+    expect(storage.length).toBe(0);
+  });
+
+  test("something new is gone when its save arrives after that", async () => {
+    client().throwAway(await unanswered("late"));
+    must(await settle());
+    expect((await arrive()).status).toBe(410);
+    expect(await stored()).toEqual([]);
+  });
+
+  test("something new is gone when a second try had found the first on the server, even after a reload", async () => {
+    const unsaved = await unanswered();
+    network = ["ok", "answer lost"];
+    await client().retry(unsaved, named("Hail"));
+    const [again] = client().unsaved();
+    expect([again.base !== null, isNew(again)]).toEqual([true, true]);
+    client().throwAway(again);
+    expect(await settle()).toMatchObject({ ok: true, deleted: [{ id: ID }] });
+    expect(await stored()).toEqual([]);
+  });
+
+  test("it is remembered until the server has answered, through a reload", async () => {
+    client().throwAway(await unanswered());
+    const there = new Map((await stored()).map((entry) => [entry.id, entry]));
+    for (const fate of ["lost", "answer lost"] as const) {
+      network = [fate];
+      expect(await client().settleThrown(there, nothing)).toMatchObject({ ok: false, deleted: [] });
+      expect(client().thrown()).toEqual([ID]);
+    }
+    expect(await client().settleThrown(there, nothing)).toMatchObject({ ok: true, deleted: [{ id: ID }] });
+    expect(client().thrown()).toEqual([]);
+  });
+
+  test("nobody else deletes it, and it waits for the one who threw it away", async () => {
+    client().throwAway(await unanswered());
+    const there = new Map((await stored()).map((entry) => [entry.id, entry]));
+    signedIn = "grace";
+    expect(client("grace").thrown()).toEqual([]);
+    await client("grace").settleThrown(new Map(), nothing);
+    expect(deletions).toEqual([]);
+    // A page of the first one's, still open: the server refuses it.
+    expect(await client().settleThrown(there, nothing)).toMatchObject({ ok: false });
+    expect(must(await client("grace").changes())).toMatchObject({ entries: [], deleted: [] });
+    signedIn = "ada";
+    expect(await stored()).toHaveLength(1);
+    must(await settle());
+    expect(await stored()).toEqual([]);
   });
 });

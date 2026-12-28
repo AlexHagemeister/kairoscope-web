@@ -1,7 +1,7 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import type { Entry } from "@/core/entry";
 import type { Answer } from "../api-client";
-import type { Changes } from "../entries-client";
+import { createEntriesClient, type Changes, type Unsaved } from "../entries-client";
 import { createPerson, type Mine, type Who } from "./person";
 
 const entry = (id: string, version = 1): Entry =>
@@ -11,7 +11,7 @@ const page = (entries: Entry[], next = "1", deleted: string[] = []): Answer<Chan
 const failure = (error: string): Answer<Changes> => ({ ok: false, error, message: error });
 const soon = (ms = 1) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const mine = { album: { refresh: async () => {}, entryGone() {}, stop() {} } } as unknown as Mine;
+const mine = { album: { refresh: async () => true, has: () => false, entryGone() {}, stop() {} } } as unknown as Mine;
 
 /** Answers in the order they are asked for. The last one repeats. */
 function setUp(whos: Who[], answers: (Answer<Changes> | Promise<Answer<Changes>>)[], tryAgainMs = [5]) {
@@ -20,6 +20,8 @@ function setUp(whos: Who[], answers: (Answer<Changes> | Promise<Answer<Changes>>
   const person = createPerson({
     ask: async () => (whos.length > 1 ? whos.shift()! : whos[0]),
     clientFor: (userId) => ({
+      thrown: () => [],
+      settleThrown: async () => ({ ok: true, deleted: [] }),
       changes: async (since) => {
         asked.push([userId, since]);
         return answers.length > 1 ? answers.shift()! : answers[0];
@@ -169,4 +171,119 @@ test("the phone is told who is here, and that nobody is, but not that nobody cou
   expect(other.told).toEqual(["ana", null]);
   other.person.stop();
   person.stop();
+});
+
+describe("something new that was thrown away, though its save had landed", () => {
+  const draft = (id: string): Unsaved => {
+    const { name, timing } = entry(id);
+    return { id, content: { name, timing }, base: null, sent: [{ name, timing }], draft: "d", attempt: "t" };
+  };
+  /** One phone, whose storage outlives its pages, and a server that has "a" and "b" of Ana's. */
+  function phone() {
+    const items = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => items.get(key) ?? null,
+      setItem: (key: string, value: string) => void items.set(key, value),
+      removeItem: (key: string) => void items.delete(key),
+      key: (i: number) => [...items.keys()][i] ?? null,
+      get length() {
+        return items.size;
+      },
+    };
+    const server = { has: ["a", "b"], who: ana as Who, offline: false, refuses: false, noPhotos: false, asked: [] as string[] };
+    const fetch = async (path: string, init: RequestInit) => {
+      const userId = new Headers(init.headers).get("Kairoscope-User");
+      server.asked.push(`${userId} ${init.method}`);
+      if (server.offline) throw new TypeError("Load failed");
+      if (init.method === "GET") return Response.json({ entries: userId === "ana" ? server.has.map((id) => entry(id)) : [], deleted: [], next: "1", more: false });
+      if (server.refuses) return Response.json({ error: "unavailable", message: "Later." }, { status: 503 });
+      const id = path.split("/")[4];
+      server.has = server.has.filter((other) => other !== id);
+      return Response.json({ deleted: { id, deletedAt: "" } });
+    };
+    const open = (used: string[] = []) => {
+      const person = createPerson({
+        ask: async () => (server.offline ? null : server.who),
+        clientFor: (userId) => createEntriesClient({ userId, storage, fetch }),
+        mineFor: (_, entries) => ({ ...mine, entries, album: { ...mine.album, refresh: async () => !server.noPhotos, has: (id: string) => used.includes(id) } }) as unknown as Mine,
+        tryAgainMs: [5],
+      });
+      return { person, names: () => [...person.get().entries.keys()].sort() };
+    };
+    return { server, open, deletions: () => server.asked.filter((one) => one.endsWith("DELETE")) };
+  }
+
+  test("leaves the line at once, and the server", async () => {
+    const { server, open } = phone();
+    const { person, names } = open();
+    await person.refresh();
+    person.throwAway(person.get().mine!, draft("a"));
+    expect(names()).toEqual(["b"]);
+    await soon(20);
+    expect([server.has, names()]).toEqual([["b"], ["b"]]);
+    person.stop();
+  });
+
+  test("goes once the connection is back, also when the app was closed, and is not shown until then", async () => {
+    const { server, open } = phone();
+    const first = open();
+    await first.person.refresh();
+    server.offline = true;
+    first.person.throwAway(first.person.get().mine!, draft("a"));
+    await soon(20);
+    first.person.stop();
+    expect(server.has).toEqual(["a", "b"]);
+
+    server.offline = false;
+    server.refuses = true;
+    const { person, names } = open();
+    const seen: string[][] = [];
+    person.subscribe(() => seen.push(names()));
+    await person.refresh();
+    server.refuses = false;
+    await soon(30);
+    expect(server.has).toEqual(["b"]);
+    expect(seen.flat()).not.toContain("a");
+    person.stop();
+  });
+
+  test("is not touched while someone else is signed in", async () => {
+    const { server, open, deletions } = phone();
+    const { person } = open();
+    await person.refresh();
+    server.offline = true;
+    person.throwAway(person.get().mine!, draft("a"));
+    server.offline = false;
+    server.who = ben;
+    await soon(30);
+    expect([person.get().userId, server.has, deletions()]).toEqual(["ben", ["a", "b"], []]);
+    server.who = ana;
+    await person.refresh();
+    expect([server.has, deletions()]).toEqual([["b"], ["ana DELETE"]]);
+    person.stop();
+  });
+
+  test("waits while its photos cannot be read, and stays when it has some", async () => {
+    const { server, open, deletions } = phone();
+    server.noPhotos = true;
+    const { person, names } = open(["a"]);
+    await person.refresh();
+    person.throwAway(person.get().mine!, draft("a"));
+    await soon(20);
+    expect([deletions(), names()]).toEqual([[], ["b"]]);
+    server.noPhotos = false;
+    await soon(20);
+    expect([deletions(), names()]).toEqual([[], ["a", "b"]]);
+    person.stop();
+  });
+
+  test("a change is only let go of", async () => {
+    const { open, deletions } = phone();
+    const { person, names } = open();
+    await person.refresh();
+    person.throwAway(person.get().mine!, { ...draft("a"), base: entry("a") });
+    await soon(20);
+    expect([deletions(), names()]).toEqual([[], ["a", "b"]]);
+    person.stop();
+  });
 });

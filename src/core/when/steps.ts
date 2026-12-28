@@ -53,8 +53,10 @@ function levelOf({ from, to, said }: GivenDate): Level {
       const days = daysFromCivil(from.year, from.month!, from.day!);
       const last = (daysFromCivil(to.year, to.month!, to.day!) - days) * 24 + to.hour!;
       // Nights saved before December 28, 2026 end an hour sooner, and one said while it was under way ends there.
+      // Those keep words, the step's own or the person's, and "between 5 and 7 PM" has none. Tonight begins with the evening.
       const part = PART_NAMES.find((name) => PARTS[name][0] === from.hour &&
-        (PARTS[name][1] === last || (name === "night" && last === 27) || (PARTS[name][1] > last && said?.startsWith(`the ${name} of `))));
+        (PARTS[name][1] === last || (name === "night" && last === 27) ||
+          (PARTS[name][1] > last && said !== undefined && !(name === "evening" && said.startsWith("the night of ")))));
       if (part) return { at: "part", days, part };
     }
     return { at: "other" };

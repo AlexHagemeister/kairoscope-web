@@ -50,8 +50,8 @@ const COUNT = `(\\d{1,3}|${Object.keys(FEW).sort((a, b) => b.length - a.length).
 const HOLIDAY = Object.keys(HOLIDAYS).join("|");
 /** Without its groups, for use where they would be counted. */
 const inside = (pattern: string) => pattern.replace(/\((?!\?)/g, "(?:");
-/** A word that says no more about when. "Not sure when, maybe June" does say more. */
-const IDLE = `(?!'?\\d|(?:for(?! sure)|before|after|or|${inside(MONTH)}|${inside(SEASON)}|${HOLIDAY}|${TENS.join("|")})\\b)[\\w']+`;
+/** The words that say no more about when. After any other, "not sure when" may go on to say something: "maybe June", "it lasted two years". */
+const IDLE = "(?:exactly|the|it|that|this|i|we|they|he|she|was|were|is|did|had|have|been|may|might|if|when|what|which|how|long|for|or|and|sure|any|more|anymore|though|precise|exact|actual|day|date|month|year|hour|time|end|ended|ends|stop|stopped|finish|finished|over|start|started|starts|begin|began|happened|happen|there|here|moved|met|went|got|came|left)\\b";
 const FORGOTTEN = `(?:i |we )?(?:don'?t|do not|can'?t|cannot|can not) (?:remember|know|recall|say)(?: ${IDLE}){0,5}|(?:not sure|no idea)(?: when(?:,? ${IDLE})*)?|unknown|who knows|\\?+`;
 /** What they do not remember is a side of it, and not the date itself. */
 const ABOUT_AN_END = /\b(?:end(?:ed|s)?|finish(?:ed)?|stop(?:ped)?|over|how long|until|start(?:ed)?|began|begin(?:ning)?)\b/i;
@@ -119,9 +119,12 @@ const AHEAD = `(?:sometime |some time |maybe |probably |early |late )*(?:the )?(
 const DOUBTS = /^(?:maybe|perhaps|probably|possibly|i think|i guess|(?:it )?(?:might|could|may|must) (?:be|have been))\b/i;
 const DOUBT = /(?:^|[ ,])(about|around|roughly|approximately|circa|ca\.?|c\.|~|maybe|probably|perhaps|i think|i guess)$/i;
 /** Right beside the year, these put it on one side of it, or leave it open. */
-const BESIDE = "before|after|since|until|till?|by|prior|than|from|to|through|past|beyond|over|under|almost|nearly|towards?|(?:by|towards?) (?:the )?(?:end|start|beginning)|pre|post|or|and|between";
-/** "To the end of", "or maybe early". */
-const LEANS = new RegExp(`(?:^|\\b)(?:${BESIDE}|starting|as of|beginning(?! of))(?:,? (?:the|in|on|of|at|about|around|sometime|some time|maybe|probably|perhaps|early|mid|middle|late|start|beginning|end|first|second|third|last|week|weekend|half|part))*$`, "i");
+const BESIDE = "before|after|since|until|till?|by|prior|than|from|to|through|thru|past|beyond|over|under|almost|nearly|towards?|(?:by|towards?) (?:the )?(?:end|start|beginning)|pre|post|or|and|between";
+/** What can stand between one of those and the year: "to the end of", "or maybe early". */
+const ON_THE_WAY = "the|in|on|of|at|about|around|sometime|some time|maybe|probably|perhaps|early|mid|middle|late|start|beginning|end|first|second|third|last|week|weekend|half|part";
+const LEANS = new RegExp(`(?:^|\\b)(?:(?!(?:over|under)\\b)(?:${BESIDE}|into|starting|as of|beginning(?! of))(?:,? (?:${ON_THE_WAY}))*|${BESIDE})$`, "i");
+/** "Mid to late June" is all in June. */
+const PART_TO_PART = /\b(?:early|mid|middle|late) (?:to|or|and) (?=(?:early|mid|middle|late)$)/i;
 const LEANS_ON = new RegExp(`^(?:(?:${BESIDE}|bce?|ad|ce|onwards?)\\b|(?:on|forward)$)`, "i");
 /** Anywhere, these say it was not then, or count from it, or that nobody knows. */
 const NOT_THEN = /n't\b|\b(?:not?|never|cannot|except|unknown|forg[eo]t|remember|recall|know|before|after|since|until|till|prior|earlier|later|than|ago|next|following|previous|between)\b/i;
@@ -138,8 +141,8 @@ function readNamed(text: string, context: WhenContext): GivenDate | null {
   const last = match(open, `(\\D+?),? (?:(?:of|in) )?(?:the )?((?:${MONTH}(?: (?:the )?${DAY},?)? |${SEASON} (?:of )?)?${fullYear}|(?:${MONTH}|${SEASON}) ${YEAR})`);
   const first = last ? null : match(open, "(\\d{4}),? ([a-z]\\D*)");
   const [name, when] = last ? [last[1], last[2]] : first ? [first[2], first[1]] : [];
-  const lead = open.slice(0, open.length - (when?.length ?? 0)).trim();
-  if (!name || !when || NOT_THEN.test(name) || (last ? LEANS.test(lead) : LEANS_ON.test(name))) return null;
+  const lead = open.slice(0, open.length - (when?.length ?? 0)).trim().replace(PART_TO_PART, "");
+  if (!name || !when || NOT_THEN.test(name) || (last ? LEANS.test(lead) || LEANS.test(name.replace(PART_TO_PART, "")) : LEANS_ON.test(name))) return null;
   // "2008 June" says it the other way round.
   const turned = first && readDate(`${name} ${when}`, context);
   if (turned && turned !== "birth") return isAhead(turned, context) ? null : turned;
@@ -155,25 +158,26 @@ function readNamed(text: string, context: WhenContext): GivenDate | null {
   return { ...date, said: text };
 }
 
-/** Whether what is beside a date names a time outside it: "early June and early" before July 2009, "for two years" after 2003. */
+/** Whether what is beside a date names another time as well: "early June, early" before July 2009, "for two years" after 2003. */
 function saysMore(words: string, { from, to = from }: GivenDate, context: WhenContext): boolean {
   if (outlasts(words, { from, to })) return true;
   if (from.day !== undefined && (/\b(?:week(?:end)?|fortnight|month) of(?: the)?$/i.test(words) || (words.match(DAYS_NAMED) ?? []).length > 1)) return true;
-  if (from.month === undefined) return false;
+  const other = ANOTHER_TIME.exec(words)?.[1];
+  if (!other || from.month === undefined) return false;
   const monthOf = ({ year, month }: PartialDate) => year * 12 + month!;
-  return [...words.matchAll(A_TIME)].some(([word]) =>
-    // The winter of a December is the next year's.
-    ![from.year, from.year + 1].some((year) => {
-      const named = readCalendar(`${word} ${year}`, context)?.date;
-      return named && monthOf(named.from) <= monthOf(to) && monthOf(named.to ?? named.from) >= monthOf(from);
-    }));
+  // The winter of a December is the next year's.
+  return ![from.year, from.year + 1].some((year) => {
+    const named = readCalendar(`${other} ${year}`, context)?.date;
+    return named && monthOf(named.from) <= monthOf(to) && monthOf(named.to ?? named.from) >= monthOf(from);
+  });
 }
 
-const A_TIME = new RegExp(`\\b(?:${HOLIDAY}|${inside(MONTH)}|${inside(SEASON)})(?!\\w)`, "gi");
+/** A month or a season with nothing but joining words between it and the date. "April and Tom's wedding" and "fall semester" are names. */
+const ANOTHER_TIME = new RegExp(`\\b(${HOLIDAY}|${inside(MONTH)}|${inside(SEASON)})(?:[\\s,/&+–-]+(?:${ON_THE_WAY}|${BESIDE}|into|then|plus|up|\\w+th)\\b)*[\\s,/&+–-]*$`, "i");
 const DAYS_NAMED = new RegExp(`\\b(?:${WEEKDAYS.join("|")})\\b`, "gi");
 const UNIT_DAYS: Record<string, number> = { day: 1, night: 1, weekend: 2, week: 7, fortnight: 14, month: 31, year: 366, decade: 3653 };
-const LASTING = new RegExp(`(\\b(?:for|lasting) (?:about |around )?)?\\b${COUNT}[ -](${Object.keys(UNIT_DAYS).join("|")})s?\\b(?! (?:old|reunion|anniversary|birthday))( and a half)?`, "gi");
-const AGES = /\bfor\b.*\b(?:years|decades?|century|ages|my life|a while|some time|a long time)\b/i;
+const LASTING = new RegExp(`(\\b(?:for|lasting) (?:about |around )?)?\\b${COUNT}[ -](${Object.keys(UNIT_DAYS).join("|")})s?\\b(?![ -](?:\\w+ ){0,2}(?:old|reunion|anniversary|birthday|sober|notice)\\b)( and a half)?`, "gi");
+const AGES = new RegExp(`\\bfor (?:(?:about|around|many|so|the|rest|of|whole|entire|${inside(COUNT)}) ){0,5}(?:years|decades?|century|ages|my life|while|long time|some time|time|summers|winters|semesters|seasons)\\b`, "i");
 
 /** Whether words say it went on for longer than the date they stand beside. */
 function outlasts(words: string, { from, to = from }: Pick<GivenDate, "from" | "to">): boolean {
@@ -268,10 +272,13 @@ function readSpan(text: string, context: WhenContext): EntryTiming | null {
     // "2009-06" is a month. "2003-07" could be one too, and people write years that way.
     if (m.length > 3 && /^\d{4}$/.test(first) && /^\d{2}$/.test(second) && Number(second) <= 12 && Number(second) < Number(first.slice(2))) return null;
     const both = pair(first, second, one, context);
-    if (both) return { start: both[0], end: both[1] };
+    if (both && !isLaterInMonth(first, second, both)) return { start: both[0], end: both[1] };
   }
   // "9am-11am", "yesterday 9-11am". Without a space only two times of day are a stretch: "June 3-5pm" could be more than one.
-  if ((m = match(text, "(?:from )?(.*(?:\\d|m\\.?|noon|midnight|midday))[-–](?=\\d|noon|mid)(.+)")) && clockIn(undoubted(m[1]).text, context)) {
+  // "3-4 June 2009 9am" is two days.
+  m = match(text, "(?:from )?(.*(?:\\d|m\\.?|noon|midnight|midday))[-–]((?:\\d|noon|mid).*)");
+  const began = m && clockIn(undoubted(m[1]).text, context);
+  if (m && began && (!began.isBare || /^(?:\d{1,2}(?::\d{2}| ?[ap]\.?m)|noon|mid)/i.test(m[2]))) {
     const both = clockPair(m[1], m[2], one, context);
     if (both) return { start: both[0], end: both[1] };
   }
@@ -285,6 +292,17 @@ function readSpan(text: string, context: WhenContext): EntryTiming | null {
     if (start) return { start, end: "unknown" };
   }
   return null;
+}
+
+/** "Late June to June 5": a part of a month is stored as the month, so only the words say it comes after the 5th. */
+function isLaterInMonth(first: string, second: string, [{ from: a }, { from: b }]: [GivenDate, GivenDate]): boolean {
+  const partOfMonth = (words: string) => {
+    const part = new RegExp(PART_OF_A_MONTH, "i").exec(words)?.[0];
+    return !part ? null : /early|start|beg/i.test(part) ? [1, 10] : /mid/i.test(part) ? [11, 20] : [21, 31];
+  };
+  const [start, end] = [partOfMonth(first), partOfMonth(second)];
+  if ((!start && !end) || a.year !== b.year || a.month !== b.month) return false;
+  return (start?.[0] ?? a.day ?? 1) > (end?.[1] ?? b.day ?? 31);
 }
 
 const SAYS_A_YEAR = /\b\d{4}\b|'\d{2}\b|\b(?:ago|last|this|today|tonight|yesterday|now)\b/i;
@@ -394,7 +412,7 @@ function clockPair(first: string, second: string, read: (words: string) => Given
   if (day !== null) {
     if (a.hours.length > 1 && b.hours.length > 1) return null;
     // "10pm to 2am today" and "10pm to 2am this morning" began yesterday, and "10pm to June 4 2am" on the 3rd.
-    const isOfTheEnd = a.day === null && b.part !== "night" && shortest.to >= DAY_MINUTES && (b.isDayFirst || b.part === "morning" || isAhead(on(day)[0], context));
+    const isOfTheEnd = a.day === null && b.part !== "night" && shortest.to >= DAY_MINUTES && (b.isDayFirst || b.part !== null || isAhead(on(day)[0], context));
     return on(isOfTheEnd ? day - 1 : day);
   }
   const { days } = today(context);

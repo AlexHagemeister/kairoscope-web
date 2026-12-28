@@ -61,7 +61,9 @@ describe("what cannot be placed", () => {
   test.each([
     ["trip to Paris 2008", "2008"], ["moved to Oregon in 2011", "2011"], ["mom and dad's wedding 1985", "1985"], ["2015 move to Portland", "2015"],
     ["summer camp june 1998", "1998-6"], ["june trip to Paris 2009", "2009"], ["a year abroad 2009", "2009"], ["two weeks in Spain, june 2009", "2009-6"], ["my two year old's birthday, june 2009", "2009-6"],
-    ["spring break, april 2009", "2009-4"], ["christmas trip, december 2009", "2009-12"], ["snowboarding for the first time 2009", "2009"], ["ten year reunion june 2009", "2009-6"], ["moved out for good june 2009", "2009-6"],
+    ["spring break, april 2009", "2009-4"], ["christmas trip, december 2009", "2009-12"], ["snowboarding for the first time 2009", "2009"], ["ten year reunion june 2009", "2009-6"], ["my two-year-old's birthday, june 2009", "2009-6"], ["one year wedding anniversary june 3 2009", "2009-6-3"],
+    ["trip in mid to late june 2009", "2009-6"], ["Spain in early to mid 2009", "2009"], ["camping over the weekend june 2009", "2009-6"], ["it may well have been june 2009", "2009-6"], ["we may have moved june 2009", "2009-6"],
+    ["there for the first time in years, june 2009", "2009-6"], ["wedding of April and Tom, june 2009", "2009-6"], ["fall semester started august 2009", "2009-8"], ["christmas shopping november 2009", "2009-11"], ["moved out for good june 2009", "2009-6"],
     ["end of college 2012", "2012"], ["2008 June", "2008-6"], ["wedding around 2009", "~2009"], ["road trip, maybe 2009", "~2009"], ["our trip, June 98", "1998-6"],
     ["maybe the wedding 2009", "~2009"], ["wedding at the end of 2009", "2009"], ["moved start of 2015", "2015"], ["trip at the end of June 2009", "2009-6"], ["might be 2009", "~2009"], ["it could have been 2009", "~2009"],
   ])("a year is taken from: %s", (text, expected) => expect(covers(text)).toBe(expected));
@@ -83,6 +85,8 @@ describe("what cannot be placed", () => {
       const part = trail(start, there).at(-1)!.label;
       expect(offers(day, there)[0].steps.find(({ label }) => label === part)!.date).toEqual(start);
       expect(offers(start, there)[0].kind).toBe("hours");
+      const own = { ...start, said: "over breakfast" };
+      expect(trail(own, there).at(-1)).toMatchObject({ label: part, date: own });
       // The next day it is still that part of the day.
       expect(trail(start, { ...there, now: add(there.now, 86_400) }).at(-1)).toMatchObject({ label: part, date: start });
     }
@@ -93,7 +97,7 @@ describe("what cannot be placed", () => {
   test.each([
     ["feb 30 2020", "2020"], ["tuesday march 3 2025 at 9am", "2025"], ["june 3 2009 for two weeks", "2009"], ["our trips in '98 and so on", "1998"],
     ["2003 for two years", "2003"], ["2003 for a year", "2003"], ["june 2009 for a month", "2009"], ["two years in Spain, 2003", "2003"], ["from june 2009 for two weeks", "2009"],
-    ["our trip, early june to early july 2009", "2009"], ["between early june and early july 2009", "2009"], ["june, july 2009", "2009"], ["the week of june 3 2009", "2009"], ["saturday, sunday june 7 2009", "2009"], ["the wedding to the end of june 2009", "2009"],
+    ["our trip, early june to early july 2009", "2009"], ["between early june and early july 2009", "2009"], ["june, july 2009", "2009"], ["june into early july 2009", "2009"], ["late june to june 5 2009", "2009"], ["3-4 june 2009 9am", "2009"], ["2009 for two summers", "2009"], ["2009, not sure when, it lasted two years", "2009"], ["the week of june 3 2009", "2009"], ["saturday, sunday june 7 2009", "2009"], ["the wedding to the end of june 2009", "2009"],
     ["2009 onwards", "2009"], ["starting in 2009", "2009"], ["beginning in 2009", "2009"], ["2009, not sure when, maybe june", "2009"], ["2009, don't know if it was june or july", "2009"],
     ["the year after 1995", "1990..1999"], ["1995 or 1997", "1990..1999"], ["not 1995", "1990..1999"], ["summers in the 90s", "1990..1999"], ["our trips in the nineties", "1990..1999"],
     ["monday march 4 2025", "2025"], ["on monday march 4 2025", "2025"], ["it was monday march 4 2025", "2025"], ["mon. march 4 2025", "2025"], ["last monday march 4 2025", "2025"],
@@ -172,6 +176,8 @@ describe("reading words", () => {
     ["2009?", "~2009"],
     ["2009 ?", "~2009"],
     ["June 2009, don't know the day", "2009-6"],
+    ["june 2009, don't remember the day or time", "2009-6"],
+    ["2009, not sure when it may have been", "~2009"],
     ["sometime in 2009, I don't remember when", "~2009"],
     ["June 14 2009 at 3pm", "2009-6-14-15"],
     ["monday march 3 2025 at 9am", "2025-3-3-9"],
@@ -272,6 +278,7 @@ describe("reading words", () => {
     ["from 1998 to the present", "1998 > ongoing"],
     ["from 2003", "2003 > unknown"],
     ["from 2003, I don't remember when it ended", "2003 > unknown"],
+    ["from 2003, don't remember for how long", "2003 > unknown"],
     ["2003 to ?", "2003 > unknown"],
     ["until 2015", "unknown > 2015"],
     ["ended 2015", "unknown > 2015"],
@@ -340,6 +347,7 @@ describe("reading words", () => {
       ["june 3 2009 in the morning, 8am to 1pm", "2009-6-3-8 > 2009-6-3-13"],
       ["friday night 10pm to 2am", "2026-12-25-22 > 2026-12-26-2"],
       ["10pm to 2am this morning", "2026-12-26-22 > 2026-12-27-2"],
+      ["10pm to 1pm yesterday afternoon", "2026-12-25-22 > 2026-12-26-13"],
       ["10pm last night to 2am this morning", "2026-12-26-22 > 2026-12-27-2"],
     ])("%s", (text, expected) => {
       for (const locale of ["en-US", "en-GB"]) {

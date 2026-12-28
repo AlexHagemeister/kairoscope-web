@@ -5,7 +5,7 @@ import { intlZones } from "@/core/time/intl-zones";
 import { erasing, useErasing } from "../erasing";
 import type { AlbumStore, Sending } from "../album";
 import type { PhotosClient } from "../../photos-client";
-import { Deliberate, isRepeat } from "./deliberate";
+import { Deliberate, DOUBLE_TAP_MS, isRepeat } from "./deliberate";
 import styles from "./photos.module.css";
 
 const COPY = {
@@ -303,7 +303,7 @@ export function Viewer({ photos, start, album, client, onClose }: {
           </div>
         ) : (
           <div>
-            {index > 0 && <button type="button" aria-disabled={busy} onClick={({ nativeEvent }) => !busy && !isRepeat(nativeEvent) && void run(moveEarlier())}><span>move left</span></button>}
+            {index > 0 && <button type="button" aria-disabled={busy} onClick={({ nativeEvent }) => !busy && !isRepeat(nativeEvent, DOUBLE_TAP_MS) && void run(moveEarlier())}><span>move left</span></button>}
             <button type="button" onClick={() => { setProblem(null); erasing.clear(photo.id); setAsking(true); }}><span>delete photo</span></button>
           </div>
         )}

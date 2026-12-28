@@ -2,6 +2,8 @@ import { useEffect, useRef, type ComponentProps } from "react";
 
 /** The second tap of a double-tap comes sooner than this, however slow the hand. */
 const QUICK_MS = 600;
+/** As on the line. For what loses nothing: someone who means both taps, however quick, is slower than this. */
+export const DOUBLE_TAP_MS = 300;
 /** Two taps this close together were meant for one place. */
 const SAME_PLACE_PX = 48;
 

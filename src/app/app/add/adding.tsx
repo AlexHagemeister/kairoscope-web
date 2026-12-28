@@ -11,7 +11,7 @@ import {
   forgetIntent, forgetNote, leaveIntent, likelyPerson, notes as notesHere, rememberIntent, takeIntent, type Note, type Typed,
 } from "../typed-early";
 import styles from "./add.module.css";
-import { isRepeat } from "./deliberate";
+import { DOUBLE_TAP_MS, isRepeat } from "./deliberate";
 import { Composer, type ComposerHandle, type Early, type Start } from "./composer";
 
 const COPY = {
@@ -30,8 +30,6 @@ const COPY = {
  * already adds there. True makes it mean the time in the middle of the screen, as it did at first.
  */
 const PLUS_ADDS_THERE: boolean = false;
-/** As on the line. Someone quick who closes one thing and adds the next is slower than this. */
-const DOUBLE_TAP_MS = 300;
 /** How long the line says that something was kept. */
 const SAID_MS = 4000;
 

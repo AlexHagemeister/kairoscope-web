@@ -68,7 +68,10 @@ export function readWhen(input: string, context: WhenContext): Reading {
   const text = tidy(input);
   if (!text || !isVisibleText(text)) return { ok: false, reason: "unclear" };
   const spans = readSpan(text, context);
-  if (spans) return { ok: true, timing: spans };
+  if (spans) {
+    const begins = spans.start;
+    return typeof begins === "object" && isAhead(begins, context) ? { ok: false, reason: "ahead" } : { ok: true, timing: spans };
+  }
   const date = readDate(text, context);
   if (date === "birth") return { ok: false, reason: "birth" };
   if (match(text, AHEAD) || (date && isAhead(date, context))) return { ok: false, reason: "ahead" };

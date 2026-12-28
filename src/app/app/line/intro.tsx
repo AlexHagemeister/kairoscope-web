@@ -15,6 +15,8 @@ const BLOOM = 2200;
 const LIFT = 1700;
 /** By then the line can be seen. */
 const SEEN = 120;
+/** A finger that was tapping through the cards may tap once more, and it means the cards. */
+const STILL_TAPPING = 600;
 /** Fonts are ours and come with the page, so this only matters when the network fails. */
 const LONGEST_FONT_WAIT = 1500;
 
@@ -37,6 +39,7 @@ async function fontsLoaded(cards: HTMLElement | null) {
 export function Intro({ onSeen, onGone }: { onSeen(): void; onGone(): void }) {
   const [step, setStep] = useState<Step>({ at: "waiting" });
   const cover = useRef<HTMLDivElement>(null);
+  const tapped = useRef(-Infinity);
 
   useEffect(() => {
     const wait = (ms: number, next: () => void) => {
@@ -71,7 +74,7 @@ export function Intro({ onSeen, onGone }: { onSeen(): void; onGone(): void }) {
         return wait(FADE + GAP, () => setStep(after(step.card)));
       case "lifting": {
         remember("intro-seen", true);
-        const [stopSeen, stopGone] = [wait(SEEN, onSeen), wait(LIFT, onGone)];
+        const [stopSeen, stopGone] = [wait(Math.max(SEEN, tapped.current + STILL_TAPPING - performance.now()), onSeen), wait(LIFT, onGone)];
         return () => {
           stopSeen();
           stopGone();
@@ -81,6 +84,7 @@ export function Intro({ onSeen, onGone }: { onSeen(): void; onGone(): void }) {
   }, [step, onSeen, onGone]);
 
   function advance() {
+    tapped.current = performance.now();
     if (step.at === "showing") setStep({ at: "dissolving", card: step.card });
     else if (step.at === "dissolving") setStep(after(step.card));
   }

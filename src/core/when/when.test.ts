@@ -36,7 +36,7 @@ const covers = (text: string, more?: Partial<WhenContext>) => {
 };
 
 describe("what cannot be placed", () => {
-  test.each(["tomorrow", "Tomorrow morning", "the day after tomorrow", "next week", "next summer", "in 3 days", "in two weeks time", "later today", "sometime tomorrow", "next christmas", "2030", "June 14, 2027"])(
+  test.each(["tomorrow", "Tomorrow morning", "the day after tomorrow", "next week", "next summer", "in 3 days", "in two weeks time", "later today", "sometime tomorrow", "next christmas", "2030", "June 14, 2027", "2030 to 2035"])(
     "still to come: %s", (text) => expect(covers(text)).toBe("ahead"));
   // One side of a year is not that year, and nobody said how far from it.
   test.each([
@@ -243,12 +243,12 @@ describe("reading words", () => {
     "says so when it cannot read: %p", (text) => expect(typeof timingOf(text)).toBe("string"));
 
   test("whatever it reads can be saved, or is refused in the person's words", () => {
-    for (const text of ["2030 to 2031", "2007 to 2003", "today", "this month", "2026", "last night", "the 2020s"]) {
+    for (const text of ["2025 to 2031", "2007 to 2003", "today", "this month", "2026", "last night", "the 2020s"]) {
       const read = readWhen(text, context);
       if (!read.ok) throw new Error(text);
       const parsed = parseWhen(read.timing, { zones, now });
       expect([text, parsed.ok ? "fine" : parsed.problem]).toEqual([
-        text, { "2030 to 2031": "date_in_future", "2007 to 2003": "ends_before_start" }[text] ?? "fine",
+        text, { "2025 to 2031": "date_in_future", "2007 to 2003": "ends_before_start" }[text] ?? "fine",
       ]);
     }
   });

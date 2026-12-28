@@ -8,7 +8,6 @@ import { useAlbum, usePerson, type Mine } from "../person";
 import { forgetIntent, forgetLater, goSignIn, notesForLater, rememberIntent, takeIntent } from "../sign-in";
 import styles from "./add.module.css";
 import { Composer, type ComposerHandle, type Start } from "./composer";
-import { isRepeat } from "./deliberate";
 
 const COPY = {
   invite: "Sign in to put your own life on the line.",
@@ -189,8 +188,7 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
             type="button"
             className={styles.plus}
             aria-label="add to the line"
-            // Not for a finger still tapping through the intro there.
-            onClick={(event) => !isRepeat(event.nativeEvent) && add(PLUS_ADDS_THERE ? looking() : null, false)}
+            onClick={() => add(PLUS_ADDS_THERE ? looking() : null, false)}
           >
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5v11M6.5 12h11" /></svg>
           </button>

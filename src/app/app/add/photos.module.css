@@ -28,7 +28,9 @@
   --right: transparent;
 }
 .photos .count {
-  margin: 6px 0 0;
+  /* In the room above the words of what comes next, so that nothing is pushed down. */
+  margin: 4px 0 -14px;
+  line-height: 16px;
   font-family: var(--font-jost), system-ui, sans-serif;
   font-size: 12px;
   letter-spacing: 0.06em;

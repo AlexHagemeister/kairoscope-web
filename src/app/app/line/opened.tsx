@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Description } from "./describe";
 import styles from "./opened.module.css";
 
@@ -10,8 +10,10 @@ const SHORT = 160;
  * choose from. The line stays in reach above it. Only words too long for the space take the finger,
  * to scroll, and they scroll up over the line.
  */
-export function Opened({ things, onPick, onClose, onCover }: {
+export function Opened({ things, more, onPick, onClose, onCover }: {
   things: readonly Description[];
+  /** What else belongs under one of them. */
+  more(thing: Description): ReactNode;
   onPick(id: string): void;
   onClose(): void;
   /** How much of the line the words have scrolled over, from 0 to 1. */
@@ -40,7 +42,7 @@ export function Opened({ things, onPick, onClose, onCover }: {
 
   useEffect(() => {
     if (!isOpen) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !e.defaultPrevented && onClose();
     document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("keydown", onKey);
@@ -70,6 +72,7 @@ export function Opened({ things, onPick, onClose, onCover }: {
                 <span>{thing.source.title}</span>
               </a>
             )}
+            {more(thing)}
           </article>
         )}
         {shown.length > 1 && (

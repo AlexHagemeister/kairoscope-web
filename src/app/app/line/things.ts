@@ -7,9 +7,10 @@ import {
   hits, layout, moreItems, openGroup, prepare, trace,
   type Entry, type Hit, type Item, type Layout, type Prepared, type Room,
 } from "@/core/layout";
-import { diffSeconds, type Moment, type View } from "@/core/time";
+import { diffSeconds, type EntryTiming, type GivenDate, type Moment, type View } from "@/core/time";
 import { intlZones } from "@/core/time/intl-zones";
-import type { Gaze } from "@/core/view";
+import { momentAt, type Gaze } from "@/core/view";
+import { lookAt, lookAtPlaced, lookedAt, pointedAt } from "@/core/when";
 import type { Beginning } from "./beginning";
 import { drawCounts, drawMark, drawTrace, nameFont, type Brush } from "./draw-things";
 import { createPreparer } from "./preparer";
@@ -25,6 +26,14 @@ const PRESS_MS = 450;
 const DIMMED = 0.3;
 /** Something opened closes once the line has carried it this far off the screen. More than a name is long. */
 const GONE_PX = 220;
+/** What was just placed stays lit this long after it is in its lane. */
+const PLACED_MS = 1600;
+/** Something opened from elsewhere on the line may be out of sight this long, while the line goes there. */
+const ARRIVING_MS = 2500;
+/** Longest to wait for what was just placed to be laid out. */
+const PLACING_MS = 3000;
+/** A finger that slides this far up or down from where it held has changed its mind. */
+const SLID_AWAY_PX = 130;
 /** Longest to wait for the font before measuring names without it. */
 const FONT_MS = 3000;
 
@@ -36,6 +45,13 @@ export interface ThingsEvents {
   goTo(gaze: Gaze): void;
   /** Some history showed on the screen. */
   onHistorySeen(): void;
+  /**
+   * A finger points at a time on the line, to put something there. Null once it points at none.
+   * `lifted` when it has chosen.
+   */
+  onPoint(date: GivenDate | null, lifted: boolean): void;
+  /** What was just placed cannot be seen at this zoom, except by opening it. */
+  onUnseen(id: string): void;
   /** The space there is for things, now that the screen has this height. */
   room(): Room;
 }
@@ -75,6 +91,15 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   let opened = 0;
   let pressed: { id: string; until: number } | null = null;
   const lights = new Map<string, number>();
+
+  /** What is being added or changed, shown on the line itself while it has no lane. */
+  let draft: EntryTiming | null = null;
+  let draftEntry: Entry | null = null;
+  let draftShown = 0;
+  let composing = false;
+  let placed: { id: string; timing: string; since: number; settledAt: number | null } | null = null;
+  let arrivesBy = 0;
+  let held: { y: number; date: GivenDate | null } | null = null;
 
   let last: { view: View; now: Moment; time: number; height: number; layout: Layout } | null = null;
 
@@ -148,8 +173,31 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     const is = own ? layout(own, view, now) : NO_LAYOUT;
     if (settling === 1) return is;
     const was = ownBefore ? layout(ownBefore, view, now) : NO_LAYOUT;
-    return between(was, is, settling * settling * (3 - 2 * settling));
+    return between(was, is, settling * settling * (3 - 2 * settling), placed?.id);
   }
+
+  /** Only its place matters, which is the same however it is laid out. */
+  function entryFor(timing: EntryTiming, now: Moment): Entry | null {
+    const item: Item = { id: "draft", kind: "own", name: "", timing };
+    return prepare([item], { zones: intlZones, now, room: events.room(), measure: () => 0 }).own[0] ?? null;
+  }
+
+  /** Follows what was just placed until it is in its lane, and says so when it has none. */
+  function followPlaced(time: number, mine: Layout) {
+    if (!placed) return;
+    const { id, timing, since } = placed;
+    // After a change of date it is laid out where it was until the new layout comes.
+    if (own?.own.some(({ item }) => item.id === id && JSON.stringify(item.timing) === timing)) {
+      if (settling < 1) return;
+      placed.settledAt ??= time;
+      if (placed.settledAt === time && !mine.marks.some((mark) => mark.item.id === id && mark.opacity > 0.4)) {
+        placed = null;
+        events.onUnseen(id);
+      } else if (time - placed.settledAt > PLACED_MS) placed = null;
+    } else if (time - since > PLACING_MS) placed = null;
+  }
+  /** Until it is in its lane, its place on the line stays lit. */
+  const isPlacing = () => placed !== null && placed.settledAt === null;
 
   function draw(ctx: CanvasRenderingContext2D, view: View, now: Moment, height: number, beginning: Beginning) {
     const time = performance.now();
@@ -164,12 +212,15 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
       prepareAll(now);
     }
 
-    opened = ease(opened, open.length > 0 ? 1 : 0);
+    const pointing = held !== null;
+    opened = ease(opened, open.length > 0 || composing || pointing ? 1 : 0);
+    draftShown = ease(draftShown, (draft && (composing || pointing)) || (draft && isPlacing() && settling === 1) ? 1 : 0);
     historyShown = past ? ease(historyShown, historyOn ? 1 : 0) : 0;
     // Its words take the place of history while something is open.
     const historyOpacity = historyShown * (1 - opened);
     const world = past && historyOpacity > 0 ? layout(past, view, now) : NO_LAYOUT;
     const mine = ownLayout(view, now, elapsed);
+    followPlaced(time, mine);
     const shown: Layout = {
       marks: [...world.marks.map((mark) => ({ ...mark, opacity: mark.opacity * historyOpacity })), ...mine.marks],
       groups: mine.groups,
@@ -178,6 +229,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     last = { view, now, time, height, layout: shown };
 
     const lit = new Set(open);
+    if (placed) lit.add(placed.id);
     if (pressed && time < pressed.until) lit.add(pressed.id);
     for (const id of lit) if (!lights.has(id)) lights.set(id, 0);
     for (const [id, light] of lights) {
@@ -201,11 +253,17 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
       const on = trace(entry, view, now);
       if (on) drawTrace(brush, on, opened, traced.length === 1);
     }
+    if (draftEntry && draftShown > 0) {
+      const on = trace(draftEntry, view, now);
+      if (on) drawTrace(brush, on, draftShown, true);
+    }
     ctx.restore();
 
     if (open.length > 0) {
       const wider = { ...view, width: view.width + 2 * GONE_PX };
-      if (!entriesOpen().some((entry) => trace(entry, wider, now))) events.onClose();
+      if (!entriesOpen().some((entry) => trace(entry, wider, now))) {
+        if (time > arrivesBy) events.onClose();
+      } else arrivesBy = 0;
     }
     if (historyOpacity > 0.9 && world.marks.some((mark) => mark.opacity > 0.5)) events.onHistorySeen();
   }
@@ -219,10 +277,82 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   }
   document.addEventListener("visibilitychange", onReturn);
 
+  const locale = new Intl.DateTimeFormat().resolvedOptions().locale;
+  /** What a place on the screen means, as one of core/when's readings of it. */
+  const meant = (x: number, reads: typeof pointedAt): GivenDate | null => {
+    if (!last) return null;
+    const { view, now } = last;
+    return reads(momentAt(x, view), view.secPerPx, { now, zones: intlZones, tz: zoneName(), locale });
+  };
+  const pointed = (x: number) => meant(x, pointedAt);
+  function setDraft(timing: EntryTiming | null) {
+    draft = timing;
+    const isPlaced = timing && !(timing.start === "unknown" && (timing.end === null || timing.end === "unknown"));
+    if (isPlaced && last && ready) draftEntry = entryFor(timing, last.now);
+    else if (timing) draftEntry = null;
+  }
+  function point(date: GivenDate | null, lifted: boolean) {
+    if (!composing) setDraft(date && { start: date, end: null });
+    events.onPoint(date, lifted);
+  }
+
   return {
     draw,
 
+    hold(x: number, y: number) {
+      const date = pointed(x);
+      // On something that is there already, a finger is about that and not about adding.
+      if (!date || open.length > 0 || (!composing && at(x, y).length > 0)) return false;
+      held = { y, date };
+      point(date, false);
+      return true;
+    },
+    holdMove(x: number, y: number) {
+      if (!held) return;
+      const date = Math.abs(y - held.y) > SLID_AWAY_PX ? null : pointed(x);
+      if (JSON.stringify(date) === JSON.stringify(held.date)) return;
+      held.date = date;
+      point(date, false);
+    },
+    holdEnd() {
+      const date = held?.date ?? null;
+      held = null;
+      point(date, date !== null);
+    },
+    holdCancel() {
+      held = null;
+      point(null, false);
+    },
+
+    /** The time in the middle of the screen, or null when adding something there would not make sense. */
+    lookingAt: () => (last ? meant(last.view.width / 2, lookedAt) : null),
+    /** Something is being added or changed: the rest steps back, and the line takes it in. */
+    setComposing(on: boolean) {
+      composing = on;
+    },
+    /** When it is, as far as the person has said. The line goes there, unless it can be seen already. */
+    setDraft(timing: EntryTiming | null) {
+      setDraft(timing);
+      const gaze = timing && last && lookAt(timing, last.view, intlZones, last.now);
+      if (gaze) events.goTo(gaze);
+    },
+    /** Opens one of the person's own, wherever on the line it is. */
+    visit(id: string) {
+      const entry = own?.own.find(({ item }) => item.id === id);
+      const gaze = entry && last && lookAt(entry.item.timing, last.view, intlZones, last.now);
+      arrivesBy = performance.now() + ARRIVING_MS;
+      if (gaze) events.goTo(gaze);
+      events.onOpen([id]);
+    },
+    /** It is saved, and will be among the entries at once. */
+    place(id: string, timing: EntryTiming) {
+      const gaze = last && lookAtPlaced(timing, last.view, intlZones, last.now);
+      if (gaze) events.goTo(gaze);
+      placed = { id, timing: JSON.stringify(timing), since: performance.now(), settledAt: null };
+    },
+
     press(x: number, y: number) {
+      if (composing) return;
       const [first, ...others] = at(x, y);
       if (first && "mark" in first && others.length === 0) {
         pressed = { id: first.mark.item.id, until: performance.now() + PRESS_MS };
@@ -230,6 +360,11 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     },
 
     tap(x: number, y: number) {
+      if (composing) {
+        const date = pointed(x);
+        if (date) events.onPoint(date, true);
+        return;
+      }
       const found = at(x, y);
       if (!last || found.length === 0) return events.onClose();
       const { view, now } = last;

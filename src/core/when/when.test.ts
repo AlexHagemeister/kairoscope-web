@@ -1,0 +1,323 @@
+import { describe, expect, test } from "bun:test";
+import { parseWhen } from "../entry";
+import { add, BIG_BANG, formatTiming, fromUnixMs, YEAR_SECONDS, type EntryTiming } from "../time";
+import { intlZones, namedZone } from "../time/intl-zones";
+import { justNow, lookedAt, offers, pointedAt, readWhen, trail, type WhenContext } from "./index";
+
+// Sunday, December 27, 2026, 12:00:05 in Los Angeles.
+const now = fromUnixMs(Date.parse("2026-12-27T20:00:05.400Z"));
+const zones = { viewer: namedZone("America/Los_Angeles")!, named: intlZones.named };
+const context: WhenContext = { now, zones, tz: "America/Los_Angeles", locale: "en-US" };
+const y = (year: number) => ({ v: 1 as const, from: { year }, about: false });
+const known = [
+  { name: "Born in Lisbon", timing: { start: { v: 1 as const, from: { year: 1990, month: 9, day: 2 }, about: false }, end: null } },
+  { name: "College", timing: { start: y(2008), end: y(2012) } },
+];
+
+const timingOf = (text: string, more: Partial<WhenContext> = {}): EntryTiming | string => {
+  const read = readWhen(text, { ...context, ...more });
+  return read.ok ? read.timing : read.reason;
+};
+const says = (text: string, more?: Partial<WhenContext>) => {
+  const timing = timingOf(text, more);
+  return typeof timing === "string" ? timing : formatTiming(timing, "en-US");
+};
+/** The years, months, and days covered, without the words. */
+const covers = (text: string, more?: Partial<WhenContext>) => {
+  const timing = timingOf(text, more);
+  if (typeof timing === "string") return timing;
+  const show = (date: EntryTiming["start"] | EntryTiming["end"]) => {
+    if (date === null || typeof date === "string") return date;
+    const part = ({ year, month, day, hour, minute }: typeof date.from) => [year, month, day, hour, minute].filter((x) => x !== undefined).join("-");
+    return `${date.about ? "~" : ""}${part(date.from)}${date.to ? `..${part(date.to)}` : ""}`;
+  };
+  return timing.end === null ? show(timing.start) : `${show(timing.start)} > ${show(timing.end)}`;
+};
+
+describe("reading words", () => {
+  test.each([
+    ["just now", "2026-12-27-12-0"],
+    ["today", "2026-12-27"],
+    ["yesterday", "2026-12-26"],
+    ["yesterday evening", "2026-12-26-17..2026-12-26-20"],
+    ["last night", "2026-12-26-21..2026-12-27-3"],
+    ["this morning", "2026-12-27-5..2026-12-27-11"],
+    ["the day before yesterday", "2026-12-25"],
+    ["Friday", "2026-12-25"],
+    ["on Sunday", "2026-12-20"],
+    ["last week", "2026-12-14..2026-12-20"],
+    ["last month", "2026-11"],
+    ["last year", "2025"],
+    ["last summer", "2026-6..2026-8"],
+    ["3 days ago", "2026-12-24"],
+    ["a few years ago", "~2023"],
+    ["ten years ago", "~2016"],
+    ["3 years ago", "2023"],
+    ["6 months ago", "~2026-6"],
+    ["9am today", "2026-12-27-9"],
+    ["June 14 at 3pm", "2026-6-14-15"],
+    ["this winter", "2026-12..2027-2"],
+    ["last winter", "2025-12..2026-2"],
+    ["last christmas", "2026-12-25"],
+    ["5:30", "2026-12-27-5-30"],
+    ["11:59", "2026-12-27-11-59"],
+    ["12:30", "2026-12-27-0-30"],
+    ["17:30", "2026-12-26-17-30"],
+    ["an hour ago", "~2026-12-27-11-0"],
+    ["3pm yesterday", "2026-12-26-15"],
+    ["yesterday at 3:05 pm", "2026-12-26-15-5"],
+    ["at 3pm", "2026-12-26-15"],
+    ["9:30 am", "2026-12-27-9-30"],
+  ])("near: %s", (text, expected) => expect(covers(text)).toBe(expected));
+
+  test.each([
+    ["June 2009", "2009-6"],
+    ["june, 2009", "2009-6"],
+    ["Jun '09", "2009-6"],
+    ["June", "2026-6"],
+    ["June 14, 2009", "2009-6-14"],
+    ["14 June 2009", "2009-6-14"],
+    ["the 14th of June 2009", "2009-6-14"],
+    ["6/14/2009", "2009-6-14"],
+    ["14/6/2009", "2009-6-14"],
+    ["2009-06-14", "2009-6-14"],
+    ["2009-06", "2009-6"],
+    ["2009, not sure", "~2009"],
+    ["2009?", "~2009"],
+    ["2009 ?", "~2009"],
+    ["June 2009, don't know the day", "2009-6"],
+    ["sometime in 2009, I don't remember when", "~2009"],
+    ["June 14 2009 at 3pm", "2009-6-14-15"],
+    ["the evening of June 14, 2009", "2009-6-14-17..2009-6-14-20"],
+    ["2009", "2009"],
+    ["'95", "1995"],
+    ["around 2009", "~2009"],
+    ["about June 2009", "~2009-6"],
+    ["2009ish", "~2009"],
+    ["2009, I think", "~2009"],
+    ["sometime in 2009", "2009"],
+    ["the 90s", "1990..1999"],
+    ["in the '90s", "1990..1999"],
+    ["the nineties", "1990..1999"],
+    ["the 1980s", "1980..1989"],
+    ["the 10s", "2010..2019"],
+    ["the 2000s", "2000..2009"],
+    ["the 1800s", "1800..1899"],
+    ["19th century", "1800..1899"],
+    ["early 90s", "1990..1993"],
+    ["the late 1980s", "1987..1989"],
+    ["mid 2009", "2009-5..2009-8"],
+    ["summer 2009", "2009-6..2009-8"],
+    ["the winter of 2009", "2008-12..2009-2"],
+    ["Christmas 2009", "2009-12-25"],
+    ["Christmas", "2026-12-25"],
+    ["300 BC", "-299"],
+    ["between 2003 and 2007", "2003..2007"],
+  ])("one date: %s", (text, expected) => expect(covers(text)).toBe(expected));
+
+  test.each([
+    ["2003 to 2007", "2003 > 2007"],
+    ["from 2003 to 2007", "2003 > 2007"],
+    ["2003-2007", "2003 > 2007"],
+    ["2003 – 2007", "2003 > 2007"],
+    ["2003-07", "2003 > 2007"],
+    ["June 2009 to August", "2009-6 > 2009-8"],
+    ["June 3, 2009 to June 9", "2009-6-3 > 2009-6-9"],
+    ["June 3, 2009 to 9", "2009-6-3 > 2009-6-9"],
+    ["December 2009 to January", "2009-12 > 2010-1"],
+    ["march 2003 to 07", "2003-3 > 2007"],
+    ["nov to feb 2010", "2009-11 > 2010-2"],
+    ["december to february 2009", "2008-12 > 2009-2"],
+    ["christmas 2009 to new year's", "2009-12-25 > 2010-1-1"],
+    ["christmas to new year's", "2025-12-25 > 2026-1-1"],
+    ["2009, still here", "2009 > ongoing"],
+    ["november to february", "2025-11 > 2026-2"],
+    ["june to august", "2026-6 > 2026-8"],
+    ["1998 to 02", "1998 > 2002"],
+    ["1200 to 800 bc", "-1199 > -799"],
+    ["since 2003, not sure", "~2003 > ongoing"],
+    ["2015 to today", "2015 > ongoing"],
+    ["June 2009 until the present", "2009-6 > ongoing"],
+    ["June to August 2009", "2009-6 > 2009-8"],
+    ["June 3 to 9, 2009", "2009-6-3 > 2009-6-9"],
+    ["around 2003 to 2007", "~2003 > 2007"],
+    ["1998 and still going", "1998 > ongoing"],
+    ["1998, still going", "1998 > ongoing"],
+    ["since 1998", "1998 > ongoing"],
+    ["since June 1998", "1998-6 > ongoing"],
+    ["since about 1998", "~1998 > ongoing"],
+    ["1998 to now", "1998 > ongoing"],
+    ["from 1998 to the present", "1998 > ongoing"],
+    ["from 2003", "2003 > unknown"],
+    ["from 2003, I don't remember when it ended", "2003 > unknown"],
+    ["2003 to ?", "2003 > unknown"],
+    ["until 2015", "unknown > 2015"],
+    ["ended 2015", "unknown > 2015"],
+    ["it ended in June 2015", "unknown > 2015-6"],
+    ["I don't remember to 2015", "unknown > 2015"],
+    ["ended in 2015, don't know when it started", "unknown > 2015"],
+  ])("a stretch: %s", (text, expected) => expect(covers(text)).toBe(expected));
+
+  test("what is on the line gives words a place", () => {
+    expect(covers("sometime in college", { known })).toBe("2008..2012");
+    expect(says("sometime in college", { known })).toBe("college");
+    expect(covers("when I was eight", { known })).toBe("1998-9..1999-9");
+    expect(covers("summer when I was eight", { known })).toBe("1999-6..1999-8");
+    expect(says("summer when I was eight", { known })).toBe("summer when I was eight");
+    expect(covers("when I was 8")).toBe("birth");
+    expect(covers("when I was about eight", { known })).toBe("~1998-9..1999-9");
+    expect(covers("when I was 8", { known: [{ name: "Born to Run show", timing: { start: y(1985), end: null } }] })).toBe("birth");
+    expect(covers("sometime in college")).toBe("unclear");
+  });
+
+  test("keeps words that say more than the date, and none that go stale", () => {
+    expect(says("the early 90s")).toBe("the early 90s");
+    expect(says("around the 90s")).toBe("around the 90s");
+    expect(says("last summer")).toBe("summer 2026");
+    expect(says("this winter")).toBe("winter 2026–27");
+    expect(says("yesterday evening")).toBe("the evening of December 26, 2026");
+    expect(says("yesterday")).toBe("December 26, 2026");
+    expect(says("around 2009")).toBe("around 2009");
+  });
+
+  test.each(["", "  ", "?", "blue", "a while back", "February 30, 2009", "13/13/2009", "when we lived by the lake", "at 3", "25:00", "99", "a year ago today", "June 14 today", "June 2009 to 9", "June 28, 2009 to 3", "june 28 to 3", "dec 30, 2009 to 2", "summer 2009, still in high school", "yesterday 5:30", "to", "from", "until", "- -"])(
+    "says so when it cannot read: %p", (text) => expect(typeof timingOf(text)).toBe("string"));
+
+  test("whatever it reads can be saved, or is refused in the person's words", () => {
+    for (const text of ["2030", "June 2031", "2007 to 2003", "today", "this month", "2026", "last night", "tonight", "the 2020s"]) {
+      const read = readWhen(text, context);
+      if (!read.ok) throw new Error(text);
+      const parsed = parseWhen(read.timing, { zones, now });
+      expect([text, parsed.ok ? "fine" : parsed.problem]).toEqual([
+        text, { "2030": "date_in_future", "June 2031": "date_in_future", "2007 to 2003": "ends_before_start", tonight: "date_in_future" }[text] ?? "fine",
+      ]);
+    }
+  });
+});
+
+describe("tapping", () => {
+  const labels = (...args: Parameters<typeof offers>) => offers(...args).map(({ steps }) => steps.map(({ label }) => label));
+  /** Follows labels from the start, and says where it ends up. */
+  function walk(path: string[]) {
+    let date = null as ReturnType<typeof justNow> | null;
+    for (const label of path) {
+      const step = offers(date, context).flatMap(({ steps }) => steps).find((one) => one.label === label);
+      if (!step) throw new Error(`No ${label} after ${JSON.stringify(date)}`);
+      date = step.date;
+    }
+    return date!;
+  }
+
+  test("goes from a decade to an hour, and every step can be saved", () => {
+    const path = ["2000s", "2009", "Jun", "14", "evening", "6 pm", "6:15 PM"];
+    for (let n = 1; n <= path.length; n++) {
+      const date = walk(path.slice(0, n));
+      expect(parseWhen({ start: date, end: null }, { zones, now }).ok).toBe(true);
+      expect(trail(date, context).map(({ label }) => label)).toEqual(path.slice(0, n));
+    }
+    expect(formatTiming({ start: walk(["2000s", "2009", "Jun"]), end: null }, "en-US")).toBe("June 2009");
+    expect(formatTiming({ start: walk(["yesterday", "evening"]), end: null }, "en-US")).toBe("the evening of December 26, 2026");
+  });
+
+  test("offers nothing that has not happened", () => {
+    expect(labels(null, context)[1][0]).toBe("2020s");
+    expect(labels(walk(["2020s"]), context)[0]).toEqual(["2020", "2021", "2022", "2023", "2024", "2025", "2026"]);
+    expect(labels(walk(["2020s", "2026", "Dec"]), context)[0].at(-1)).toBe("27");
+    expect(labels(walk(["today"]), context)).toEqual([["morning", "afternoon"]]);
+  });
+
+  test("days stand under their weekdays", () => {
+    // June 1, 2009 was a Monday.
+    const june = walk(["2000s", "2009", "Jun"]);
+    expect(offers(june, context)[0]).toMatchObject({ skip: 1, weekdays: ["S", "M", "T", "W", "T", "F", "S"] });
+    expect(offers(june, { ...context, weekStart: 1 })[0]).toMatchObject({ skip: 0, weekdays: ["M", "T", "W", "T", "F", "S", "S"] });
+  });
+
+  test("an end is looked for after its start", () => {
+    const after = walk(["2000s", "2003"]);
+    expect(labels(null, context, { after })).toEqual([
+      ["just now", "today", "yesterday"], ["2003", "2004", "2005", "2006", "2007", "2008", "2009", "2010"], ["2020s", "2010s"],
+    ]);
+  });
+
+  test("words and steps meet: what was typed can be stepped from", () => {
+    const read = readWhen("summer 2009", context);
+    if (!read.ok || read.timing.start === "unknown") throw new Error();
+    expect(trail(read.timing.start, context).map(({ label }) => label)).toEqual(["2000s", "2009", "summer"]);
+    expect(labels(read.timing.start, context)).toEqual([["Jun", "Jul", "Aug"]]);
+  });
+
+  test("a time after midnight belongs to the night before", () => {
+    const read = readWhen("June 15 2009 at 2am", context);
+    if (!read.ok || read.timing.start === "unknown") throw new Error();
+    expect(trail(read.timing.start, context).map(({ label }) => label)).toEqual(["2000s", "2009", "Jun", "14", "night", "2 am"]);
+  });
+});
+
+describe("pointing", () => {
+  const YEAR = YEAR_SECONDS;
+  const at = (iso: string) => fromUnixMs(Date.parse(iso));
+  const point = (iso: string, secPerPx: number) => {
+    const date = pointedAt(at(iso), secPerPx, context);
+    return date && formatTiming({ start: date, end: null }, "en-US");
+  };
+
+  test("is as exact as the zoom", () => {
+    expect(point("2026-12-27T19:30:00Z", 1)).toBe("December 27, 2026 at 11:30 AM");
+    expect(point("2026-12-26T19:30:00Z", 100)).toBe("December 26, 2026 at 11 AM");
+    expect(point("2026-12-20T19:30:00Z", 3000)).toBe("December 20, 2026");
+    expect(point("2026-06-20T19:30:00Z", 80_000)).toBe("June 2026");
+    expect(point("2009-06-20T19:30:00Z", YEAR / 40)).toBe("2009");
+    expect(point("2009-06-20T19:30:00Z", YEAR / 5)).toBe("the 2000s");
+    expect(point("1850-06-20T19:30:00Z", YEAR)).toBe("the 1800s");
+    expect(point("0850-06-20T19:30:00Z", 10 * YEAR)).toBe("500 to 999");
+  });
+
+  test("in deep time says what the ruler says, and no more", () => {
+    const after = (years: number, yearsPerPx: number) => {
+      const date = pointedAt(add(BIG_BANG, years * YEAR), yearsPerPx * YEAR, context);
+      if (!date) return null;
+      expect(parseWhen({ start: date, end: null }, { zones, now }).ok).toBe(true);
+      expect(offers(date, context)).toEqual([]);
+      return formatTiming({ start: date, end: null }, "en-US");
+    };
+    expect(after(-1e9, 7e7)).toBeNull();
+    expect(after(1e8, 7e7)).toBe("13.787 billion years ago to 12 billion years ago");
+    expect(after(0, 1e6)).toBe("The Big Bang");
+    expect(after(380_000, 1000)).toBe("380,000 years after the Big Bang");
+    expect(after(10 / YEAR, 1 / 60 / YEAR)).toBe("10 seconds after the Big Bang");
+    expect(point("-000998-06-20T19:30:00Z", 10 * YEAR)).toBe("1000 BC to 501 BC");
+    expect(point("-011500-06-20T19:30:00Z", 1)).toBe("12,000 BC to 11,001 BC");
+    expect(after(13.72e9, 1e6)).toBe("100 million years ago to 50 million years ago");
+    expect(after(13.72e9, 1e-4)).toBe("66.72 million years ago to 66.71 million years ago");
+  });
+
+  test("the button means the time in view only where someone could have lived it", () => {
+    const look = (iso: string, secPerPx: number) => lookedAt(at(iso), secPerPx, context)?.from.year ?? null;
+    expect(look("2009-06-20T19:30:00Z", YEAR / 40)).toBe(2009);
+    expect(look("1950-06-20T19:30:00Z", YEAR / 5)).toBe(1950);
+    expect(look("1226-06-20T19:30:00Z", YEAR / 40)).toBeNull();
+    expect(look("1950-06-20T19:30:00Z", YEAR)).toBeNull();
+    expect(lookedAt(BIG_BANG, 1, context)).toBeNull();
+  });
+
+  test("keeps the zone for this week only: an older time could have been anywhere", () => {
+    expect(pointedAt(at("2026-12-26T19:30:00Z"), 100, context)!.from.tz).toBe("America/Los_Angeles");
+    expect(pointedAt(at("2009-06-20T19:30:00Z"), 1, context)!.from).toEqual({ year: 2009, month: 6, day: 20, hour: 12, minute: 30 });
+  });
+
+  test("near the dot is now, and past it is nothing", () => {
+    expect(pointedAt(at("2026-12-27T19:00:00Z"), 1000, context)).toEqual(justNow(context));
+    expect(pointedAt(at("2026-12-28T20:00:00Z"), 1000, context)).toBeNull();
+  });
+
+  test("can always be saved", () => {
+    for (let back = 100; back < 4e17; back *= 3.7) {
+      for (const share of [30, 100, 300]) {
+        const then = { day: now.day - Math.floor(back / 86400), sec: 0 };
+        const date = pointedAt(then, back / share, context);
+        expect(date && parseWhen({ start: date, end: null }, { zones, now }).ok).toBe(true);
+      }
+    }
+  });
+});

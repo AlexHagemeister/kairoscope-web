@@ -1,0 +1,496 @@
+/* Adding something to the line. The instrument glides up to make room (line.module.css), and this
+   stands under it, in the voice of what opens from the line. Nothing here is a box. */
+
+.holder {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  outline: none;
+}
+.holder button {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.holder button:focus-visible {
+  outline: 1px solid var(--gold);
+  outline-offset: 0;
+  border-radius: 3px;
+}
+
+/* --- the corner --- */
+
+.corner {
+  position: absolute;
+  left: max(18px, env(safe-area-inset-left, 0px) + 12px);
+  bottom: calc(var(--edge-bottom) - 3px);
+  transition: opacity 0.35s ease;
+}
+.corner.away {
+  opacity: 0;
+}
+.plus {
+  position: relative;
+  display: block;
+  width: 33px;
+  height: 33px;
+  pointer-events: auto;
+  color: var(--gold) !important;
+  border: 1px solid var(--label) !important;
+  border-radius: 50% !important;
+}
+.plus::before {
+  content: "";
+  position: absolute;
+  inset: -8px;
+}
+.plus svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  stroke: currentColor;
+  stroke-width: 1.3;
+  stroke-linecap: round;
+  fill: none;
+}
+.corner p {
+  position: absolute;
+  left: 2px;
+  bottom: 40px;
+  margin: 0;
+  width: max-content;
+  max-width: min(250px, 100vw - 110px);
+  font-size: 12px;
+  line-height: 1.35;
+  letter-spacing: 0.06em;
+  color: var(--label);
+}
+.corner p > * {
+  animation: arrive 0.6s ease;
+}
+.corner p button {
+  pointer-events: auto;
+  min-height: 44px;
+  text-align: left;
+}
+
+/* Quiet words that do something. */
+.corner p button span,
+.actions span,
+.invite button span,
+.addPhotos span,
+.whenLine span,
+.offer span {
+  padding-bottom: 3px;
+  border-bottom: 1px solid var(--dim);
+}
+
+/* --- the composer --- */
+
+.composer {
+  position: absolute;
+  top: var(--seen-top, 0px);
+  left: 0;
+  right: 0;
+  height: var(--seen-height, 100%);
+  display: flex;
+  flex-direction: column;
+  animation: arrive 0.5s ease 0.1s backwards;
+}
+.room {
+  flex: none;
+  height: var(--line-room);
+  /* So that nothing of the line's light ends in an edge. */
+  background: linear-gradient(transparent calc(100% - 14px), var(--ground));
+}
+.page {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  touch-action: pan-y;
+  pointer-events: auto;
+  box-sizing: border-box;
+  padding: 12px max(24px, env(safe-area-inset-right, 0px) + 14px) 20px max(24px, env(safe-area-inset-left, 0px) + 14px);
+  text-align: center;
+  background: var(--ground);
+  color: var(--label);
+  /* What goes on below ends softly. */
+  mask-image: linear-gradient(#000 calc(100% - 18px), transparent);
+}
+.page > * {
+  box-sizing: border-box;
+  max-width: 30em;
+  margin-left: auto !important;
+  margin-right: auto !important;
+}
+
+.page textarea,
+.page .said {
+  display: block;
+  width: 100%;
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  outline: none;
+  resize: none;
+  text-align: center;
+  caret-color: var(--gold-bright);
+  -webkit-user-select: text;
+  user-select: text;
+  touch-action: pan-y;
+}
+/* Placeholders are the only labels a person sees here, so they can be read. */
+.page ::placeholder {
+  color: var(--label);
+  opacity: 0.75;
+}
+
+.page .name {
+  padding: 5px 0;
+  overflow: hidden;
+  font-family: var(--font-cormorant), Georgia, serif;
+  font-weight: 600;
+  font-size: 24px;
+  line-height: 1.25;
+  letter-spacing: 0.02em;
+  color: var(--gold-bright);
+}
+.page .name::placeholder {
+  font-weight: 500;
+}
+.page .words {
+  overflow: hidden;
+  padding: 8px 0;
+  font-family: var(--font-cormorant), Georgia, serif;
+  font-weight: 300;
+  font-size: 19px;
+  line-height: 1.45;
+  letter-spacing: 0.02em;
+  color: var(--label);
+}
+
+.whenLine {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 0 !important;
+  font-size: 15px !important;
+  line-height: 1.5 !important;
+  letter-spacing: 0.06em !important;
+  color: var(--gold) !important;
+  overflow-wrap: anywhere;
+}
+.whenLine .waiting {
+  color: var(--label);
+  font-style: italic;
+}
+.offer {
+  margin: 0;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+}
+.offer button {
+  min-height: 44px;
+  line-height: 1.5;
+}
+.addPhotos {
+  display: block;
+  min-height: 44px;
+  font-size: 13px !important;
+  letter-spacing: 0.06em !important;
+}
+
+/* --- when --- */
+
+.when {
+  padding: 2px 0 14px;
+  font-size: 14px;
+  letter-spacing: 0.04em;
+  animation: arrive 0.45s ease;
+}
+.when button {
+  min-height: 44px;
+}
+.when button[aria-pressed="true"],
+.when [aria-current] {
+  color: var(--gold-bright);
+}
+.shape,
+.ends,
+.open {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+}
+.shape button,
+.open button {
+  padding: 0 13px;
+}
+.shape {
+  margin-top: 6px;
+}
+.when .shape button[aria-pressed="true"] {
+  color: var(--gold);
+}
+.shape button[aria-pressed="true"],
+.open button[aria-pressed="true"],
+.around[aria-pressed="true"] {
+  text-decoration: underline;
+  text-decoration-color: var(--label);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 7px;
+}
+.ends button {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 4px 8px;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--dim);
+  border-radius: 0;
+}
+.ends button[aria-pressed="true"] {
+  border-bottom-color: var(--gold);
+}
+.ends button span {
+  display: block;
+  font-size: 12px;
+  color: var(--label);
+}
+.ends button b {
+  font-weight: inherit;
+}
+
+.page .said {
+  height: 44px;
+  font-family: inherit;
+  font-weight: 300;
+  font-size: 16px;
+  letter-spacing: 0.04em;
+  color: var(--gold);
+  border-bottom: 1px solid var(--dim);
+  max-width: 270px;
+  /* So that what was read from it, under it, can be seen too. */
+  scroll-margin-bottom: 48px;
+}
+.page .said:focus {
+  border-bottom-color: var(--gold);
+}
+.read {
+  margin: 0;
+  min-height: 1.4em;
+  font-size: 13px;
+  line-height: 1.4;
+  text-wrap: balance;
+}
+.trail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+}
+.trail button {
+  min-width: 34px;
+  padding: 0 7px;
+}
+.trail svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+  margin: auto;
+  stroke: currentColor;
+  stroke-width: 1.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+.trail .around {
+  margin-left: 10px;
+  padding: 0 10px;
+}
+.steps {
+  display: grid;
+  margin-top: 4px;
+}
+.steps button {
+  font-size: 15px;
+  color: var(--gold);
+}
+.steps i {
+  padding-top: 8px;
+  font-style: normal;
+  font-size: 12px;
+}
+.steps + .steps {
+  border-top: 1px solid var(--dim);
+}
+.earlier {
+  padding: 0 14px;
+}
+
+/* --- photos chosen and not sent yet --- */
+
+.files {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  padding: 6px 0;
+  list-style: none;
+}
+.files li {
+  position: relative;
+  width: 84px;
+  height: 84px;
+}
+.files img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 3px;
+}
+.files li > p {
+  margin: 0;
+  padding: 26px 2px 0;
+  font-size: 12px;
+  line-height: 1.3;
+}
+.files button {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 44px;
+  height: 44px;
+}
+.files svg {
+  display: block;
+  width: 22px;
+  height: 22px;
+  margin: 0 4px 0 auto;
+  transform: translateY(-7px);
+  padding: 2px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: rgba(5, 4, 3, 0.75);
+  stroke: var(--gold-bright);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+/* --- the foot --- */
+
+.foot {
+  flex: none;
+  pointer-events: auto;
+  background: var(--ground);
+  padding: 0 max(20px, env(safe-area-inset-right, 0px) + 14px) var(--foot-gap) max(20px, env(safe-area-inset-left, 0px) + 14px);
+}
+.says {
+  max-height: 34vh;
+  overflow-y: auto;
+  text-align: center;
+  font-family: var(--font-cormorant), Georgia, serif;
+  font-weight: 500;
+  font-size: 18px;
+  line-height: 1.35;
+  color: var(--label);
+}
+.says p {
+  max-width: 24em;
+  margin: 0 auto 8px;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  animation: arrive 0.6s ease;
+}
+.says .theirs {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+}
+.theirs b {
+  font-weight: 600;
+  color: var(--gold);
+}
+.actions,
+.invite div {
+  display: flex;
+  justify-content: space-between;
+  max-width: 34em;
+  margin: 0 auto;
+}
+.actions button,
+.invite button {
+  min-height: 46px;
+  padding: 0 8px;
+  font-size: 14px;
+  letter-spacing: 0.08em;
+  color: var(--label);
+}
+.holder .main {
+  color: var(--gold-bright);
+}
+.holder .main span {
+  border-bottom-color: var(--label);
+}
+.actions [aria-disabled="true"] {
+  opacity: 0.6;
+}
+
+/* --- signed out --- */
+
+.invite {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(var(--line-room) + 24px);
+  padding: 0 24px;
+  text-align: center;
+  font-family: var(--font-cormorant), Georgia, serif;
+  font-size: 21px;
+  line-height: 1.4;
+  color: var(--label);
+  animation: arrive 0.8s ease 0.1s backwards;
+}
+.invite p {
+  margin: 0 0 14px;
+  text-wrap: balance;
+}
+.invite div {
+  justify-content: center;
+  gap: 28px;
+  font-family: var(--font-jost), system-ui, sans-serif;
+}
+.invite button {
+  pointer-events: auto;
+}
+.invite .inviteSays {
+  margin-top: 10px;
+  font-size: 18px;
+}
+
+@media (hover: hover) {
+  .steps button:hover,
+  .whenLine:hover {
+    color: var(--gold-bright) !important;
+  }
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .corner {
+    transition: none;
+  }
+}

@@ -20,7 +20,7 @@ const type = (state: Giving, words: string) =>
 
 describe("saying when", () => {
   test("letter by letter ends in the same place as all at once", () => {
-    for (const words of ["around 2009", "2003 to 2007", "1998 and still going", "ended 2015", "the 90s", "yesterday evening"]) {
+    for (const words of ["2003-07-14", "2009-06-14", "June 3, 2009 to June 9", "around 2009", "2003 to 2007", "1998 and still going", "ended 2015", "the 90s", "yesterday evening"]) {
       expect(says(type(begin(), words))).toBe(says(say(begin(), words, context)));
     }
   });
@@ -45,9 +45,37 @@ describe("saying when", () => {
 
   test("a moment becomes a stretch and keeps what was said", () => {
     expect(says(reshape(tap(tap(begin(), "2000s"), "2003"), true, context))).toBe("from 2003");
-    expect(says(reshape(tap(begin(), "1990s"), true, context))).toBe("1990 to 1999");
+    expect(says(reshape(tap(begin(), "1990s"), true, context))).toBe("from the 1990s");
     expect(reshape(begin(), true, context).timing).toEqual({ start: "unknown", end: "unknown" });
     expect(says(reshape(say(begin(), "ended 2015", context), false, context))).toBe("2015");
+  });
+
+  test("turning back at once undoes it", () => {
+    for (const words of ["2003 to 2007", "the 90s", "yesterday evening", "since 1998"]) {
+      const said = say(begin(), words, context);
+      const stretch = said.timing.end !== null;
+      expect(reshape(reshape(said, !stretch, context), stretch, context)).toEqual(said);
+    }
+  });
+
+  test("the field replaces what it said before, and emptying it takes that back", () => {
+    const range = say(begin(), "2003 to 2007", context);
+    expect(says(say(range, "2003", context))).toBe("2003");
+    expect(says(say(say(range, "", context), "2009", context))).toBe("2009");
+    expect(say(range, "", context).chosen).toBe(false);
+    const lake = tap(tap(type(begin(), "by the lake"), "1990s"), "1998");
+    expect(says(say(lake, "", context))).toBe("1998");
+    const longer = say(lake, "by the big lake", context);
+    expect([longer.unplaced, says(longer)]).toEqual([false, "by the big lake"]);
+  });
+
+  test("words with no place survive every tap but a place", () => {
+    const waiting = type(begin(), "by the lake");
+    const stretch = reshape(waiting, true, context);
+    for (const state of [stretch, turnTo(stretch, "end"), leaveOpen(stretch, "end", "ongoing")]) {
+      expect([state.words, state.unplaced]).toEqual(["by the lake", true]);
+    }
+    expect(says(tap(tap(stretch, "1990s"), "1998"))).toBe("from by the lake");
   });
 
   test("a word about one end leaves the other alone", () => {

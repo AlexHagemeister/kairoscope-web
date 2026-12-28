@@ -2,6 +2,7 @@ import type { Entry } from "@/core/entry";
 import { history } from "@/core/history";
 import type { Item } from "@/core/layout";
 import { BIG_BANG_YEARS_AGO, formatTiming, type EntryTiming } from "@/core/time";
+import { intlZones } from "@/core/time/intl-zones";
 
 /** What there is to read about something on the line. */
 export interface Description {
@@ -36,7 +37,7 @@ const locale = () => new Intl.DateTimeFormat().resolvedOptions().locale;
 
 export function describeEntry(entry: Entry): Description {
   const { id, name, timing, words } = entry;
-  return { id, name, when: formatTiming(timing, locale()), words, entry };
+  return { id, name, when: formatTiming(timing, locale(), intlZones), words, entry };
 }
 
 export function describeHistory(id: string): Description | null {

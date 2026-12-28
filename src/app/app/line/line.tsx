@@ -264,7 +264,7 @@ function Screen({ children }: { children?: ReactNode }) {
           onComposing={setComposing}
           onTiming={onTiming}
           onSaved={onSaved}
-          onOpen={(id) => setOpenIds([id])}
+          onOpen={(id) => things.current?.visit(id)}
           onOpenPhoto={(entryId, id) => setPhoto({ entryId, id })}
         />
       </div>

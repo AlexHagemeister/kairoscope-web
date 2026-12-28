@@ -40,6 +40,8 @@ const CLOCK = "(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm|a\\.m\\.|p\\.m\\.)?";
 const COUNT = `(\\d{1,3}|${Object.keys(FEW).sort((a, b) => b.length - a.length).join("|")}|${NUMBERS.slice(1).join("|")})`;
 
 const FORGOTTEN = "(?:i |we )?(?:don'?t|do not|can'?t|cannot|can not) (?:remember|know|recall|say)(?: when| the| it| exactly| \\w+){0,5}|not sure(?: when.*)?|no idea(?: when.*)?|unknown|who knows|\\?+";
+/** What they do not remember is a side of it, and not the date itself. */
+const ABOUT_AN_END = /\b(?:end(?:ed|s)?|finish(?:ed)?|stop(?:ped)?|over|how long|until|start(?:ed)?|began|begin(?:ning)?)\b/i;
 const ONGOING = "(?:it'?s |i'?m |and |and it'?s |and i'?m )*(?:still (?:going|on|here|there|ongoing|today|now)|still|ongoing|now|today|the present|present)(?: on)?";
 
 const match = (text: string, pattern: string) => new RegExp(`^(?:${pattern})$`, "i").exec(text);
@@ -87,7 +89,7 @@ function readSpan(text: string, context: WhenContext): EntryTiming | null {
 
   // Sometime between two dates is one loose date.
   if ((m = match(text, "(?:sometime |some time |somewhere )?between (.+?) and (.+)"))) {
-    const between = pair(m[1], m[2], one);
+    const between = pair(m[1], m[2], one, today(context).year);
     return between && { start: joined(between[0], between[1]), end: null };
   }
   // The end, and no beginning.
@@ -97,7 +99,9 @@ function readSpan(text: string, context: WhenContext): EntryTiming | null {
     if (end) return { start: "unknown", end };
   }
   // The beginning, and still going.
-  if ((m = match(text, `(?:since|from|began|started|it began|it started)?(?: in| on)? ?(.+?)(?:,| -|–| to| until| till| through| and)* (?:${ONGOING})`)) && !match(text, `(?:${ONGOING})`)) {
+  // "9am today" is a time, so "today" and "now" need a word that leads up to them. "Still" does not.
+  const leads = "(?:,| -|–| to| until| till| through| and)";
+  if (!match(text, ONGOING) && (m = match(text, `(?:(?:since|from|began|started|it began|it started)(?: in| on)? |in |on )?(.+?)(?:${leads}*(?: -|–| to| until| till| through| and) (?:${ONGOING})|${leads}* (?:it'?s |i'?m )*(?:still|ongoing)(?: .+)?)`))) {
     const start = one(m[1]);
     if (start) return { start, end: "ongoing" };
   }
@@ -106,8 +110,10 @@ function readSpan(text: string, context: WhenContext): EntryTiming | null {
     if (start) return { start, end: "ongoing" };
   }
   // The beginning, and an end nobody remembers.
-  if ((m = match(text, `(?:from |since |began |started )?(?:in )?(.+?)(?:,| -|–| to| until| till| and| but)* (?:${FORGOTTEN}|end unknown)`))) {
-    const start = one(m[1]);
+  if ((m = match(text, `(from |since |began |started )?(?:in )?(.+?)((?:,| -|–| to| until| till| and| but)*) (${FORGOTTEN}|end unknown)`)) &&
+    // Doubt about the date itself makes it "around", and not a stretch.
+    (m[1] || /to|un|till|-|–/i.test(m[3]) || ABOUT_AN_END.test(m[4]))) {
+    const start = one(m[2]);
     if (start) return { start, end: "unknown" };
   }
   // Both.
@@ -115,7 +121,9 @@ function readSpan(text: string, context: WhenContext): EntryTiming | null {
     (m = match(text, `(${YEAR}s?)-(${YEAR}s?|\\d{2})`))) {
     // The second pattern has groups of its own, so take the outer ones.
     const [first, second] = m.length > 3 ? [m[1], m[3]] : [m[1], m[2]];
-    const both = pair(first, second, one);
+    // "2009-06" is a month. "2003-07" could be one too, and people write years that way.
+    if (m.length > 3 && /^\d{4}$/.test(first) && /^\d{2}$/.test(second) && Number(second) <= 12 && Number(second) < Number(first.slice(2))) return null;
+    const both = pair(first, second, one, today(context).year);
     if (both) return { start: both[0], end: both[1] };
   }
   if ((m = match(text, "(?:from|began|started|it began|it started)(?: in| on)? (.+)"))) {
@@ -125,20 +133,53 @@ function readSpan(text: string, context: WhenContext): EntryTiming | null {
   return null;
 }
 
+const SAYS_A_YEAR = /\b\d{4}\b|'\d{2}\b|\b(?:ago|last|this|today|tonight|yesterday|now)\b/i;
+const HAS_A_SEASON = new RegExp(`\\b(?:${MONTH}|${SEASON})(?:\\b|$)`, "i");
+
 /** "June to August 2009", "June 3 to 9", "2003 to 07": each side takes from the other what it left out. */
-function pair(first: string, second: string, one: (words: string) => GivenDate | null): [GivenDate, GivenDate] | null {
-  let a = first;
-  let b = second;
-  const year = /\b(\d{4})\b/.exec(second)?.[1];
-  const startYear = /^(?:about |around )?(\d{4})$/i.exec(first)?.[1];
-  if (startYear && /^\d{2}$/.test(second)) b = startYear.slice(0, 2) + second;
-  else if (startYear && /^\d$/.test(second)) b = startYear.slice(0, 3) + second;
-  const month = new RegExp(`\\b${MONTH}`, "i").exec(first)?.[0];
-  if (month && match(second, `${DAY}(?:,? \\d{4})?`)) b = `${month} ${second}`;
-  if (year && !/\d{4}|'\d{2}|\bago\b|last|yesterday/i.test(first) && new RegExp(`\\b(?:${MONTH}|${SEASON})\\b`, "i").test(first)) a = `${first} ${year}`;
-  const start = one(a);
-  const end = one(b);
+function pair(first: string, second: string, one: (words: string) => GivenDate | null, now: number): [GivenDate, GivenDate] | null {
+  let [a, b] = [first, second];
+  const era = / ?\b(bc|bce)$/i.exec(b)?.[1];
+  if (era && /^(?:about |around )?\d[\d,]*$/i.test(a)) a = `${a} ${era}`;
+  const begins = /^(?:about |around )?(\d{4})$/i.exec(a)?.[1] ?? (HAS_A_SEASON.test(a) ? /\b(\d{4})$/.exec(a)?.[1] : undefined);
+  if (begins && /^\d{1,2}$/.test(b)) {
+    // "June 3, 2009 to 9" is about the 9th. "June 2009 to 9" could be anything.
+    const day = new RegExp(`^(?:${MONTH} (?:the )?${DAY}|${DAY} (?:of )?${MONTH}),? \\d{4}$`, "i").test(a);
+    if (!day) {
+      if (b.length === 1 && HAS_A_SEASON.test(a)) return null;
+      const year = Number(begins.slice(0, 4 - b.length) + b);
+      // "1998 to 02" went into the next century, unless that has not come yet.
+      b = String(b.length === 2 && year < Number(begins) && year + 100 <= now ? year + 100 : year);
+    }
+  }
+  const month = new RegExp(`\\b${MONTH}`, "i").exec(a)?.[0];
+  if (month && match(b, `${DAY}(?:,? \\d{4})?`) && !/^\d{4}$/.test(b)) b = `${month} ${b}`;
+
+  const yearIn = (words: string) => Number(/\b(\d{4})\b/.exec(words)?.[1] ?? 0) || null;
+  const lacks = (words: string) => HAS_A_SEASON.test(words) && !SAYS_A_YEAR.test(words);
+  const [start, end] = [one(a), one(b)];
+  const [startYear, endYear] = [yearIn(a), yearIn(b)];
+  // The year that was left out is the other side's, or the one next to it when New Year is between them.
+  if (lacks(a) && (endYear || lacks(b))) {
+    const year = endYear ?? end?.from.year;
+    if (year === undefined) return null;
+    const [same, before] = [one(`${a} ${year}`), one(`${a} ${year - 1}`)];
+    const fits = same && end && !isBackwards(same, end) ? same : before;
+    return fits && end && [fits, end];
+  }
+  if (lacks(b) && startYear) {
+    const [same, after] = [one(`${b} ${startYear}`), one(`${b} ${startYear + 1}`)];
+    const fits = start && same && !isBackwards(start, same) ? same : after;
+    return start && fits && [start, fits];
+  }
   return start && end && [start, end];
+}
+
+/** Whether it ends before it begins, going by the calendar alone. */
+function isBackwards({ from }: GivenDate, end: GivenDate): boolean {
+  const to = end.to ?? end.from;
+  return to.year !== from.year ? to.year < from.year
+    : (to.month ?? 12) !== (from.month ?? 1) ? (to.month ?? 12) < (from.month ?? 1) : (to.day ?? 31) < (from.day ?? 1);
 }
 
 function joined(first: GivenDate, last: GivenDate): GivenDate {
@@ -160,6 +201,12 @@ function readDate(input: string, context: WhenContext): GivenDate | "birth" | nu
   const ish = /^(.*\d{4})(?:-?ish| or so| or thereabouts)$/i.exec(text);
   if (ish) [text, about] = [ish[1], true];
   text = text.replace(/,? (?:i think|or so|maybe|probably)$/i, () => ((about = true), ""));
+  const doubt = new RegExp(`(?:,| -| but| and)* ?(${FORGOTTEN})$`, "i").exec(text);
+  if (doubt && doubt.index > 0 && !ABOUT_AN_END.test(doubt[1])) {
+    text = text.slice(0, doubt.index);
+    // Not knowing the day takes nothing from the month.
+    if (!/\b(?:day|date|month|time|hour|exact(?:ly)?)\b/i.test(doubt[1])) about = true;
+  }
 
   const read = readPlain(text, context);
   if (!read || read === "birth") return read;
@@ -210,8 +257,10 @@ function readRecent(text: string, context: WhenContext): Read | null {
   }
   if ((m = match(text, `(this|last)? ?${SEASON}`))) {
     const season = seasonName(m[2]);
-    const inYear = (year: number) => seasonOf(season, year, `${season} ${year}`);
-    const latest = isAhead(inYear(now.year), context) ? now.year - 1 : now.year;
+    // Said in December, "this winter" would otherwise come back as "winter 2027".
+    const named = (year: number) => (season === "winter" ? `winter ${year - 1}–${String(year % 100).padStart(2, "0")}` : `${season} ${year}`);
+    const inYear = (year: number) => seasonOf(season, year, named(year));
+    const latest = [now.year + 1, now.year].find((year) => !isAhead(inYear(year), context)) ?? now.year - 1;
     const running = inYear(latest).to!;
     const isNow = running.year * 12 + running.month! >= now.year * 12 + now.month;
     return { date: inYear(m[1]?.toLowerCase() === "last" && isNow ? latest - 1 : latest) };
@@ -246,9 +295,10 @@ function readAgo(text: string, context: WhenContext): Read | null {
     case "week":
       return read(dayOf(days - 7 * count), true);
     case "month":
-      return read(monthsBack(year, month, count));
+      return read(monthsBack(year, month, count), about || count >= 6);
     case "year":
-      return read({ year: year - count });
+      // "Ten years ago" is a round number, and "three years ago" is a year.
+      return read({ year: year - count }, about || count % 10 === 0);
     default:
       return read({ year: year - 10 * count }, true);
   }
@@ -274,6 +324,7 @@ function readCalendar(text: string, context: WhenContext): Read | null {
     const month = monthNumber(m[2]);
     return dated(m[3] ? yearOf(m[3], now.year) : latest(month, Number(m[1])), month, Number(m[1]));
   }
+  if ((m = match(text, "(\\d{4})-(\\d{2})")) && Number(m[2]) >= 1 && Number(m[2]) <= 12) return { date: plain({ year: Number(m[1]), month: Number(m[2]) }) };
   if ((m = match(text, "(\\d{4})-(\\d{1,2})-(\\d{1,2})"))) return dated(Number(m[1]), Number(m[2]), Number(m[3]));
   if ((m = match(text, "(\\d{1,2})[/.](\\d{1,2})[/.](\\d{4}|\\d{2})"))) {
     const [first, second] = [Number(m[1]), Number(m[2])];
@@ -290,7 +341,9 @@ function readCalendar(text: string, context: WhenContext): Read | null {
   if ((m = match(text, `(last )?(${names})(?:,? (?:of |in )?${YEAR})?`))) {
     const [month, day] = HOLIDAYS[m[2].toLowerCase()];
     if (m[3]) return { date: plain({ year: yearOf(m[3], now.year), month, day }), keep: true };
-    return dated(latest(month, day), month, day);
+    // "Last Christmas", said on Christmas, is not today.
+    const isToday = month === now.month && day === now.day;
+    return dated(latest(month, day) - (m[1] && isToday ? 1 : 0), month, day);
   }
   return null;
 }
@@ -322,15 +375,20 @@ function readClock(text: string, context: WhenContext): Read | null {
   const half = time[2]?.toLowerCase()[0];
   if (hour > (half ? 12 : 23) || (half && hour === 0) || (minute ?? 0) > 59) return null;
   if (half) hour = (hour % 12) + (half === "p" ? 12 : 0);
+  // "5:30" is either half of the day, where people do not count to 24.
+  const either = !half && hour >= 1 && hour <= 12 && !time[0].startsWith("0") && countsToTwelve(context.locale);
   if (rest) {
     const days = day(rest);
-    return days === null ? null : { date: plain(clock(days, hour, minute, context)) };
+    return days === null || either ? null : { date: plain(clock(days, hour, minute, context)) };
   }
   // Alone, it is the last time the clock read that.
   const { days } = today(context);
-  const at = plain(clock(days, hour, minute, context));
-  return { date: isAhead(at, context) ? plain(clock(days - 1, hour, minute, context)) : at };
+  const halves = either ? [(hour % 12) + 12, hour % 12] : [hour];
+  const times = [days, days - 1].flatMap((on) => halves.map((h) => plain(clock(on, h, minute, context))));
+  return { date: times.find((at) => !isAhead(at, context))! };
 }
+
+const countsToTwelve = (locale: string) => new Intl.DateTimeFormat(locale, { hour: "numeric" }).resolvedOptions().hour12 === true;
 
 /** Years, decades, and centuries, and parts of them. */
 function readYears(text: string, context: WhenContext): Read | null {
@@ -382,27 +440,28 @@ function yearOf(text: string, now: number): number {
   return year > now ? year - 100 : year;
 }
 
-const BORN = /^(?:i was |i am |i'm )?born\b|^my birth\b|^birth$/i;
+const BORN = /^(?:i was |i am |i'm )?born(?:$|[,.!]| (?:in|on|at)\b)|^my birth\b|^birth$/i;
 
 /** "When I was eight", from an entry on the line that says when they were born. */
 function readAge(text: string, { known = [] }: WhenContext): Read | "birth" | null {
-  const m = match(text, `(?:(?:the |my )?${SEASON} )?(?:when i was |i was |at age |age |aged )(?:about |around )?(\\d{1,3}|${NUMBERS.join("|")})(?: years old| or so)?`);
+  const m = match(text, `(?:(?:the |my )?${SEASON} )?(?:when i was |i was |at age |age |aged )(about |around )?(\\d{1,3}|${NUMBERS.join("|")})(?: years old)?( or so)?`);
   if (!m) return null;
   const born = known.find(({ name }) => BORN.test(name.trim()))?.timing.start;
   if (!born || born === "unknown" || born.to) return "birth";
   const { year, month } = born.from;
-  const age = countOf(m[2]);
+  const age = countOf(m[3]);
+  const about = born.about || Boolean(m[2] || m[4]);
   if (!m[1]) {
     const date = month === undefined
       ? range({ year: year + age }, { year: year + age + 1 })
       : range({ year: year + age, month }, { year: year + age + 1, month });
-    return { date, keep: true };
+    return { date: { ...date, about }, keep: true };
   }
   const inYear = (when: number) => seasonOf(seasonName(m[1]), when, text);
   const first = inYear(year + age);
   // Their birthday may come after that season, and then it was the next one.
   const middle = first.to!.month! - 1;
-  return { date: month !== undefined && month > middle ? inYear(year + age + 1) : first, keep: true };
+  return { date: { ...(month !== undefined && month > middle ? inYear(year + age + 1) : first), about }, keep: true };
 }
 
 /** "In college", when something on the line is called that. */

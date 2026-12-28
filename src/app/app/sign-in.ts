@@ -36,10 +36,18 @@ export async function goSignIn(say: (sentence: string) => void): Promise<string 
 
 /** What someone was about to add when they had to sign in first. It stays in this tab, and not for long. */
 export interface Intent {
-  timing: EntryTiming | null;
+  timing: EntryTiming;
+  /** The time is only where they were, and "now" is whenever they come back. */
+  now?: boolean;
+  /** They said when themselves. */
+  chosen?: boolean;
   /** Typed before it was known that they were signed out. */
   name?: string;
   words?: string;
+  /** What they typed for when, while it has no place on the line yet. */
+  when?: string;
+  /** They closed it to go on with later, so it is not to open by itself. */
+  later?: boolean;
   /** Kept on the phone already, under this name (entries-client.ts). */
   draft?: string;
 }

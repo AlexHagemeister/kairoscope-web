@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Photo } from "@/core/photo";
-import { formatGiven, type GivenDate } from "@/core/time";
+import { formatTiming, type GivenDate } from "@/core/time";
+import { intlZones } from "@/core/time/intl-zones";
 import type { AlbumStore, Sending } from "../album";
 import type { PhotosClient } from "../../photos-client";
 import styles from "./photos.module.css";
@@ -9,13 +10,15 @@ const COPY = {
   notLoaded: "That photo could not be loaded.",
   again: "try again",
   drop: "leave it out",
+  moving: "On its way.",
   erase: "erase",
   keep: "keep it",
   erases: "This erases the photo for good. Nobody can open it any more.",
 };
 const locale = () => new Intl.DateTimeFormat().resolvedOptions().locale;
+const takenWords = (taken: GivenDate) => `taken ${formatTiming({ start: toMinute(taken), end: null }, locale(), intlZones)}`;
 const photoWords = (photo: Photo, index: number, count: number) =>
-  `photo ${index + 1} of ${count}${photo.taken ? `, taken ${formatGiven(toMinute(photo.taken), locale())}` : ""}`;
+  `photo ${index + 1} of ${count}${photo.taken ? `, ${takenWords(photo.taken)}` : ""}`;
 
 /** When a photo was taken, as a person would say it: nobody asks about the second. */
 export function toMinute({ from, about }: GivenDate): GivenDate {
@@ -83,7 +86,8 @@ export function Strip({ photos, sending, album, client, onOpen }: {
 }) {
   const [asked, setAsked] = useState<string | null>(null);
   if (photos.length + sending.length === 0) return null;
-  const stuck = sending.find(({ key, problem }) => problem && key === asked) ?? sending.find(({ problem }) => problem);
+  /** The one the words below are about: what they tapped, or the first that needs them. */
+  const about = sending.find(({ key }) => key === asked) ?? sending.find(({ problem }) => problem);
   return (
     <div className={styles.photos} onClick={(event) => event.stopPropagation()}>
       <ul className={styles.strip}>
@@ -103,8 +107,8 @@ export function Strip({ photos, sending, album, client, onOpen }: {
             <button
               type="button"
               aria-label={problem ? `a photo that was not added: ${problem}` : `adding a photo, ${Math.round(sent * 100)} percent`}
-              aria-pressed={problem ? stuck?.key === key : undefined}
-              onClick={() => setAsked(key)}
+              aria-pressed={about?.key === key}
+              onClick={() => setAsked(asked === key ? null : key)}
             >
               <Picked file={file} photos={client} alt="" />
               {problem ? <span className={styles.stuck}>!</span> : <span className={styles.bar}><i style={{ transform: `scaleX(${sent})` }} /></span>}
@@ -112,11 +116,11 @@ export function Strip({ photos, sending, album, client, onOpen }: {
           </li>
         ))}
       </ul>
-      {stuck && (
+      {about && (
         <p className={styles.trouble} role="status">
-          {stuck.problem}{" "}
-          <button type="button" onClick={() => album.retry(stuck.key)}>{COPY.again}</button>{" "}
-          <button type="button" onClick={() => void album.drop(stuck.key)}>{COPY.drop}</button>
+          {about.problem ?? COPY.moving}{" "}
+          {about.problem && <><button type="button" onClick={() => album.retry(about.key)}>{COPY.again}</button>{" "}</>}
+          <button type="button" onClick={() => void album.drop(about.key)}>{COPY.drop}</button>
         </p>
       )}
     </div>
@@ -134,11 +138,17 @@ export function Viewer({ photos, start, album, client, onClose }: {
   const row = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const [shown, setShown] = useState(start);
+  /** Where that one stood, for when it goes. */
+  const [stood, setStood] = useState(0);
   const [asking, setAsking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const index = Math.max(0, photos.findIndex(({ id }) => id === shown));
+  const found = photos.findIndex(({ id }) => id === shown);
+  const index = found >= 0 ? found : Math.min(stood, photos.length - 1);
   const photo = photos[index];
+  // The one that was shown is gone, and the one now in its place is what the buttons are about.
+  if (found < 0 && photo) setShown(photo.id);
+  if (found >= 0 && found !== stood) setStood(found);
 
   useEffect(() => {
     const from = document.activeElement;
@@ -220,7 +230,7 @@ export function Viewer({ photos, start, album, client, onClose }: {
         {photos.length > 1 && <p aria-hidden="true">{index + 1} of {photos.length}</p>}
       </div>
       <div className={styles.bottom}>
-        <p role="status">{problem ?? (asking ? COPY.erases : photo.taken ? `taken ${formatGiven(toMinute(photo.taken), locale())}` : "")}</p>
+        <p role="status">{problem ?? (asking ? COPY.erases : photo.taken ? takenWords(photo.taken) : "")}</p>
         {asking ? (
           <div>
             <button type="button" aria-disabled={busy} onClick={() => !busy && void run(album.remove(photo.id))}><span>{COPY.erase}</span></button>
@@ -228,7 +238,7 @@ export function Viewer({ photos, start, album, client, onClose }: {
           </div>
         ) : (
           <div>
-            {index > 0 && <button type="button" aria-disabled={busy} onClick={() => !busy && earlier()}><span>move earlier</span></button>}
+            {index > 0 && <button type="button" aria-disabled={busy} onClick={() => !busy && earlier()}><span>move left</span></button>}
             <button type="button" onClick={() => setAsking(true)}><span>delete photo</span></button>
           </div>
         )}

@@ -23,6 +23,8 @@ export interface Person {
   where: Where;
   userId: string | null;
   entries: ReadonlyMap<string, Entry>;
+  /** "out" only because nobody could be asked. They may well be signed in. */
+  unreached: boolean;
   /** What to tell the person about their entries, if anything. */
   note: string | null;
   /** How this person saves and deletes. Null when nobody is signed in. */
@@ -36,7 +38,7 @@ export interface Mine {
   album: AlbumStore;
 }
 
-const NOBODY: Person = { where: "asking", userId: null, entries: NOTHING_KNOWN.items, note: null, mine: null };
+const NOBODY: Person = { where: "asking", unreached: false, userId: null, entries: NOTHING_KNOWN.items, note: null, mine: null };
 
 /** An answer to "who is signed in?", or null when none came. */
 export type Who = { where: "none" | "out" } | { where: "in"; userId: string } | null;
@@ -98,7 +100,7 @@ export function createPerson({ ask, clientFor, mineFor, tryAgainMs = TRY_AGAIN_M
     if (mine !== question) return;
     if (!who) {
       // Someone whose entries are here stays signed in until the server says otherwise.
-      if (person.where === "asking" || person.where === "out") set({ where: "out", note: COPY.nobodyReached });
+      if (person.where === "asking" || person.where === "out") set({ where: "out", unreached: person.unreached || person.where === "asking", note: COPY.nobodyReached });
       else if (person.where === "in" && !haveRead) set({ note: COPY.notReached });
       return tryLater();
     }
@@ -130,6 +132,8 @@ export function createPerson({ ask, clientFor, mineFor, tryAgainMs = TRY_AGAIN_M
       failures = 0;
       haveRead = true;
       known = learn(known, answer.entries, answer.deleted);
+      // Photos still on their way to something deleted elsewhere have nowhere to go.
+      for (const { id } of answer.deleted) person.mine?.album.entryGone(id);
       next = answer.next;
       return set({ entries: known.items, note: null });
     }

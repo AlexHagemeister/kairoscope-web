@@ -5,7 +5,7 @@ import { fromUnixMs, givenAt, type EntryTiming, type GivenDate } from "@/core/ti
 import { deviceZone } from "@/core/time/intl-zones";
 import type { Unsaved } from "../../entries-client";
 import { useAlbum, usePerson, type Mine } from "../person";
-import { goSignIn, rememberIntent, SIGN_IN_COPY, takeIntent } from "../sign-in";
+import { forgetIntent, goSignIn, rememberIntent, takeIntent } from "../sign-in";
 import styles from "./add.module.css";
 import { Composer, type ComposerHandle, type Start } from "./composer";
 
@@ -41,20 +41,23 @@ const now = () => givenAt(fromUnixMs(Date.now()), "minute", deviceZone, Intl.Dat
 
 /** The button in the corner, what it opens, and a word there about what is not on the line yet. */
 export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, onOpen, onOpenPhoto }: Props) {
-  const { where, userId, entries, mine } = usePerson();
+  const { where, unreached, userId, entries, mine } = usePerson();
+  const isOut = where === "out" && !unreached;
   const album = useAlbum(mine?.album);
   /** What is open, and whose it is. Someone else signing in closes it, and what was typed is kept for its owner. */
   const [composing, setComposing] = useState<{ start: Start; key: string; userId: string | null; mine: Mine | null } | null>(null);
-  const [inviting, setInviting] = useState<EntryTiming | null>(null);
-  const [waiting, setWaiting] = useState<Unsaved[]>([]);
+  const [inviting, setInviting] = useState<{ timing: EntryTiming; now: boolean } | null>(null);
+  /** What was typed and not kept, and whose it is: nobody else is shown it. */
+  const [drafts, setDrafts] = useState<{ of: Mine | null; all: Unsaved[] }>({ of: null, all: [] });
+  const waiting = mine && drafts.of === mine ? drafts.all : [];
   const [problem, setProblem] = useState<string | null>(null);
   const [saidSaved, setSaidSaved] = useState(false);
   const composer = useRef<ComposerHandle>(null);
   const button = useRef<HTMLButtonElement>(null);
   const holder = useRef<HTMLDivElement>(null);
 
-  // Known a moment after the composer opened.
-  if (composing && !composing.mine && mine) setComposing({ ...composing, mine, userId });
+  // Known a moment after the composer opened, or the same person again after being signed out.
+  if (composing && mine && composing.mine !== mine && (!composing.userId || composing.userId === userId)) setComposing({ ...composing, mine, userId });
   if (composing?.userId && userId && composing.userId !== userId) setComposing(null);
   if (inviting && where === "in") setInviting(null);
 
@@ -64,7 +67,7 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
     if (!composing) onTiming(null);
   }, [composing, onTiming]);
 
-  const lookForWaiting = useCallback(() => setWaiting(mine?.entries.unsaved() ?? []), [mine]);
+  const lookForWaiting = useCallback(() => setDrafts({ of: mine, all: mine?.entries.unsaved() ?? [] }), [mine]);
 
   function begin(start: Start, type: boolean) {
     // At once, because a phone opens its keyboard only for a field focused within the touch itself.
@@ -77,8 +80,8 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
   }
   function add(date: GivenDate | null, chosen: boolean) {
     const timing: EntryTiming = { start: date ?? now(), end: null };
-    if (where === "out") setInviting(timing);
-    else begin({ base: null, timing, chosen }, true);
+    if (isOut) setInviting({ timing, now: !date });
+    else begin({ base: null, timing, chosen, now: !date }, true);
   }
   function resume(unsaved: Unsaved) {
     // What the line has now may be newer than what the draft was made from. Saving finds that out.
@@ -97,18 +100,24 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
   useEffect(() => {
     if (!mine) return;
     const intent = takeIntent();
-    const kept = mine.entries.unsaved();
-    const draft = intent?.draft && kept.find((one) => one.draft === intent.draft);
-    // Known only once the phone has asked who is signed in.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setWaiting(kept);
     if (!intent) return;
+    const name = intent.name?.slice(0, MAX_NAME_LENGTH) ?? "";
+    if (intent.later) {
+      const content = { name, timing: intent.timing, ...(intent.words?.trim() && { words: intent.words }) };
+      return void mine.entries.keep({ id: crypto.randomUUID(), content, base: null, when: intent.when });
+    }
+    const draft = intent.draft && mine.entries.unsaved().find((one) => one.draft === intent.draft);
     const start: Start | null = draft
       ? { base: draft.base, timing: draft.content.timing, chosen: true, unsaved: draft }
       : intent.draft ? null
-      : { base: null, timing: intent.timing ?? { start: now(), end: null }, chosen: false, name: intent.name?.slice(0, MAX_NAME_LENGTH), words: intent.words };
-    if (start) setComposing({ start, key: crypto.randomUUID(), userId, mine });
+      : { base: null, timing: intent.now ? { start: now(), end: null } : intent.timing, chosen: intent.chosen ?? !intent.now, now: intent.now, name, words: intent.words, when: intent.when };
+    // One that is open already holds the same words.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (start) setComposing((open) => open ?? { start, key: crypto.randomUUID(), userId, mine });
   }, [mine, userId]);
+  // After what came back above, and again whenever entries change: erasing one erases what was typed for it.
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => lookForWaiting(), [lookForWaiting, entries]);
 
   useEffect(() => {
     if (!saidSaved) return;
@@ -123,27 +132,29 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
   }
 
   async function signIn() {
-    if (inviting) rememberIntent({ timing: inviting });
-    setProblem(await goSignIn(setProblem));
+    if (inviting) rememberIntent(inviting);
+    const failed = await goSignIn(setProblem);
+    if (failed) forgetIntent();
+    setProblem(failed);
   }
 
   // One thing at a time in the corner, the most pressing first.
   const stuck = album.sending.find((one) => one.problem);
   const moving = album.sending.length;
   const lost = album.lost.find(({ entryId }) => entries.has(entryId));
-  const [draft] = waiting;
+  const [draft, ...others] = waiting;
   const photos = (count: number) => (count === 1 ? "1 photo" : `${count} photos`);
   const corner: { text: string; opens?: string; resumes?: Unsaved } | null =
     stuck ? { text: "a photo was not added", opens: stuck.entryId }
     : moving ? { text: `adding ${photos(moving)}, stay here`, opens: album.sending[0].entryId }
     : lost ? { text: `${photos(lost.count)} not added to “${short(entries.get(lost.entryId)!.name)}”`, opens: lost.entryId }
-    : draft ? { text: `not kept yet: “${short(draft.content.name.trim() || draft.content.words?.trim() || draft.when || "no name")}”`, resumes: draft }
+    : draft ? { text: `not kept yet: “${short(draft.content.name.trim() || draft.content.words?.trim() || draft.when || "no name")}”${others.length > 0 ? `, and ${others.length} more` : ""}`, resumes: draft }
     : saidSaved ? { text: COPY.saved }
     : null;
   function follow() {
     if (corner?.resumes) resume(corner.resumes);
     if (!corner?.opens) return;
-    if (corner.opens === lost?.entryId && !moving) mine?.album.forgetLost();
+    if (corner.opens === lost?.entryId && !moving) mine?.album.forgetLost(lost.entryId);
     onOpen(corner.opens);
   }
 
@@ -163,10 +174,10 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
         <section role="dialog" aria-label={COPY.invite} className={styles.invite}>
           <p>{COPY.invite}</p>
           <div>
-            <button type="button" onClick={() => setInviting(null)}><span>{COPY.notNow}</span></button>
+            <button type="button" onClick={() => { setInviting(null); setProblem(null); }}><span>{COPY.notNow}</span></button>
             <button type="button" className={styles.main} onClick={() => void signIn()}><span>{COPY.signIn}</span></button>
           </div>
-          <p role="status" className={styles.inviteSays}>{problem === SIGN_IN_COPY.openingGoogle ? problem : (problem ?? "")}</p>
+          <p role="status" className={styles.inviteSays}>{problem ?? ""}</p>
         </section>
       )}
       {composing && (
@@ -175,7 +186,7 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
           ref={composer}
           start={composing.start}
           mine={composing.mine}
-          out={where === "out"}
+          out={isOut}
           entries={entries}
           onTiming={onTiming}
           onOpenPhoto={onOpenPhoto}

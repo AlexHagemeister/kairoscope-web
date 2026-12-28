@@ -62,10 +62,12 @@ export function seasonOf(season: Season, year: number, said: string): GivenDate 
 /** A clock time in the last week was on this phone's clock. An older one could have been anywhere, so it says nothing. */
 const HERE_DAYS = 7;
 
+export const isHere = (days: number, context: WhenContext) => Math.abs(today(context).days - days) <= HERE_DAYS;
+
 export function clock(days: number, hour: number, minute: number | undefined, context: WhenContext): PartialDate {
   const over = Math.floor(hour / 24);
   const at: PartialDate = { ...civilFromDays(days + over), hour: hour - over * 24, ...(minute !== undefined && { minute }) };
-  if (context.tz && Math.abs(today(context).days - days) <= HERE_DAYS) at.tz = context.tz;
+  if (context.tz && isHere(days, context)) at.tz = context.tz;
   return at;
 }
 

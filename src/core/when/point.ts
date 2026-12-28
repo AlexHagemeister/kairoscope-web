@@ -5,7 +5,7 @@ import {
   BIG_BANG, caption, civilFromDays, countsFromBigBang, givenAt, toLocal, YEAR_SECONDS,
   type GivenDate, type Moment, type Precision,
 } from "../time";
-import { compare, inYears, isAhead, isDeep, justNow, today, type WhenContext } from "./build";
+import { compare, inYears, isAhead, isDeep, isHere, justNow, today, type WhenContext } from "./build";
 
 /** The finest unit at least this wide is the one a finger means. */
 const FINGER_PX = 26;
@@ -30,12 +30,17 @@ export function pointedAt(at: Moment, secPerPx: number, context: WhenContext): G
   if (Math.abs(ahead) <= NOW_PX * secPerPx) return justNow(context);
   if (compare(at, now) > 0 || compare(at, BIG_BANG) < 0) return null;
   const least = FINGER_PX * secPerPx;
-  const { year } = civilFromDays(toLocal(at, zones.viewer).day);
+  const { day } = toLocal(at, zones.viewer);
+  const { year } = civilFromDays(day);
   // The ruler counts from the Big Bang there, so the words do too: no calendar reaches that far.
   const said = countsFromBigBang(at, secPerPx) ? caption(at, secPerPx, zones.viewer, locale) : undefined;
   const unit = UNITS.find(([, seconds]) => seconds >= least);
   if (unit && (said || !isDeep(year))) {
     const date = givenAt(at, unit[0], zones.viewer, tz);
+    if (!said && !isHere(day, context)) {
+      delete date.from.tz;
+      delete date.from.offsetMin;
+    }
     return isAhead(date, context) ? null : { ...date, ...(said && { said }) };
   }
   // Long ago is told to the thousand years, and millions of years ago to the ten thousand.

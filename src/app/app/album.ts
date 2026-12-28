@@ -31,13 +31,15 @@ export interface Album {
 }
 
 type Client = Pick<PhotosClient, "look" | "add" | "retry" | "discard" | "unsent" | "remove" | "changes" | "links">;
-type PhoneStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+type PhoneStorage = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
 
 interface Options {
   userId: string;
   client: Client;
   storage?: PhoneStorage;
   load?: (url: string) => Promise<Blob>;
+  hold?: Hold;
+  whenFree?: WhenFree;
 }
 
 /** The network's fault, so it is worth another try without being asked. */
@@ -56,7 +58,9 @@ const loadBlob = async (url: string) => {
 
 export type AlbumStore = ReturnType<typeof createAlbum>;
 
-export function createAlbum({ userId, client, storage = window.localStorage, load = loadBlob }: Options) {
+export function createAlbum({
+  userId, client, storage = window.localStorage, load = loadBlob, hold: holdName = hold, whenFree: whenNameFree = whenFree,
+}: Options) {
   let known: Known<Photo> = NOTHING_KNOWN;
   let next: string | undefined;
   let stopped = false;
@@ -64,8 +68,11 @@ export function createAlbum({ userId, client, storage = window.localStorage, loa
   let again: ReturnType<typeof setTimeout> | undefined;
   const listeners = new Set<() => void>();
   const held = new Map<string, Promise<string>>();
-  const pending = createPending(storage, `kairoscope.photos-sending.${userId}`);
-  let album: Album = { photos: new Map(), sending: [], lost: pending.read() };
+  // Each page keeps its own list, because another one may be sending photos right now.
+  const lists = `kairoscope.photos-sending.${userId}.`;
+  const pending = createPending(storage, lists + crypto.randomUUID());
+  const closed = new AbortController();
+  let album: Album = { photos: new Map(), sending: [], lost: [] };
 
   function set(change: Partial<Album>) {
     if (stopped) return;
@@ -77,7 +84,7 @@ export function createAlbum({ userId, client, storage = window.localStorage, loa
     const learned = learn(known, photos, deleted);
     if (learned === known) return;
     known = learned;
-    const byEntry = Map.groupBy(known.items.values(), ({ entryId }) => entryId);
+    const byEntry = groupByEntry(known.items.values());
     for (const some of byEntry.values()) some.sort((a, b) => a.place - b.place || (a.id < b.id ? -1 : 1));
     for (const { id } of deleted) letGo(id);
     set({ photos: byEntry });
@@ -92,8 +99,22 @@ export function createAlbum({ userId, client, storage = window.localStorage, loa
   }
   /** So that the next visit can say what a closed page cut off. */
   function remember() {
-    const now = Map.groupBy(album.sending, ({ entryId }) => entryId);
+    const now = groupByEntry(album.sending);
     pending.write([...album.lost, ...[...now].map(([entryId, { length }]) => ({ entryId, count: length }))]);
+  }
+
+  // What earlier pages left behind, once each is known to be closed.
+  holdName(pending.key, closed.signal);
+  for (const key of listsIn(storage, lists)) {
+    if (key === pending.key) continue;
+    whenNameFree(key, closed.signal, () => {
+      const left = createPending(storage, key);
+      const lost = left.read();
+      left.write([]);
+      if (lost.length === 0) return;
+      set({ lost: merge([...album.lost, ...lost]) });
+      remember();
+    });
   }
 
   const unsentOf = ({ file, entryId }: Sending) => client.unsent().find((one) => one.file === file && one.entryId === entryId);
@@ -111,9 +132,8 @@ export function createAlbum({ userId, client, storage = window.localStorage, loa
       if (looked.ok) held.set(answer.photo.id, Promise.resolve(URL.createObjectURL(looked.small)));
       takeIn([answer.photo]);
       finish(one.key);
-    } else if (answer.error === "discarded") {
-      finish(one.key);
-    } else {
+    } else if (answer.error !== "discarded") {
+      // Whoever dropped it takes it off the list, once the server knows.
       failed.set(one.key, answer.error);
       change(one.key, { problem: answer.message, sent: 0 });
     }
@@ -173,6 +193,7 @@ export function createAlbum({ userId, client, storage = window.localStorage, loa
 
     /** Adds photos to an entry the server has, after the ones that are there. */
     add(entryId: string, files: readonly Blob[]) {
+      if (stopped) return pending.write([...pending.read(), { entryId, count: files.length }]);
       const there = [...(album.photos.get(entryId) ?? []), ...album.sending.filter((one) => one.entryId === entryId)];
       const last = there.reduce((most, { place }) => Math.max(most, Math.floor(place)), 0);
       const added = files.map((file, i): Sending =>
@@ -205,11 +226,13 @@ export function createAlbum({ userId, client, storage = window.localStorage, loa
     /** The entry is erased, and its photos with it. */
     entryGone(entryId: string) {
       const theirs = album.sending.filter((one) => one.entryId === entryId);
+      if (theirs.length + (album.photos.get(entryId)?.length ?? 0) === 0 && !album.lost.some((one) => one.entryId === entryId)) return;
       for (const one of theirs) {
         const unsent = unsentOf(one);
         if (unsent) void client.discard(unsent);
       }
-      set({ sending: album.sending.filter((one) => one.entryId !== entryId) });
+      const others = <T extends { entryId: string }>(all: readonly T[]) => all.filter((one) => one.entryId !== entryId);
+      set({ sending: others(album.sending), lost: others(album.lost) });
       remember();
       takeIn([], (album.photos.get(entryId) ?? []).map(({ id }) => ({ id })));
     },
@@ -238,9 +261,9 @@ export function createAlbum({ userId, client, storage = window.localStorage, loa
       return answer.ok ? (answer.links[id]?.url ?? null) : null;
     },
 
-    /** The person has read what was cut off. */
-    forgetLost() {
-      set({ lost: [] });
+    /** The person has read what was cut off from this entry. */
+    forgetLost(entryId: string) {
+      set({ lost: album.lost.filter((one) => one.entryId !== entryId) });
       remember();
     },
 
@@ -248,6 +271,7 @@ export function createAlbum({ userId, client, storage = window.localStorage, loa
     stop() {
       stopped = true;
       clearTimeout(again);
+      closed.abort();
       listeners.clear();
       for (const unsent of client.unsent()) void client.discard(unsent);
       for (const id of [...held.keys()]) letGo(id);
@@ -255,8 +279,32 @@ export function createAlbum({ userId, client, storage = window.localStorage, loa
   };
 }
 
+function groupByEntry<T extends { entryId: string }>(all: Iterable<T>): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const one of all) {
+    const group = groups.get(one.entryId);
+    if (group) group.push(one);
+    else groups.set(one.entryId, [one]);
+  }
+  return groups;
+}
+
+/** Calls back once the page that held this name is gone, which is at once if none does. */
+export type WhenFree = (name: string, signal: AbortSignal, then: () => void) => void;
+const whenFree: WhenFree = (name, signal, then) => {
+  if (!("locks" in navigator)) return then();
+  navigator.locks.request(name, { signal }, then).catch(() => {});
+};
+/** Holds a name for as long as this page is open. */
+export type Hold = (name: string, signal: AbortSignal) => void;
+const hold: Hold = (name, signal) => {
+  if (!("locks" in navigator)) return;
+  navigator.locks.request(name, () => new Promise<void>((free) => signal.addEventListener("abort", () => free()))).catch(() => {});
+};
+
 function createPending(storage: PhoneStorage, key: string) {
   return {
+    key,
     read(): Lost[] {
       try {
         const lost: unknown = JSON.parse(storage.getItem(key) ?? "[]");
@@ -266,14 +314,27 @@ function createPending(storage: PhoneStorage, key: string) {
       }
     },
     write(lost: Lost[]) {
-      const counts = new Map<string, number>();
-      for (const { entryId, count } of lost) counts.set(entryId, (counts.get(entryId) ?? 0) + count);
       try {
-        if (counts.size === 0) storage.removeItem(key);
-        else storage.setItem(key, JSON.stringify([...counts].map(([entryId, count]) => ({ entryId, count }))));
+        if (lost.length === 0) storage.removeItem(key);
+        else storage.setItem(key, JSON.stringify(merge(lost)));
       } catch {
         // Then the next visit cannot say.
       }
     },
   };
+}
+
+/** One line for each entry. */
+function merge(lost: readonly Lost[]): Lost[] {
+  const counts = new Map<string, number>();
+  for (const { entryId, count } of lost) counts.set(entryId, (counts.get(entryId) ?? 0) + count);
+  return [...counts].map(([entryId, count]) => ({ entryId, count }));
+}
+
+function listsIn(storage: PhoneStorage, prefix: string): string[] {
+  try {
+    return Array.from({ length: storage.length }, (_, i) => storage.key(i) ?? "").filter((key) => key.startsWith(prefix));
+  } catch {
+    return [];
+  }
 }

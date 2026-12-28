@@ -51,7 +51,18 @@ describe("reading words", () => {
     ["last summer", "2026-6..2026-8"],
     ["3 days ago", "2026-12-24"],
     ["a few years ago", "~2023"],
-    ["ten years ago", "2016"],
+    ["ten years ago", "~2016"],
+    ["3 years ago", "2023"],
+    ["6 months ago", "~2026-6"],
+    ["9am today", "2026-12-27-9"],
+    ["June 14 at 3pm", "2026-6-14-15"],
+    ["this winter", "2026-12..2027-2"],
+    ["last winter", "2025-12..2026-2"],
+    ["last christmas", "2026-12-25"],
+    ["5:30", "2026-12-27-5-30"],
+    ["11:59", "2026-12-27-11-59"],
+    ["12:30", "2026-12-27-0-30"],
+    ["17:30", "2026-12-26-17-30"],
     ["an hour ago", "~2026-12-27-11-0"],
     ["3pm yesterday", "2026-12-26-15"],
     ["yesterday at 3:05 pm", "2026-12-26-15-5"],
@@ -70,6 +81,12 @@ describe("reading words", () => {
     ["6/14/2009", "2009-6-14"],
     ["14/6/2009", "2009-6-14"],
     ["2009-06-14", "2009-6-14"],
+    ["2009-06", "2009-6"],
+    ["2009, not sure", "~2009"],
+    ["2009?", "~2009"],
+    ["2009 ?", "~2009"],
+    ["June 2009, don't know the day", "2009-6"],
+    ["sometime in 2009, I don't remember when", "~2009"],
     ["June 14 2009 at 3pm", "2009-6-14-15"],
     ["the evening of June 14, 2009", "2009-6-14-17..2009-6-14-20"],
     ["2009", "2009"],
@@ -104,6 +121,20 @@ describe("reading words", () => {
     ["2003-2007", "2003 > 2007"],
     ["2003 – 2007", "2003 > 2007"],
     ["2003-07", "2003 > 2007"],
+    ["June 2009 to August", "2009-6 > 2009-8"],
+    ["June 3, 2009 to June 9", "2009-6-3 > 2009-6-9"],
+    ["June 3, 2009 to 9", "2009-6-3 > 2009-6-9"],
+    ["December 2009 to January", "2009-12 > 2010-1"],
+    ["march 2003 to 07", "2003-3 > 2007"],
+    ["nov to feb 2010", "2009-11 > 2010-2"],
+    ["december to february 2009", "2008-12 > 2009-2"],
+    ["november to february", "2025-11 > 2026-2"],
+    ["june to august", "2026-6 > 2026-8"],
+    ["1998 to 02", "1998 > 2002"],
+    ["1200 to 800 bc", "-1199 > -799"],
+    ["since 2003, not sure", "~2003 > ongoing"],
+    ["2015 to today", "2015 > ongoing"],
+    ["June 2009 until the present", "2009-6 > ongoing"],
     ["June to August 2009", "2009-6 > 2009-8"],
     ["June 3 to 9, 2009", "2009-6-3 > 2009-6-9"],
     ["around 2003 to 2007", "~2003 > 2007"],
@@ -131,6 +162,8 @@ describe("reading words", () => {
     expect(covers("summer when I was eight", { known })).toBe("1999-6..1999-8");
     expect(says("summer when I was eight", { known })).toBe("summer when I was eight");
     expect(covers("when I was 8")).toBe("birth");
+    expect(covers("when I was about eight", { known })).toBe("~1998-9..1999-9");
+    expect(covers("when I was 8", { known: [{ name: "Born to Run show", timing: { start: y(1985), end: null } }] })).toBe("birth");
     expect(covers("sometime in college")).toBe("unclear");
   });
 
@@ -138,12 +171,13 @@ describe("reading words", () => {
     expect(says("the early 90s")).toBe("the early 90s");
     expect(says("around the 90s")).toBe("around the 90s");
     expect(says("last summer")).toBe("summer 2026");
+    expect(says("this winter")).toBe("winter 2026–27");
     expect(says("yesterday evening")).toBe("the evening of December 26, 2026");
     expect(says("yesterday")).toBe("December 26, 2026");
     expect(says("around 2009")).toBe("around 2009");
   });
 
-  test.each(["", "  ", "?", "blue", "a while back", "February 30, 2009", "13/13/2009", "when we lived by the lake", "at 3", "25:00", "99", "to", "from", "until", "- -"])(
+  test.each(["", "  ", "?", "blue", "a while back", "February 30, 2009", "13/13/2009", "when we lived by the lake", "at 3", "25:00", "99", "a year ago today", "June 14 today", "June 2009 to 9", "yesterday 5:30", "to", "from", "until", "- -"])(
     "says so when it cannot read: %p", (text) => expect(typeof timingOf(text)).toBe("string"));
 
   test("whatever it reads can be saved, or is refused in the person's words", () => {
@@ -262,6 +296,11 @@ describe("pointing", () => {
     expect(look("1226-06-20T19:30:00Z", YEAR / 40)).toBeNull();
     expect(look("1950-06-20T19:30:00Z", YEAR)).toBeNull();
     expect(lookedAt(BIG_BANG, 1, context)).toBeNull();
+  });
+
+  test("keeps the zone for this week only: an older time could have been anywhere", () => {
+    expect(pointedAt(at("2026-12-26T19:30:00Z"), 100, context)!.from.tz).toBe("America/Los_Angeles");
+    expect(pointedAt(at("2009-06-20T19:30:00Z"), 1, context)!.from).toEqual({ year: 2009, month: 6, day: 20, hour: 12, minute: 30 });
   });
 
   test("near the dot is now, and past it is nothing", () => {

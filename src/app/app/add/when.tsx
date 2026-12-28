@@ -13,12 +13,18 @@ const NAMES: Record<Offer["kind"], string> = {
 
 /** What the field says while its words have no place on the line. */
 export const UNPLACED = {
-  unclear: "Kept in your words. Now show about when that was.",
-  birth: "Kept in your words. Kairoscope does not know when you were born, so show about when that was.",
+  unclear: "Your words stay as they are. Now show about when that was.",
+  birth: "Your words stay as they are. Kairoscope does not know when you were born, so show about when that was.",
 };
 
 /** Saying when, by tapping or in words. Both change the same answer, and every tap is an answer. */
-export function When({ giving, context, onChange }: { giving: Giving; context: WhenContext; onChange(next: Giving): void }) {
+export function When({ giving, said, context, onChange }: {
+  giving: Giving;
+  /** Something is being said at the foot of the screen, so it is not said here too. */
+  said: boolean;
+  context: WhenContext;
+  onChange(next: Giving): void;
+}) {
   const { timing, side, at, words, unread, unplaced } = giving;
   const { locale } = context;
   const stretch = isSpan(timing);
@@ -49,11 +55,6 @@ export function When({ giving, context, onChange }: { giving: Giving; context: W
 
   return (
     <div ref={panel} className={styles.when}>
-      <div className={styles.shape} role="group" aria-label="moment or stretch">
-        <button type="button" aria-pressed={!stretch} onClick={() => change(reshape(giving, false, context))}>a moment</button>
-        <button type="button" aria-pressed={stretch} onClick={() => change(reshape(giving, true, context))}>a stretch of time</button>
-      </div>
-
       {stretch && (
         <div className={styles.ends} role="group" aria-label="which end">
           {(["start", "end"] as const).map((one) => (
@@ -78,7 +79,7 @@ export function When({ giving, context, onChange }: { giving: Giving; context: W
         onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
       />
       <p className={styles.read} role="status">
-        {unplaced && unread ? UNPLACED[unread] : plainly ? `on the line: ${plainly}` : ""}
+        {unplaced && unread ? (said ? "" : UNPLACED[unread]) : plainly ? `on the line: ${plainly}` : ""}
       </p>
 
       {stretch && (
@@ -88,13 +89,10 @@ export function When({ giving, context, onChange }: { giving: Giving; context: W
               still going
             </button>
           )}
-          <button
-            type="button"
-            aria-pressed={(side === "end" ? timing.end : timing.start) === "unknown"}
-            onClick={() => change(leaveOpen(giving, side, "unknown"))}
-          >
-            I don’t remember
-          </button>
+          {/* Where it starts, so it is only there to go back to. */}
+          {timing[side] !== "unknown" && (
+            <button type="button" onClick={() => change(leaveOpen(giving, side, "unknown"))}>I don’t remember</button>
+          )}
         </div>
       )}
 
@@ -134,6 +132,12 @@ export function When({ giving, context, onChange }: { giving: Giving; context: W
       {!at && !after && (
         <button type="button" className={styles.earlier} onClick={() => setPage(page + 1)}>earlier than that</button>
       )}
+
+      {/* After the answers: nobody has to decide this before they have said when. */}
+      <div className={styles.shape} role="group" aria-label="moment or stretch">
+        <button type="button" aria-pressed={!stretch} onClick={() => change(reshape(giving, false, context))}>a moment</button>
+        <button type="button" aria-pressed={stretch} onClick={() => change(reshape(giving, true, context))}>a stretch of time</button>
+      </div>
     </div>
   );
 }

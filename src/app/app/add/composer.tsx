@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
 import { MAX_NAME_LENGTH, MAX_WORDS_LENGTH, sameContent, type Entry, type EntryContent } from "@/core/entry";
-import { formatGiven, formatTiming, fromUnixMs, type EntryTiming, type GivenDate } from "@/core/time";
+import { formatTiming, fromUnixMs, type EntryTiming, type GivenDate } from "@/core/time";
 import { intlZones } from "@/core/time/intl-zones";
 import { given, place, type Giving, type WhenContext } from "@/core/when";
 import type { SaveAnswer, Unsaved } from "../../entries-client";
 import { takeIn, useAlbum, type Mine } from "../person";
-import { goSignIn, rememberIntent } from "../sign-in";
+import { forgetIntent, goSignIn, rememberIntent } from "../sign-in";
 import styles from "./add.module.css";
 import { Picked, Strip, toMinute } from "./photos";
 import { UNPLACED, When } from "./when";
@@ -23,8 +23,12 @@ const COPY = {
   leavingPhotos: "This is not on the line yet. Photos would have to be chosen again.",
   onlyPhotos: "These photos are not on the line yet.",
   goBack: "go back",
+  leavingChange: "This change is not kept yet.",
+  leavingChangePhotos: "This change is not kept yet. Photos would have to be chosen again.",
+  dropChange: "drop the change",
   signIn: "sign in",
   signedOut: "You are signed out. What you wrote is kept on this phone, and is here when you sign in again.",
+  signInFirst: "You are signed out. What you wrote waits here while you sign in.",
   asking: "Still finding out who is signed in. Try again in a moment.",
   changed: "This was changed somewhere else while you were writing. It is now:",
   mine: "keep mine",
@@ -41,8 +45,12 @@ export interface Start {
   timing: EntryTiming;
   /** The person pointed at that time, so nothing else is offered in its place. */
   chosen: boolean;
+  /** Nobody said when, and the line stood at the present: "just now". */
+  now?: boolean;
   name?: string;
   words?: string;
+  /** What they typed for when, while it has no place on the line yet. */
+  when?: string;
   /** Typed on an earlier visit and never saved. */
   unsaved?: Unsaved;
 }
@@ -58,7 +66,7 @@ interface Props {
   start: Start;
   /** How to save it. Null while nobody is known to be signed in. */
   mine: Mine | null;
-  /** Nobody is, as it turned out. */
+  /** Nobody is, as it turned out. False while that is not known. */
   out: boolean;
   /** Everything of theirs on the line, for "in college". */
   entries: ReadonlyMap<string, Entry>;
@@ -85,20 +93,23 @@ const KEEP_MS = 300;
 
 /** Adding something, or changing it: what it is, when, and anything else that matters to them. */
 export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, onOpenPhoto, onClose }: Props) {
-  const { base } = start;
-  const [id] = useState(() => start.unsaved?.id ?? base?.id ?? crypto.randomUUID());
+  /** Both change when something deleted elsewhere is put back: it is then a new entry. */
+  const [base, setBase] = useState(start.unsaved ? start.unsaved.base : start.base);
+  const [id, setId] = useState(() => start.unsaved?.id ?? base?.id ?? crypto.randomUUID());
   const [name, setName] = useState(start.unsaved?.content.name ?? start.name ?? base?.name ?? "");
-  const [words, setWords] = useState(start.unsaved?.content.words ?? start.words ?? base?.words ?? "");
-  const [giving, setGiving] = useState<Giving>(() => ({
-    ...given(start.timing, start.chosen),
-    ...(start.unsaved?.when && { words: start.unsaved.when, unread: "unclear" as const, unplaced: true }),
-  }));
+  const [words, setWords] = useState((start.unsaved ? start.unsaved.content.words : (start.words ?? base?.words)) ?? "");
+  const [giving, setGiving] = useState<Giving>(() => {
+    const when = start.unsaved?.when ?? start.when;
+    return { ...given(start.timing, start.chosen), ...(when && { words: when, unread: "unclear" as const, unplaced: true }) };
+  });
   const [files, setFiles] = useState<{ key: string; file: File; taken?: GivenDate; problem?: string }[]>([]);
   const [asking, setAsking] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<Extract<SaveAnswer, { ok: false }> | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  /** They wanted it kept before it was known who they are. */
+  const [tooSoon, setTooSoon] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
   const nameField = useRef<HTMLTextAreaElement>(null);
@@ -121,11 +132,28 @@ export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, on
   // --- what is typed is on the phone before anything can go wrong ---
 
   const latest = useRef<() => void>(() => {});
+  const mineNow = useRef(mine);
+  /** What is typed waits in this tab, since nobody is known to own it yet. */
+  const inTab = useRef(false);
+  const intent = (later?: boolean) => ({
+    timing, now: start.now && !giving.chosen, chosen: giving.chosen, name, words, when: giving.unplaced ? giving.words : undefined, later,
+  });
   useEffect(() => {
+    mineNow.current = mine;
     latest.current = () => {
-      if (!mine || saving) return;
+      if (saving) return;
+      if (!mine) {
+        // Nobody's yet, so it waits in this tab until it is known whose it is.
+        if (typed) rememberIntent(intent());
+        else if (inTab.current) forgetIntent();
+        inTab.current = typed;
+        return;
+      }
+      // It has an owner now, and is kept under their name.
+      if (inTab.current) forgetIntent();
+      inTab.current = false;
       if (typed) {
-        unsaved.current = mine.entries.keep({ id, content, base: unsaved.current?.base ?? base, when: giving.unplaced ? giving.words : undefined }, unsaved.current);
+        unsaved.current = mine.entries.keep({ id, content, base: unsaved.current ? unsaved.current.base : base, when: giving.unplaced ? giving.words : undefined }, unsaved.current);
       } else if (unsaved.current) {
         mine.entries.discard(unsaved.current);
         unsaved.current = undefined;
@@ -207,11 +235,11 @@ export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, on
 
   // --- saving ---
 
-  async function save(using: { content: EntryContent; base: Entry | null; id?: string } = { content, base: unsaved.current?.base ?? base }) {
+  async function save(using: { content: EntryContent; base: Entry | null; id?: string } = { content, base: unsaved.current ? unsaved.current.base : base }) {
     if (saving) return;
     setLeaving(false);
     setFailure(null);
-    if (!mine) return setMessage(COPY.asking);
+    if (!mine) return setTooSoon(true);
     if (giving.unplaced && giving.unread) {
       setAsking(true);
       return setMessage(UNPLACED[giving.unread]);
@@ -227,14 +255,20 @@ export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, on
     const old = unsaved.current;
     const draft = mine.entries.keep({ id: using.id ?? id, content: using.content, base: using.base, when: undefined }, before);
     unsaved.current = draft;
-    // Under its new ID it is kept, so the old one can go.
-    if (using.id && old) mine.entries.discard(old);
+    if (using.id) {
+      // Under its new ID it is kept, so the old one can go. Whatever comes next is about the new one.
+      if (old) mine.entries.discard(old);
+      setId(using.id);
+      setBase(null);
+    }
     const answer = await mine.entries.retry(draft);
     setSaving(false);
     if (answer.ok) {
       unsaved.current = undefined;
-      if (good.length > 0) mine.album.add(answer.entry.id, good);
-      takeIn(mine, { entry: answer.entry });
+      // The same person may have been signed out and in again meanwhile.
+      const owner = mineNow.current ?? mine;
+      if (good.length > 0) owner.album.add(answer.entry.id, good);
+      takeIn(owner, { entry: answer.entry });
       return onSaved(answer.entry);
     }
     unsaved.current = answer.unsaved;
@@ -247,13 +281,18 @@ export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, on
   }, [failure]);
 
   async function signIn() {
-    rememberIntent({ timing, ...(mine ? { draft: unsaved.current?.draft } : { name, words }) });
+    rememberIntent(mine ? { timing, draft: unsaved.current?.draft } : intent());
     const problem = await goSignIn(setMessage);
     if (problem) setMessage(problem);
   }
   function throwAway() {
     if (unsaved.current) mine?.entries.discard(unsaved.current);
     unsaved.current = undefined;
+    forgetIntent();
+    onClose();
+  }
+  function forLater() {
+    if (!mine) rememberIntent(intent(true));
     onClose();
   }
 
@@ -261,7 +300,10 @@ export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, on
   const theirs = failure?.error === "changed_elsewhere" ? failure.entry : undefined;
   const existing = (base && album.photos.get(id)) || [];
   const sending = album.sending.filter((one) => one.entryId === id);
-  const said = message ?? (leaving ? (!typed ? COPY.onlyPhotos : files.length > 0 ? COPY.leavingPhotos : COPY.leaving) : isOut ? COPY.signedOut
+  const leavingWords = !typed ? COPY.onlyPhotos
+    : base ? (files.length > 0 ? COPY.leavingChangePhotos : COPY.leavingChange)
+    : files.length > 0 ? COPY.leavingPhotos : COPY.leaving;
+  const said = message ?? (leaving ? leavingWords : isOut ? (mine ? COPY.signedOut : COPY.signInFirst) : !mine && tooSoon ? COPY.asking
     : theirs ? COPY.changed : failure?.error === "deleted" ? COPY.deleted : failure?.message);
 
   return (
@@ -289,25 +331,26 @@ export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, on
           type="button"
           className={styles.whenLine}
           aria-expanded={asking}
-          aria-label={`when: ${whenWords(giving)}`}
+          aria-label={`when: ${whenWords(giving, start.now)}`}
           onClick={() => {
             setNow(Date.now());
             setMessage(null);
             setAsking(!asking);
           }}
         >
-          <span className={giving.unplaced ? styles.waiting : ""}>{whenWords(giving)}</span>
+          <span className={giving.unplaced ? styles.waiting : ""}>{whenWords(giving, start.now)}</span>
         </button>
         {offered && (
           <p className={styles.offer}>
             <button type="button" onClick={() => setGiving(place(giving, offered))}>
-              <span>use when the photo was taken: {formatGiven(offered, locale)}</span>
+              <span>use when the photo was taken: {formatTiming({ start: offered, end: null }, locale, intlZones)}</span>
             </button>
           </p>
         )}
         {asking && (
           <When
             giving={giving}
+            said={message !== null}
             context={context}
             onChange={(next) => {
               setMessage(null);
@@ -369,14 +412,14 @@ export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, on
         <div role="status" className={styles.says}>
           {said && <p>{said}</p>}
           {theirs && !message && (
-            <p className={styles.theirs}><b>{theirs.name}</b> {formatTiming(theirs.timing, locale)}{theirs.words && <> · {theirs.words}</>}</p>
+            <p className={styles.theirs}><b>{theirs.name}</b> {formatTiming(theirs.timing, locale, intlZones)}{theirs.words && <> · {theirs.words}</>}</p>
           )}
         </div>
         <div className={styles.actions}>
           {leaving ? (
             <>
-              <button type="button" onClick={throwAway}><span>{COPY.throwAway}</span></button>
-              <button type="button" className={styles.main} onClick={() => (typed ? onClose() : setLeaving(false))}>
+              <button type="button" onClick={throwAway}><span>{base && typed ? COPY.dropChange : COPY.throwAway}</span></button>
+              <button type="button" className={styles.main} onClick={() => (typed ? forLater() : setLeaving(false))}>
                 <span>{typed ? COPY.forLater : COPY.goBack}</span>
               </button>
             </>
@@ -408,9 +451,9 @@ export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, on
   );
 }
 
-function whenWords({ timing, chosen, words, unplaced }: Giving): string {
+function whenWords({ timing, chosen, words, unplaced }: Giving, isNow = false): string {
   if (unplaced) return words.trim();
-  if (!chosen && timing.end === null && typeof timing.start === "object" && timing.start.from.minute !== undefined && !timing.start.said) return "just now";
+  if (isNow && !chosen && timing.end === null) return "just now";
   if (timing.start === "unknown" && (timing.end === "unknown" || timing.end === null)) return "when?";
-  return formatTiming(timing, locale);
+  return formatTiming(timing, locale, intlZones);
 }

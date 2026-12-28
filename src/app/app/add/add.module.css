@@ -235,6 +235,12 @@
 .open button {
   padding: 0 13px;
 }
+.shape {
+  margin-top: 6px;
+}
+.when .shape button[aria-pressed="true"] {
+  color: var(--gold);
+}
 .shape button[aria-pressed="true"],
 .open button[aria-pressed="true"],
 .around[aria-pressed="true"] {

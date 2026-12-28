@@ -28,6 +28,8 @@ const DIMMED = 0.3;
 const GONE_PX = 220;
 /** What was just placed stays lit this long after it is in its lane. */
 const PLACED_MS = 1600;
+/** Something opened from elsewhere on the line may be out of sight this long, while the line goes there. */
+const ARRIVING_MS = 2500;
 /** Longest to wait for what was just placed to be laid out. */
 const PLACING_MS = 3000;
 /** A finger that slides this far up or down from where it held has changed its mind. */
@@ -95,7 +97,8 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   let draftEntry: Entry | null = null;
   let draftShown = 0;
   let composing = false;
-  let placed: { id: string; since: number; settledAt: number | null } | null = null;
+  let placed: { id: string; timing: string; since: number; settledAt: number | null } | null = null;
+  let arrivesBy = 0;
   let held: { y: number; date: GivenDate | null } | null = null;
 
   let last: { view: View; now: Moment; time: number; height: number; layout: Layout } | null = null;
@@ -182,8 +185,9 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   /** Follows what was just placed until it is in its lane, and says so when it has none. */
   function followPlaced(time: number, mine: Layout) {
     if (!placed) return;
-    const { id, since } = placed;
-    if (own?.own.some((entry) => entry.item.id === id)) {
+    const { id, timing, since } = placed;
+    // After a change of date it is laid out where it was until the new layout comes.
+    if (own?.own.some(({ item }) => item.id === id && JSON.stringify(item.timing) === timing)) {
       if (settling < 1) return;
       placed.settledAt ??= time;
       if (placed.settledAt === time && !mine.marks.some((mark) => mark.item.id === id && mark.opacity > 0.4)) {
@@ -257,7 +261,9 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
 
     if (open.length > 0) {
       const wider = { ...view, width: view.width + 2 * GONE_PX };
-      if (!entriesOpen().some((entry) => trace(entry, wider, now))) events.onClose();
+      if (!entriesOpen().some((entry) => trace(entry, wider, now))) {
+        if (time > arrivesBy) events.onClose();
+      } else arrivesBy = 0;
     }
     if (historyOpacity > 0.9 && world.marks.some((mark) => mark.opacity > 0.5)) events.onHistorySeen();
   }
@@ -330,11 +336,19 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
       const gaze = timing && last && lookAt(timing, last.view, intlZones, last.now);
       if (gaze) events.goTo(gaze);
     },
+    /** Opens one of the person's own, wherever on the line it is. */
+    visit(id: string) {
+      const entry = own?.own.find(({ item }) => item.id === id);
+      const gaze = entry && last && lookAt(entry.item.timing, last.view, intlZones, last.now);
+      arrivesBy = performance.now() + ARRIVING_MS;
+      if (gaze) events.goTo(gaze);
+      events.onOpen([id]);
+    },
     /** It is saved, and will be among the entries at once. */
     place(id: string, timing: EntryTiming) {
       const gaze = last && lookAtPlaced(timing, last.view, intlZones, last.now);
       if (gaze) events.goTo(gaze);
-      placed = { id, since: performance.now(), settledAt: null };
+      placed = { id, timing: JSON.stringify(timing), since: performance.now(), settledAt: null };
     },
 
     press(x: number, y: number) {

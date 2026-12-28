@@ -15,7 +15,10 @@ let fates: ("ok" | "unreachable" | "photo_unreadable" | "hangs")[];
 let calls: string[];
 let there: Photo[];
 let loads: number;
+/** The pages that are open, and who waits for each to close. */
+let open: Map<string, (() => void)[]>;
 beforeEach(() => {
+  open = new Map();
   [items, unsent, fates, calls, there, loads] = [new Map(), [], [], [], [], 0];
 });
 
@@ -33,6 +36,16 @@ function album(userId = "ada") {
       getItem: (key) => items.get(key) ?? null,
       setItem: (key, value) => void items.set(key, value),
       removeItem: (key) => void items.delete(key),
+      key: (i) => [...items.keys()][i] ?? null,
+      get length() {
+        return items.size;
+      },
+    },
+    hold: (name) => void open.set(name, []),
+    whenFree(name, _, then) {
+      const waiting = open.get(name);
+      if (waiting) waiting.push(then);
+      else then();
     },
     load: async (url) => {
       loads++;
@@ -64,6 +77,12 @@ function album(userId = "ada") {
     },
   });
 }
+/** Every page is closed, without a word to any of them. */
+const closePages = () => {
+  const waiting = [...open.values()].flat();
+  open = new Map();
+  for (const then of waiting) then();
+};
 const file = () => new Blob(["x"]);
 const idsOf = (of: ReturnType<typeof album>, entryId: string) => (of.get().photos.get(entryId) ?? []).map(({ id }) => id);
 
@@ -96,11 +115,36 @@ test("the next visit knows what a closed page cut off", async () => {
   fates = ["ok", "hangs", "hangs"];
   album().add("e", [file(), file(), file()]);
   await soon();
+  closePages();
   const next = album();
   expect(next.get().lost).toEqual([{ entryId: "e", count: 2 }]);
   expect(album("grace").get().lost).toEqual([]);
-  next.forgetLost();
+  next.forgetLost("e");
+  closePages();
   expect(album().get().lost).toEqual([]);
+});
+
+test("what another open page is still sending is not lost until that page closes", async () => {
+  fates = ["ok", "hangs"];
+  album().add("e", [file(), file()]);
+  await soon();
+  const other = album();
+  expect(other.get().lost).toEqual([]);
+  closePages();
+  expect(other.get().lost).toEqual([{ entryId: "e", count: 1 }]);
+});
+
+test("hearing about one entry leaves the others' news alone, and an erased one has none", () => {
+  fates = ["hangs", "hangs", "hangs"];
+  const first = album();
+  for (const entry of ["e", "f", "g"]) first.add(entry, [file()]);
+  closePages();
+  const next = album();
+  next.forgetLost("e");
+  next.entryGone("g");
+  expect(next.get().lost).toEqual([{ entryId: "f", count: 1 }]);
+  closePages();
+  expect(album().get().lost).toEqual([{ entryId: "f", count: 1 }]);
 });
 
 test("a small copy is loaded once, links are asked for together, and one made here is not loaded", async () => {
@@ -132,4 +176,8 @@ test("after signing out nothing more is taken in", async () => {
   mine.stop();
   await soon();
   expect(idsOf(mine, "e")).toEqual([]);
+  // And what is added too late is told to them the next time.
+  closePages();
+  mine.add("f", [file()]);
+  expect(album().get().lost).toContainEqual({ entryId: "f", count: 1 });
 });

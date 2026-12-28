@@ -1,5 +1,5 @@
-// Draws one frame. The numbers are the prototype's, tuned by Alex (DESIGN.md). Entries and history
-// will be drawn here too, from a layout worked out in core.
+// Draws one frame of the ruler and the dot. The numbers are the prototype's, tuned by Alex
+// (DESIGN.md). What is on the line is drawn over it by things.ts.
 
 import { tickReach, ticks, type Moment, type View, type Zone } from "@/core/time";
 import { xOf } from "@/core/view";

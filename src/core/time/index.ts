@@ -63,6 +63,7 @@ export {
   checkNewEntry, isSpan, parseTiming, SERVER_SLACK_SECONDS,
   type EntryTiming, type NewEntryProblem, type TimingProblem,
 } from "./entry-timing";
+export { formatTiming } from "./timing-words";
 export { caption, formatGiven, yearLabel, YEAR_SECONDS } from "./labels";
 export {
   BIG_BANG, BIG_BANG_UNCERTAINTY_YEARS, BIG_BANG_YEARS_AGO, tickReach, ticks,

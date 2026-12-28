@@ -79,7 +79,8 @@ export default defineConfig([
           patterns: [
             { regex: DATABASE_PACKAGES, message: DATABASE_MESSAGE },
             // The server entries below are safe only while nothing imports them.
-            { regex: "/(route|page|layout)$", message: SCREEN_MESSAGE },
+            // src/core/layout only shares the name.
+            { regex: "(?<!^@/core)/(route|page|layout)$", message: SCREEN_MESSAGE },
           ],
         },
       ],

@@ -1,5 +1,5 @@
 import type { Group, Layout, Mark } from "./frame";
-import { LANE_PX } from "./tuning";
+import { LANE_PX, NAME_INSET_PX } from "./tuning";
 
 export type Hit = { readonly mark: Mark } | { readonly group: Group } | { readonly more: true };
 
@@ -8,32 +8,39 @@ const FINGER_PX = 22;
 /** Fainter than this, it is not there for a finger yet. */
 const TOUCHABLE = 0.3;
 
+/** Two things this close to equally near a finger could each be the one meant. */
+const UNSURE_PX = 8;
+
 /**
- * What a finger at `x`, `y` means, or null. `y` is px from the line, negative above it. The nearest
- * thing within reach wins, and a person's own wins over history at the same distance.
+ * What a finger at `x`, `y` may mean, the nearest first. `y` is px from the line, negative above it.
+ * Empty when nothing is within reach. One when it is clear: the finger is on it, or it is much the
+ * nearest. Several only when they are marks, about equally near. A person's own goes before history
+ * at the same distance.
  */
-export function hit({ marks, groups, more }: Layout, x: number, y: number): Hit | null {
-  let best: Hit | null = null;
-  let nearest = FINGER_PX;
-  const consider = (candidate: Hit, left: number, right: number, top: number, bottom: number) => {
-    const away = Math.hypot(Math.max(left - x, 0, x - right), Math.max(top - y, 0, y - bottom));
-    // <= because own marks come after history's.
-    if (away <= nearest) {
-      best = candidate;
-      nearest = away;
-    }
+export function hits({ marks, groups, more }: Layout, x: number, y: number): Hit[] {
+  const near: { hit: Hit; away: number }[] = [];
+  const awayFrom = (left: number, right: number, top: number, bottom: number) =>
+    Math.hypot(Math.max(left - x, 0, x - right), Math.max(top - y, 0, y - bottom));
+  const consider = (hit: Hit, away: number) => {
+    if (away <= FINGER_PX) near.push({ hit, away });
   };
-  for (const mark of marks) {
+  // Backwards, because own marks come after history's.
+  for (const mark of marks.toReversed()) {
     if (mark.opacity < TOUCHABLE) continue;
     const name = mark.name && mark.name.opacity >= TOUCHABLE ? mark.name : null;
     const top = mark.y - LANE_PX * 0.7;
-    consider({ mark }, mark.left, mark.right, name ? top : mark.y, mark.y);
-    if (name) consider({ mark }, name.left, name.left + name.width, top, mark.y);
+    const shape = awayFrom(mark.left, mark.right, name ? top : mark.y, mark.y);
+    consider({ mark }, name ? Math.min(shape, awayFrom(name.left, name.left + name.width, top, mark.y)) : shape);
   }
   for (const group of groups) {
     if (group.passing || group.opacity < TOUCHABLE) continue;
-    consider({ group }, group.x - group.width / 2, group.x + group.width / 2, group.y, group.y);
+    consider({ group }, awayFrom(group.x - group.width / 2, group.x + group.width / 2, group.y, group.y));
   }
-  if (more && more.opacity >= TOUCHABLE) consider({ more: true }, 0, FINGER_PX * 3, more.y - LANE_PX / 2, more.y);
-  return best;
+  if (more && more.opacity >= TOUCHABLE) consider({ more: true }, awayFrom(0, NAME_INSET_PX + more.width, more.y - LANE_PX / 2, more.y));
+
+  near.sort((a, b) => a.away - b.away);
+  if (near.length === 0) return [];
+  const [{ hit: best, away }] = near;
+  if (away === 0 || !("mark" in best)) return [best];
+  return near.filter((other) => "mark" in other.hit && other.away <= away + UNSURE_PX).map((other) => other.hit);
 }

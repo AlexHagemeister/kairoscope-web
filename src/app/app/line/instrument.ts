@@ -1,9 +1,9 @@
 // Runs the line on a canvas: holds the gaze, moves it with the fingers, draws, and keeps the beat.
 // The time math is in core/view, the fingers in gestures.ts, and the drawing in draw.ts.
 
-import { caption, fromUnixMs, type Moment } from "@/core/time";
+import { caption, fromUnixMs, type Moment, type View } from "@/core/time";
 import { deviceZone } from "@/core/time/intl-zones";
-import { glideHome, HOME, isHome, isWidest, limit, pxFromNow, travel, viewOf, zoom } from "@/core/view";
+import { flight, glideHome, HOME, isHome, isWidest, limit, pxFromNow, travel, viewOf, zoom, type Gaze } from "@/core/view";
 import { draw } from "./draw";
 import { createGestures, type Motion } from "./gestures";
 import { createSound } from "./sound";
@@ -17,6 +17,8 @@ const GLIDE_MS = 250;
 /** Slower than this at the lift, in px or in 1/300ths of a zoom step per ms, is a stop. */
 const GLIDE_FROM = 0.05;
 const ZOOM_PX = 300;
+/** How long it takes to go to something that was tapped. */
+const FLIGHT_MS = 900;
 
 /** Pinching out by about a seventh is meant. Less is a wobble. */
 const GATHER_FROM = 0.15;
@@ -36,15 +38,24 @@ export interface InstrumentEvents {
   onAway(away: boolean): void;
 }
 
+/** What is on the line. It draws over the ruler, and gets the taps. */
+export interface Things {
+  draw(ctx: CanvasRenderingContext2D, view: View, now: Moment, height: number): void;
+  /** Touched, and it may yet be a double-tap. */
+  press(x: number, y: number): void;
+  tap(x: number, y: number): void;
+}
+
 export interface Instrument {
   returnToNow(): void;
+  goTo(gaze: Gaze): void;
   setSoundOn(on: boolean): void;
   /** The intro is gone and the line is on the screen, so the ticking may start. */
   reveal(): void;
   stop(): void;
 }
 
-export function startInstrument(canvas: HTMLCanvasElement, events: InstrumentEvents): Instrument | null {
+export function startInstrument(canvas: HTMLCanvasElement, things: Things, events: InstrumentEvents): Instrument | null {
   const context = canvas.getContext("2d");
   if (!context) return null;
   const ctx = context;
@@ -58,6 +69,11 @@ export function startInstrument(canvas: HTMLCanvasElement, events: InstrumentEve
   let height = 0;
   let returning = false;
   let glide: Motion | null = null;
+  let going: { from: Gaze; to: Gaze; t: number } | null = null;
+  /** The finger came down on a moving line, to stop it and not to touch what was passing. */
+  let caught = false;
+  /** The same of the last tap, which is settled after the next finger may have come down. */
+  let tapCaught = false;
   /** How far the fingers have zoomed out in this touch, as a natural log, limit or not. */
   let zoomedOut = 0;
   let draggedSincePinch = 0;
@@ -70,8 +86,15 @@ export function startInstrument(canvas: HTMLCanvasElement, events: InstrumentEve
   const present = (): Moment => fromUnixMs(Date.now());
 
   function returnToNow() {
-    glide = null;
+    glide = going = null;
     returning = true;
+  }
+
+  function goTo(to: Gaze) {
+    glide = null;
+    returning = false;
+    if (calm.matches) gaze = to;
+    else going = { from: gaze, to, t: 0 };
   }
 
   function zoomBy(factor: number, fromX: number, toX: number) {
@@ -88,11 +111,13 @@ export function startInstrument(canvas: HTMLCanvasElement, events: InstrumentEve
 
   const gestures = createGestures({
     onTouch() {
+      caught = returning || glide !== null || going !== null;
       glide = null;
     },
     // Not on touch: the second tap on "double-tap to return" would stop the return the first began.
     onGrab() {
       returning = false;
+      going = null;
       zoomedOut = 0;
     },
     onDrag(dx) {
@@ -110,6 +135,13 @@ export function startInstrument(canvas: HTMLCanvasElement, events: InstrumentEve
       if (GLIDE_MS > 0 && speed > GLIDE_FROM && !calm.matches) glide = motion;
       gatherIfAllTheWayOut();
     },
+    onFirstTap(x, y) {
+      tapCaught = caught;
+      if (!tapCaught) things.press(x, y);
+    },
+    onTap(x, y) {
+      if (!tapCaught) things.tap(x, y);
+    },
     onDoubleTap: returnToNow,
   });
 
@@ -117,6 +149,10 @@ export function startInstrument(canvas: HTMLCanvasElement, events: InstrumentEve
     if (returning) {
       gaze = glideHome(gaze, elapsed);
       returning = !isHome(gaze);
+    } else if (going) {
+      going.t = Math.min(1, going.t + elapsed / FLIGHT_MS);
+      gaze = flight(going.from, going.to, going.t * going.t * (3 - 2 * going.t));
+      if (going.t === 1) going = null;
     } else if (glide) {
       const { pxPerMs, zoomPerMs, x } = glide;
       const keep = Math.exp(-elapsed / GLIDE_MS);
@@ -134,6 +170,7 @@ export function startInstrument(canvas: HTMLCanvasElement, events: InstrumentEve
     gaze = limit(gaze, now, width);
     const view = viewOf(gaze, now, width);
     draw(ctx, { view, now, height, zone: deviceZone, locale, fontFamily });
+    things.draw(ctx, view, now, height);
 
     const text = caption(view.center, captionZoom(view), deviceZone, locale, now);
     if (text !== shownCaption) events.onCaption((shownCaption = text));
@@ -194,7 +231,7 @@ export function startInstrument(canvas: HTMLCanvasElement, events: InstrumentEve
   canvas.addEventListener("wheel", (e) => {
     e.preventDefault();
     returning = false;
-    glide = null;
+    glide = going = null;
     if (e.ctrlKey || Math.abs(e.deltaY) >= Math.abs(e.deltaX)) {
       zoomBy(Math.exp(e.deltaY * 0.0015), e.clientX, e.clientX);
     } else {
@@ -215,6 +252,7 @@ export function startInstrument(canvas: HTMLCanvasElement, events: InstrumentEve
 
   return {
     returnToNow,
+    goTo,
     setSoundOn: sound.setOn,
     reveal() {
       revealed = true;

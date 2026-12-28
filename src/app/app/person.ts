@@ -8,6 +8,7 @@ import { learn, NOTHING_KNOWN, type DeletedEntry, type Entry, type Known } from 
 import { createEntriesClient, type EntriesClient } from "../entries-client";
 import { createPhotosClient, type PhotosClient } from "../photos-client";
 import { createAlbum, type Album, type AlbumStore } from "./album";
+import { rememberPerson } from "./typed-early";
 
 const COPY = {
   finding: "Finding your entries.",
@@ -53,9 +54,11 @@ interface Options {
   clientFor: (userId: string) => Pick<EntriesClient, "changes">;
   mineFor?: (userId: string, entries: Pick<EntriesClient, "changes">) => Mine;
   tryAgainMs?: readonly number[];
+  /** Told who is signed in, and null once nobody is. Not told while that is only unknown. */
+  onKnown?: (userId: string | null) => void;
 }
 
-export function createPerson({ ask, clientFor, mineFor, tryAgainMs = TRY_AGAIN_MS }: Options) {
+export function createPerson({ ask, clientFor, mineFor, tryAgainMs = TRY_AGAIN_MS, onKnown = () => {} }: Options) {
   let person = NOBODY;
   let client: Pick<EntriesClient, "changes"> | null = null;
   let known: Known<Entry> = NOTHING_KNOWN;
@@ -82,6 +85,7 @@ export function createPerson({ ask, clientFor, mineFor, tryAgainMs = TRY_AGAIN_M
     known = NOTHING_KNOWN;
     next = undefined;
     haveRead = false;
+    if (where === "out") onKnown(null);
     set({ ...NOBODY, where, note });
   }
 
@@ -113,6 +117,7 @@ export function createPerson({ ask, clientFor, mineFor, tryAgainMs = TRY_AGAIN_M
     if (who.userId !== person.userId || !client) {
       forget("in");
       client = clientFor(who.userId);
+      onKnown(who.userId);
       set({ userId: who.userId, mine: mineFor?.(who.userId, client) ?? null });
     }
     // Photos are read apart from entries, and neither waits for the other.
@@ -197,6 +202,7 @@ async function whoIsThere(): Promise<Who> {
 // One for the page, like the session it mirrors. It asks nothing until a screen looks at it.
 const shared = createPerson({
   ask: whoIsThere,
+  onKnown: rememberPerson,
   clientFor: (userId) => createEntriesClient({ userId }),
   mineFor(userId, entries) {
     const photos = createPhotosClient({ userId });

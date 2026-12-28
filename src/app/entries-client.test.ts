@@ -128,6 +128,7 @@ describe("what the person typed is kept", () => {
     storage.full = true;
     const second = lost(await open.retry(first.unsaved, named("Hail")));
     expect(open.unsaved()).toMatchObject([{ content: { name: "Hail" } }]);
+    expect([open.lasts(first.unsaved), client().lasts(first.unsaved)]).toEqual([false, true]);
     // After a reload, what was in storage is still there.
     expect(client().unsaved()).toMatchObject([{ content: rain }]);
     must(await open.retry(second.unsaved));

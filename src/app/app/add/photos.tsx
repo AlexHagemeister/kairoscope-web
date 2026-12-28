@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { Photo } from "@/core/photo";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { earlier, type Photo } from "@/core/photo";
 import { formatTiming, type GivenDate } from "@/core/time";
 import { intlZones } from "@/core/time/intl-zones";
 import type { AlbumStore, Sending } from "../album";
@@ -46,13 +46,13 @@ function useAddress(make: () => Promise<string>, key: string): string | null | u
   return found?.key === key ? found.url : undefined;
 }
 
-/** The small copy of a file the person picked. */
-export function Picked({ file, photos, alt }: { file: Blob; photos: PhotosClient; alt: string }) {
+/** The small copy of a file the person picked. Without `photos` nobody is known to be signed in yet, and it waits. */
+export function Picked({ file, photos, alt }: { file: Blob; photos: PhotosClient | undefined; alt: string }) {
   const [url, setUrl] = useState<string>();
   useEffect(() => {
     let made: string | undefined;
     let here = true;
-    void photos.look(file).then((answer) => {
+    void photos?.look(file).then((answer) => {
       if (here && answer.ok) setUrl((made = URL.createObjectURL(answer.small)));
     });
     return () => {
@@ -67,6 +67,7 @@ export function Picked({ file, photos, alt }: { file: Blob; photos: PhotosClient
 
 function Small({ photo, album, alt }: { photo: Photo; album: AlbumStore; alt: string }) {
   const [tries, setTries] = useState(0);
+  useEffect(() => album.show(photo.id), [album, photo.id]);
   const url = useAddress(() => album.small(photo.id), `${photo.id} ${tries}`);
   useEffect(() => {
     if (url !== null || tries > 3) return;
@@ -75,6 +76,22 @@ function Small({ photo, album, alt }: { photo: Photo; album: AlbumStore; alt: st
   }, [url, tries]);
   // eslint-disable-next-line @next/next/no-img-element
   return url ? <img src={url} alt={alt} /> : <span className={styles.blank} />;
+}
+
+/** How far past the edges of the row its photos are loaded. */
+const NEAR_PX = 400;
+
+/** Shows a photo in the row only while it can be seen, or soon could be. */
+function Near({ children }: { children: ReactNode }) {
+  const place = useRef<HTMLSpanElement>(null);
+  const [isNear, setNear] = useState(false);
+  useEffect(() => {
+    const row = place.current!.closest("ul");
+    const watcher = new IntersectionObserver((seen) => setNear(seen.at(-1)!.isIntersecting), { root: row, rootMargin: `0px ${NEAR_PX}px` });
+    watcher.observe(place.current!);
+    return () => watcher.disconnect();
+  }, []);
+  return <span ref={place} className={styles.near}>{isNear ? children : <span className={styles.blank} />}</span>;
 }
 
 /** An entry's photos in a row: what is there, and what is on its way. */
@@ -115,7 +132,7 @@ export function Strip({ photos, sending, album, client, onOpen }: {
           return (
             <li key={photo.id} style={{ aspectRatio: wide }}>
               <button type="button" aria-label={`open ${words}`} onClick={() => onOpen(photo.id)}>
-                <Small photo={photo} album={album} alt="" />
+                <Near><Small photo={photo} album={album} alt="" /></Near>
               </button>
             </li>
           );
@@ -204,12 +221,17 @@ export function Viewer({ photos, start, album, client, onClose }: {
     setAsking(false);
     setProblem(answer.ok ? null : answer.message);
   }
-  function earlier() {
-    const [before, last] = [photos[index - 2], photos[index - 1]];
-    void run(client.move(photo, before ? (before.place + last.place) / 2 : last.place - 1).then((answer) => {
-      if (answer.ok || answer.photo) album.takeIn(answer.photo!);
-      return answer;
-    }));
+  async function moveEarlier() {
+    const moved: Photo[] = [];
+    let answer: Awaited<ReturnType<PhotosClient["move"]>> | undefined;
+    for (const [one, place] of earlier(photos, index)) {
+      answer = await client.move(one, place);
+      if (answer.ok || answer.photo) moved.push(answer.photo!);
+      if (!answer.ok) break;
+    }
+    // Together, so that the row is not seen halfway.
+    for (const one of moved) album.takeIn(one);
+    return answer ?? { ok: true as const };
   }
 
   return (
@@ -262,7 +284,7 @@ export function Viewer({ photos, start, album, client, onClose }: {
           </div>
         ) : (
           <div>
-            {index > 0 && <button type="button" aria-disabled={busy} onClick={() => !busy && earlier()}><span>move left</span></button>}
+            {index > 0 && <button type="button" aria-disabled={busy} onClick={() => !busy && void run(moveEarlier())}><span>move left</span></button>}
             <button type="button" onClick={() => setAsking(true)}><span>delete photo</span></button>
           </div>
         )}

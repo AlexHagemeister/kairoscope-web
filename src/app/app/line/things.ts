@@ -52,6 +52,8 @@ export interface ThingsEvents {
    * `lifted` when it has chosen.
    */
   onPoint(date: GivenDate | null, lifted: boolean): void;
+  /** While something is being added, a tap says when. */
+  onSay(date: GivenDate): void;
   /** What was just placed cannot be seen at this zoom, except by opening it. */
   onUnseen(id: string): void;
   /** The space there is for things, now that the screen has this height. */
@@ -378,7 +380,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     tap(x: number, y: number) {
       if (composing) {
         const date = pointed(x);
-        if (date) events.onPoint(date, true);
+        if (date) events.onSay(date);
         return;
       }
       const found = at(x, y);

@@ -160,7 +160,7 @@ How a person puts their life on the line. All of it is the crew's first answer, 
 - **A photo's date is offered and never used by itself.** It stands under "just now" in bright gold. A photo with no date says so, and where it will go. Photos chosen do not outlive the page, so what comes back after a reload says they have to be chosen again.
 - **What cannot be taken back answers only a tap of its own.** What loses nothing stands where the finger already is, and for six tenths of a second the other fades in and does nothing (`deliberate.tsx`). So a double-tap on "close", "delete", or "delete photo" throws nothing away.
 - **Deleting takes two taps.** The first is answered with what it means: "This erases it for good. Nobody can open it any more." It never says more than that about how soon storage forgets.
-- **One quiet line above the "+"** says what is not on the line yet: photos on their way, one that was not added, or something typed and not kept, by name, and how many more there are. Tapping it goes there, wherever on the line that is.
+- **One quiet line above the "+"** says what is not on the line yet: photos on their way, one that was not added, or something typed and not kept, by name, and how many more there are. What was typed while the phone could not tell whose it is goes unnamed, and is shown only to whoever says that it is theirs. Tapping it goes there, wherever on the line that is.
 - **Photos** stand in a row under the words, as small copies. When they do not all fit, the row fades where it goes on and says how many there are. One opened fills the screen, and only then does the full-size file load. One still on its way can be tapped and left out.
 
 ## Sound

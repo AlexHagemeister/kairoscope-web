@@ -263,6 +263,12 @@ export function createPhotosClient({
 /** Longest with nothing moving, in ms. A slow upload is fine. A stuck one is not. */
 const STALLED = 30_000;
 
+/**
+ * Restarts the clock of every upload on its way. They share one connection, which can hold one back
+ * while another moves, so an upload is stuck only when none of them moves.
+ */
+const clocks = new Set<() => void>();
+
 /** Not fetch, which cannot say how much has been sent. */
 const sendByXhr: SendFile = (upload, file, onBytes, signal) =>
   new Promise((resolve) => {
@@ -274,11 +280,12 @@ const sendByXhr: SendFile = (upload, file, onBytes, signal) =>
       timer = setTimeout(stop, STALLED);
     };
     request.upload.onprogress = (event) => {
-      wait();
+      for (const restart of clocks) restart();
       onBytes(event.loaded);
     };
     request.onloadend = () => {
       clearTimeout(timer);
+      clocks.delete(wait);
       signal.removeEventListener("abort", stop);
       const { status } = request;
       // 412 means the file is there already. No answer has status 0.
@@ -289,6 +296,7 @@ const sendByXhr: SendFile = (upload, file, onBytes, signal) =>
     for (const [name, value] of Object.entries(upload.headers)) request.setRequestHeader(name, value);
     if (signal.aborted) return resolve("failed");
     signal.addEventListener("abort", stop);
+    clocks.add(wait);
     wait();
     request.send(file);
   });

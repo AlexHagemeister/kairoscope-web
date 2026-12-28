@@ -57,6 +57,10 @@
   outline: 1px solid var(--gold-bright);
   outline-offset: -1px;
 }
+.near {
+  display: block;
+  height: 100%;
+}
 .strip img,
 .blank {
   display: block;
@@ -111,6 +115,10 @@
   font-family: var(--font-jost), system-ui, sans-serif;
   font-size: 13px;
   line-height: 1.5;
+}
+.count + .trouble {
+  /* Below the count, which takes no room of its own. */
+  margin-top: 18px;
 }
 .trouble button {
   display: inline-block;

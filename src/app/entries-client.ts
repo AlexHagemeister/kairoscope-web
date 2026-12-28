@@ -42,7 +42,7 @@ export interface Changes {
   next: string;
 }
 
-type PhoneStorage = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
+export type PhoneStorage = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
 
 export interface EntriesClientOptions {
   /** Whose entries: `user.id` from /api/auth/get-session. Make a new client when that changes. */
@@ -118,6 +118,9 @@ export function createEntriesClient({
       return unsaved;
     },
 
+    /** Whether a draft would still be here after the page is closed. False when the phone's storage refused it. */
+    lasts: (unsaved: Unsaved) => kept.lasts(keyOf(unsaved)),
+
     /**
      * Creates an entry, or edits `base`, the entry the person was looking at. What they typed is kept
      * before it is sent, and forgotten once it is saved. After any failure it stays in `unsaved()`
@@ -176,7 +179,7 @@ export function createEntriesClient({
 const refused = (problem: EntryProblem) => refusal(problem, ENTRY_PROBLEMS[problem]);
 
 /** JSON in the phone's storage. What storage will not take, such as when it is full, is held in memory. */
-function createKeeper(storage: PhoneStorage) {
+export function createKeeper(storage: PhoneStorage) {
   const memory = new Map<string, string>();
 
   function read<T>(key: string): T | null {
@@ -188,13 +191,18 @@ function createKeeper(storage: PhoneStorage) {
   }
   return {
     read,
-    write(key: string, value: object) {
+    /** Whether what is under this key outlives the page. */
+    lasts: (key: string) => !memory.has(key),
+    /** False when storage refused it. */
+    write(key: string, value: object): boolean {
       const text = JSON.stringify(value);
       try {
         storage.setItem(key, text);
         memory.delete(key);
+        return true;
       } catch {
         memory.set(key, text);
+        return false;
       }
     },
     remove(key: string) {

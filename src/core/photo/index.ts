@@ -72,6 +72,21 @@ const isCount = (value: unknown, most: number): value is number =>
   Number.isSafeInteger(value) && (value as number) >= 1 && (value as number) <= most;
 
 export const isPhotoType = (type: unknown): type is PhotoType => PHOTO_TYPES.includes(type as PhotoType);
+/**
+ * What to move, and where, so that the photo at `index` stands one earlier. `photos` are an entry's,
+ * in order. Usually only it moves, to between the two before it. When they share a place, which two
+ * devices can bring about, nothing fits between them, and the row is numbered anew.
+ */
+export function earlier<T extends { place: number }>(photos: readonly T[], index: number): [photo: T, place: number][] {
+  const [before, last, photo] = [photos[index - 2], photos[index - 1], photos[index]];
+  if (!last || !photo) return [];
+  const between = before ? (before.place + last.place) / 2 : last.place - 1;
+  if (isPlace(between) && between < last.place && (!before || between > before.place)) return [[photo, between]];
+  const row = [...photos];
+  row.splice(index - 1, 2, photo, last);
+  return row.map((one, i): [T, number] => [one, i + 1]).filter(([one, place]) => one.place !== place);
+}
+
 export const isPlace = (value: unknown): value is number => typeof value === "number" && Math.abs(value) <= 1e9;
 
 /**

@@ -18,6 +18,11 @@ const GLIDE_MS = 250;
 const GLIDE_FROM = 0.05;
 const ZOOM_PX = 300;
 
+/** Pinching out by about a seventh is meant. Less is a wobble. */
+const GATHER_FROM = 0.15;
+/** One finger that stays and drags this far has gone somewhere on purpose. */
+const DRAG_ON_PX = 10;
+
 /** The present counts as out of reach once it is this far from the middle. */
 const AWAY_PX = 30;
 /** Sharper than this costs frames and is hard to see. The prototype's limit. */
@@ -53,8 +58,9 @@ export function startInstrument(canvas: HTMLCanvasElement, events: InstrumentEve
   let height = 0;
   let returning = false;
   let glide: Motion | null = null;
-  /** How far this touch has zoomed out, as a natural log, counting what the limit held back. */
+  /** How far the fingers have zoomed out in this touch, as a natural log, limit or not. */
   let zoomedOut = 0;
+  let draggedSincePinch = 0;
   let away = false;
   let shownCaption = "";
   let revealed = false;
@@ -69,7 +75,6 @@ export function startInstrument(canvas: HTMLCanvasElement, events: InstrumentEve
   }
 
   function zoomBy(factor: number, fromX: number, toX: number) {
-    zoomedOut += Math.log(factor);
     gaze = zoom(gaze, factor, fromX, toX, present(), width);
   }
 
@@ -78,7 +83,7 @@ export function startInstrument(canvas: HTMLCanvasElement, events: InstrumentEve
    * screen. So a pinch outward that ends there is followed by the return, and a wobble is not.
    */
   function gatherIfAllTheWayOut() {
-    if (zoomedOut > 0.05 && isWidest(gaze, present(), width)) returnToNow();
+    if (zoomedOut > GATHER_FROM && isWidest(gaze, present(), width)) returnToNow();
   }
 
   const gestures = createGestures({
@@ -92,8 +97,14 @@ export function startInstrument(canvas: HTMLCanvasElement, events: InstrumentEve
     },
     onDrag(dx) {
       if (!returning) gaze = travel(gaze, -dx);
+      draggedSincePinch += dx;
+      if (Math.abs(draggedSincePinch) > DRAG_ON_PX) zoomedOut = 0;
     },
-    onPinch: zoomBy,
+    onPinch(factor, fromX, toX) {
+      zoomBy(factor, fromX, toX);
+      zoomedOut += Math.log(factor);
+      draggedSincePinch = 0;
+    },
     onRelease(motion) {
       const speed = Math.max(Math.abs(motion.pxPerMs), Math.abs(motion.zoomPerMs) * ZOOM_PX);
       if (GLIDE_MS > 0 && speed > GLIDE_FROM && !calm.matches) glide = motion;

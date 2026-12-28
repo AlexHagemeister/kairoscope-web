@@ -74,6 +74,8 @@ describe("what cannot be placed", () => {
   test.each([
     ["feb 30 2020", "2020"], ["tuesday march 3 2025 at 9am", "2025"], ["june 3 2009 for two weeks", "2009"], ["our trips in '98 and so on", "1998"],
     ["the year after 1995", "1990..1999"], ["1995 or 1997", "1990..1999"], ["not 1995", "1990..1999"], ["summers in the 90s", "1990..1999"], ["our trips in the nineties", "1990..1999"],
+    ["monday march 4 2025", "2025"], ["wed march 4 2025 to friday march 8 2025", "2025"], ["80s party 2009 or so we think", "2009"], ["june 5-98", null],
+    ["in my late twenties", null], ["her mid-30s", null], ["march for two weeks", null],
     ["1999 or 2005", null], ["flight 1549", null], ["class of 2027", null], ["summers in my twenties", null], ["a while back", null], ["yesterday 5:30", null],
   ])("not a date, and starts looking where it names one: %s", (text, near) => {
     const read = readWhen(text, context);
@@ -258,6 +260,15 @@ describe("reading words", () => {
       ["between 9am and 11am yesterday", "2026-12-26-9..2026-12-26-11"],
       ["june 3 2009 evening to 11pm", "2009-6-3-17..2009-6-3-20 > 2009-6-3-23"],
       ["yesterday to 9am", "2026-12-26 > 2026-12-26-9"],
+      ["yesterday to 2am", "2026-12-26 > 2026-12-27-2"],
+      ["christmas eve to 1am", "2026-12-24 > 2026-12-25-1"],
+      // The day is beside the end, before its time.
+      ["10pm to june 4 2009 2am", "2009-6-3-22 > 2009-6-4-2"],
+      ["10pm to yesterday 2am", "2026-12-25-22 > 2026-12-26-2"],
+      // A number no clock of twelve hours has, or right after the date, is a day.
+      ["june 3 2009 9am to 15", "2009-6-3-9 > 2009-6-15"],
+      ["9pm june 3 to 4", "2026-6-3-21 > 2026-6-4"],
+      ["june 3 2009 9pm to 4", "2009-6-3-21 > 2009-6-4-4"],
       // Overnight.
       ["last night 10pm to 2am", "2026-12-26-22 > 2026-12-27-2"],
       ["10pm to 2am last night", "2026-12-26-22 > 2026-12-27-2"],
@@ -278,6 +289,7 @@ describe("reading words", () => {
       ["yesterday from 8 to 10am", "2026-12-26-8 > 2026-12-26-10"],
       ["june 3 2009 5 to 7pm", "2009-6-3-17 > 2009-6-3-19"],
       ["june 3 2009 9am to 10", "2009-6-3-9 > 2009-6-3-10"],
+      ["noon to 5", "2026-12-26-12 > 2026-12-26-17"],
       ["9:30am to 5:30", "2026-12-26-9-30 > 2026-12-26-17-30"],
       ["5:30 to 7pm", "2026-12-26-17-30 > 2026-12-26-19"],
     ])("%s", (text, expected) => {

@@ -340,7 +340,7 @@ test.each(SCREENS)("a name leaves by moving off the screen, and never before, $h
   }
 });
 
-describe.each(SCREENS)("zooming never makes anything hop or pop, $height px tall", ({ make, everything }) => {
+describe.each(SCREENS)("zooming never makes anything hop or pop, $height px tall", ({ height, make, everything }) => {
   const STEP = 1.02;
   /** The most that strength can change in one step, with room for a name inside a shape. */
   const MOST = (Math.log(STEP) / FADE) * 2.1;
@@ -369,7 +369,7 @@ describe.each(SCREENS)("zooming never makes anything hop or pop, $height px tall
         before = after;
       }
     }
-    expect(lanes.size).toBeGreaterThan(80);
+    expect(lanes.size).toBeGreaterThan(height === ROOM.height ? 150 : 80);
   });
 
   test("the words for how many more fade too", () => {

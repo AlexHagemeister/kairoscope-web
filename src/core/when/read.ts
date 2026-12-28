@@ -88,18 +88,20 @@ export function readWhen(input: string, context: WhenContext): Reading {
   return { ok: false, reason: "unclear", ...(years && { years }), ...(near && { near }) };
 }
 
-/** The one year, or else the one decade, that is named in words with no date in them. Only a place to start looking. */
+/** The one year that is named, or else the one decade, in words with no date in them. Only a place to start looking. */
 function nearIn(text: string, context: WhenContext): GivenDate | null {
   const now = today(context).year;
-  // "In my twenties" counts from a birth.
-  const decade = new RegExp(`(?<!\\b(?:my|our|your|his|her|their) )(?<![\\w'])${DECADE}\\b`, "i").exec(text);
+  const years = [...new Set([...text.matchAll(/(?<![\w,.'])(?:\d{4}|'\d{2})\b/g)].map(([year]) => yearOf(year, now)))];
+  if (years.length > 0) {
+    if (years.some((year) => year > now || year < now - LIFE_YEARS)) return null;
+    if (years.length === 1 && !NOT_THEN.test(text)) return plain({ year: years[0] });
+    const [first, last] = [Math.min(...years), Math.max(...years)].map((year) => Math.floor(year / 10));
+    return first === last ? decadeOf({ from: years[0] }, context) : null;
+  }
+  // "In my late twenties" counts from a birth.
+  const decade = new RegExp(`(?<!\\b(?:my|our|your|his|her|their) (?:(?:early|mid|middle|late)[ -])?)(?<![\\w'])${DECADE}\\b`, "i").exec(text);
   const { from, to } = (decade && readYears(decade[0], context)?.date) ?? {};
-  if (from) return from.year <= now ? { ...inYears(from.year, to!.year - from.year + 1), said: `the ${from.year}s` } : null;
-  const years = [...text.matchAll(/(?<![\w,.'])(?:\d{4}|'\d{2})\b/g)].map(([year]) => yearOf(year, now));
-  if (years.length === 0 || years.some((year) => year > now || year < now - LIFE_YEARS)) return null;
-  if (years.length === 1 && !NOT_THEN.test(text)) return plain({ year: years[0] });
-  const [first, last] = [Math.min(...years), Math.max(...years)].map((year) => Math.floor(year / 10));
-  return first === last ? decadeOf({ from: years[0] }, context) : null;
+  return from && from.year <= now ? inYears(from.year, to!.year - from.year + 1, `the ${from.year}s`) : null;
 }
 
 /** Only the bare words: "the next summer after college" was long ago. */
@@ -134,6 +136,8 @@ function readNamed(text: string, context: WhenContext): GivenDate | null {
   const doubt = DOUBTS.test(name) ? "maybe" : last && DOUBT.exec(name)?.[1];
   const date = readDate(doubt ? `${doubt} ${when}` : when, context);
   const now = today(context).year;
+  // A weekday that does not fit its date is no name for it.
+  if (date && date !== "birth" && date.from.day !== undefined && match(name, `${WEEKDAY},?`)) return null;
   // "Class of 2027" may well have happened already, and only they know when.
   if (!date || date === "birth" || date.from.year < now - LIFE_YEARS || isAhead(date, context)) return null;
   return { ...date, said: text };
@@ -221,7 +225,7 @@ function readSpan(text: string, context: WhenContext): EntryTiming | null {
     if (both) return { start: both[0], end: both[1] };
   }
   // "June 5-9 2023".
-  if ((m = match(text, `(${MONTH} (?:the )?${DAY})-((?:${MONTH} )?${DAY}(?:,? \\d{4})?)`))) {
+  if ((m = match(text, `(${MONTH} (?:the )?${DAY})-((?:${MONTH} )?${DAY}(?:,? \\d{4})?)`)) && Number(m[6]) <= 31) {
     const both = pair(m[1], m[4], one, context);
     if (both) return { start: both[0], end: both[1] };
   }
@@ -302,7 +306,7 @@ function clockPair(first: string, second: string, read: (words: string) => Given
   const start = undoubted(first.replace(/ from (?=(?:about |around )?(?:\d|noon|mid))/i, " "));
   const end = undoubted(second);
   // Whoever says "am" once counts to 12, wherever they are.
-  const isTwelve = countsToTwelve(context.locale) || /\d ?[ap]\.?m\b/i.test(`${first} ${second}`);
+  const isTwelve = countsToTwelve(context.locale) || /\d ?[ap]\.?m\b|\b(?:noon|midday|midnight)\b/i.test(`${first} ${second}`);
   const [a, b] = [clockIn(start.text, context, isTwelve), clockIn(end.text, context, isTwelve)];
   // "10" is a time only beside one that surely is.
   if (!b || (b.isBare && (a?.isBare ?? true)) || (a?.day !== null && b.day !== null)) return undefined;
@@ -316,6 +320,9 @@ function clockPair(first: string, second: string, read: (words: string) => Given
   const dateOf = (clockTime: Clock, day: number, at: number, about: boolean): GivenDate =>
     ({ ...plain(clock(day, Math.floor(at / 60), clockTime.minute, context)), about });
 
+  // "9pm June 3 to 4" goes on with the date.
+  if (a && !a.isDayFirst && b.isBare && HAS_A_SEASON.test(first)) return undefined;
+
   if (!a) {
     // "Yesterday evening until 2am".
     const date = read(first);
@@ -323,7 +330,9 @@ function clockPair(first: string, second: string, read: (words: string) => Given
     const { year, month, day, hour, minute = 0 } = date.from;
     if (hour === undefined && b.hours.length > 1) return null;
     const on = daysFromCivil(year, month!, day);
-    return [date, dateOf(b, on, until((hour ?? 0) * 60 + minute).to, end.about)];
+    // A whole day goes on into its night: "yesterday to 2am" ended today.
+    const from = hour === undefined ? PARTS.morning[0] * 60 - 1 : hour * 60 + minute;
+    return [date, dateOf(b, on, until(from).to, end.about)];
   }
 
   // The small hours of a night are the next day's.
@@ -333,9 +342,9 @@ function clockPair(first: string, second: string, read: (words: string) => Given
   const day = a.day ?? b.day;
   if (day !== null) {
     if (a.hours.length > 1 && b.hours.length > 1) return null;
-    // "10pm to 2am today" began yesterday.
-    const isLater = a.day === null && shortest.to >= DAY_MINUTES && isAhead(on(day)[0], context);
-    return on(isLater ? day - 1 : day);
+    // "10pm to 2am today" began yesterday, and "10pm to June 4 2am" on the 3rd.
+    const isOfTheEnd = a.day === null && !b.isNight && shortest.to >= DAY_MINUTES && (b.isDayFirst || isAhead(on(day)[0], context));
+    return on(isOfTheEnd ? day - 1 : day);
   }
   const { days } = today(context);
   const last = starts.map(until).filter(({ from, to }) => to - from === shortest.to - shortest.from)
@@ -542,6 +551,8 @@ interface Clock {
   minute?: number;
   /** Only "5", which could be anything. */
   isBare: boolean;
+  /** The day was said before the time. */
+  isDayFirst: boolean;
   /** The day beside it is a night, which runs past midnight. */
   isNight: boolean;
 }
@@ -552,7 +563,8 @@ function clockIn(input: string, context: WhenContext, isTwelve = countsToTwelve(
   const alone = match(text, `(?:at )?${CLOCK}`);
   const after = match(text, `(.+?),? (?:at )?${CLOCK}`);
   const before = match(text, `(?:at )?${CLOCK},? (?:on )?(.+)`);
-  const ways = alone ? [["", ...alone.slice(1, 4)]] : [...(after ? [after.slice(1, 5)] : []), ...(before ? [[before[4], ...before.slice(1, 4)]] : [])];
+  const dayFirst = after?.slice(1, 5);
+  const ways = alone ? [["", ...alone.slice(1, 4)]] : [...(dayFirst ? [dayFirst] : []), ...(before ? [[before[4], ...before.slice(1, 4)]] : [])];
   const isBare = ([, , minute, half]: string[]) => !minute && !half;
   for (const way of ways.toSorted((a, b) => Number(isBare(a)) - Number(isBare(b)))) {
     const [rest, digits, minutes, letters] = way;
@@ -562,12 +574,13 @@ function clockIn(input: string, context: WhenContext, isTwelve = countsToTwelve(
     let hour = Number(digits);
     const minute = minutes ? Number(minutes) : undefined;
     const half = letters?.toLowerCase()[0];
+    if (isBare(way) && isTwelve && (hour > 12 || hour === 0)) continue;
     if (hour > (half ? 12 : 23) || (half && hour === 0) || (minute ?? 0) > 59) return null;
     if (half) hour = (hour % 12) + (half === "p" ? 12 : 0);
     const isEither = !half && hour >= 1 && hour <= 12 && !digits.startsWith("0") && isTwelve;
     const all = isEither ? [(hour % 12) + 12, hour % 12] : [hour];
     const hours = isNight ? all.map((h) => (h < PARTS.morning[0] ? h + 24 : h)).filter((h) => h >= PARTS.evening[0]) : all;
-    return hours.length > 0 ? { day, hours, minute, isBare: isBare(way), isNight } : null;
+    return hours.length > 0 ? { day, hours, minute, isBare: isBare(way), isDayFirst: way === dayFirst, isNight } : null;
   }
   return null;
 }
@@ -641,10 +654,11 @@ function readYears(text: string, context: WhenContext): Read | null {
 
 /** "March 2025 for two weeks" was in that March, and nobody said on which days. */
 function readLasting(text: string, context: WhenContext): Read | null {
-  const m = match(text, `(.+?),? for (?:about |around )?${COUNT} (day|week|month)s?`);
+  // The words are kept, so they have to say the year.
+  const m = match(text, `(.*?${YEAR}),? for (?:about |around )?${COUNT} (day|week|month)s?`);
   const date = m && (readCalendar(m[1], context) ?? readYears(m[1], context))?.date;
   if (!m || !date || date.to || date.from.day !== undefined) return null;
-  const days = countOf(m[2]) * { day: 1, week: 7, month: 31 }[m[3].toLowerCase() as "day"];
+  const days = countOf(m[3]) * { day: 1, week: 7, month: 31 }[m[4].toLowerCase() as "day"];
   return days < (date.from.month === undefined ? 365 : 28) ? { date, keep: true } : null;
 }
 

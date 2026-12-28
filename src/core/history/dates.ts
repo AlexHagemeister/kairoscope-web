@@ -1,4 +1,4 @@
-import { yearLabel, type GivenDate } from "../time";
+import { YEAR_SECONDS, yearLabel, type GivenDate, type SinceDate } from "../time";
 
 /**
  * How the curated history writes its dates.
@@ -24,6 +24,13 @@ export const ago = (oldest: number, youngest: number, said: string): GivenDate =
   about: false,
   said,
 });
+
+/** Seconds after the Big Bang: the earliest and latest it could have been, and how to say it. */
+export const after = (earliest: number, latest: number, said: string): SinceDate => ({ after: [earliest, latest], said });
+
+/** The same in years. */
+export const yearsAfter = (earliest: number, latest: number, said: string): SinceDate =>
+  after(earliest * YEAR_SECONDS, latest * YEAR_SECONDS, said);
 
 /** Millions of years ago. */
 export const mya = (oldest: number, youngest: number, said: string): GivenDate =>

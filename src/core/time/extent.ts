@@ -3,6 +3,7 @@
 
 import { add, compare, diffSeconds, earliest, latest, type Moment } from "./moment";
 import { clockUnitSeconds, hasClock, localBounds, precisionOf, type GivenDate, type PartialDate, type Precision } from "./given-date";
+import { isSinceDate, sinceExtent, type HistoryDate } from "./since-date";
 import { fixedZone, toMoment, type Zone, type Zones } from "./zone";
 
 export interface Stretch {
@@ -47,7 +48,8 @@ function stretchOf(date: PartialDate, zones: Zones): Stretch {
 }
 
 /** The extent before it is clipped to now. For checks on a new entry, not for drawing. */
-export function unclippedExtent(given: GivenDate, zones: Zones): Extent {
+export function unclippedExtent(given: HistoryDate, zones: Zones): Extent {
+  if (isSinceDate(given)) return sinceExtent(given);
   const first = stretchOf(given.from, zones);
   const last = given.to ? stretchOf(given.to, zones) : first;
   const from = first.from;
@@ -71,7 +73,7 @@ function clip(extent: Extent, now: Moment): Extent {
 }
 
 /** Where a date falls, never past `now`: "today" ends at the dot (VISION invariant 2). */
-export function extent(given: GivenDate, zones: Zones, now: Moment): Extent {
+export function extent(given: HistoryDate, zones: Zones, now: Moment): Extent {
   return clip(unclippedExtent(given, zones), now);
 }
 

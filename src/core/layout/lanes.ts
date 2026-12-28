@@ -4,7 +4,7 @@
 // run into each other at one exact zoom, because the further out you are the more time a name
 // covers. So each item has a window of zooms, and moving along the line changes nothing.
 //
-// Times are seconds before (negative) or after `now`. Zoom is seconds per px, so larger is further out.
+// Times are seconds from any one instant, and `dot` is now among them. Zoom is seconds per px, so larger is further out.
 
 import { GAP_PX, LEAST_WINDOW, MAX_NAME_PX, MIN_SHAPE_PX } from "./tuning";
 
@@ -56,14 +56,14 @@ const size = ({ closest, widest }: Window) =>
  * A name starts at its shape and runs to the right, but never past the dot, so close to now it
  * gets pushed left. Later on there is only more room, so an answer from an older `now` stays safe.
  */
-export function touch(a: Request, aNamed: boolean, b: Request, bNamed: boolean): number {
-  if (b.from < a.from) return touch(b, bNamed, a, aNamed);
+export function touch(a: Request, aNamed: boolean, b: Request, bNamed: boolean, dot: number): number {
+  if (b.from < a.from) return touch(b, bNamed, a, aNamed, dot);
   const left = LEFT + b.before;
   const right = RIGHT + a.after;
   let zoom = (b.from - a.to) / (left + right);
   if (aNamed) zoom = Math.min(zoom, (b.from - a.nameFrom) / (a.nameWidth + RIGHT + left));
-  if (bNamed) zoom = Math.min(zoom, -a.to / (b.nameWidth + GAP_PX + right));
-  if (aNamed && bNamed) zoom = Math.min(zoom, -a.nameFrom / (a.nameWidth + b.nameWidth + GAP_PX + RIGHT));
+  if (bNamed) zoom = Math.min(zoom, (dot - a.to) / (b.nameWidth + GAP_PX + right));
+  if (aNamed && bNamed) zoom = Math.min(zoom, (dot - a.nameFrom) / (a.nameWidth + b.nameWidth + GAP_PX + RIGHT));
   return Math.max(0, zoom);
 }
 
@@ -89,6 +89,8 @@ const largest = (windows: Window[]) =>
  */
 export class Lane {
   private readonly tiers = new Map<number, Placed[]>();
+
+  constructor(private readonly dot: number) {}
 
   add(placed: Placed) {
     const key = Math.floor(Math.log2(placed.shape.widest));
@@ -117,11 +119,11 @@ export class Lane {
         const other = tier[i];
         if (other.request.from > request.to + reach) break;
         if (other === skip) continue;
-        block(shape, touch(request, false, other.request, false), other.shape);
-        block(name, touch(request, true, other.request, false), other.shape);
+        block(shape, touch(request, false, other.request, false, this.dot), other.shape);
+        block(name, touch(request, true, other.request, false, this.dot), other.shape);
         if (!other.name) continue;
-        block(shape, touch(request, false, other.request, true), other.name);
-        block(name, touch(request, true, other.request, true), other.name);
+        block(shape, touch(request, false, other.request, true, this.dot), other.name);
+        block(name, touch(request, true, other.request, true, this.dot), other.name);
       }
     }
     return { shape, name };
@@ -147,11 +149,13 @@ function firstIndex<T>(list: readonly T[], test: (item: T) => boolean): number {
  */
 export function assignLanes(
   requests: readonly Request[],
-  { needName, stagger = 1 }: {
+  { needName, stagger = 1, dot = 0 }: {
     /** Leave out an item whenever its name does not fit. */
     needName: boolean;
     /** Each lane is given up this factor of zoom later than the one before, so they never empty together. */
     stagger?: number;
+    /** Now, in the requests' own seconds. */
+    dot?: number;
   },
   lanes: Lane[],
 ): (Placed | null)[] {
@@ -159,7 +163,7 @@ export function assignLanes(
     let best: Placed | null = null;
     let bestScore = 0;
     for (let lane = 0; lane < request.lanes; lane++) {
-      const blocks = (lanes[lane] ??= new Lane()).blocks(request);
+      const blocks = (lanes[lane] ??= new Lane(dot)).blocks(request);
       const scale = { ...request.scale, closest: request.scale.closest / stagger ** lane };
       for (const free of gaps(scale, blocks.shape)) {
         const name = largest(gaps(free, blocks.name));

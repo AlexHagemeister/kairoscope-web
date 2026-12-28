@@ -36,6 +36,10 @@
  * viewer's zone, which also stands in for a name the device does not know. `parseGivenDate` in
  * `given-date.ts` holds the limits, and refuses everything else.
  *
+ * WHAT THE CURATED HISTORY GIVES can also be a `SinceDate`, in seconds after the Big Bang, because its
+ * first moments are known far better that way than by how long ago they were. `since-date.ts` says
+ * more. It is never stored for a person, and everything below treats it like any other date.
+ *
  * AN ENTRY'S TIMING is `{ start, end }`. `start` is a given date or "unknown". `end` is null for an
  * event, and for a span it is a given date, "ongoing", or "unknown". One of the two must say where
  * it goes on the line, and "ongoing" does: it runs to now. `entry-timing.ts` holds the rules for
@@ -52,7 +56,7 @@
  * THE RULER (`ticks`) is a pure function of a view, a zone, and a locale. Near the Big Bang it and
  * the caption count forward from there instead of back from now (`since.ts` says why and where).
  */
-export { add, compare, diffSeconds, earliest, fromUnixMs, latest, moment, toUnixMs, type Moment } from "./moment";
+export { add, compare, DAY_SECONDS, diffSeconds, earliest, fromUnixMs, latest, moment, toUnixMs, type Moment } from "./moment";
 export { civilFromDays, daysFromCivil, daysInMonth, type CivilDate, type LocalTime } from "./civil";
 export { fixedZone, toLocal, toMoment, UTC, type Zone, type Zones } from "./zone";
 export {
@@ -66,6 +70,7 @@ export {
 } from "./entry-timing";
 export { caption, formatGiven, yearLabel } from "./labels";
 export { YEAR_SECONDS } from "./numbers";
-export { atTheBigBang, BIG_BANG, BIG_BANG_UNCERTAINTY_YEARS, BIG_BANG_YEARS_AGO, countsFromBigBang, secondsSince } from "./since";
+export { atTheBigBang, BIG_BANG, BIG_BANG_YEARS_AGO, countsFromBigBang, secondsSince } from "./since";
+export { isSinceDate, type HistoryDate, type LineTiming, type SinceDate } from "./since-date";
 export { tickReach, ticks, type Ruler, type Tick, type View } from "./ticks";
 export { formatTiming } from "./timing-words";

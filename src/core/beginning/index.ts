@@ -23,21 +23,23 @@ export const FIRST_STARS = 100e6;
 export const FIRST_GALAXIES = 280e6;
 
 /**
- * About 10 billion K at one second (the chronology above), cooling with the square root of time, so
- * still over 30 million K after a day. The middle of the Sun is 15 million: https://science.nasa.gov/sun/facts/
+ * Until about this many days in, all of space was hotter than the middle of the Sun, at 15 million °C.
+ * Our sum: https://pdg.lbl.gov/2024/reviews/rpp2024-rev-bbang-cosmology.pdf (22.44) and
+ * https://science.nasa.gov/sun/facts/
  */
-const FIRST_DAY = 1 / 365.25;
+export const HOTTER_THAN_THE_SUN = 9;
 /** The light set free was a 3000 K glow. It stretched out of sight over the next few million years. */
 export const GLOW_IS_GONE = 5e6;
 
+/** What it was like. What happened then is in the curated history, and the two are read together, so they never say the same thing. */
 const AGES: readonly { from: number; name: string }[] = [
-  { from: 0, name: "hotter than the heart of the Sun" },
-  { from: FIRST_DAY, name: "a glowing fog no light can cross" },
+  { from: 0, name: "blinding light, everywhere" },
+  { from: HOTTER_THAN_THE_SUN / 365.25, name: "a glowing fog no light can cross" },
   { from: LIGHT_IS_FREE * 0.9, name: "the fog clears, and light breaks free" },
   { from: 1e6, name: "the first light, fading" },
   { from: GLOW_IS_GONE, name: "the long dark, before any star" },
-  { from: FIRST_STARS, name: "the first stars" },
-  { from: FIRST_GALAXIES, name: "the first galaxies" },
+  { from: FIRST_STARS, name: "somewhere in here, the dark ends" },
+  { from: FIRST_GALAXIES, name: "stars gather into galaxies" },
 ];
 const LAST_YEAR = 1e9;
 const AT_THE_BIG_BANG = "about 13.8 billion years ago";

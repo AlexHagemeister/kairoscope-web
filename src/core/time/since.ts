@@ -13,7 +13,6 @@ import { DAY_SECONDS, diffSeconds, moment, type Moment } from "./moment";
  * here, so travel stops here and no tick comes before it.
  */
 export const BIG_BANG_YEARS_AGO = 13_787_000_000;
-export const BIG_BANG_UNCERTAINTY_YEARS = 20_000_000;
 export const BIG_BANG: Moment = moment(daysFromCivil(1 - BIG_BANG_YEARS_AGO, 1, 1), 0);
 
 /** Seconds from the Big Bang to a moment. */

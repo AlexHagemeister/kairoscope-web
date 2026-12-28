@@ -138,14 +138,19 @@ export function layout(prepared: Prepared, view: View, now: Moment): Layout {
   const marks: Mark[] = [];
   const show = (entry: Entry, laneRows: readonly number[]) => {
     const { place } = entry;
-    if (!place || Math.min(entry.from, nowTime) > centerTime + reach + entry.nameWidth * zoom || entry.to < centerTime - reach - entry.nameWidth * zoom) return;
+    if (!place) return;
     const opacity = strength(place.shape, zoom);
     if (opacity < FAINT) return;
     const mark = markOf(entry, xOf, dotX, width, opacity, place.lane, laneRows[place.lane], strength(place.name, zoom));
     if (mark) marks.push(mark);
   };
+  // `markOf` drops what is off the screen, by its exact place. Thousands of a person's own are worth
+  // a rough look first, which would be too coarse for history in deep time.
   for (const entry of history) show(entry, rows.history);
-  for (const entry of own) show(entry, rows.own);
+  for (const entry of own) {
+    const past = reach + entry.nameWidth * zoom;
+    if (Math.min(entry.from, nowTime) <= centerTime + past && entry.to >= centerTime - past) show(entry, rows.own);
+  }
 
   const { state, weight: hidden } = whereabouts(prepared, zoom, nowTime);
   const weights = new Float64Array(own.length + 1);

@@ -1,6 +1,6 @@
 // How strongly an entry shows along its length. A loose date is a slope, never an edge.
 
-import { add, compare, diffSeconds, earliest, latest, moment, unclippedExtent, type EntryTiming, type Extent, type Moment, type Zones } from "../time";
+import { add, compare, diffSeconds, earliest, latest, moment, unclippedExtent, type LineTiming, type Extent, type Moment, type Zones } from "../time";
 
 export interface Stop {
   readonly at: Moment;
@@ -39,7 +39,7 @@ function hill(from: Moment, to: Moment): Stop[] {
   return [...slope(from, top, true), ...slope(top, to, false).slice(1)];
 }
 
-export function profileOf({ start, end }: EntryTiming, zones: Zones): Profile {
+export function profileOf({ start, end }: LineTiming, zones: Zones): Profile {
   const s = start === "unknown" ? null : unclippedExtent(start, zones);
   if (end === null) {
     if (!s) throw new Error("An event needs a date");

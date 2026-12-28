@@ -6,9 +6,9 @@ import { buildTree, type Tree } from "./groups";
 import { assignLanes, stayWhenClose, stayWhenFar, type Lane, type Place, type Placed, type Request, type Window } from "./lanes";
 import { profileOf, SEEN, type Profile } from "./profile";
 import {
-  CHAPTERS_YEARS, EARLIEST_SEC_PER_PX, EVENT_LANES, EVENT_LEAVES_SCREENS, EVENT_YIELDS_SCREENS, GROUP_ROW_PX, HISTORY_FROM_BIG_BANG_PX, HISTORY_FROM_DOT_PX, HISTORY_LEAVES_SCREENS, LABEL_ROW_PX, LANE_PX,
+  CHAPTERS_YEARS, EARLIEST_SEC_PER_PX, EVENT_LANES, EVENT_LEAVES_SCREENS, EVENT_YIELDS_SCREENS, EXACT_SECONDS, FADE_ZOOM, GROUP_ROW_PX, HISTORY_FROM_BIG_BANG_PX, HISTORY_FROM_DOT_PX, HISTORY_LEAVES_SCREENS, LABEL_ROW_PX, LANE_PX,
   LEAST_LIFE_YEARS, LIFE_PX, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MORE_ROW_PX, PHONE_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS,
-  UNKNOWN_FADE_PX, WHOLE_SCREENS,
+  UNKNOWN_FADE_PX,
 } from "./tuning";
 
 export interface Item {
@@ -190,7 +190,7 @@ export function prepare(
   // while, so that something still going does not take it from everything that happens meanwhile, and
   // the top is for events. Then spans that found nothing, up close. Then events, in any lane: the named
   // before the unnamed, the loosest first, and among those the ones that stand most alone. Last, spans
-  // that would never be seen whole take what events left free, and each stays on as far as it can.
+  // move to where events left more room, and each stays on as far as it can.
   const begins = own.reduce((least, d) => Math.min(least, d.from), 0);
   const widest = Math.max(-begins, LEAST_LIFE_YEARS * YEAR_SECONDS) / LIFE_PX;
   /** All of it on half a phone, which is how far out names have to fit. */
@@ -207,7 +207,7 @@ export function prepare(
     || byId(a, b));
   const ownLanes: Lane[] = [];
   const ownPlaces = new Map<Draft, Placed>();
-  const placeOwn = (order: Draft[], scale: (d: Draft) => Window, lanes: number, options?: { scaleIn: ReturnType<typeof spanIn>; needName: boolean }) => {
+  const placeOwn = (order: Draft[], scale: (d: Draft) => Window, lanes: number, options?: { scaleIn: (scale: Window, lane: number) => Window; needName: boolean }) => {
     const requests = order.map((d) => request(d, scale(d), lanes));
     assignLanes(requests, { needName: false, ...options }, ownLanes).forEach((found, i) => {
       if (found) ownPlaces.set(order[i], found);
@@ -227,9 +227,11 @@ export function prepare(
   /** Where a span may show in each lane. It wins a lane by `seenWhole`, and holds it a little closer in. */
   const spanIn = (d: Draft) => ({ closest }: Window, lane: number): Window => {
     if (lane < lowerHalf) return { closest: closest / (SPAN_YIELDS_SCREENS * SPAN_STAGGER ** lane), widest };
-    const ongoing = d.to === Infinity;
-    return { closest: ongoing || lane >= rows.own.length - EVENT_LANES ? Math.max(chapters, closest) : closest, widest };
+    if (d.to < Infinity && lane < rows.own.length - EVENT_LANES) return { closest: closest / SPAN_YIELDS_SCREENS, widest };
+    return { closest: Math.max(chapters * FADE_ZOOM ** (lane - middleOfUpper), closest), widest };
   };
+  /** Events hand the upper lanes over one after the other, so that they are never all between the two. */
+  const middleOfUpper = (lowerHalf + rows.own.length - 1) / 2;
   const placeSpans = (first: Draft[]) => {
     ownPlaces.clear();
     ownLanes.length = 0;
@@ -246,18 +248,17 @@ export function prepare(
   const events = ownOrder.filter((d) => !d.profile.span);
   placeOwn(events, from(EVENT_YIELDS_SCREENS), rows.own.length);
 
-  const wholeAt = (d: Draft) => d.length / (WHOLE_SCREENS * PHONE_PX);
+  // Anywhere in the room that is left, where it shows over more of the zooms that matter for it.
+  const matters = (d: Draft) => ({ closest: d.length / (SPAN_YIELDS_SCREENS * PHONE_PX), widest: wholeLife });
   for (const d of spans) {
     const old = ownPlaces.get(d);
-    if (old && old.shape.widest >= wholeAt(d)) continue;
+    if (old && old.shape.closest <= matters(d).closest && old.shape.widest >= wholeLife) continue;
     if (old) ownLanes[old.lane].remove(old);
     ownPlaces.delete(d);
-    placeOwn([d], from(SPAN_YIELDS_SCREENS), rows.own.length);
-    stayWhenClose(placesOf([d]), ownLanes);
+    placeOwn([d], matters, rows.own.length, { scaleIn: anyZoom, needName: false });
     const moved = ownPlaces.get(d);
-    // One that shows at the present stays there, unless it can have both.
-    const better = moved && moved.shape.widest >= wholeAt(d) && !(old?.shape.closest === 0 && moved.shape.closest > 0 && d.to === Infinity);
-    if (better || !old) continue;
+    // One that shows at the present stays there.
+    if (!old || (moved && !(d.to === Infinity && old.shape.closest === 0 && moved.shape.closest > 0))) continue;
     if (moved) ownLanes[moved.lane].remove(moved);
     ownLanes[old.lane].add(old);
     ownPlaces.set(d, old);
@@ -266,8 +267,10 @@ export function prepare(
   stayWhenClose(placesOf(closeUp), ownLanes);
   stayWhenFar(placesOf(spans), ownLanes, widest);
   // Last of all, events stay a little longer where nothing wanted the lane, and then leave.
-  stayWhenClose(placesOf(events.toSorted((a, b) => a.length - b.length || byId(a, b))), ownLanes, (r) =>
-    (r.to - r.from + (r.rest.to - r.rest.from)) / (EVENT_LEAVES_SCREENS * PHONE_PX));
+  stayWhenClose(placesOf(events.toSorted((a, b) => a.length - b.length || byId(a, b))), ownLanes, (r) => {
+    const length = r.to - r.from + (r.rest.to - r.rest.from);
+    return length > EXACT_SECONDS ? length / (EVENT_LEAVES_SCREENS * PHONE_PX) : 0;
+  });
 
   // History: what matters most, and between equals the older, because zoomed far out everything
   // recent falls on the same few px.

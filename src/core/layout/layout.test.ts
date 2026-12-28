@@ -378,6 +378,23 @@ describe("zooming never makes anything hop or pop", () => {
     expect(lanes.size).toBeGreaterThan(150);
   });
 
+  test("the words for how many more fade too", () => {
+    const loose = Array.from({ length: 12 }, (_, i) => event(`Loose ${i}`, around(on(2021))));
+    // Each from the middle of something, so that nothing leaves by the edge of the screen.
+    for (const [items, ...backs] of [[life, 0, 5, 17], [inventedLife(120, 3), 0, 5, 17], [loose, 5.5]] as [Item[], ...number[]][]) {
+      const prepared = make(items);
+      for (const back of backs.map((years) => years * YEAR)) {
+        let before: number | null = null;
+        for (const zoom of zooms(1.01, DAY / 10, YEAR / 25)) {
+          const opacity = layout(prepared, viewAt(zoom, back / zoom), NOW).more?.opacity ?? 0;
+          // Several can come at once.
+          if (before !== null && Math.abs(opacity - before) > 0.35) throw new Error(`from ${before} to ${opacity} at zoom ${zoom}, back ${back}`);
+          before = opacity;
+        }
+      }
+    }
+  });
+
   test("groups slide and fade, and never jump", () => {
     const step = 1.01;
     for (const back of [0, 130]) {
@@ -462,6 +479,30 @@ describe("the big stretches of a life win the space", () => {
     for (const zoom of zooms(2, 1, DAY)) {
       const { marks, more } = layout(prepared, viewAt(zoom, (5.5 * YEAR) / zoom), NOW);
       expect([marks.map((m) => m.item.name), more]).toEqual([["The house"], null]);
+    }
+  });
+
+  test("something from this very minute stays, however close one looks", () => {
+    const minute = event("Now", on(2026, 12, 27, 18, 30));
+    expect(layout(make([minute]), viewAt(1 / 60, 40), NOW).marks[0]?.opacity).toBe(1);
+  });
+
+  test("six things still going fill the six lanes at every zoom from a year out", () => {
+    const prepared = make([2011, 2014, 2017, 2020, 2023, 2026].map((year) => span(`${year}`, on(year), "ongoing")));
+    for (const zoom of zooms(1.2, YEAR / WIDTH, (30 * YEAR) / WIDTH)) {
+      const { marks, more } = layout(prepared, viewAt(zoom, 150), NOW);
+      expect([marks.filter((m) => m.opacity === 1).length, more]).toEqual([6, null]);
+    }
+  });
+
+  test("the lanes never empty while moments hand over to chapters", () => {
+    for (const zoom of zooms(1.03, (5 * YEAR) / WIDTH, (40 * YEAR) / WIDTH)) {
+      const lanes = new Map<number, number>();
+      for (const m of layout(everything, viewAt(zoom, 105), NOW).marks) {
+        if (m.item.kind === "own" && m.right > 0) lanes.set(m.lane, Math.max(lanes.get(m.lane) ?? 0, m.opacity));
+      }
+      const used = [...lanes.values()].reduce((sum, strength) => sum + strength, 0);
+      if (used < 4) throw new Error(`${used} lanes in use at zoom ${zoom}`);
     }
   });
 

@@ -7,7 +7,7 @@ import { gather, type Range } from "./groups";
 import type { Window } from "./lanes";
 import type { Entry, Item, Prepared } from "./prepare";
 import { SEEN, type Profile } from "./profile";
-import { EVENT_LEAVES_SCREENS, FADE_ZOOM, GROUP_SPACING_PX, MIN_SHAPE_PX, NAME_INSET_PX, PHONE_PX, UNKNOWN_FADE_PX } from "./tuning";
+import { EVENT_LEAVES_SCREENS, FADE_ZOOM, GROUP_SPACING_PX, MIN_SHAPE_PX, NAME_INSET_PX, PHONE_PX, SPAN_YIELDS_SCREENS, UNKNOWN_FADE_PX } from "./tuning";
 
 export interface ShapeStop {
   readonly x: number;
@@ -90,14 +90,15 @@ const IN_GROUP = 1;
 const ACROSS = 2;
 
 /**
- * Whether an entry that is ACROSS has to be counted: a person looking at its time would expect it
- * here. The others are hidden only while you are far inside them, and show from further out. An event
- * that no lane has room for is counted in a group there.
+ * How much an entry that is ACROSS has to be counted, 0 to 1: a person looking at its time would expect
+ * it here. What is wide for that is hidden only while you are far inside it, and shows from further out.
+ * An event that no lane has room for is counted in a group there.
  */
-function isMissed({ place, profile, from, to, rest }: Entry, zoom: number): boolean {
+function missed({ place, profile, from, to, rest }: Entry, zoom: number): number {
+  if (place ? zoom > place.shape.closest * FADE_ZOOM : profile.span) return 1;
   const screens = (Math.min(to, 0) - Math.min(from, 0) + (rest.to - rest.from)) / (PHONE_PX * zoom);
-  if (!place) return profile.span || screens <= EVENT_LEAVES_SCREENS;
-  return zoom > place.shape.closest * FADE_ZOOM || screens <= 1;
+  const most = profile.span ? SPAN_YIELDS_SCREENS : place ? 1 : EVENT_LEAVES_SCREENS;
+  return ramp((most * FADE_ZOOM) / screens);
 }
 
 interface Whereabouts {
@@ -168,10 +169,11 @@ export function layout(prepared: Prepared, view: View, now: Moment): Layout {
   own.forEach((entry, i) => {
     weights[i + 1] = weights[i] + (state[i] === IN_GROUP ? hidden[i] : 0);
     counts[i + 1] = counts[i] + Number(state[i] === IN_GROUP);
-    if (state[i] !== ACROSS || !isMissed(entry, zoom)) return;
+    const counted = state[i] === ACROSS ? missed(entry, zoom) : 0;
+    if (counted === 0) return;
     const px = pxOnScreen(entry, view, middle, nowTime);
     if (px <= 0) return;
-    acrossWeight += hidden[i] * Math.min(1, px / EDGE_PX);
+    acrossWeight += hidden[i] * counted * Math.min(1, px / EDGE_PX);
     acrossCount += 1;
     across = entry;
   });
@@ -335,6 +337,6 @@ export function moreItems(prepared: Prepared, view: View, now: Moment): Item[] {
   const { state } = whereabouts(prepared, view.secPerPx, nowTime);
   const center = timeOf(view.center, prepared.epoch);
   return prepared.own
-    .filter((entry, i) => state[i] === ACROSS && isMissed(entry, view.secPerPx) && pxOnScreen(entry, view, center, nowTime) > 0)
+    .filter((entry, i) => state[i] === ACROSS && missed(entry, view.secPerPx) > 0 && pxOnScreen(entry, view, center, nowTime) > 0)
     .map((entry) => entry.item);
 }

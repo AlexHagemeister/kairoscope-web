@@ -6,7 +6,7 @@ import { gather, type Range } from "./groups";
 import type { Window } from "./lanes";
 import type { Entry, Item, Prepared } from "./prepare";
 import { SEEN, type Profile } from "./profile";
-import { FADE_ZOOM, GROUP_SPACING_PX, MIN_SHAPE_PX, NAME_INSET_PX, UNKNOWN_FADE_PX } from "./tuning";
+import { FADE_ZOOM, GROUP_SPACING_PX, MIN_SHAPE_PX, NAME_INSET_PX, PHONE_PX, UNKNOWN_FADE_PX, WHOLE_SCREENS } from "./tuning";
 
 export interface ShapeStop {
   readonly x: number;
@@ -45,6 +45,9 @@ export interface Group {
   readonly x: number;
   readonly y: number;
   readonly width: number;
+  /** From the first to the last of what it holds. */
+  readonly left: number;
+  readonly right: number;
   readonly opacity: number;
   /** Its members, for `membersOf`: ranges of `Prepared.own`. Empty when passing. */
   readonly ranges: readonly Range[];
@@ -53,8 +56,16 @@ export interface Group {
 export interface Layout {
   readonly marks: readonly Mark[];
   readonly groups: readonly Group[];
-  /** How many of the person's own reach across this view and show at no zoom at all. */
-  readonly more: { readonly count: number; readonly y: number; readonly opacity: number } | null;
+  /** How many of the person's own reach across this view with no room, and show in full at no zoom. */
+  readonly more: {
+    readonly count: number;
+    /** When it is only one. */
+    readonly name: string | null;
+    /** About how wide the words for it are. */
+    readonly width: number;
+    readonly y: number;
+    readonly opacity: number;
+  } | null;
 }
 
 /** Shapes are cut here, past the screen's edge. A canvas gradient fails on very large numbers. */
@@ -73,8 +84,18 @@ const strength = (window: Window | null, zoom: number) =>
 
 /** Where each own item is at a zoom. 0 when it shows, and otherwise one of these. */
 const IN_GROUP = 1;
-/** Hidden, and too long on the screen to stand at one place. It is counted only if no zoom shows it. */
+/** Hidden, and too long on the screen to stand at one place. */
 const ACROSS = 2;
+
+/**
+ * Whether an entry that is ACROSS has to be counted. Zooming out from it, it would never come, so
+ * nothing else says it is there. The others are only seen from too close, and show from further out.
+ */
+function isMissed({ place, from, to }: Entry, zoom: number): boolean {
+  if (!place) return true;
+  const wholeAt = (Math.min(to, 0) - Math.min(from, 0)) / (WHOLE_SCREENS * PHONE_PX);
+  return place.shape.widest < wholeAt && zoom > place.shape.closest * FADE_ZOOM;
+}
 
 interface Whereabouts {
   readonly state: Uint8Array;
@@ -132,14 +153,16 @@ export function layout(prepared: Prepared, view: View, now: Moment): Layout {
   const counts = new Uint32Array(own.length + 1);
   let acrossCount = 0;
   let acrossWeight = 0;
+  let across: Entry | null = null;
   own.forEach((entry, i) => {
     weights[i + 1] = weights[i] + (state[i] === IN_GROUP ? hidden[i] : 0);
     counts[i + 1] = counts[i] + Number(state[i] === IN_GROUP);
-    if (state[i] !== ACROSS || entry.place) return;
+    if (state[i] !== ACROSS || !isMissed(entry, zoom)) return;
     const px = pxOnScreen(entry, view, centerTime, nowTime);
     if (px <= 0) return;
     acrossWeight += hidden[i] * Math.min(1, px / EDGE_PX);
     acrossCount += 1;
+    across = entry;
   });
 
   const countIn = (ranges: readonly Range[]) =>
@@ -154,7 +177,9 @@ export function layout(prepared: Prepared, view: View, now: Moment): Layout {
     const groupWidth = Math.max(MIN_SHAPE_PX, String(count).length * prepared.digitWidth);
     const x = Math.min(xOf(add(epoch, g.center)), dotX - groupWidth / 2);
     if (x < -EDGE_PX || x > width + EDGE_PX) continue;
+    const [left, right] = reachOf(holds === 0 ? g.passing : g.ranges, state).map((i) => xOf(add(epoch, ownTimes[i])));
     groups.push({
+      left: Math.min(left, dotX), right: Math.min(right, dotX),
       count, passing: holds === 0, x, y: rows.groups, width: groupWidth, opacity: g.opacity,
       ranges: holds === 0 ? [] : g.ranges,
     });
@@ -163,8 +188,23 @@ export function layout(prepared: Prepared, view: View, now: Moment): Layout {
   return {
     marks,
     groups,
-    more: acrossCount > 0 ? { count: acrossCount, y: rows.more, opacity: Math.min(1, acrossWeight) } : null,
+    more: across && {
+      count: acrossCount,
+      name: acrossCount === 1 ? (across as Entry).text : null,
+      width: acrossCount === 1 ? 4 * prepared.digitWidth + (across as Entry).nameWidth : 11 * prepared.digitWidth,
+      y: rows.more,
+      opacity: Math.min(1, acrossWeight),
+    },
   };
+}
+
+/** The first and last member that is really in the group: others in its ranges may show by themselves. */
+function reachOf(ranges: readonly Range[], state: Uint8Array): [number, number] {
+  let first = ranges.reduce((least, range) => Math.min(least, range[0]), Infinity);
+  let last = ranges.reduce((most, range) => Math.max(most, range[1]), 0) - 1;
+  while (first < last && state[first] !== IN_GROUP) first++;
+  while (last > first && state[last] !== IN_GROUP) last--;
+  return [first, last];
 }
 
 /** Where an entry falls on the line itself, whether or not it shows in a lane. Null when it is off the screen. */
@@ -284,6 +324,6 @@ export function moreItems(prepared: Prepared, view: View, now: Moment): Item[] {
   const { state } = whereabouts(prepared, view.secPerPx, nowTime);
   const center = diffSeconds(view.center, prepared.epoch);
   return prepared.own
-    .filter((entry, i) => state[i] === ACROSS && !entry.place && pxOnScreen(entry, view, center, nowTime) > 0)
+    .filter((entry, i) => state[i] === ACROSS && isMissed(entry, view.secPerPx) && pxOnScreen(entry, view, center, nowTime) > 0)
     .map((entry) => entry.item);
 }

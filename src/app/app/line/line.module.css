@@ -40,7 +40,7 @@
 /* Signing in stands under the caption on a screen this narrow (account.module.css). */
 @media (max-width: 350px) {
   .header {
-    padding-bottom: 22px;
+    padding-bottom: 40px;
   }
 }
 
@@ -122,6 +122,10 @@
   text-transform: uppercase;
   color: var(--dim);
   transition: opacity 1.2s ease;
+}
+/* The only word a newcomer gets that the past is full, so it can be read. */
+.hint.first {
+  color: var(--label);
 }
 .hint.gone {
   opacity: 0;

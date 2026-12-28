@@ -6,7 +6,7 @@ import { assignLanes, stayWhenClose, type Lane, type Place, type Placed, type Re
 import { profileOf, SEEN, type Profile } from "./profile";
 import {
   EVENT_YIELDS_SCREENS, GROUP_ROW_PX, HISTORY_FROM_DOT_PX, HISTORY_LEAVES_SCREENS, LABEL_ROW_PX, LANE_PX,
-  LEAST_LIFE_YEARS, LIFE_PX, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, PHONE_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS,
+  LEAST_LIFE_YEARS, LIFE_PX, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MORE_ROW_PX, PHONE_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS,
   UNKNOWN_FADE_PX, WHOLE_SCREENS,
 } from "./tuning";
 
@@ -75,7 +75,7 @@ const YEAR_SECONDS = 31_556_952;
 function rowsFor({ height, top, bottom }: Room): Rows {
   const reach = tickReach(1, height);
   const count = (room: number, most: number) => Math.max(1, Math.min(most, Math.floor(room / LANE_PX)));
-  const own = count(height / 2 - top - reach - GROUP_ROW_PX, MAX_OWN_LANES);
+  const own = count(height / 2 - top - reach - GROUP_ROW_PX - MORE_ROW_PX, MAX_OWN_LANES);
   const history = count(height / 2 - bottom - reach - LABEL_ROW_PX, MAX_HISTORY_LANES);
   const lane = (k: number) => -(reach + GROUP_ROW_PX + 6 + k * LANE_PX);
   return {

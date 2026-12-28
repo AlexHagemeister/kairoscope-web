@@ -3,6 +3,9 @@ import { parseTiming, type Moment } from "@/core/time";
 import { intlZones } from "@/core/time/intl-zones";
 import type { Job } from "./prepare.worker";
 
+/** A worker that has not answered by now is not going to: a phone can stop one without a word. */
+const ANSWER_MS = 10_000;
+
 interface Request {
   items: readonly Item[];
   now: Moment;
@@ -21,6 +24,7 @@ export function createPreparer(onPrepared: (prepared: Prepared) => void) {
   let waiting: Request | null = null;
   /** Nobody wants what is being prepared any more. */
   let dropped = false;
+  let patience: ReturnType<typeof setTimeout> | undefined;
 
   function here({ items, now, room, measure }: Request) {
     busy = null;
@@ -35,6 +39,7 @@ export function createPreparer(onPrepared: (prepared: Prepared) => void) {
       worker ??= open();
       const { items, now, room, measure } = request;
       worker.postMessage({ items, now, room, widths: widthsOf(items.map((item) => item.name), measure) } satisfies Job);
+      patience = setTimeout(fail, ANSWER_MS);
     } catch {
       fail();
     }
@@ -43,6 +48,7 @@ export function createPreparer(onPrepared: (prepared: Prepared) => void) {
   function open() {
     const opened = new Worker(new URL("./prepare.worker.ts", import.meta.url), { type: "module" });
     opened.onmessage = ({ data }: MessageEvent<Packed>) => {
+      clearTimeout(patience);
       const done = busy;
       const wanted = !dropped;
       busy = null;
@@ -54,6 +60,7 @@ export function createPreparer(onPrepared: (prepared: Prepared) => void) {
   }
 
   function fail() {
+    clearTimeout(patience);
     broken = true;
     worker?.terminate();
     worker = null;
@@ -82,6 +89,7 @@ export function createPreparer(onPrepared: (prepared: Prepared) => void) {
       dropped = true;
     },
     stop() {
+      clearTimeout(patience);
       worker?.terminate();
       worker = null;
       waiting = busy = null;

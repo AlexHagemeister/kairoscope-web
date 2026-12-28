@@ -23,8 +23,8 @@ const EASE_MS = 160;
 const PRESS_MS = 450;
 /** Everything else, while something is open. */
 const DIMMED = 0.3;
-/** Something opened closes once the line has carried it this far off the screen. */
-const GONE_PX = 100;
+/** Something opened closes once the line has carried it this far off the screen. More than a name is long. */
+const GONE_PX = 220;
 /** Longest to wait for the font before measuring names without it. */
 const FONT_MS = 3000;
 
@@ -55,6 +55,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     return width;
   };
 
+  let owner: string | null = null;
   let items: readonly Item[] | null = null;
   let own: Prepared | null = null;
   let ownBefore: Prepared | null = null;
@@ -94,6 +95,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     if (!ready || !size || !items) return;
     if (items.length === 0) {
       preparer.drop();
+      ownNext = null;
       if (own) settleTo(null);
     } else {
       preparer.ask({ items, now, room: events.room(), measure });
@@ -193,7 +195,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
       const light = lights.get(mark.item.id) ?? 0;
       drawMark(brush, mark, mark.opacity * (dimmed + (1 - dimmed) * light), light);
     }
-    drawCounts(brush, shown.groups, shown.more, dimmed);
+    drawCounts(brush, shown.groups, shown.more, own?.own.length ?? 0, dimmed);
     const traced = entriesOpen();
     for (const entry of traced) {
       const on = trace(entry, view, now);
@@ -252,13 +254,16 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
       }
     },
 
-    /** Null when nobody is signed in, which takes everything of theirs off the screen at once. */
-    setOwn(next: readonly Item[] | null) {
-      items = next;
-      if (next) return prepareOwn(last?.now ?? askedAt!);
-      preparer.drop();
-      own = ownBefore = ownNext = null;
-      settling = 1;
+    /** Whose entries, and what they are. One person's leave the screen at once, before another's come. */
+    setOwn(person: string | null, next: readonly Item[]) {
+      if (person !== owner) {
+        preparer.drop();
+        own = ownBefore = ownNext = null;
+        settling = 1;
+      }
+      owner = person;
+      items = person === null ? null : next;
+      prepareOwn(last?.now ?? askedAt!);
     },
     setHistoryOn(on: boolean) {
       historyOn = on;

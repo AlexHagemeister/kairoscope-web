@@ -28,13 +28,15 @@ export function Opened({ things, onPick, onClose, onCover }: {
   useLayoutEffect(() => {
     const element = page.current;
     if (!element) return;
-    element.scrollTop = 0;
     const fit = () => setScrolls(element.scrollHeight > element.clientHeight + 1);
     fit();
     const sizes = new ResizeObserver(fit);
     sizes.observe(element);
     return () => sizes.disconnect();
-  }, [which]);
+  }, [shown]);
+  useLayoutEffect(() => {
+    if (isOpen) page.current?.scrollTo(0, 0);
+  }, [which, isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;

@@ -47,7 +47,7 @@ function check(l: Layout, view: View, now: Moment) {
     if (to > 0 && from < view.width) put(y, Math.max(from, 0), Math.min(to, view.width));
   }
   for (const g of l.groups) {
-    if (g.x + g.width / 2 > dot + 1e-6) throw new Error("group past the dot");
+    if (g.x + g.width / 2 > dot + 1e-6 || g.right > dot || g.right < g.left) throw new Error("group past the dot");
     if (g.opacity > 0.05) put(g.y, g.x - g.width / 2, g.x + g.width / 2);
   }
   for (const [y, row] of rows) {
@@ -101,7 +101,7 @@ describe("at every zoom and place", () => {
   });
 });
 
-/** Where each own item is: "shown", "group", "more", or "elsewhere", at another zoom. Fails if it is in two places. */
+/** Where each own item is: "shown", "group", "more", or "outside", for one that shows from further out. Fails if it is in two places. */
 function whereIsEach(prepared: Prepared, own: Item[], zoom: number, back: number, now = NOW) {
   // A group can stand up to 110 px from an entry it counts, so it can be just off the phone's edge.
   const view = viewAt(zoom, back, now, WIDTH + 2 * (110 - 40));
@@ -120,11 +120,12 @@ function whereIsEach(prepared: Prepared, own: Item[], zoom: number, back: number
   const more = moreItems(prepared, view, now);
   expect(more.length).toBe(l.more?.count ?? 0);
   for (const { id } of more) put(id, "more");
-  // Too long to stand at one place here, and it has a zoom of its own.
   const at = diffSeconds(now, prepared.epoch);
   for (const { item, place, from, to, anchor } of prepared.own) {
     const seconds = from < at ? Math.min(to, at) - from : at - anchor;
-    if (place && !where.has(item.id) && seconds > 44 * zoom) where.set(item.id, "elsewhere");
+    const whole = place && place.shape.widest >= (Math.min(to, 0) - Math.min(from, 0)) / (0.8 * WIDTH);
+    // Far inside it, or closer in than it shows.
+    if (place && !where.has(item.id) && seconds > 44 * zoom && (whole || zoom <= place.shape.closest * 1.5)) where.set(item.id, "outside");
   }
   return where;
 }
@@ -133,7 +134,7 @@ describe("a person's own never disappears", () => {
   const from = new Map(everything.own.map((e) => [e.item.id, e.from]));
   const to = new Map(everything.own.map((e) => [e.item.id, Math.min(e.to, 0)]));
 
-  test("every entry on the screen is shown, counted once, or shows at another zoom", () => {
+  test("every entry on the screen is shown, counted once, or shows from further out", () => {
     let looked = 0;
     for (const zoom of zooms(1.17)) {
       for (const back of [0, 150, (3 * YEAR) / zoom, (17 * YEAR) / zoom]) {
@@ -148,6 +149,29 @@ describe("a person's own never disappears", () => {
       }
     }
     expect(looked).toBeGreaterThan(10_000);
+  });
+
+  test("a span just about as long as the screen is always shown or counted", () => {
+    const next = random(3);
+    const lives = [life, ...Array.from({ length: 40 }, () => Array.from({ length: 18 }, (_, i) => {
+      const year = 1990 + Math.floor(34 * next());
+      return span(`${i}`, on(year), next() < 0.3 ? "ongoing" : on(year + Math.floor((2026 - year) * next())));
+    }))];
+    for (const own of lives) {
+      const prepared = make(own);
+      for (const e of prepared.own.filter(({ profile }) => profile.span)) {
+        const end = Math.min(e.to, 0);
+        for (const screens of [0.3, 0.6, 1, 2, 4]) {
+          const zoom = (end - e.from) / (screens * WIDTH);
+          const view = viewAt(zoom, -(e.from + end) / 2 / zoom);
+          const l = layout(prepared, view, NOW);
+          const held = [...l.groups.flatMap((g) => membersOf(prepared, g, view, NOW)), ...moreItems(prepared, view, NOW)];
+          if (l.marks.some((m) => m.item === e.item && m.opacity >= 0.5) || held.includes(e.item)) continue;
+          // Hidden only where it shows whole further out.
+          expect(e.place!.shape.widest).toBeGreaterThanOrEqual((end - e.from) / (0.8 * WIDTH));
+        }
+      }
+    }
   });
 
   test("the number that counts an entry can be read", () => {
@@ -392,12 +416,12 @@ describe("overlapping spans", () => {
     expect([more, groups]).toEqual([null, []]);
   });
 
-  test("more than there are lanes for: the ones no zoom shows are counted", () => {
+  test("more than there are lanes for: the ones no zoom shows whole are counted", () => {
     const many = Array.from({ length: 24 }, (_, i) => span(`Span ${i}`, on(2026 - i), "ongoing"));
     const prepared = make(many);
     const never = prepared.own.filter((e) => !e.place).length;
     expect(never).toBeGreaterThan(0);
-    expect(layout(prepared, viewAt(1), NOW).more!.count).toBe(never);
+    expect(layout(prepared, viewAt(1), NOW).more!.count).toBeGreaterThanOrEqual(never);
   });
 
   test("up close, more than there are lanes for leave the closest in scale", () => {

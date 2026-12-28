@@ -41,7 +41,7 @@ export function drawMark({ ctx, cy, veil }: Brush, mark: Mark, opacity: number, 
   ctx.fillText(text, left, y - NAME_RISE_PX);
 }
 
-const GLOW_PX = [13, 11, 9, 7, 5, 3];
+const GLOW_PX = [14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3];
 
 /** On the line itself: when the opened thing was. It glows when it is the only one. */
 export function drawTrace(brush: Brush, trace: Mark, opacity: number, glows: boolean) {
@@ -53,14 +53,14 @@ export function drawTrace(brush: Brush, trace: Mark, opacity: number, glows: boo
       if (dot < 1) {
         const wider = (x: number) => x + reach * ((2 * (x - left)) / Math.max(1, right - left) - 1);
         const around = stops.map(({ x, alpha }) => ({ x: wider(x), alpha }));
-        ctx.globalAlpha = opacity * 0.05 * (1 - dot);
+        ctx.globalAlpha = opacity * 0.025 * (1 - dot);
         ctx.fillStyle = fillFor(ctx, left - reach, right + reach, around, GOLD_BRIGHT, veil);
         ctx.beginPath();
         ctx.roundRect(left - reach, cy - reach, right - left + 2 * reach, 2 * reach, reach);
         ctx.fill();
       }
       if (dot > 0) {
-        ctx.globalAlpha = opacity * 0.05 * dot * strengthAt(center, veil);
+        ctx.globalAlpha = opacity * 0.025 * dot * strengthAt(center, veil);
         ctx.fillStyle = `rgb(${GOLD_BRIGHT})`;
         circle(ctx, center, cy, reach);
       }
@@ -108,19 +108,33 @@ function fillFor(ctx: CanvasRenderingContext2D, left: number, right: number, sto
   return fill;
 }
 
-export function drawCounts({ ctx, cy }: Brush, groups: readonly Group[], more: Layout["more"], opacity: number) {
+/** Narrower than this a whole life shows as one stretch, once its entries have gone (LIFE_PX in core/layout). */
+const LIFE_PX = 78;
+
+export function drawCounts({ ctx, cy }: Brush, groups: readonly Group[], more: Layout["more"], total: number, opacity: number) {
   ctx.textAlign = "center";
-  for (const group of groups) {
+  for (const { count, x, y, left, right, opacity: strength } of groups) {
     ctx.fillStyle = `rgb(${GOLD})`;
-    ctx.globalAlpha = opacity * group.opacity * 0.85;
-    if (group.count === 1) circle(ctx, group.x, cy + group.y, 2.5);
-    else ctx.fillText(String(group.count), group.x, cy + group.y + 4.5);
+    ctx.globalAlpha = opacity * strength * 0.85;
+    if (count === 1) {
+      circle(ctx, x, cy + y, 2.5);
+      continue;
+    }
+    ctx.fillText(String(count), x, cy + y + 2.5);
+    if (count < total) continue;
+    // A whole life against the ages: how much of the line it is.
+    const from = Math.min(left, right - 5);
+    ctx.globalAlpha = opacity * strength * Math.min(1, Math.max(0, (LIFE_PX - (right - left)) / 15));
+    ctx.fillStyle = `rgb(${GOLD_BRIGHT})`;
+    ctx.beginPath();
+    ctx.roundRect(from, cy + y + 7, right - from, 3, 1.5);
+    ctx.fill();
   }
   if (more) {
     ctx.textAlign = "left";
     ctx.fillStyle = `rgb(${LABEL})`;
     ctx.globalAlpha = opacity * more.opacity;
-    ctx.fillText(`and ${more.count} more`, 16, cy + more.y);
+    ctx.fillText(more.name === null ? `and ${more.count} more` : `and ${more.name}`, 16, cy + more.y);
   }
 }
 

@@ -10,6 +10,8 @@ import { createEntriesClient, type EntriesClient } from "../entries-client";
 const COPY = {
   finding: "Finding your entries.",
   notReached: "Could not reach your entries. Trying again.",
+  nobodyReached: "Could not reach Kairoscope. Trying again.",
+  signedOut: "You were signed out.",
 };
 
 /** "none" is a place with no signing in, such as a preview. */
@@ -44,6 +46,8 @@ export function createPerson({ ask, clientFor, tryAgainMs = TRY_AGAIN_MS }: Opti
   let client: Pick<EntriesClient, "changes"> | null = null;
   let known: Known = NOTHING_KNOWN;
   let next: string | undefined;
+  /** This person's entries have come at least once, even if there were none. */
+  let haveRead = false;
   let failures = 0;
   let again: ReturnType<typeof setTimeout> | undefined;
   /** Goes up with every question, so an answer that has been overtaken is dropped. */
@@ -56,13 +60,14 @@ export function createPerson({ ask, clientFor, tryAgainMs = TRY_AGAIN_MS }: Opti
   }
 
   /** From here on nothing of this person's is held, and nothing on its way will be let in. */
-  function forget(where: Where) {
+  function forget(where: Where, note: string | null = null) {
     question++;
     clearTimeout(again);
     client = null;
     known = NOTHING_KNOWN;
     next = undefined;
-    set({ ...NOBODY, where });
+    haveRead = false;
+    set({ ...NOBODY, where, note });
   }
 
   function tryLater() {
@@ -80,12 +85,15 @@ export function createPerson({ ask, clientFor, tryAgainMs = TRY_AGAIN_MS }: Opti
     if (mine !== question) return;
     if (!who) {
       // Someone whose entries are here stays signed in until the server says otherwise.
-      if (person.where === "asking") set({ where: "out" });
+      if (person.where !== "in") set({ where: "out", note: COPY.nobodyReached });
+      else if (!haveRead) set({ note: COPY.notReached });
       return tryLater();
     }
     if (who.where !== "in") {
       failures = 0;
-      return forget(who.where);
+      // Out without having asked for it: the line just emptied, so say why.
+      const wasIn = person.where === "in" || person.note === COPY.signedOut;
+      return forget(who.where, wasIn ? COPY.signedOut : null);
     }
     if (who.userId !== person.userId || !client) {
       forget("in");
@@ -97,26 +105,26 @@ export function createPerson({ ask, clientFor, tryAgainMs = TRY_AGAIN_MS }: Opti
 
   async function read(from: Pick<EntriesClient, "changes">) {
     const mine = ++question;
-    const first = next === undefined;
     const slow = setTimeout(() => {
-      if (mine === question && first && !person.note) set({ note: COPY.finding });
+      if (mine === question && !haveRead && !person.note) set({ note: COPY.finding });
     }, SLOW_MS);
     const answer = await from.changes(next);
     clearTimeout(slow);
     if (mine !== question) return;
     if (answer.ok) {
       failures = 0;
+      haveRead = true;
       known = learn(known, answer);
       next = answer.next;
       return set({ entries: known.entries, note: null });
     }
     if (answer.error === "signed_out" || answer.error === "another_person") {
-      forget("out");
+      forget("out", COPY.signedOut);
     } else if (answer.error === "bad_since") {
       // From the beginning, and what does not come back is gone.
       known = NOTHING_KNOWN;
       next = undefined;
-    } else if (first) {
+    } else if (!haveRead) {
       // Later failures are not worth a word: what was read is still on the line.
       set({ note: COPY.notReached });
     }

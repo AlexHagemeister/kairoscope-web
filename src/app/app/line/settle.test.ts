@@ -7,7 +7,7 @@ const mark = (id: string, y: number, center = 100): Mark => ({
   span: false, lane: 0, y, left: center - 3, right: center + 3, stops: [], dot: 1, center, opacity: 1,
   name: { text: id, left: center, width: 40, opacity: 1 },
 });
-const group = (count: number, x: number): Group => ({ count, passing: false, x, y: -90, width: 10, opacity: 1, ranges: [[0, count]] });
+const group = (count: number, x: number): Group => ({ count, passing: false, x, y: -90, width: 10, left: x, right: x, opacity: 1, ranges: [[0, count]] });
 const of = (marks: Mark[], groups: Group[] = []): Layout => ({ marks, groups, more: null });
 const seen = (l: Layout) => Object.fromEntries(l.marks.map((m) => [m.item.id, [m.y, m.opacity]]));
 
@@ -25,7 +25,7 @@ test("one whose date changed fades out there and in here", () => {
 
 test("a number that did not change does not blink", () => {
   const { groups } = between(of([], [group(4, 50), group(7, 200)]), of([], [group(4, 50), group(8, 200)]), 0.5);
-  expect(groups.map((g) => [g.count, g.opacity])).toEqual([[7, 0.5], [4, 1], [8, 0.5]]);
+  expect(groups.map((g) => [g.count, g.opacity, g.passing])).toEqual([[7, 0.5, true], [4, 1, false], [8, 0.5, false]]);
 });
 
 test("a first look comes in from nothing", () => {

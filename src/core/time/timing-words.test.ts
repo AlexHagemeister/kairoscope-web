@@ -16,6 +16,10 @@ test.each<[EntryTiming["start"], EntryTiming["end"], string]>([
   [on(2007), "unknown", "from 2007"],
   ["unknown", on(1999, undefined, { about: true }), "until around 1999"],
   ["unknown", "ongoing", "still going"],
+  [on(1990, undefined, { to: { year: 1999 } }), "unknown", "began 1990 to 1999"],
+  [on(1990, undefined, { to: { year: 1999 } }), "ongoing", "began 1990 to 1999, still going"],
+  ["unknown", on(1990, undefined, { to: { year: 1999 } }), "ended 1990 to 1999"],
+  [on(1990, undefined, { to: { year: 1999 }, said: "the nineties" }), "ongoing", "since the nineties"],
   [on(2009), on(2009), "2009"],
 ])("%o to %o", (start, end, words) => {
   expect(formatTiming({ start, end }, "en-US")).toBe(words);

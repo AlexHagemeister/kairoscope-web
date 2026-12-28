@@ -33,7 +33,8 @@ export function between(from: Layout, to: Layout, t: number): Layout {
 
   return {
     marks: [...[...before.values()].map((mark) => fade(mark, 1 - t)), ...marks],
-    groups: [...old.map((group) => fade(group, 1 - t)), ...groups],
+    // Passing, so a finger cannot open one: what it holds is counted in the old order.
+    groups: [...old.map((group) => ({ ...fade(group, 1 - t), passing: true, ranges: [] })), ...groups],
     more: to.more ? fade(to.more, from.more ? 1 : t) : from.more && fade(from.more, 1 - t),
   };
 }

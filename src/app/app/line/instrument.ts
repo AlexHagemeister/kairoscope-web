@@ -72,6 +72,8 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
   let going: { from: Gaze; to: Gaze; t: number } | null = null;
   /** The finger came down on a moving line, to stop it and not to touch what was passing. */
   let caught = false;
+  /** The same of the last tap, which is settled after the next finger may have come down. */
+  let tapCaught = false;
   /** How far the fingers have zoomed out in this touch, as a natural log, limit or not. */
   let zoomedOut = 0;
   let draggedSincePinch = 0;
@@ -133,8 +135,13 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
       if (GLIDE_MS > 0 && speed > GLIDE_FROM && !calm.matches) glide = motion;
       gatherIfAllTheWayOut();
     },
-    onFirstTap: (x, y) => caught || things.press(x, y),
-    onTap: (x, y) => caught || things.tap(x, y),
+    onFirstTap(x, y) {
+      tapCaught = caught;
+      if (!tapCaught) things.press(x, y);
+    },
+    onTap(x, y) {
+      if (!tapCaught) things.tap(x, y);
+    },
     onDoubleTap: returnToNow,
   });
 

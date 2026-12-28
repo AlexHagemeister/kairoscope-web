@@ -46,10 +46,9 @@ function Screen({ children }: { children?: ReactNode }) {
   const hint = useRef<HTMLParagraphElement>(null);
   const historyChip = useRef<HTMLButtonElement>(null);
   const things = useRef<Things | null>(null);
-  const { where, userId, entries } = usePerson();
-  const own = useMemo((): Item[] | null => where === "in"
-    ? [...entries.values()].map(({ id, name, timing }) => ({ id, kind: "own", name, timing }))
-    : null, [where, entries]);
+  const { userId, entries } = usePerson();
+  const own = useMemo((): Item[] =>
+    [...entries.values()].map(({ id, name, timing }) => ({ id, kind: "own", name, timing })), [entries]);
   // Straight from what is there now, so what is deleted or signed out of closes by itself.
   const open = useMemo((): Description[] => openIds.flatMap((id) => {
     const entry = entries.get(id);
@@ -89,7 +88,7 @@ function Screen({ children }: { children?: ReactNode }) {
   }, []);
 
   useEffect(() => instrument.current?.setSoundOn(soundOn), [soundOn]);
-  useEffect(() => things.current?.setOwn(own), [own]);
+  useEffect(() => things.current?.setOwn(userId, own), [userId, own]);
   useEffect(() => things.current?.setHistoryOn(historyOn), [historyOn]);
   useEffect(() => things.current?.setOpen(open.map(({ id }) => id)), [open]);
   useEffect(() => {
@@ -154,7 +153,7 @@ function Screen({ children }: { children?: ReactNode }) {
         >
           <span>tap anywhere to close</span>
         </button>
-        <p ref={hint} className={`${styles.hint} ${away || isOpen ? styles.gone : ""}`}>
+        <p ref={hint} className={`${styles.hint} ${historySeen || !historyOn ? "" : styles.first} ${away || isOpen ? styles.gone : ""}`}>
           {/* At the present, up close, nothing shows that the past is full. Until they have seen it, say so. */}
           <span>{historySeen || !historyOn ? "Pinch to zoom" : "Pinch to see all of time"}</span>
           <span className={styles.separator}> · </span>

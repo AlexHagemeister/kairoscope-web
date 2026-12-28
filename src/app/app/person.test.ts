@@ -65,9 +65,10 @@ test("a later failure keeps what is there and says nothing", async () => {
 test("no answer about who is there reads as signed out, until one comes", async () => {
   const { person, names } = setUp([null, ana], [page([entry("a")])]);
   await person.refresh();
-  expect(person.get().where).toBe("out");
+  expect(person.get()).toMatchObject({ where: "out", note: "Could not reach Kairoscope. Trying again." });
   await soon(20);
   expect(names()).toEqual(["a"]);
+  expect(person.get().note).toBeNull();
 });
 
 test("signing out empties it at once, and an answer on its way is not let in", async () => {
@@ -100,8 +101,22 @@ test.each(["signed_out", "another_person"])("%s empties it", async (error) => {
   await person.refresh();
   await person.refresh();
   expect(names()).toEqual([]);
-  expect(person.get().where).toBe("out");
+  expect(person.get()).toMatchObject({ where: "out", note: "You were signed out." });
+  // Hearing it again does not take the words away.
+  await person.refresh();
+  expect(person.get().note).toBe("You were signed out.");
   person.stop();
+});
+
+test("signed out elsewhere says so, and signing out here does not", async () => {
+  const { person } = setUp([ana, { where: "out" }], [page([entry("a")])]);
+  await person.refresh();
+  await person.refresh();
+  expect(person.get().note).toBe("You were signed out.");
+  const here = setUp([ana], [page([entry("a")])]).person;
+  await here.refresh();
+  here.leave();
+  expect(here.get().note).toBeNull();
 });
 
 test("a page back from the browser's memory shows nothing until it knows who is there", async () => {

@@ -32,9 +32,9 @@
  * and the person's own.
  *
  * GROUPS. An own entry that does not show is counted at its place on the line, in a group. One that is
- * too long up close to have a place there is out of scale, and leaves: it shows at another zoom. The
- * few that show at no zoom at all are counted in `more` instead, so everything can be reached. So
- * at every zoom an own entry is shown, or counted once, or will show at another zoom. When two groups are about to join, the smaller number fades out
+ * too long up close to have a place there is out of scale, and leaves: it shows from further out.
+ * The few that would not, because their lanes are taken there, are counted in `more` instead. So at
+ * every zoom an own entry is shown, or counted once, or is something you are far inside of. When two groups are about to join, the smaller number fades out
  * and the larger one takes over its count, then slides to the middle of both. A number stands at the
  * middle of what it counts, up to about 100 px from any one entry. So an entry at the edge of the
  * screen can be counted by a number just past it.

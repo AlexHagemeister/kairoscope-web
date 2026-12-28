@@ -149,8 +149,9 @@ export const isNewDraft = ({ base, own }: Pick<Draft, "base" | "own">) => base =
 /**
  * Whether the entry goes when its draft is thrown away. Only something new that was sent does, and
  * only while the server has nothing else under its ID. `there` is what the server has, if anything.
- * A change never takes its entry along: that was there before it. Nor may anything the person was
- * told is kept, or has given photos, which a device has to remember for itself.
+ * A change never takes its entry along: that was there before it. An entry also stays when the person
+ * was told that it is kept, has given it photos, or has typed something else for it. The device has to
+ * check those for itself.
  */
 export const goesWithDraft = (draft: Draft, there?: EntryContent) =>
   isNewDraft(draft) && draft.sent.length > 0 && (!there || isOwnSave(there, draft.sent));

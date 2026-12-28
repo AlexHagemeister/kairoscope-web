@@ -36,7 +36,7 @@ export const firstMoments: HistoryItem[] = [
   {
     id: "hydrogen-nuclei",
     name: "Hydrogen's heart forms",
-    text: "Tiny particles called quarks lock into protons, and one proton alone is the heart of a hydrogen atom, still missing its electron.",
+    text: "Tiny quarks lock into protons, each one the heart of a hydrogen atom that still lacks its electron.",
     start: after(3e-6, 24e-6, "about a hundred-thousandth of a second after the Big Bang"),
     end: null,
     importance: 2,
@@ -45,7 +45,7 @@ export const firstMoments: HistoryItem[] = [
   {
     id: "matter-remains",
     name: "Matter wins, just barely",
-    text: "Protons and antiprotons destroy each other, but about one proton in a billion is left over, and nobody knows why.",
+    text: "Protons and antiprotons destroy each other, yet one proton in a billion is left, and nobody knows why.",
     start: after(0.1e-3, 1e-3, "in the first thousandth of a second after the Big Bang"),
     end: null,
     importance: 3,
@@ -156,7 +156,7 @@ export const firstMoments: HistoryItem[] = [
   {
     id: "first-molecule",
     name: "The first molecule",
-    text: "Helium and a hydrogen nucleus should have made the first bond, a pairing since found in the gas around a dying star.",
+    text: "Helium and bare hydrogen should have made the first bond, a pairing since found around a dying star.",
     start: yearsAfter(100_000, 300_000, "between 100,000 and 300,000 years after the Big Bang"),
     end: null,
     importance: 3,

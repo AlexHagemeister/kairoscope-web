@@ -3,7 +3,7 @@
 
 import { caption, fromUnixMs, type Moment } from "@/core/time";
 import { deviceZone } from "@/core/time/intl-zones";
-import { glideHome, HOME, isHome, limit, pxFromNow, travel, viewOf, zoom } from "@/core/view";
+import { glideHome, HOME, isHome, isWidest, limit, pxFromNow, travel, viewOf, zoom } from "@/core/view";
 import { draw } from "./draw";
 import { createGestures, type Motion } from "./gestures";
 import { createSound } from "./sound";
@@ -53,6 +53,8 @@ export function startInstrument(canvas: HTMLCanvasElement, events: InstrumentEve
   let height = 0;
   let returning = false;
   let glide: Motion | null = null;
+  /** How far this touch has zoomed out, as a natural log, counting what the limit held back. */
+  let zoomedOut = 0;
   let away = false;
   let shownCaption = "";
   let revealed = false;
@@ -67,7 +69,16 @@ export function startInstrument(canvas: HTMLCanvasElement, events: InstrumentEve
   }
 
   function zoomBy(factor: number, fromX: number, toX: number) {
+    zoomedOut += Math.log(factor);
     gaze = zoom(gaze, factor, fromX, toX, present(), width);
+  }
+
+  /**
+   * All the way out should show all of time, and a pinch beside the dot leaves part of it off the
+   * screen. So a pinch outward that ends there is followed by the return, and a wobble is not.
+   */
+  function gatherIfAllTheWayOut() {
+    if (zoomedOut > 0.05 && isWidest(gaze, present(), width)) returnToNow();
   }
 
   const gestures = createGestures({
@@ -77,6 +88,7 @@ export function startInstrument(canvas: HTMLCanvasElement, events: InstrumentEve
     // Not on touch: the second tap on "double-tap to return" would stop the return the first began.
     onGrab() {
       returning = false;
+      zoomedOut = 0;
     },
     onDrag(dx) {
       if (!returning) gaze = travel(gaze, -dx);
@@ -85,6 +97,7 @@ export function startInstrument(canvas: HTMLCanvasElement, events: InstrumentEve
     onRelease(motion) {
       const speed = Math.max(Math.abs(motion.pxPerMs), Math.abs(motion.zoomPerMs) * ZOOM_PX);
       if (GLIDE_MS > 0 && speed > GLIDE_FROM && !calm.matches) glide = motion;
+      gatherIfAllTheWayOut();
     },
     onDoubleTap: returnToNow,
   });
@@ -101,6 +114,7 @@ export function startInstrument(canvas: HTMLCanvasElement, events: InstrumentEve
       if (zoomPerMs) zoomBy(Math.exp(zoomPerMs * ms), x, x);
       glide = { x, pxPerMs: pxPerMs * keep, zoomPerMs: zoomPerMs * keep };
       if (Math.max(Math.abs(glide.pxPerMs), Math.abs(glide.zoomPerMs) * ZOOM_PX) < 0.005) glide = null;
+      if (zoomPerMs) gatherIfAllTheWayOut();
     }
   }
 

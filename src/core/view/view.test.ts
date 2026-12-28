@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { add, BIG_BANG, compare, diffSeconds, fromUnixMs, moment } from "../time";
 import {
-  CLOSEST, glideHome, HOME, isHome, limit, momentAt, pxFromNow, travel, viewOf, widest, xOf, zoom, type Gaze,
+  CLOSEST, glideHome, HOME, isHome, isWidest, limit, momentAt, pxFromNow, travel, viewOf, widest, xOf, zoom, type Gaze,
 } from "./index";
 
 const W = 390;
@@ -79,15 +79,13 @@ describe("travel and zoom", () => {
     expect(xOf(held, viewOf(gaze, NOW, W))).toBeCloseTo(120, 0);
   });
 
-  test("all the way out shows all of time, wherever the fingers are and wherever you were", () => {
-    for (const years of PLACES) {
-      for (const x of [20, 120, 260, 370]) {
-        let gaze = lookingBack(years, 1000);
-        for (let i = 0; i < 400; i++) gaze = zoom(gaze, 1.1, x, x, NOW, W);
-        expect(isHome(gaze)).toBe(true);
-        expect(xOf(BIG_BANG, viewOf(gaze, NOW, W))).toBeCloseTo(28, 6);
-      }
-    }
+  test("a small zoom moves the view a little, also at the widest", () => {
+    const out = limit({ offset: moment(-9e12, 0), secPerPx: widest(NOW, W) }, NOW, W);
+    const near = zoom(out, 0.99, 195, 195, NOW, W);
+    const back = zoom(near, 1.02, 195, 195, NOW, W);
+    expect(isWidest(near, NOW, W)).toBe(false);
+    expect(isWidest(back, add(NOW, 3600), W)).toBe(true);
+    expect(pxFromNow(back)).toBeCloseTo(pxFromNow(out), 3);
   });
 });
 

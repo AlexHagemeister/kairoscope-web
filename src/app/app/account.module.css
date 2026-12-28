@@ -1,6 +1,7 @@
 /* On the line's screen. The control sits top left, across from the sound. The bottom left corner is
-   free for adding something, since the thumb is there. The sentences go under the caption, clear of
-   the guidance row, and fingers pass through them to the line. */
+   free for adding something, since the thumb is there. The sentences go under the caption
+   and the name of the time in view, clear of the guidance row, and fingers pass through them to the
+   line. */
 .account {
   position: absolute;
   top: var(--edge-top);
@@ -11,7 +12,7 @@
 
 .message {
   position: absolute;
-  top: 84px;
+  top: 116px;
   left: 24px;
   right: 24px;
   margin: 0;
@@ -64,7 +65,7 @@
     top: 66px;
   }
   .message {
-    top: 112px;
+    top: 146px;
   }
 }
 

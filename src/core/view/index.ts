@@ -2,9 +2,10 @@
 //
 // THE GAZE holds the distance from now to the middle of the screen, never the instant there. So the
 // dot is wherever now falls, a gaze resting on the present follows it exactly for as long as you
-// like, and nothing adds up from frame to frame. A clock that jumps moves the gaze with it.
+// like, and nothing adds up from frame to frame. A clock that jumps moves the gaze with it. Only near
+// the Big Bang does the gaze keep its instant instead: see `rest`.
 
-import { add, BIG_BANG, compare, diffSeconds, moment, type Moment, type View } from "../time";
+import { add, BIG_BANG, compare, countsFromBigBang, diffSeconds, moment, type Moment, type View } from "../time";
 
 export interface Gaze {
   /**
@@ -85,6 +86,17 @@ export function limit(gaze: Gaze, now: Moment, width: number): Gaze {
   if (compare(offset, back) < 0) offset = back;
   else if (compare(offset, ahead) > 0) offset = ahead;
   return offset === gaze.offset && secPerPx === gaze.secPerPx ? gaze : { offset, secPerPx };
+}
+
+/**
+ * Run it every frame, with the last frame's now. Looking back, the past flows by as now moves on. But
+ * where time is counted from the Big Bang, the gaze rests on the time it is at: "one second after"
+ * would otherwise be gone a second later.
+ */
+export function rest(gaze: Gaze, before: Moment, now: Moment): Gaze {
+  const center = moment(before.day + gaze.offset.day, before.sec + gaze.offset.sec);
+  if (!countsFromBigBang(center, gaze.secPerPx)) return gaze;
+  return { ...gaze, offset: moment(center.day - now.day, center.sec - now.sec) };
 }
 
 /** The prototype closes 12% of the distance in each frame, at 60 frames a second. */

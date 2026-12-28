@@ -63,21 +63,22 @@ Travel stops at 250,000 years either side of 1970 (`DATE_REACH`), measured to th
 - **One label row.** All tick labels sit on a single baseline computed each frame from the tallest live tick. Per-tier label heights let tall ticks stab through neighboring labels; the shared row is the fix.
 - **Label tier.** Exactly one tier gets labels: the densest tier with at least 86px spacing. Its ticks draw in the brighter gold.
 
-The app's ruler (`src/core/time`) keeps all of this and differs in five ways:
+The app's ruler (`src/core/time`) keeps all of this and differs in six ways:
 
 - **The ladder goes on** past millennia, by tens, to 10 billion years. The new tiers rank above the old ones once they are live, so from about a century across a phone screen outward, millennium ticks are shorter than the prototype drew them.
 - **Deep years.** Tiers up to 100,000 years count in BC ("100,000 BC"). From a million years up they read "66 million years ago" and "in 2 million years", and the tick at the present reads "now". Long labels keep only every second, fifth, or tenth tick's label, so they never touch. "10 billion years ago" always keeps its label, because it gives the widest view its scale.
 - **BC ticks stand on round BC years.** The prototype's stood a year off, on 1001 BC. The tick between the two sides reads "1 BC".
 - **Days and weeks start at local midnight,** and clock ticks use the offset in force at their own date.
-- **Labels slide off the edge** of the screen instead of vanishing when their tick crosses it.
+- **Labels slide off the edge** of the screen instead of vanishing when their tick crosses it, and fade as they go, so no stray piece of a word is left.
+- **Near the Big Bang the ruler counts forward from it** ("500,000 years", "3 minutes", "day 12"), and so does the caption ("380,000 years after the Big Bang"). How long ago it was is uncertain by 20 million years. How long after it things happened is known far better. This holds within the first 1.25 billion years, once less than about 4 billion years are on a phone's screen. Where the two ways of counting meet, one ruler fades out and the other fades in (`since.ts`).
 
 ## Where the app's line differs
 
 The app (`/app`, `src/app/app/line`) carries over the prototype's drawing, sound, intro, and gestures. It differs in these ways. The ones marked *to judge* are the crew's first answers, waiting for Alex's hands and eyes.
 
 - **The whole of time.** The widest zoom fits the Big Bang between the left edge and the dot, on any screen. When a pinch ends all the way out, the present glides to the middle, so all of time is in view. Travel stops with the Big Bang in the middle of the screen, and as far ahead of the present as the Big Bang is behind it.
-- **The veil** *(to judge)*. The line, its ticks, and its labels lose strength over the first 4 billion years of time and are gone at the Big Bang. A faint haze in the dot's glow color (peak alpha 0.08) thickens there and carries on to the left. The veil is a stretch of time, not of screen, so zooming in never finds an edge. Inside it, within the 20 million years nobody can date, the caption counts years and never names a day or an hour. All of it is a few constants in `veil.ts`.
-- **The line glides on** *(to judge)* when a drag or a pinch lifts while still moving, and settles in about a second. The prototype stops dead. One constant, `GLIDE_MS` in `instrument.ts`, turns it off. It is off when the phone asks for reduced motion.
+- **The beginning** *(to judge)* has its own section below.
+- **The line glides on** when a drag or a pinch lifts while still moving, and settles in about a second. The prototype stops dead. Settled: Alex, 2026-12-27, "this is a nice touch". One constant, `GLIDE_MS` in `instrument.ts`, turns it off. It is off when the phone asks for reduced motion.
 - **A pinch holds what is under the fingers,** so two fingers also drag. The prototype only zoomed.
 - **A double-tap is two taps.** Two quick swipes no longer count as one. A tap never stops a return, only a drag or a pinch does.
 - **The return takes the same time at any frame rate.** The prototype's took twice as long on a phone in Low Power Mode.
@@ -85,8 +86,36 @@ The app (`/app`, `src/app/app/line`) carries over the prototype's drawing, sound
 - **The intro plays once on each device.** After that the line fades in from black. Sound still needs a first touch, and swells in from it.
 - **Muting is remembered** on the device.
 - **The caption names the year** when you are zoomed in on another one: "Dec 21, 1226 at 4:02 PM". The prototype leaves it out there, and any past reads as this year.
-- **Signing in and out** is small text at the top left, across from the sound, and its messages appear under the caption. The bottom left corner is free for adding something.
+- **Signing in and out** is small text at the top left, across from the sound, and its messages appear under the caption, below the name of the time in view. The bottom left corner is free for adding something.
 - **Controls look the same and take a touch 44 px wide or more.**
+
+## The beginning
+
+Alex on the first version, a haze over the far end (2026-12-27): "It doesn't look quite fitting going to haze," and "make it more of an indication that it's the Big Bang. Or that it's like the birth of the universe in whatever form it happened." This is the answer to that, and it waits for his eyes *(to judge)*.
+
+**Time opens from a point.** At the Big Bang there is a hair of white light, and everything there is widens out from it to the right. Its height grows with the square root of the distance, so the shape is the same at every zoom, from all of time to the first second. No tick is taller than what has opened. **Left of it there is nothing:** no light, no line, no ticks. Time starts there, so the edge is exact.
+
+**What is inside is what happened,** each part at its true time, so zooming in reveals it:
+
+| After the Big Bang | What you see |
+|---|---|
+| the first seconds | the brightest fog, nearly white |
+| to about 380,000 years | the same fog, billowing and cooling from pale to deep gold. No light could cross it. |
+| about 380,000 years | a bright torn wall where the fog ends. This is the oldest light there is. |
+| to about 5 million years | that first light, dim, clear, and even, sinking through amber into the dark |
+| to about 100 million years | the long dark: only the ruler |
+| from 100 million years on | the first stars, a few at first, then small galaxies. They thin out by 3 billion years, and the ruler goes on alone. |
+
+- **The fog is the veil.** VISION.md says the line fades into a veil of uncertainty. The line is lost in the fog because nothing from before the wall can ever be seen by its own light. The veil now stands where it truly is.
+- **The glow at the point is sized in px,** like the dot's, and not in time. In the widest view the whole story above is 40 px wide, and the glow and the first stars make it read as a birth. It has no pulse and it is smaller than the dot, which stays the one thing that is alive.
+- **The colors are the line's own:** gold, amber, and a warm white. The oldest light really was a warm glow, at 3000 K. The fog stays dim enough to read over, and words and ticks over it go pale so they stay readable.
+- **The fog moves with time.** Drag, and it goes with the ruler. Zoom, and it grows. Left alone it churns slowly, and it is still when the phone asks for reduced motion. Everywhere else the light is worked out once and rests. The return leaves the fog in one frame, so its light fades out over about half a second.
+- **Here the gaze rests on a time.** Elsewhere the past flows by as you look back. Near the beginning that would carry the first second off the screen in a second, so where the ruler counts from the Big Bang, the view holds still (`rest` in `src/core/view`).
+- **A line in italics under the caption names the time in view:** "the first stars", "a glowing fog no light can cross". It appears only within the first billion years, and fades out between one name and the next. The figures and names are in `src/core/beginning`, with their sources.
+- **It keeps to about the middle half of the screen's height,** leaving room for entries and history above and below.
+- **The other answer** is at `/app?beginning=edge`: time starts as a wall of light the height of the instrument, like a door ajar or the edge of a sunrise. It is more dramatic up close, and says "edge" where the opening says "birth". Once Alex picks, delete the `Shape` type in `beginning.ts` and what it switches.
+
+A third take bent the ticks into arcs around the Big Bang. It was dropped because it bent the tick at the present too, and the ruler should not change near what it measures.
 
 ## What is on the line
 
@@ -101,7 +130,7 @@ How entries and history look and answer a finger in the app. All of it is the cr
 - **Long words scroll up over the line,** and the line makes way for them.
 - **A touched thing glows at once.** It opens a moment later, once it is clear that no second tap is coming. A tap that catches a moving line opens nothing. When a tap could mean two things about equally near, both light up and their names are listed to choose from.
 - **Everything eases.** When entries change, the ones that stay slide to their new lanes and the others fade. Only signing out is sudden: that person's entries are gone at once.
-- **In the veil** shapes fade with the line, and names stay readable, so the Big Bang has a name and no mark.
+- **At the beginning** the light is the Big Bang's own mark, so it has a name under it, at every zoom, and no dot or stretch. Its date is uncertain by 20 million years, but the line starts there, so the name stays with the light. A vague date that reaches back past the start of time is drawn from the start on. Names over the light go pale, like the ruler's.
 - **History is turned off and on** by a small ringed planet above the "?", drawn like the sound icon and struck through when off. It says "history off" beside itself for a moment, because at the closest zooms there is no history to see leave. It is remembered on the device.
 - **The first hint is "Pinch to see all of time"** until this device has shown some history once. The line opens at one second, where nothing shows that the past is full. After that it is "Pinch to zoom". The first hint is in the muted label gold and not the dim hint tone, so that a newcomer can read it.
 

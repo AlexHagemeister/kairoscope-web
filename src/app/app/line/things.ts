@@ -10,10 +10,10 @@ import {
 import { diffSeconds, type Moment, type View } from "@/core/time";
 import { intlZones } from "@/core/time/intl-zones";
 import type { Gaze } from "@/core/view";
+import type { Beginning } from "./beginning";
 import { drawCounts, drawMark, drawTrace, nameFont, type Brush } from "./draw-things";
 import { createPreparer } from "./preparer";
 import { between, NO_LAYOUT } from "./settle";
-import { veilOf } from "./veil";
 
 /** Entries slide and fade to their new places when one is added, changed, or deleted. */
 const SETTLE_MS = 700;
@@ -151,7 +151,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     return between(was, is, settling * settling * (3 - 2 * settling));
   }
 
-  function draw(ctx: CanvasRenderingContext2D, view: View, now: Moment, height: number) {
+  function draw(ctx: CanvasRenderingContext2D, view: View, now: Moment, height: number, beginning: Beginning) {
     const time = performance.now();
     const elapsed = last ? Math.min(100, time - last.time) : 0;
     const ease = (from: number, to: number) => {
@@ -186,7 +186,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
       else lights.set(id, next);
     }
 
-    const brush: Brush = { ctx, cy: height / 2, veil: veilOf(view) };
+    const brush: Brush = { ctx, cy: height / 2, beginning };
     const dimmed = 1 - (1 - DIMMED) * opened;
     ctx.save();
     ctx.font = nameFont(fontFamily);

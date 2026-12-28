@@ -1,7 +1,9 @@
 // Draws what is on the line. Where everything goes is worked out in core/layout.
 
 import { LIFE_PX, NAME_RISE_PX, type Group, type Layout, type Mark, type ShapeStop } from "@/core/layout";
-import { strengthAt, type Veil } from "./veil";
+import type { Beginning } from "./beginning";
+import { BIG_BANG_ID } from "./describe";
+import { litFrom } from "./draw";
 
 /** How names are drawn, and so how they must be measured. */
 export const nameFont = (family: string) => `300 13px ${family}`;
@@ -17,26 +19,23 @@ const LOOKS = {
 } as const;
 /** A loose event is a soft stretch, thicker than a span, since it is one thing somewhere in there. */
 const LOOSE_PX = 5;
-/** In the veil shapes go with the line, and names stay this strong, or the first things would have none. */
-const VEILED_NAME = 0.75;
-
 export interface Brush {
   ctx: CanvasRenderingContext2D;
   /** The line's place, in px from the top. */
   cy: number;
-  veil: Veil;
+  beginning: Beginning;
 }
 
-export function drawMark({ ctx, cy, veil }: Brush, mark: Mark, opacity: number, lit: number) {
+export function drawMark({ ctx, cy, beginning }: Brush, mark: Mark, opacity: number, lit: number) {
   const look = LOOKS[mark.item.kind];
   const strength = opacity * (look.strength + (1 - look.strength) * lit);
   const y = cy + mark.y;
-  drawShape(ctx, mark, y, look.shape, strength, look.dot + lit * 0.5, look.line + lit * 0.5, veil);
+  drawShape(ctx, mark, y, look.shape, strength, look.dot + lit * 0.5, look.line + lit * 0.5, beginning);
   if (!mark.name) return;
   const { text, left, width } = mark.name;
-  const veiled = Math.max(VEILED_NAME, strengthAt(left + width / 2, veil));
-  ctx.globalAlpha = strength * mark.name.opacity * veiled;
-  ctx.fillStyle = `rgb(${lit > 0.5 && mark.item.kind === "own" ? GOLD_BRIGHT : look.name})`;
+  ctx.globalAlpha = strength * mark.name.opacity;
+  // Over the light at the beginning, words go pale like the ruler's.
+  ctx.fillStyle = litFrom(lit > 0.5 && mark.item.kind === "own" ? GOLD_BRIGHT : look.name, beginning.litAt(left + width / 2));
   ctx.textAlign = "left";
   ctx.fillText(text, left, y - NAME_RISE_PX);
 }
@@ -45,66 +44,71 @@ const GLOW_PX = [14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3];
 
 /** On the line itself: when the opened thing was. It glows when it is the only one. */
 export function drawTrace(brush: Brush, trace: Mark, opacity: number, glows: boolean) {
-  const { ctx, cy, veil } = brush;
+  const { ctx, cy, beginning } = brush;
   const { left, right, stops, dot, center } = trace;
-  if (glows) {
+  if (glows && trace.item.id !== BIG_BANG_ID) {
+    ctx.save();
+    ctx.beginPath();
+    // Usually the beginning is trillions of px away, so start no further off than a glow is wide.
+    const start = Math.max(-20, beginning.x);
+    ctx.rect(start, 0, 20_000, 2 * cy);
+    ctx.clip();
     // Faint layers, each narrower, so the glow has no edge.
     for (const reach of GLOW_PX) {
       if (dot < 1) {
         const wider = (x: number) => x + reach * ((2 * (x - left)) / Math.max(1, right - left) - 1);
         const around = stops.map(({ x, alpha }) => ({ x: wider(x), alpha }));
         ctx.globalAlpha = opacity * 0.025 * (1 - dot);
-        ctx.fillStyle = fillFor(ctx, left - reach, right + reach, around, GOLD_BRIGHT, veil);
+        ctx.fillStyle = fillFor(ctx, left - reach, right + reach, around, GOLD_BRIGHT);
         ctx.beginPath();
         ctx.roundRect(left - reach, cy - reach, right - left + 2 * reach, 2 * reach, reach);
         ctx.fill();
       }
       if (dot > 0) {
-        ctx.globalAlpha = opacity * 0.025 * dot * strengthAt(center, veil);
+        ctx.globalAlpha = opacity * 0.025 * dot;
         ctx.fillStyle = `rgb(${GOLD_BRIGHT})`;
         circle(ctx, center, cy, reach);
       }
     }
+    ctx.restore();
   }
-  drawShape(ctx, trace, cy, GOLD_BRIGHT, opacity, 3.5, 3, veil);
+  drawShape(ctx, trace, cy, GOLD_BRIGHT, opacity, 3.5, 3, beginning);
 }
 
 function drawShape(
   ctx: CanvasRenderingContext2D,
-  { left, right, stops, dot, center, span }: Mark,
+  { item, left, right, stops, dot, center, span }: Mark,
   y: number,
   color: string,
   strength: number,
   radius: number,
   line: number,
-  veil: Veil,
+  beginning: Beginning,
 ) {
+  // The light is its mark.
+  if (item.id === BIG_BANG_ID) return;
+  // A vague date can reach back past the start of time, and nothing is drawn there.
+  const from = Math.max(left, beginning.x);
   if (dot < 1) {
     const height = span ? line : LOOSE_PX;
     ctx.globalAlpha = strength * (1 - dot);
-    ctx.fillStyle = fillFor(ctx, left, right, stops, color, veil);
-    ctx.fillRect(left, y - height / 2, right - left, height);
+    ctx.fillStyle = fillFor(ctx, left, right, stops, color);
+    ctx.fillRect(from, y - height / 2, Math.max(0, right - from), height);
   }
   if (dot > 0) {
-    ctx.globalAlpha = strength * dot * strengthAt(center, veil);
+    ctx.globalAlpha = strength * dot;
     ctx.fillStyle = `rgb(${color})`;
-    circle(ctx, center, y, radius);
+    circle(ctx, Math.max(center, beginning.x), y, radius);
   }
 }
 
-/** The color, as strong along its length as the stops say and the veil lets through. */
-function fillFor(ctx: CanvasRenderingContext2D, left: number, right: number, stops: readonly ShapeStop[], color: string, veil: Veil) {
-  const veiled = left < veil.endX;
-  if (right <= left || (!veiled && stops.every(({ alpha }) => alpha === 1))) return `rgb(${color})`;
+/** The color, as strong along its length as the stops say. */
+function fillFor(ctx: CanvasRenderingContext2D, left: number, right: number, stops: readonly ShapeStop[], color: string) {
+  if (right <= left || stops.every(({ alpha }) => alpha === 1)) return `rgb(${color})`;
   const fill = ctx.createLinearGradient(left, 0, right, 0);
-  const put = (x: number, alpha: number) =>
-    fill.addColorStop(Math.min(1, Math.max(0, (x - left) / (right - left))), `rgba(${color},${(alpha * strengthAt(x, veil)).toFixed(4)})`);
-  stops.forEach(({ x, alpha }, i) => {
-    const last = stops[i - 1];
-    // The veil is a curve, so a long stretch of it needs more than its two ends.
-    if (veiled && last) for (let t = 0.125; t < 1; t += 0.125) put(last.x + (x - last.x) * t, last.alpha + (alpha - last.alpha) * t);
-    put(x, alpha);
-  });
+  for (const { x, alpha } of stops) {
+    fill.addColorStop(Math.min(1, Math.max(0, (x - left) / (right - left))), `rgba(${color},${alpha.toFixed(4)})`);
+  }
   return fill;
 }
 

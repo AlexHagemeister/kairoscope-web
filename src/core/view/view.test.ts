@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { add, BIG_BANG, compare, diffSeconds, fromUnixMs, moment } from "../time";
 import {
-  CLOSEST, glideHome, HOME, isHome, isWidest, limit, momentAt, pxFromNow, travel, viewOf, widest, xOf, zoom, type Gaze,
+  CLOSEST, glideHome, HOME, isHome, isWidest, limit, momentAt, pxFromNow, rest, travel, viewOf, widest, xOf, zoom, type Gaze,
 } from "./index";
 
 const W = 390;
@@ -44,6 +44,24 @@ describe("the present", () => {
 
   test("one 60 Hz frame of the glide is the prototype's", () => {
     expect(pxFromNow(glideHome(travel(HOME, -1000), 1000 / 60))).toBeCloseTo(-880, 3);
+  });
+});
+
+describe("as now moves on", () => {
+  const later = add(NOW, 9 * 3600 + 0.016);
+
+  test("near the Big Bang the gaze rests on its time, exactly, at the closest zoom", () => {
+    for (const at of [add(BIG_BANG, 0.5), add(moment(BIG_BANG.day + 138_795_000, 0), 0.25)]) {
+      const gaze = { offset: moment(at.day - NOW.day, at.sec - NOW.sec), secPerPx: CLOSEST };
+      const held = viewOf(rest(gaze, NOW, later), later, W).center;
+      expect(diffSeconds(held, at) / CLOSEST).toBeCloseTo(0, 3);
+    }
+  });
+
+  test("anywhere else the past flows by, and the present stays the present", () => {
+    expect(rest(HOME, NOW, later)).toBe(HOME);
+    const past = lookingBack(66e6, 40);
+    expect(rest(past, NOW, later)).toBe(past);
   });
 });
 

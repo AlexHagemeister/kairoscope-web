@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { civilFromDays, daysFromCivil, type LocalTime } from "./civil";
 import { deviceZone, namedZone } from "./intl-zones";
 import { add, diffSeconds, fromUnixMs, moment, type Moment } from "./moment";
-import { BIG_BANG } from "./ticks";
+import { BIG_BANG } from "./since";
 import { fixedZone, toLocal, toMoment, type Zone } from "./zone";
 
 const zone = (id: string): Zone => {

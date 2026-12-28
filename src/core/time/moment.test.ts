@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { civilFromDays, dayInDateRange, daysFromCivil, daysInMonth } from "./civil";
 import { add, compare, diffSeconds, earliest, fromUnixMs, latest, moment, toUnixMs } from "./moment";
-import { BIG_BANG } from "./ticks";
+import { BIG_BANG } from "./since";
 
 describe("moment", () => {
   test("carries seconds into days, both ways", () => {

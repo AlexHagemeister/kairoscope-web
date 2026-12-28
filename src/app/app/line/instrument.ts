@@ -1,13 +1,14 @@
 // Runs the line on a canvas: holds the gaze, moves it with the fingers, draws, and keeps the beat.
 // The time math is in core/view, the fingers in gestures.ts, and the drawing in draw.ts.
 
+import { ageAt } from "@/core/beginning";
 import { caption, fromUnixMs, type Moment, type View } from "@/core/time";
 import { deviceZone } from "@/core/time/intl-zones";
-import { flight, glideHome, HOME, isHome, isWidest, limit, pxFromNow, travel, viewOf, zoom, type Gaze } from "@/core/view";
+import { flight, glideHome, HOME, isHome, isWidest, limit, pxFromNow, rest, travel, viewOf, zoom, type Gaze } from "@/core/view";
+import type { Beginning } from "./beginning";
 import { draw } from "./draw";
 import { createGestures, type Motion } from "./gestures";
 import { createSound } from "./sound";
-import { captionZoom } from "./veil";
 
 /**
  * After the fingers lift, the line glides on, and this is how long it takes to lose most of its
@@ -34,13 +35,15 @@ const LONGEST_FRAME_MS = 50;
 
 export interface InstrumentEvents {
   onCaption(text: string): void;
+  /** What to call that time, near the beginning, and how strongly to show it, 0 to 1. */
+  onAge(name: string, strength: number): void;
   /** The present went out of reach, or came back. */
   onAway(away: boolean): void;
 }
 
 /** What is on the line. It draws over the ruler, and gets the taps. */
 export interface Things {
-  draw(ctx: CanvasRenderingContext2D, view: View, now: Moment, height: number): void;
+  draw(ctx: CanvasRenderingContext2D, view: View, now: Moment, height: number, beginning: Beginning): void;
   /** Touched, and it may yet be a double-tap. */
   press(x: number, y: number): void;
   tap(x: number, y: number): void;
@@ -63,6 +66,8 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
   const { fontFamily } = getComputedStyle(canvas);
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
   const sound = createSound();
+  // The other answer for how time opens (DESIGN.md). To remove it, delete this and `Shape`.
+  const shape = new URLSearchParams(location.search).get("beginning") === "edge" ? "edge" : "opening";
 
   let gaze = HOME;
   let width = 0;
@@ -79,9 +84,11 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
   let draggedSincePinch = 0;
   let away = false;
   let shownCaption = "";
+  let shownAge = 0;
   let revealed = false;
   let frameId = 0;
   let lastFrame: number | null = null;
+  let lastNow: Moment | null = null;
 
   const present = (): Moment => fromUnixMs(Date.now());
 
@@ -167,13 +174,17 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
 
   function render() {
     const now = present();
+    if (lastNow && !returning && !going) gaze = rest(gaze, lastNow, now);
+    lastNow = now;
     gaze = limit(gaze, now, width);
     const view = viewOf(gaze, now, width);
-    draw(ctx, { view, now, height, zone: deviceZone, locale, fontFamily });
-    things.draw(ctx, view, now, height);
+    const beginning = draw(ctx, { view, now, height, zone: deviceZone, locale, fontFamily, shape, ms: performance.now(), calm: calm.matches });
+    things.draw(ctx, view, now, height, beginning);
 
-    const text = caption(view.center, captionZoom(view), deviceZone, locale, now);
+    const text = caption(view.center, view.secPerPx, deviceZone, locale, now);
     if (text !== shownCaption) events.onCaption((shownCaption = text));
+    const age = ageAt(view.center, view.secPerPx);
+    if (age || shownAge > 0) events.onAge(age?.name ?? "", (shownAge = age?.strength ?? 0));
     const isAway = Math.abs(pxFromNow(gaze)) > AWAY_PX;
     if (isAway !== away) events.onAway((away = isAway));
     return now;

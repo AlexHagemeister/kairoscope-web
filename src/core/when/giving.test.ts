@@ -102,6 +102,17 @@ describe("saying when", () => {
     expect(type(end, "before 1995").at).toBeNull();
   });
 
+  test("words that name a year but no date start the steps there, and stay with what is picked", () => {
+    const trips = type(begin(), "feb 30 2020");
+    expect([trips.unplaced, trips.at]).toMatchObject([true, { from: { year: 2020 } }]);
+    expect(says(tap(trips, "Feb"))).toBe("feb 30 2020");
+    expect(tap(trips, "Feb").timing.start).toMatchObject({ from: { year: 2020, month: 2 } });
+    // A place to start, and no limit: the year after 1995 was not 1995.
+    expect(says(place(type(begin(), "the year after 1995"), { v: 1, from: { year: 2001 }, about: false }))).toBe("the year after 1995");
+    const end = turnTo(reshape(say(begin(), "2022", context), true, context), "end");
+    expect(type(end, "feb 30 2020").at).toBeNull();
+  });
+
   test("words changed to a day still to come leave the date they were on", () => {
     const lake = tap(tap(type(begin(), "by the lake"), "1990s"), "1998");
     expect(type(lake, "tomorrow")).toMatchObject({ unread: "ahead", unplaced: true, timing: { start: { from: { year: 1998 } } } });

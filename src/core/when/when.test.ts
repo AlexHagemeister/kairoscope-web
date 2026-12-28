@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { parseWhen } from "../entry";
-import { add, BIG_BANG, caption, countsFromBigBang, diffSeconds, formatTiming, fromUnixMs, ticks, unclippedExtent, UTC, YEAR_SECONDS, type EntryTiming, type Moment } from "../time";
+import { add, BIG_BANG, caption, countsFromBigBang, diffSeconds, formatTiming, fromUnixMs, ticks, unclippedExtent, UTC, YEAR_SECONDS, type EntryTiming, type GivenDate, type Moment } from "../time";
 import { intlZones, namedZone } from "../time/intl-zones";
 import { covers as spelled, justNow, lookAt, lookedAt, offers, pointedAt, readWhen, trail, type WhenContext } from "./index";
 import { decadeOf } from "./read";
@@ -66,10 +66,21 @@ describe("what cannot be placed", () => {
   test("tonight, at noon, is still to come", () => expect(covers("tonight")).toBe("ahead"));
   test("each end of a stretch keeps its own words", () => expect(says("summer '98 to 2002")).toBe("summer '98, until 2002"));
   test("their words stay with the year", () => expect(says("spring break 2008")).toBe("spring break 2008"));
-  test("tonight, in the evening, goes on until morning", () =>
-    expect(covers("tonight", { now: fromUnixMs(Date.parse("2026-12-28T02:00:00Z")) })).toBe("2026-12-27-17..2026-12-28-4"));
+  test("tonight, in the evening, goes on until now", () =>
+    expect(covers("tonight", { now: fromUnixMs(Date.parse("2026-12-28T02:00:00Z")) })).toBe("2026-12-27-17..2026-12-27-18"));
   test("tonight after midnight began the day before", () =>
-    expect(covers("tonight", { now: fromUnixMs(Date.parse("2026-12-27T09:00:00Z")) })).toBe("2026-12-26-17..2026-12-27-4"));
+    expect(covers("tonight", { now: fromUnixMs(Date.parse("2026-12-27T09:00:00Z")) })).toBe("2026-12-26-17..2026-12-27-1"));
+
+  test.each([
+    ["feb 30 2020", "2020"], ["tuesday march 3 2025 at 9am", "2025"], ["june 3 2009 for two weeks", "2009"], ["our trips in '98 and so on", "1998"],
+    ["the year after 1995", "1990..1999"], ["1995 or 1997", "1990..1999"], ["not 1995", "1990..1999"], ["summers in the 90s", "1990..1999"], ["our trips in the nineties", "1990..1999"],
+    ["1999 or 2005", null], ["flight 1549", null], ["class of 2027", null], ["summers in my twenties", null], ["a while back", null], ["yesterday 5:30", null],
+  ])("not a date, and starts looking where it names one: %s", (text, near) => {
+    const read = readWhen(text, context);
+    if (read.ok) throw new Error("placed");
+    const { from, to } = read.near ?? {};
+    expect([read.reason, from ? `${from.year}${to ? `..${to.year}` : ""}` : null]).toEqual(["unclear", near]);
+  });
 });
 
 describe("reading words", () => {
@@ -134,6 +145,16 @@ describe("reading words", () => {
     ["June 2009, don't know the day", "2009-6"],
     ["sometime in 2009, I don't remember when", "~2009"],
     ["June 14 2009 at 3pm", "2009-6-14-15"],
+    ["monday march 3 2025 at 9am", "2025-3-3-9"],
+    ["Monday, March 3, 2025", "2025-3-3"],
+    ["1999 or 2000", "1999..2000"],
+    ["march 2025 for two weeks", "2025-3"],
+    ["2009 for a few months", "2009"],
+    ["mid-june 2009", "2009-6"],
+    ["mid june 2009", "2009-6"],
+    ["the trip in mid-June 2009", "2009-6"],
+    ["late-summer 2009", "2009-6..2009-8"],
+    ["mid-june to mid-july 2009", "2009"],
     ["the evening of June 14, 2009", "2009-6-14-17..2009-6-14-20"],
     ["2009", "2009"],
     ["'95", "1995"],
@@ -188,6 +209,9 @@ describe("reading words", () => {
     ["June 2009 to August", "2009-6 > 2009-8"],
     ["June 3, 2009 to June 9", "2009-6-3 > 2009-6-9"],
     ["June 3, 2009 to 9", "2009-6-3 > 2009-6-9"],
+    ["june 5-9 2023", "2023-6-5 > 2023-6-9"],
+    ["June 5-9, 2023", "2023-6-5 > 2023-6-9"],
+    ["june 28-july 3 2023", "2023-6-28 > 2023-7-3"],
     ["December 2009 to January", "2009-12 > 2010-1"],
     ["march 2003 to 07", "2003-3 > 2007"],
     ["nov to feb 2010", "2009-11 > 2010-2"],
@@ -221,6 +245,78 @@ describe("reading words", () => {
     ["I don't remember to 2015", "unknown > 2015"],
     ["ended in 2015, don't know when it started", "unknown > 2015"],
   ])("a stretch: %s", (text, expected) => expect(covers(text)).toBe(expected));
+
+  describe("a stretch between two times of day", () => {
+    test.each([
+      // The day is on one side, and is both of theirs.
+      ["june 3 2009 9am to 11am", "2009-6-3-9 > 2009-6-3-11"],
+      ["9am to 11am june 3 2009", "2009-6-3-9 > 2009-6-3-11"],
+      ["june 3 2009, 9:15am - 11:45am", "2009-6-3-9-15 > 2009-6-3-11-45"],
+      ["yesterday 8am to 10am", "2026-12-26-8 > 2026-12-26-10"],
+      ["yesterday from 8am to 10am", "2026-12-26-8 > 2026-12-26-10"],
+      ["around 9am to 11am yesterday", "~2026-12-26-9 > 2026-12-26-11"],
+      ["between 9am and 11am yesterday", "2026-12-26-9..2026-12-26-11"],
+      ["june 3 2009 evening to 11pm", "2009-6-3-17..2009-6-3-20 > 2009-6-3-23"],
+      ["yesterday to 9am", "2026-12-26 > 2026-12-26-9"],
+      // Overnight.
+      ["last night 10pm to 2am", "2026-12-26-22 > 2026-12-27-2"],
+      ["10pm to 2am last night", "2026-12-26-22 > 2026-12-27-2"],
+      ["last night 1am to 3am", "2026-12-27-1 > 2026-12-27-3"],
+      ["last night 10:30 to 2:30", "2026-12-26-22-30 > 2026-12-27-2-30"],
+      ["june 3 2009 11pm to 1am", "2009-6-3-23 > 2009-6-4-1"],
+      ["yesterday evening until 2am", "2026-12-26-17..2026-12-26-20 > 2026-12-27-2"],
+      ["yesterday 9pm to midnight", "2026-12-26-21 > 2026-12-27-0"],
+      ["10pm to 2am today", "2026-12-26-22 > 2026-12-27-2"],
+      ["dec 31 2009 10pm to 2am", "2009-12-31-22 > 2010-1-1-2"],
+      // With no day, the last time it was over.
+      ["9am to 11am", "2026-12-27-9 > 2026-12-27-11"],
+      ["9am to 5pm", "2026-12-26-9 > 2026-12-26-17"],
+      ["10pm to 2am", "2026-12-26-22 > 2026-12-27-2"],
+      ["noon to noon", "2026-12-26-12 > 2026-12-27-12"],
+      ["10:15 to 11:45", "2026-12-27-10-15 > 2026-12-27-11-45"],
+      // One side says which half of the day, and the other is the nearest to it.
+      ["yesterday from 8 to 10am", "2026-12-26-8 > 2026-12-26-10"],
+      ["june 3 2009 5 to 7pm", "2009-6-3-17 > 2009-6-3-19"],
+      ["june 3 2009 9am to 10", "2009-6-3-9 > 2009-6-3-10"],
+      ["9:30am to 5:30", "2026-12-26-9-30 > 2026-12-26-17-30"],
+      ["5:30 to 7pm", "2026-12-26-17-30 > 2026-12-26-19"],
+    ])("%s", (text, expected) => {
+      for (const locale of ["en-US", "en-GB"]) {
+        // Where people count to 24, 10:30 is in the morning, and no part of a night.
+        if (locale === "en-GB" && text.startsWith("last night 10:30")) continue;
+        expect(covers(text, { locale })).toBe(expected);
+        const read = readWhen(text, { ...context, locale });
+        expect(read.ok && parseWhen(read.timing, { zones, now }).ok).toBe(true);
+      }
+    });
+
+    test.each(["yesterday from 8 to 10", "june 3 from 8 to 10", "yesterday 5:30 to 7:30", "june 3 2009 to 9:30", "9 to 5", "last night 8am to 10am", "dinner 7pm to 9pm"])(
+      "nobody said which half of the day, or which day: %s", (text) => expect(covers(text)).toBe("unclear"));
+
+    test("later today is still to come", () => expect(covers("1pm to 2pm today")).toBe("ahead"));
+    test("a last night in the evening", () => expect(covers("last night at 10pm")).toBe("2026-12-26-22"));
+
+    test("a night on which the clocks change is as long as it was", () => {
+      const hours = (text: string) => {
+        const read = readWhen(text, context);
+        if (!read.ok) throw new Error(text);
+        const [start, end] = [read.timing.start, read.timing.end].map((date) => unclippedExtent(date as GivenDate, zones).from);
+        return diffSeconds(end!, start!) / 3600;
+      };
+      expect(hours("march 6 2026 10pm to 6am")).toBe(8);
+      expect(hours("march 7 2026 10pm to 6am")).toBe(7);
+      expect(hours("october 31 2026 10pm to 6am")).toBe(9);
+      expect(hours("november 1 2026 12:30am to 3:30am")).toBe(4);
+    });
+
+    test("both ends keep the same zone, at the edge of the week it is kept for", () => {
+      for (const day of ["december 19", "december 20"]) {
+        const read = readWhen(`${day} 10pm to 2am`, context);
+        if (!read.ok || typeof read.timing.start !== "object" || read.timing.end === null || typeof read.timing.end !== "object") throw new Error();
+        expect(read.timing.end.from.tz).toBe(read.timing.start.from.tz);
+      }
+    });
+  });
 
   test("what is on the line gives words a place", () => {
     expect(covers("sometime in college", { known })).toBe("2008..2012");

@@ -40,9 +40,11 @@ describe("deep time", () => {
     }
   });
 
-  test("one 10-billion-year label at full zoom-out on a phone", () => {
+  test("a 10-billion-year label at full zoom-out on a phone", () => {
     const middle = moment(Math.round(BIG_BANG.day / 2), 0);
     expect(labels(rule(middle, (13.787e9 * YEAR) / 390, LA))).toEqual(["10 billion years ago", "now"]);
+    // And with the present in the middle, all of time to its left.
+    expect(labels(rule(NOW, (13.787e9 * YEAR) / 167, LA))).toContain("10 billion years ago");
   });
 
   test("the forms a year label takes, by tier", () => {
@@ -218,6 +220,21 @@ describe("the caption", () => {
     expect(say(year(-66_234_567), 2e5 * YEAR, UTC)).toBe("66.2 million years ago");
     expect(say(BIG_BANG, 3.5e7 * YEAR, UTC)).toBe("13.79 billion years ago");
     expect(say(year(-3), 1e6 * YEAR, UTC)).toBe("1 million years ago");
+  });
+
+  test("rounds the far future the same way", () => {
+    expect(say(year(2_311_595_181), 8e7 * YEAR, UTC)).toBe("in 2.31 billion years");
+    expect(say(year(312_061), 1000 * YEAR, UTC)).toBe("312,000");
+    expect(say(year(2027), 8e7 * YEAR, UTC)).toBe("January 1, 2027");
+  });
+
+  test("given now, names a year that is not this one", () => {
+    const near = (center: Moment, secPerPx: number) => clean(caption(center, secPerPx, UTC, "en-US", NOW));
+    expect(near(at("2026-03-02T09:00:00Z"), 1)).toBe(say(at("2026-03-02T09:00:00Z"), 1, UTC));
+    for (const zoom of [1, 3600]) {
+      expect(near(at("1226-12-21T16:02:20Z"), zoom)).toContain("1226");
+      expect(near(year(-999), zoom)).toContain("1000 BC");
+    }
   });
 });
 

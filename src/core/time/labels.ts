@@ -38,12 +38,13 @@ function bigNumber(count: number): string {
 const bigNumberStep = (count: number) => (count >= BILLION ? BILLION : MILLION) / 1000;
 
 const yearsAgo = (count: number) => `${bigNumber(count)} years ago`;
+const inYears = (count: number) => `in ${bigNumber(count)} years`;
 
 /** Labels the tick `index` steps of `step` years from year 0, for steps of a million years and up. */
 export function deepTickLabel(index: number, step: number): string {
   // Year 0 sits within 2 px of the dot at any zoom that labels these ticks.
   if (index === 0) return "now";
-  return index < 0 ? yearsAgo(-index * step) : `in ${bigNumber(index * step)} years`;
+  return index < 0 ? yearsAgo(-index * step) : inYears(index * step);
 }
 
 // --- calendar and clock ---
@@ -100,23 +101,32 @@ const YEARS_WIDE_PIXEL = 5 * YEAR_SECONDS;
 
 /**
  * The moment at the center of the screen, as the caption writes it. It floors at whole seconds.
- * Past the prototype's widest zoom, a BC date is rounded to about a pixel, so the caption never
- * names a day or a year that one pixel of travel would skip over.
+ * Past the prototype's widest zoom, a BC date, or one past the year 10,000, is rounded to about a
+ * pixel, so the caption never names a day or a year that one pixel of travel would skip over.
+ *
+ * Zoomed in, the prototype's forms leave the year out, and any past reads as this year. Given `now`,
+ * a moment in another year names it.
  */
-export function caption(center: Moment, secPerPx: number, zone: Zone, locale: string): string {
+export function caption(center: Moment, secPerPx: number, zone: Zone, locale: string, now?: Moment): string {
   const local = toLocal(center, zone);
   const ms = wholeMs(local.sec);
+  const { year } = civilFromDays(local.day);
+  if (secPerPx < 20_000 && now && civilFromDays(toLocal(now, zone).day).year !== year) {
+    const clock = secPerPx < 40 ? CLOCK_SECONDS : CLOCK;
+    return write(local.day, ms, { year: "numeric", month: "short", day: "numeric", ...clock }, locale);
+  }
   if (secPerPx < 40) return write(local.day, ms, { weekday: "long", ...CLOCK_SECONDS }, locale);
   if (secPerPx < 20_000) {
     return write(local.day, ms, { weekday: "short", month: "long", day: "numeric", ...CLOCK }, locale);
   }
-  const { year } = civilFromDays(local.day);
-  if (year > 0 || secPerPx < YEARS_WIDE_PIXEL) {
+  if ((year > 0 && year < 10_000) || secPerPx < YEARS_WIDE_PIXEL) {
     return write(local.day, ms, { year: "numeric", month: "long", day: "numeric" }, locale);
   }
   const step = 10 ** Math.floor(Math.log10(secPerPx / YEAR_SECONDS));
-  const count = Math.max(step, Math.round((1 - year) / step) * step);
-  return count >= MILLION && step >= bigNumberStep(count) ? yearsAgo(count) : yearLabel(1 - count);
+  const count = Math.max(step, Math.round((year > 0 ? year : 1 - year) / step) * step);
+  const deep = count >= MILLION && step >= bigNumberStep(count);
+  if (year > 0) return deep ? inYears(count) : yearLabel(count);
+  return deep ? yearsAgo(count) : yearLabel(1 - count);
 }
 
 // --- dates as given ---

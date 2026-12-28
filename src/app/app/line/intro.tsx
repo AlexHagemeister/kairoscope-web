@@ -13,6 +13,8 @@ const LAG = 1000;
 const BLOOM = 2200;
 /** Matches the cover's fade in the stylesheet, and a little more. */
 const LIFT = 1700;
+/** By then the line can be seen. */
+const SEEN = 120;
 /** Fonts are ours and come with the page, so this only matters when the network fails. */
 const LONGEST_FONT_WAIT = 1500;
 
@@ -31,8 +33,8 @@ async function fontsLoaded(cards: HTMLElement | null) {
   await Promise.allSettled([...faces, document.fonts.ready]);
 }
 
-/** `onLifting` once the line begins to show, and what is on it can be used. */
-export function Intro({ onLifting, onGone }: { onLifting(): void; onGone(): void }) {
+/** `onSeen` once the line shows through, and what is on it can be used. */
+export function Intro({ onSeen, onGone }: { onSeen(): void; onGone(): void }) {
   const [step, setStep] = useState<Step>({ at: "waiting" });
   const cover = useRef<HTMLDivElement>(null);
 
@@ -67,12 +69,16 @@ export function Intro({ onLifting, onGone }: { onLifting(): void; onGone(): void
       }
       case "dissolving":
         return wait(FADE + GAP, () => setStep(after(step.card)));
-      case "lifting":
+      case "lifting": {
         remember("intro-seen", true);
-        onLifting();
-        return wait(LIFT, onGone);
+        const [stopSeen, stopGone] = [wait(SEEN, onSeen), wait(LIFT, onGone)];
+        return () => {
+          stopSeen();
+          stopGone();
+        };
+      }
     }
-  }, [step, onLifting, onGone]);
+  }, [step, onSeen, onGone]);
 
   function advance() {
     if (step.at === "showing") setStep({ at: "dissolving", card: step.card });

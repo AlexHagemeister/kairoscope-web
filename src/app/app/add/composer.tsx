@@ -32,8 +32,8 @@ const COPY = {
   signInFirst: "You are signed out. What you wrote waits here while you sign in.",
   taken: (one: boolean) => (one ? "This photo was taken" : "The first photo with a date was taken"),
   putThere: "put it there",
-  notDated: (one: boolean) => `${one ? "This photo does not say when it was taken. It goes" : "These photos do not say when they were taken. They go"} in as just now, unless you say when.`,
-  photosGone: (count: number) => (count === 1 ? "The photo you chose did not stay when the page closed. Choose it again." : `The ${count} photos you chose did not stay when the page closed. Choose them again.`),
+  notDated: (one: boolean, now = false) => `${one ? "This photo does not say when it was taken. It goes" : "These photos do not say when they were taken. They go"} in ${now ? "as just now" : "at the time above"}, unless you say when.`,
+  photosGone: (count: number) => (count === 1 ? "The photo you chose did not stay. Choose it again." : `The ${count} photos you chose did not stay. Choose them again.`),
   asking: "Still finding out who is signed in. Try again in a moment.",
   changed: "This was changed somewhere else while you were writing. It is now:",
   mine: "keep mine",
@@ -137,7 +137,9 @@ export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, on
   const typed = base
     ? !sameContent(content, { name: base.name, timing: base.timing, ...(base.words && { words: base.words }) }) || giving.unplaced
     : Boolean(name.trim() || words.trim() || giving.words.trim());
-  const changed = typed || files.length > 0;
+  const changed = typed || files.length > 0 || gone > 0;
+  /** There is more to it than photos that do not outlive the page. */
+  const keeps = typed || gone > 0;
 
   // --- what is typed is on the phone before anything can go wrong ---
 
@@ -164,7 +166,7 @@ export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, on
       inTab.current = false;
       if (changed) {
         unsaved.current = mine.entries.keep({
-          id, content, base: unsaved.current ? unsaved.current.base : base, when: giving.unplaced ? giving.words : undefined, photos: files.length || gone || undefined,
+          id, content, base: unsaved.current ? unsaved.current.base : base, when: giving.unplaced ? giving.words : undefined, photos: files.length || gone || undefined, chosen: giving.chosen,
         }, unsaved.current);
       } else if (unsaved.current) {
         mine.entries.discard(unsaved.current);
@@ -246,7 +248,7 @@ export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, on
   const taken = giving.chosen || base ? undefined : files.find((one) => one.taken)?.taken;
   const offered = taken && toMinute(taken);
   const readable = files.filter((one) => !one.problem);
-  const notDated = Boolean(start.now) && !giving.chosen && !giving.unplaced && !offered && readable.length > 0 && readable.every((one) => one.looked);
+  const notDated = !base && !giving.chosen && !giving.unplaced && !offered && readable.length > 0 && readable.every((one) => one.looked);
 
   // --- saving ---
 
@@ -270,7 +272,7 @@ export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, on
     setSaving(true);
     const before = using.id ? undefined : unsaved.current;
     const old = unsaved.current;
-    const draft = mine.entries.keep({ id: using.id ?? id, content: using.content, base: using.base, when: undefined, photos: files.length || gone || undefined }, before);
+    const draft = mine.entries.keep({ id: using.id ?? id, content: using.content, base: using.base, when: undefined, photos: files.length || gone || undefined, chosen: giving.chosen }, before);
     unsaved.current = draft;
     if (using.id) {
       // Under its new ID it is kept, so the old one can go. Whatever comes next is about the new one.
@@ -329,7 +331,7 @@ export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, on
   }, [question]);
   const existing = (base && album.photos.get(id)) || [];
   const sending = album.sending.filter((one) => one.entryId === id);
-  const leavingWords = !typed ? COPY.onlyPhotos
+  const leavingWords = !keeps ? COPY.onlyPhotos
     : base ? (files.length > 0 ? COPY.leavingChangePhotos : COPY.leavingChange)
     : files.length > 0 ? COPY.leavingPhotos : COPY.leaving;
   const said = message ?? (leaving ? leavingWords : isOut ? (mine ? COPY.signedOut : COPY.signInFirst) : !mine && tooSoon ? COPY.asking
@@ -369,13 +371,14 @@ export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, on
         >
           <span className={giving.unplaced ? styles.waiting : ""}>{whenWords(giving, start.now)}</span>
         </button>
+        {/* Always there, so that a voice says what comes into it. */}
+        <div role="status" className={`${styles.offer} ${asking ? styles.small : ""}`}>
+          {offered && <p>{COPY.taken(files.length === 1)} <b>{formatTiming({ start: offered, end: null }, locale, intlZones)}</b></p>}
+          {notDated && <p>{COPY.notDated(readable.length === 1, start.now)}</p>}
+        </div>
         {offered && (
-          <div className={styles.offer} role="status">
-            <p>{COPY.taken(files.length === 1)} <b>{formatTiming({ start: offered, end: null }, locale, intlZones)}</b></p>
-            <button type="button" onClick={() => setGiving(place(giving, offered))}><span>{COPY.putThere}</span></button>
-          </div>
+          <button type="button" className={styles.putThere} onClick={() => setGiving(place(giving, offered))}><span>{COPY.putThere}</span></button>
         )}
-        {notDated && <p className={styles.note} role="status">{COPY.notDated(readable.length === 1)}</p>}
         {asking && (
           <When
             giving={giving}
@@ -412,7 +415,7 @@ export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, on
             ))}
           </ul>
         )}
-        {gone > 0 && <p className={styles.note} role="status">{COPY.photosGone(gone)}</p>}
+        {gone > 0 && <p className={styles.note}>{COPY.photosGone(gone)}</p>}
         <button
           type="button"
           className={styles.addPhotos}
@@ -450,10 +453,10 @@ export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, on
           {leaving ? (
             // What loses nothing stands where "close" was, under the finger. It waits too: photos do not come back.
             <Fragment key="leaving">
-              <Deliberate className={styles.main} onClick={() => (typed ? forLater() : setLeaving(false))}>
-                <span>{typed ? COPY.forLater : COPY.goBack}</span>
+              <Deliberate className={styles.main} onClick={() => (keeps ? forLater() : setLeaving(false))}>
+                <span>{keeps ? COPY.forLater : COPY.goBack}</span>
               </Deliberate>
-              <Deliberate onClick={throwAway}><span>{base && typed ? COPY.dropChange : COPY.throwAway}</span></Deliberate>
+              <Deliberate onClick={throwAway}><span>{base && keeps ? COPY.dropChange : COPY.throwAway}</span></Deliberate>
             </Fragment>
           ) : theirs ? (
             <Fragment key="theirs">

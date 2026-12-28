@@ -8,6 +8,7 @@ import { useAlbum, usePerson, type Mine } from "../person";
 import { forgetIntent, forgetLater, goSignIn, notesForLater, rememberIntent, takeIntent } from "../sign-in";
 import styles from "./add.module.css";
 import { Composer, type ComposerHandle, type Start } from "./composer";
+import { isRepeat } from "./deliberate";
 
 const COPY = {
   invite: "Sign in to put your own life on the line.",
@@ -93,7 +94,7 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
   }
   function resume(unsaved: Unsaved) {
     // What the line has now may be newer than what the draft was made from. Saving finds that out.
-    begin({ base: unsaved.base, timing: unsaved.content.timing, chosen: true, unsaved }, false);
+    begin({ base: unsaved.base, timing: unsaved.content.timing, chosen: unsaved.chosen ?? true, unsaved }, false);
   }
 
   useImperativeHandle(ref, () => ({
@@ -120,7 +121,7 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
     const name = intent.name?.slice(0, MAX_NAME_LENGTH) ?? "";
     const draft = intent.draft && mine.entries.unsaved().find((one) => one.draft === intent.draft);
     const start: Start | null = draft
-      ? { base: draft.base, timing: draft.content.timing, chosen: true, unsaved: draft }
+      ? { base: draft.base, timing: draft.content.timing, chosen: draft.chosen ?? true, unsaved: draft }
       : intent.draft ? null
       : { base: null, timing: intent.now ? { start: now(), end: null } : intent.timing, chosen: intent.chosen ?? !intent.now, now: intent.now, name, words: intent.words, when: intent.when };
     // One that is open already holds the same words.
@@ -183,7 +184,14 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
           <p role="status">
             {corner && (corner.opens || corner.resumes ? <button type="button" onClick={follow}><span>{corner.text}</span></button> : <span>{corner.text}</span>)}
           </p>
-          <button ref={button} type="button" className={styles.plus} aria-label="add to the line" onClick={() => add(PLUS_ADDS_THERE ? looking() : null, false)}>
+          <button
+            ref={button}
+            type="button"
+            className={styles.plus}
+            aria-label="add to the line"
+            // Not for a finger still tapping through the intro there.
+            onClick={(event) => !isRepeat(event.nativeEvent) && add(PLUS_ADDS_THERE ? looking() : null, false)}
+          >
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5v11M6.5 12h11" /></svg>
           </button>
         </div>

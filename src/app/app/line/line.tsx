@@ -41,7 +41,7 @@ function Screen({ children }: { children?: ReactNode }) {
   const ageText = useRef<HTMLParagraphElement>(null);
   const instrument = useRef<Instrument | null>(null);
   const [introGone, setIntroGone] = useState(false);
-  /** Nothing that can be seen is dead: the controls answer as soon as the black begins to lift. */
+  /** Nothing that can be seen is dead: the controls answer as soon as the line shows through the black. */
   const [live, setLive] = useState(false);
   const [away, setAway] = useState(false);
   const [soundOn, setSoundOn] = useState(() => !recall("sound-off"));
@@ -135,13 +135,12 @@ function Screen({ children }: { children?: ReactNode }) {
     if (introGone) instrument.current?.reveal();
   }, [introGone]);
 
-  const onIntroLifting = useCallback(() => setLive(true), []);
+  const onIntroSeen = useCallback(() => setLive(true), []);
   const onIntroGone = useCallback(() => setIntroGone(true), []);
   const onComposing = useCallback((on: boolean) => {
     // At once, before the line goes anywhere: this is the view they come back to.
     things.current?.setComposing(on);
     setComposing(on);
-    if (on) setIntroGone(true);
   }, []);
   const closeHelp = useCallback(() => setHelpOpen(false), []);
   const close = useCallback(() => setOpenIds([]), []);
@@ -283,7 +282,7 @@ function Screen({ children }: { children?: ReactNode }) {
         <Viewer key={photo.id} photos={photos} start={photo.id} album={mine.album} client={mine.photos} onClose={closePhoto} />
       )}
       <Help open={helpOpen} onClose={closeHelp} />
-      {!introGone && <Intro onLifting={onIntroLifting} onGone={onIntroGone} />}
+      {!introGone && <Intro onSeen={onIntroSeen} onGone={onIntroGone} />}
     </div>
   );
 }

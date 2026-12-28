@@ -8,7 +8,7 @@ import {
   countsFromBigBang, formatGiven, isSpan, sinceWords, unclippedExtent, UTC, type EntryTiming, type GivenDate,
 } from "../time";
 import { justNow, type WhenContext } from "./build";
-import { inTheirWords, readWhen, type Unread } from "./read";
+import { decadeOf, inTheirWords, isPossible, readWhen, type Possible, type Unread } from "./read";
 import { trail } from "./steps";
 
 export type Side = "start" | "end";
@@ -23,6 +23,8 @@ export interface Giving {
   words: string;
   /** Why those words have no place yet. They are kept, and go with the next place given. */
   unread: Unread | null;
+  /** The years those words leave possible: "before 1995". */
+  years?: Possible;
   /** The words above still wait for a place. */
   unplaced: boolean;
   /** Where the steps stand, or null at the beginning of them. */
@@ -35,9 +37,9 @@ export interface Giving {
 type Answer = Pick<Giving, "timing" | "side" | "chosen" | "at">;
 const answerOf = ({ timing, side, chosen, at }: Giving): Answer => ({ timing, side, chosen, at });
 
-const NO_WORDS = { words: "", unread: null, unplaced: false, before: null, turned: null };
+const NO_WORDS = { words: "", unread: null, years: undefined, unplaced: false, before: null, turned: null };
 /** Words still waiting for a place stay in the field, whatever else is tapped. */
-const waiting = ({ words, unread, unplaced }: Giving) => (unplaced ? { ...NO_WORDS, words, unread, unplaced } : NO_WORDS);
+const waiting = ({ words, unread, years, unplaced }: Giving) => (unplaced ? { ...NO_WORDS, words, unread, years, unplaced } : NO_WORDS);
 
 /** `chosen` when the person pointed at it or said it before. The steps then go on from there. */
 export function given(timing: EntryTiming, chosen: boolean): Giving {
@@ -70,11 +72,15 @@ export function say(state: Giving, words: string, context: WhenContext): Giving 
   if (!read.ok) {
     // They have shown where these words go, and are only changing how they put it.
     const placed = state.unread && !state.unplaced ? current(state) : null;
-    if (placed) return { ...state, words, unread: read.reason, timing: put(state.timing, state.side, inTheirWords(placed, words)) };
-    return { ...state, ...before, ...(read.near && { at: read.near }), before, turned: null, words, unread: read.reason, unplaced: true };
+    if (placed && read.reason !== "ahead" && isPossible(placed, read.years)) return { ...state, words, unread: read.reason, timing: put(state.timing, state.side, inTheirWords(placed, words)) };
+    const decade = read.years && decadeOf(read.years, context);
+    const { start } = before.timing;
+    // An end is only looked for after the beginning.
+    const near = decade && !(before.side === "end" && typeof start === "object" && decade.to!.year < start.from.year) ? decade : null;
+    return { ...state, ...before, ...(near && { at: near }), before, turned: null, words, unread: read.reason, years: read.years, unplaced: true };
   }
   const { timing } = read;
-  const next: Giving = { ...state, ...before, before, turned: null, words, chosen: true, unread: null, unplaced: false };
+  const next: Giving = { ...state, ...before, before, turned: null, words, chosen: true, unread: null, years: undefined, unplaced: false };
   if (isSpan(timing)) {
     const side = timing.start === "unknown" ? "end" : "start";
     return { ...next, timing, side, at: current({ ...next, timing, side }) };
@@ -85,10 +91,10 @@ export function say(state: Giving, words: string, context: WhenContext): Giving 
 
 /** Pointed at, or stepped to. Words that could not be read stay with it: that is what they are for. */
 export function place(state: Giving, date: GivenDate): Giving {
-  const { words, unread } = state;
+  const { words, unread, years } = state;
   const answer: Answer = { timing: put(state.timing, state.side, date), side: state.side, at: date, chosen: true };
-  // "Tomorrow" says nothing about a day that has been.
-  if (!unread || unread === "ahead") return { ...answer, ...NO_WORDS };
+  // "Tomorrow" says nothing about a day that has been, nor "before 1995" about one in 2009.
+  if (!unread || unread === "ahead" || !isPossible(date, years)) return { ...answer, ...NO_WORDS };
   return { ...answer, timing: put(state.timing, state.side, inTheirWords(date, words)), words, unread, unplaced: false, before: answer, turned: null };
 }
 
@@ -130,7 +136,8 @@ export function reshape(state: Giving, stretch: boolean, context: WhenContext): 
 }
 
 export function toggleAround(state: Giving): Giving {
-  const date = current(state);
+  // While their words wait for a place, the steps may stand elsewhere than the answer.
+  const date = state.unplaced ? (state.at ?? current(state)) : current(state);
   if (!date) return state;
   const next = { ...date, about: !date.about };
   if (state.unplaced) return place(state, next);

@@ -18,8 +18,8 @@ import {
  * the line holds only what has happened.
  */
 export type Unread = "unclear" | "birth" | "ahead";
-/** `near` is the decade to start looking in, when the words say on which side of a year it was. */
-export type Reading = { ok: true; timing: EntryTiming } | { ok: false; reason: Unread; near?: GivenDate };
+/** `years` when the words say on which side of a year it was. */
+export type Reading = { ok: true; timing: EntryTiming } | { ok: false; reason: Unread; years?: Possible };
 
 const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
 const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
@@ -70,36 +70,68 @@ export function readWhen(input: string, context: WhenContext): Reading {
   if (spans) return { ok: true, timing: spans };
   const date = readDate(text, context);
   if (date === "birth") return { ok: false, reason: "birth" };
+  if (match(text, AHEAD) || (date && isAhead(date, context))) return { ok: false, reason: "ahead" };
   if (date) return { ok: true, timing: { start: date, end: null } };
-  if (match(text, AHEAD)) return { ok: false, reason: "ahead" };
   const named = readNamed(text, context);
   if (named) return { ok: true, timing: { start: named, end: null } };
-  const near = nearby(text, context);
-  return { ok: false, reason: "unclear", ...(near && { near }) };
+  const years = beside(text, context);
+  return { ok: false, reason: "unclear", ...(years && { years }) };
 }
 
-const AHEAD = `(?:the )?(?:day after )?tomorrow\\b.*|(?:the )?next (?:week|weekend|month|year|${MONTH}|${SEASON}|${WEEKDAYS.join("|")})\\b.*|in (?:the future|${COUNT} (?:minute|hour|day|week|month|year|decade)s?)|later(?: today| tonight)?|soon|some ?day`;
+/** Only the bare words: "the next summer after college" was long ago. */
+const AHEAD = `(?:sometime |some time |maybe |probably |early |late )*(?:the )?(?:(?:day after )?tomorrow(?: ${PART})?|next (?:week|weekend|month|year|decade|${MONTH}|${SEASON}|${WEEKDAYS.join("|")}|${Object.keys(HOLIDAYS).join("|")})|in (?:the future|${COUNT} (?:minute|hour|day|week|month|year|decade)s?(?:'? time)?)|later(?: today| tonight)?|soon|some ?day)`;
 
-/** Words that put it on one side of the year beside them, or somewhere counted from it. Then it was not in that year. */
-const BESIDE = /\b(?:before|after|since|until|till?|by|prior|earlier|later|than|not|never|except|between|from|to|through|ago|pre|post|or|and|bc|bce|ad|ce|next|following|previous|start(?:ed|ing)?|began|end(?:ed|ing)?)\b/i;
+/** Doubt right before the year is about the year. */
+const DOUBT = /(?:^|[ ,])(about|around|roughly|approximately|circa|ca\.?|c\.|~|maybe|probably|perhaps|i think|i guess)$/i;
+/** Right beside the year, these put it on one side of it, or leave it open. */
+const BESIDE = "before|after|since|until|till?|by|prior|than|from|to|through|past|beyond|over|under|almost|nearly|pre|post|or|and|between";
+const LEANS = new RegExp(`(?:^|\\b)(?:${BESIDE})$`, "i");
+const LEANS_ON = new RegExp(`^(?:${BESIDE}|bce?|ad|ce)\\b`, "i");
+/** Anywhere, these say it was not then, or count from it, or that nobody knows. */
+const NOT_THEN = /n't\b|\b(?:not?|never|cannot|except|unknown|forg[eo]t|remember|recall|know|before|after|since|until|till|prior|earlier|later|than|ago|next|following|previous|between)\b/i;
+/** A number further back than this was hardly a year anyone means by "the trip": "flight 1549". */
+const LIFE_YEARS = 120;
 
 /** "Spring break 2008": what it was is theirs to say, and the year is when. The words stay with it. */
 function readNamed(text: string, context: WhenContext): GivenDate | null {
-  const m = match(text, `(\\D+?),? (?:(?:of|in) )?(?:the )?((?:${MONTH} |${SEASON} (?:of )?)?${YEAR})`);
-  const first = m ? null : match(text, `(\\d{4}),? (\\D+)`);
-  const [name, when] = m ? [m[1], m[2]] : first ? [first[2], first[1]] : [];
-  if (!name || !when || BESIDE.test(name) || text.length > MAX_SAID_LENGTH) return null;
-  const date = readDate(when, context);
-  return date && date !== "birth" ? { ...date, said: text } : null;
+  if (text.length > MAX_SAID_LENGTH) return null;
+  const fullYear = "(?:\\d{4}|'\\d{2})";
+  const last = match(text, `(\\D+?),? (?:(?:of|in) )?(?:the )?((?:${MONTH}(?: (?:the )?${DAY},?)? |${SEASON} (?:of )?)?${fullYear}|(?:${MONTH}|${SEASON}) ${YEAR})`);
+  const first = last ? null : match(text, "(\\d{4}),? ([a-z]\\D*)");
+  const [name, when] = last ? [last[1], last[2]] : first ? [first[2], first[1]] : [];
+  if (!name || !when || NOT_THEN.test(name) || (last ? LEANS : LEANS_ON).test(name)) return null;
+  // "2008 June" says it the other way round.
+  const turned = first && readDate(`${name} ${when}`, context);
+  if (turned && turned !== "birth") return turned;
+  const doubt = last && DOUBT.exec(name)?.[1];
+  const date = readDate(doubt ? `${doubt} ${when}` : when, context);
+  const now = today(context).year;
+  // "Class of 2027" may well have happened already, and only they know when.
+  if (!date || date === "birth" || date.from.year < now - LIFE_YEARS || isAhead(date, context)) return null;
+  return { ...date, said: text };
 }
 
-/** "Before 1995" is no date, and nobody said how long before. It says where to start looking. */
-function nearby(text: string, context: WhenContext): GivenDate | null {
-  const m = match(text, `(?:it was |sometime |some time |just |well |long |shortly |right )*(?:(before|prior to|earlier than|by|pre-?)|after|later than|post-?) ?(?:${MONTH} |${SEASON} (?:of )?)?${YEAR}`);
-  if (!m) return null;
-  const { year: now } = today(context);
-  const year = Math.min(now, yearOf(m[4], now) + (m[1] ? -1 : 1));
-  const first = Math.floor(year / 10) * 10;
+/** The years that words like "before 1995" leave possible. They are no date, and nobody said how long before. */
+export interface Possible {
+  from?: number;
+  to?: number;
+}
+export function isPossible({ from, to }: GivenDate, years: Possible | undefined): boolean {
+  return !years || (from.year <= (years.to ?? Infinity) && (to ?? from).year >= (years.from ?? -Infinity));
+}
+
+function beside(text: string, context: WhenContext): Possible | undefined {
+  const m = match(text, `(?:it was |sometime |some time |just |well |long |shortly |right )*(?:(before|prior to|earlier than|by|pre-?)|after|later than|post-?) ?(${MONTH} |${SEASON} (?:of )?)?${YEAR}`);
+  if (!m) return undefined;
+  const year = yearOf(m[5], today(context).year);
+  // "Before June 1995" and "by 1995" can still be in 1995.
+  const other = m[2] || /^by$/i.test(m[1] ?? "") ? 0 : 1;
+  return m[1] ? { to: year - other } : { from: year + other };
+}
+
+/** The decade to start looking in. */
+export function decadeOf({ from, to }: Possible, context: WhenContext): GivenDate | null {
+  const first = Math.floor(Math.min(today(context).year, to ?? from!) / 10) * 10;
   return first > 0 ? inYears(first, 10, `the ${first}s`) : null;
 }
 
@@ -167,14 +199,16 @@ function readSpan(text: string, context: WhenContext): EntryTiming | null {
   return null;
 }
 
-const SAYS_A_YEAR = /\b\d{4}\b|'\d{2}\b|\b(?:3[2-9]|[4-9]\d)$|\b(?:ago|last|this|today|tonight|yesterday|now)\b/i;
+const SAYS_A_YEAR = /\b\d{4}\b|'\d{2}\b|\b(?:ago|last|this|today|tonight|yesterday|now)\b/i;
 const HAS_A_SEASON = new RegExp(`\\b(?:${MONTH}|${SEASON}|${Object.keys(HOLIDAYS).join("|")})(?:\\b|$)`, "i");
 
 /** "June to August 2009", "June 3 to 9", "2003 to 07": each side takes from the other what it left out. */
 function pair(first: string, second: string, one: (words: string) => GivenDate | null, now: number): [GivenDate, GivenDate] | null {
-  let [a, b] = [first, second];
-  // "98 to 02" goes on from 1998.
-  if (/^\d{2}$/.test(a) && match(a, YEAR)) a = String(yearOf(a, now));
+  // "98" and "'98" in full, so that each side finds the year of the other.
+  const inFull = (words: string) => words
+    .replace(/'\d{2}\b/g, (year) => String(yearOf(year, now)))
+    .replace(new RegExp(`^((?:about |around )?(?:${MONTH}(?: (?:the )?${DAY})?,? |${SEASON} (?:of )?)?)(3[2-9]|[4-9]\\d)$`, "i"), (all, lead: string) => lead + yearOf(all.slice(lead.length), now));
+  let [a, b] = [inFull(first), inFull(second)];
   const era = / ?\b(bc|bce)$/i.exec(b)?.[1];
   if (era && /^(?:about |around )?\d[\d,]*$/i.test(a)) a = `${a} ${era}`;
   const begins = /^(?:about |around )?(\d{4})$/i.exec(a)?.[1] ?? (HAS_A_SEASON.test(a) ? /\b(\d{4})$/.exec(a)?.[1] : undefined);

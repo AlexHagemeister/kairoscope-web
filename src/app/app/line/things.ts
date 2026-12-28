@@ -337,7 +337,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
         // Near the Big Bang they were looking at a time, and elsewhere at so long ago.
         const back = rest(cameFrom.gaze, cameFrom.now, last.now);
         const here = gazeOf(last.view, last.now);
-        const moved = Math.abs(pxFromNow(here) * here.secPerPx - pxFromNow(back) * back.secPerPx) / back.secPerPx;
+        const moved = Math.abs(diffSeconds(here.offset, back.offset)) / back.secPerPx;
         if (moved >= 1 || Math.abs(Math.log(here.secPerPx / back.secPerPx)) > 0.001) events.goTo(back);
         cameFrom = null;
       }

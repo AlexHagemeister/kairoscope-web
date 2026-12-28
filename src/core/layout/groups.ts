@@ -19,6 +19,11 @@ interface Node {
 
 export type Tree = Node | null;
 
+/** Less than this is rounding, and not an entry. */
+const NOTHING = 1e-6;
+/** Far enough past the screen that whatever a group on it may join is looked at too. */
+const SLACK_PX = 10 * GROUP_SPACING_PX;
+
 /** `times` in order, earliest first. */
 export function buildTree(times: readonly number[]): Tree {
   const n = times.length;
@@ -88,18 +93,35 @@ export function buildTree(times: readonly number[]): Tree {
   return nodes[0];
 }
 
+export type Range = readonly [first: number, end: number];
+
 export interface Gathering {
-  first: number;
-  end: number;
+  /** The members it speaks for, as ranges. Each member is in one group. */
+  ranges: Range[];
+  /** Members to show the number of while it speaks for none: the ones it is handing over or taking on. */
+  passing: Range[];
   /** In seconds, like the times the tree was built from. */
   center: number;
   opacity: number;
 }
 
+/** The larger part of every branch carries its name on. A smaller part starts a line that ends in the larger's. */
+interface Line {
+  readonly into: Line | null;
+  /** 0 to 1: how much of this line's weight the other one has taken over. */
+  readonly given: number;
+  leaf: Gathering | null;
+  weight: number;
+}
+
+/** Of the zooming it takes two groups to join: first the smaller one fades out, then the larger one slides. */
+const FADE_SHARE = 0.4;
+
 /**
  * The groups between two times. `weight(first, end)` says how much of that range is hidden, from 0
- * for none to its full count. Two groups about to join slide together, and the lighter one fades out,
- * so at the moment they join there is nothing to see.
+ * for none to its full count. When two groups are about to join, the smaller number fades out where
+ * it stands and the larger one takes over its members, then slides to where the joined one will be.
+ * So two numbers never run into each other, and there is always one that can be read.
  */
 export function gather(
   tree: Tree,
@@ -109,31 +131,47 @@ export function gather(
   times: readonly number[],
   weight: (first: number, end: number) => number,
 ): Gathering[] {
-  const found: Gathering[] = [];
-  if (!tree) return found;
-  const slack = 2 * GROUP_SPACING_PX * FADE_ZOOM * zoom;
+  if (!tree) return [];
+  const slack = SLACK_PX * zoom;
+  const lines: Line[] = [{ into: null, given: 0, leaf: null, weight: 0 }];
   // A loop and not recursion: a tree of evenly spaced days can be thousands deep.
-  const stack = [{ node: tree, center: tree.center, opacity: 1 }];
+  const stack = [{ node: tree, center: tree.center, opacity: 1, line: lines[0] }];
   while (stack.length > 0) {
-    const { node, center, opacity } = stack.pop()!;
+    const { node, center, opacity, line } = stack.pop()!;
     if (times[node.end - 1] < from - slack || times[node.first] > to + slack) continue;
-    const hidden = weight(node.first, node.end);
-    if (hidden < 1e-6) continue;
     if (!node.parts || node.joins <= zoom) {
-      found.push({ first: node.first, end: node.end, center, opacity: opacity * Math.min(1, hidden) });
+      line.weight = weight(node.first, node.end);
+      line.leaf = { ranges: [[node.first, node.end]], passing: [], center, opacity };
       continue;
     }
+    // Nothing hidden in either part, so there is nothing to say about it.
+    if (weight(node.first, node.end) < NOTHING && !lines.some((l) => l.into === line)) continue;
     const joined = 1 - Math.min(1, Math.log(node.joins / zoom) / Math.log(FADE_ZOOM));
+    const given = Math.min(1, joined / FADE_SHARE);
+    const slid = Math.max(0, (joined - FADE_SHARE) / (1 - FADE_SHARE));
+    const at = (part: Node) => part.center + (center - part.center) * slid;
     const [a, b] = node.parts;
-    const lead = weight(a.first, a.end) - weight(b.first, b.end);
-    const share = Math.min(1, Math.max(0, 0.5 + lead / 2));
-    for (const [part, keeps] of [[b, 1 - share], [a, share]] as const) {
-      stack.push({
-        node: part,
-        center: part.center + (center - part.center) * joined,
-        opacity: opacity * (1 - joined * (1 - keeps)),
-      });
+    const [large, small] = b.end - b.first > a.end - a.first ? [b, a] : [a, b];
+    stack.push({ node: large, center: at(large), opacity, line });
+    if (weight(small.first, small.end) < NOTHING) continue;
+    const joining: Line = { into: line, given, leaf: null, weight: 0 };
+    lines.push(joining);
+    stack.push({ node: small, center: at(small), opacity: opacity * (1 - given), line: joining });
+  }
+
+  // Later lines end in earlier ones, so going backwards settles each before it is passed on.
+  for (let i = lines.length - 1; i > 0; i--) {
+    const { into, given, leaf, weight: own } = lines[i];
+    if (!leaf || !into?.leaf) continue;
+    into.weight += own * given;
+    if (given >= 0.5) {
+      into.leaf.ranges.push(...leaf.ranges);
+      leaf.passing = leaf.ranges;
+      leaf.ranges = [];
+    } else if (given > 0) {
+      into.leaf.passing.push(...leaf.ranges);
     }
   }
-  return found;
+  return lines.flatMap(({ leaf, weight: total }) =>
+    leaf && total >= NOTHING ? [{ ...leaf, opacity: leaf.opacity * Math.min(1, total) }] : []);
 }

@@ -20,6 +20,9 @@ export interface Profile {
 /** Later than anything that can be looked at: where an ongoing span ends until now cuts it. */
 export const NEVER: Moment = moment(1e14, 0);
 
+/** From this strength a shape can be seen. A name starts no earlier, or it would stand over nothing. */
+export const SEEN = 0.3;
+
 const smooth = (t: number) => t * t * (3 - 2 * t);
 /** Enough steps that a slope drawn in straight pieces looks curved. */
 const STEPS = [0, 0.2, 0.4, 0.6, 0.8, 1];

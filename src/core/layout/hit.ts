@@ -31,7 +31,7 @@ export function hit({ marks, groups, more }: Layout, x: number, y: number): Hit 
     if (name) consider({ mark }, name.left, name.left + name.width, top, mark.y);
   }
   for (const group of groups) {
-    if (group.opacity < TOUCHABLE) continue;
+    if (group.passing || group.opacity < TOUCHABLE) continue;
     consider({ group }, group.x - group.width / 2, group.x + group.width / 2, group.y, group.y);
   }
   if (more && more.opacity >= TOUCHABLE) consider({ more: true }, 0, FINGER_PX * 3, more.y - LANE_PX / 2, more.y);

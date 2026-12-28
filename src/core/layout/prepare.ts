@@ -2,11 +2,11 @@
 
 import { diffSeconds, tickReach, type EntryTiming, type Moment, type Zones } from "../time";
 import { buildTree, type Tree } from "./groups";
-import { assignLanes, type Lane, type Place, type Request, type Window } from "./lanes";
-import { profileOf, type Profile } from "./profile";
+import { assignLanes, stayWhenClose, type Lane, type Place, type Placed, type Request, type Window } from "./lanes";
+import { profileOf, SEEN, type Profile } from "./profile";
 import {
   EVENT_YIELDS_SCREENS, GROUP_ROW_PX, HISTORY_FROM_DOT_PX, HISTORY_LEAVES_SCREENS, LABEL_ROW_PX, LANE_PX,
-  LEAST_LIFE_YEARS, LIFE_PX, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, PHONE_PX, SPAN_YIELDS_SCREENS,
+  LEAST_LIFE_YEARS, LIFE_PX, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, PHONE_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS,
   UNKNOWN_FADE_PX,
 } from "./tuning";
 
@@ -90,7 +90,8 @@ function rowsFor({ height, top, bottom }: Room): Rows {
 function fit(name: string, measure: Measure): { text: string; nameWidth: number } {
   const whole = measure(name);
   if (whole <= MAX_NAME_PX) return { text: name, nameWidth: whole };
-  const letters = Array.from(name);
+  // Letters as a person sees them: an emoji made of several parts stays whole.
+  const letters = Array.from(new Intl.Segmenter().segment(name), ({ segment }) => segment);
   const cut = (length: number) => `${letters.slice(0, length).join("").trimEnd()}…`;
   let low = 0;
   let high = letters.length;
@@ -115,11 +116,13 @@ export function prepare(
     const last = profile.stops[profile.stops.length - 1].at;
     // Something dated today may not have begun yet, and stands at the dot.
     const from = Math.min(0, since(first));
+    const seen = Math.min(0, since(profile.stops.find((s) => s.alpha >= SEEN)!.at));
     const ongoing = item.timing.end === "ongoing";
     const to = ongoing ? Infinity : Math.max(from, since(last));
     return {
       item, profile, ...fit(item.name, measure), from, to,
       begins: since(first),
+      seen,
       anchor: (from + Math.min(0, to)) / 2,
       length: Math.min(0, to) - from,
     };
@@ -136,17 +139,14 @@ export function prepare(
     before: d.profile.fadesBefore ? UNKNOWN_FADE_PX : 0,
     after: d.profile.fadesAfter ? UNKNOWN_FADE_PX : 0,
     nameWidth: d.nameWidth,
+    nameFrom: d.seen,
     scale,
     lanes,
   });
-  const place = (order: Draft[], requests: Request[], options: Parameters<typeof assignLanes>[1], lanes: Lane[]) => {
-    const places = assignLanes(requests, options, lanes);
-    return new Map(order.map((draft, i) => [draft, places[i]]));
-  };
-
-  // A person's own: spans first, the longest nearest the line, in the lower half of the lanes. Then
-  // events, the loosest first, and among those the ones that stand most alone. Events may use any
-  // lane, but never push a span out of one.
+  // A person's own. Spans first, the longest nearest the line, in the lower half of the lanes. The
+  // ones left over take their turn there up close, and only then go higher, up to the last lane but
+  // one. Then events in any lane: the named before the unnamed, the loosest first, and among those
+  // the ones that stand most alone. Last, spans that still have no place take what events left free.
   const begins = own.reduce((least, d) => Math.min(least, d.from), 0);
   const widest = Math.max(-begins, LEAST_LIFE_YEARS * YEAR_SECONDS) / LIFE_PX;
   const alone = new Map(own.map((d, i) => [d, Math.min(
@@ -155,31 +155,42 @@ export function prepare(
   )]));
   const ownOrder = [...own].sort((a, b) =>
     (a.item.importance ?? 3) - (b.item.importance ?? 3)
+    || Number(!a.text) - Number(!b.text)
     || b.length - a.length
     || (alone.get(a) === alone.get(b) ? 0 : alone.get(b)! - alone.get(a)!)
     || byId(a, b));
   const ownLanes: Lane[] = [];
-  const placeOwn = (order: Draft[], yieldsScreens: number, lanes: number) => place(
-    order,
-    order.map((d) => request(d, { closest: d.length / (yieldsScreens * PHONE_PX), widest }, lanes)),
-    { needName: false, stayWhenClose: true },
-    ownLanes,
-  );
-  const spanLanes = Math.max(1, Math.ceil(rows.own.length / 2));
-  const ownPlaces = new Map([
-    ...placeOwn(ownOrder.filter((d) => d.profile.span), SPAN_YIELDS_SCREENS, spanLanes),
-    ...placeOwn(ownOrder.filter((d) => !d.profile.span), EVENT_YIELDS_SCREENS, rows.own.length),
-  ]);
+  const ownPlaces = new Map<Draft, Placed>();
+  /** Places those that have no place yet, and says which it placed. */
+  const placeOwn = (order: Draft[], yieldsPerSecond: number, lanes: number, stagger = 1) => {
+    const waiting = order.filter((d) => !ownPlaces.has(d));
+    const requests = waiting.map((d) => request(d, { closest: d.length * yieldsPerSecond, widest }, lanes));
+    assignLanes(requests, { needName: false, stagger }, ownLanes).forEach((found, i) => {
+      if (found) ownPlaces.set(waiting[i], found);
+    });
+  };
+  const spans = ownOrder.filter((d) => d.profile.span);
+  const shortest = spans.toReversed();
+  const count = rows.own.length;
+  for (const lanes of [Math.ceil(count / 2), count - 1].filter((n) => n > 0)) {
+    placeOwn(spans, 1 / (SPAN_YIELDS_SCREENS * PHONE_PX), lanes, SPAN_STAGGER);
+    placeOwn(shortest, 0, lanes);
+  }
+  stayWhenClose([...ownPlaces.values()], ownLanes);
+  const events = ownOrder.filter((d) => !d.profile.span);
+  placeOwn(events, 1 / (EVENT_YIELDS_SCREENS * PHONE_PX), count);
+  stayWhenClose(events.flatMap((d) => ownPlaces.get(d) ?? []), ownLanes);
+  placeOwn(shortest, 0, count);
 
   // History: what matters most, and between equals the older, because zoomed far out everything
   // recent falls on the same few px.
   const historyOrder = [...history].sort((a, b) =>
     (a.item.importance ?? 3) - (b.item.importance ?? 3) || a.from - b.from || byId(a, b));
-  const historyPlaces = place(historyOrder, historyOrder.map((d) => request(
+  const historyPlaces = assignLanes(historyOrder.map((d) => request(
     d,
     { closest: d.length / (HISTORY_LEAVES_SCREENS * PHONE_PX), widest: -d.from / HISTORY_FROM_DOT_PX },
     rows.history.length,
-  )), { needName: true, stayWhenClose: false }, []);
+  )), { needName: true }, []);
 
   const entry = (d: Draft, place: Place | null): Entry => ({
     item: d.item, profile: d.profile, text: d.text, nameWidth: d.nameWidth, place, from: d.begins, to: d.to, anchor: d.anchor,
@@ -190,8 +201,8 @@ export function prepare(
     own: own.map((d) => entry(d, ownPlaces.get(d) ?? null)),
     ownTimes,
     tree: buildTree(ownTimes),
-    history: history
-      .map((d) => entry(d, historyPlaces.get(d) ?? null))
+    history: historyOrder
+      .map((d, i) => entry(d, historyPlaces[i]))
       .filter((e) => e.place !== null),
     digitWidth: measure("0"),
     rows,

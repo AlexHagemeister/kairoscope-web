@@ -22,6 +22,8 @@ export interface Request {
   readonly before: number;
   readonly after: number;
   readonly nameWidth: number;
+  /** Where the name starts: the first part of the shape that can be seen. */
+  readonly nameFrom: number;
   /** The zooms at which it is in scale. */
   readonly scale: Window;
   /** Only lanes below this one. */
@@ -35,7 +37,7 @@ export interface Place {
   name: Window | null;
 }
 
-interface Placed extends Place {
+export interface Placed extends Place {
   readonly request: Request;
 }
 
@@ -59,9 +61,9 @@ export function touch(a: Request, aNamed: boolean, b: Request, bNamed: boolean):
   const left = LEFT + b.before;
   const right = RIGHT + a.after;
   let zoom = (b.from - a.to) / (left + right);
-  if (aNamed) zoom = Math.min(zoom, (b.from - a.from) / (a.nameWidth + RIGHT + left));
+  if (aNamed) zoom = Math.min(zoom, (b.from - a.nameFrom) / (a.nameWidth + RIGHT + left));
   if (bNamed) zoom = Math.min(zoom, -a.to / (b.nameWidth + GAP_PX + right));
-  if (aNamed && bNamed) zoom = Math.min(zoom, -a.from / (a.nameWidth + b.nameWidth + GAP_PX + RIGHT));
+  if (aNamed && bNamed) zoom = Math.min(zoom, -a.nameFrom / (a.nameWidth + b.nameWidth + GAP_PX + RIGHT));
   return Math.max(0, zoom);
 }
 
@@ -138,25 +140,27 @@ function firstIndex<T>(list: readonly T[], test: (item: T) => boolean): number {
  */
 export function assignLanes(
   requests: readonly Request[],
-  { needName, stayWhenClose }: {
+  { needName, stagger = 1 }: {
     /** Leave out an item whenever its name does not fit. */
     needName: boolean;
-    /** Zoomed in past an item's scale, keep it anyway if its lane is still free. */
-    stayWhenClose: boolean;
+    /** Each lane is given up this factor of zoom later than the one before, so they never empty together. */
+    stagger?: number;
   },
   lanes: Lane[],
-): (Place | null)[] {
-  const places = requests.map((request): Placed | null => {
+): (Placed | null)[] {
+  return requests.map((request): Placed | null => {
     let best: Placed | null = null;
     let bestScore = 0;
     for (let lane = 0; lane < request.lanes; lane++) {
       const blocks = (lanes[lane] ??= new Lane()).blocks(request);
-      for (const free of gaps(request.scale, blocks.shape)) {
+      const scale = { ...request.scale, closest: request.scale.closest / stagger ** lane };
+      for (const free of gaps(scale, blocks.shape)) {
         const name = largest(gaps(free, blocks.name));
         const shape = needName ? name : free;
         if (!shape) continue;
-        const score = size(shape) + 2 * (name ? size(name) : 0);
-        // Lower lanes win ties, so a sparse life stays close to the line.
+        // Lower lanes win ties, so a sparse life stays close to the line. The stagger must not break them.
+        const inScale = (w: Window) => size({ closest: Math.max(w.closest, request.scale.closest), widest: w.widest });
+        const score = inScale(shape) + 2 * (name ? inScale(name) : 0);
         if (score > bestScore + 1e-9) {
           best = { request, lane, shape: { ...shape }, name: name && { ...name } };
           bestScore = score;
@@ -166,21 +170,22 @@ export function assignLanes(
     if (best) lanes[best.lane].add(best);
     return best;
   });
+}
 
-  if (stayWhenClose) {
-    // The shortest first: from close up, it is the nearest in scale.
-    const waiting = places
-      .filter((p) => p !== null)
-      .filter((p) => p.shape.closest > 0)
-      .sort((a, b) => a.request.scale.closest - b.request.scale.closest);
-    for (const placed of waiting) {
-      const { shape, name } = placed;
-      const blocks = lanes[placed.lane].blocks(placed.request, placed);
-      const downTo = (blocked: Window[], widest: number) =>
-        blocked.reduce((edge, b) => (b.closest < widest ? Math.max(edge, Math.min(b.widest, widest)) : edge), 0);
-      shape.closest = downTo(blocks.shape, shape.closest);
-      if (name) name.closest = Math.max(shape.closest, downTo(blocks.name, name.closest));
-    }
+/**
+ * Zoomed in past their scale, keeps items on for as long as their lane is free. The shortest first:
+ * from close up, it is the nearest in scale. Run it before anything of lower rank gets a lane.
+ */
+export function stayWhenClose(places: readonly Placed[], lanes: readonly Lane[]) {
+  const waiting = places
+    .filter((p) => p.shape.closest > 0)
+    .sort((a, b) => a.request.scale.closest - b.request.scale.closest);
+  for (const placed of waiting) {
+    const { shape, name } = placed;
+    const blocks = lanes[placed.lane].blocks(placed.request, placed);
+    const downTo = (blocked: Window[], widest: number) =>
+      blocked.reduce((edge, b) => (b.closest < widest ? Math.max(edge, Math.min(b.widest, widest)) : edge), 0);
+    shape.closest = downTo(blocks.shape, shape.closest);
+    if (name) name.closest = Math.max(shape.closest, downTo(blocks.name, name.closest));
   }
-  return places;
 }

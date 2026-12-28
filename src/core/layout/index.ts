@@ -16,9 +16,11 @@
  * inside that one, so names go before shapes. Everything fades inside its window and is gone at the
  * edge, so nothing pops, and nothing overlaps even while it fades.
  *
- * WHO GOES FIRST. Own spans, longest first, in the lower half of the lanes. Then own events, loosest
- * first, in any lane, and next the ones that stand most alone. History goes by importance, and the
- * older first between equals.
+ * Adding or deleting an entry is new data, and can move others to new lanes. Whoever draws can ease it.
+ *
+ * WHO GOES FIRST. Own spans, longest first, in the lower half of the lanes, and higher only when they
+ * would show at no zoom otherwise. Then own events in any lane, loosest first, and next the ones that
+ * stand most alone. History goes by importance, and the older first between equals.
  *
  * SCALE. Far inside a loose event or a long span, it gives its lane to closer things that need it.
  * If nothing does, it stays. History far out of scale always leaves, so up close the line is a clock
@@ -26,11 +28,14 @@
  *
  * GROUPS. An own entry that does not show is counted, always: at its place on the line in a group,
  * or, if it is so long up close that it has no one place, in `more`. Exactly one of the three holds
- * for every own entry at every zoom. Groups join and part two at a time, sliding together.
+ * for every own entry at every zoom. When two groups are about to join, the smaller number fades out
+ * and the larger one takes over its count, then slides to the middle of both. A number stands at the
+ * middle of what it counts, up to about 100 px from any one entry. So an entry at the edge of the
+ * screen can be counted by a number just past it.
  *
  * SHAPES are strengths along a length. A loose date is a slope as long as the date is loose, at every
  * zoom. An end nobody knows fades over a set number of px, so it never claims a length. Nothing
- * reaches past the dot: near it, names move to the left.
+ * reaches past the dot: near it, names move to the left. A name starts where its shape can be seen.
  *
  * A layout stays right as `now` moves on, for as long as the app is open. Prepare again if the clock
  * jumps back. `tuning.ts` holds every number that is a matter of taste.

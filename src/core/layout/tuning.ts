@@ -30,8 +30,8 @@ export const FADE_ZOOM = 1.5;
 /** An item that would show for less than this factor of zoom does not show at all. It would only flicker. */
 export const LEAST_WINDOW = 3;
 
-/** Groups stand at least this far apart. */
-export const GROUP_SPACING_PX = 56;
+/** Groups form at least this far apart, a finger wide. Larger means fewer numbers, further from what they count. */
+export const GROUP_SPACING_PX = 44;
 /** Once a whole life is this narrow, less than one name, all of it gathers into one group. */
 export const LIFE_PX = 80;
 /** A life counts as at least this long there, so a first entry is not swallowed. */
@@ -43,6 +43,8 @@ export const PHONE_PX = 390;
 export const EVENT_YIELDS_SCREENS = 1.5;
 /** The same for a span, which is worth keeping as the setting for what happened inside it. */
 export const SPAN_YIELDS_SCREENS = 20;
+/** The lanes of spans are given up one after the other, this factor of zoom apart: one fade out and one in. */
+export const SPAN_STAGGER = FADE_ZOOM ** 2;
 /** History this many screens wide is no longer in scale, and leaves. */
 export const HISTORY_LEAVES_SCREENS = 30;
 /** History that began this close to the dot is as good as now at that zoom, and leaves. */

@@ -23,7 +23,7 @@ export const bigNumberStep = (count: number) => (count >= BILLION ? BILLION : MI
  */
 export type Form = "full" | "plain" | "tight";
 
-/** The number itself, the same way all along a ruler whose ticks stand `step` years apart. */
+/** The number itself, the same way all along a ruler whose labels stand `step` years apart. */
 export function yearsOnTick(count: number, step: number, form: Form): string {
   const digits = grouped.format(count);
   if (count < MILLION) return digits;

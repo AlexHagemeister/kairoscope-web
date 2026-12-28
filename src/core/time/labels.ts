@@ -29,9 +29,9 @@ const inYears = (count: number) => `in ${bigNumber(count)} years`;
 /**
  * Labels the tick `index` steps of `step` years from year 0, which is `year`. From a million years on
  * it is only the number, because two have to fit: "66 million", "65,999,900". Only the widest view has
- * the room to say "10 billion years ago".
+ * the room to say "10 billion years ago". `every` is how many ticks there are to a label.
  */
-export function yearTickLabel(index: number, step: number, year: number, form: Form): string {
+export function yearTickLabel(index: number, step: number, year: number, form: Form, every: number): string {
   const deep = step >= MILLION;
   // Year 0 sits within 2 px of the dot at any zoom that labels these ticks.
   if (deep && index === 0) return "now";
@@ -39,17 +39,22 @@ export function yearTickLabel(index: number, step: number, year: number, form: F
   if (count < MILLION) return yearLabel(year);
   const ahead = deep ? index > 0 : year > 0;
   if (step === 1e10) return ahead ? inYears(count) : yearsAgo(count);
-  const number = yearsOnTick(count, step, form);
+  const number = yearsOnTick(count, step * every, form);
   return ahead && form === "full" ? `in ${number}` : number;
 }
 
-/** About how wide a tick's label is, in px, from measuring Jost at 15 px. It is within a few px. */
+/**
+ * How wide a tick's label is, in px, from measuring Jost at 15 px. Digits are measured one by one,
+ * because a long number adds up what is off. Words come within a few px.
+ */
 export function labelWidth(text: string): number {
   let px = 0;
-  for (const c of text) px += NARROW.has(c) ? 4.4 : c === "…" ? 13 : c >= "a" && c <= "z" ? 7.2 : c >= "A" && c <= "Z" ? 9.2 : 8.2;
+  for (const c of text) px += WIDTHS[c] ?? (c >= "a" && c <= "z" ? 7.6 : c >= "A" && c <= "Z" ? 9.5 : 8.4);
   return px;
 }
-const NARROW = new Set(" .,:il\u202f");
+const WIDTHS: Readonly<Record<string, number>> = {
+  " ": 4.5, "\u202f": 4.5, ".": 4.3, ",": 4.4, ":": 4.5, "…": 13, i: 3.5, l: 3.2, m: 11.2, r: 4.8, s: 6, "0": 8.7, "1": 6.5, "4": 8.6, "7": 7.8, "8": 8,
+};
 
 // --- calendar and clock ---
 

@@ -195,3 +195,11 @@ test("a second finger turns a hold into a pinch, and a lost touch ends it", asyn
   hand.cancel(1);
   expect(seen).toEqual(["hold 100", "let go"]);
 });
+
+test("of three fingers, the two that stay are another pinch", () => {
+  hand.down(1, 40, 400, 0);
+  hand.down(2, 60, 400, 5);
+  hand.down(3, 300, 400, 10);
+  hand.up(1, 50);
+  expect(seen).toEqual(["start 50", "start 180"]);
+});

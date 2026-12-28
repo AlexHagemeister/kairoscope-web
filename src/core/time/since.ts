@@ -134,11 +134,11 @@ const ROOM_FOR_YEARS_PX = 140;
 /**
  * "3 minutes" where that is the whole distance from the Big Bang. Further on, "day 12" or "hour 6",
  * the part of it this tick counts, as a clock's tick says "3 pm" and not the date. Without a `form`
- * it is the tuned one.
+ * it is the tuned one. `every` is how many ticks there are to a label.
  */
-export function sinceLabel(tier: SinceTier, { index, year }: SinceMark, spacing: number, form?: Form): string {
+export function sinceLabel(tier: SinceTier, { index, year }: SinceMark, spacing: number, form?: Form, every = 1): string {
   if (tier.kind === "years") {
-    if (form) return `${yearsOnTick(year, tier.years, form)}${form === "full" ? (year === 1 ? " year" : " years") : ""}`;
+    if (form) return `${yearsOnTick(year, tier.years * every, form)}${form === "full" ? (year === 1 ? " year" : " years") : ""}`;
     // Then "500 million", and the caption says of what. Thinning them out instead would often leave
     // none on the screen, since the Big Bang has labels on one side only.
     return tier.years >= MILLION && spacing < ROOM_FOR_YEARS_PX ? bigNumber(year) : countYears(year);

@@ -113,6 +113,15 @@ describe("deep time", () => {
     }
   });
 
+  test("two neighbors never say the same number of years", () => {
+    for (const place of [year(-66_000_000), year(-4_567_890_123), year(-11_145_179_248), year(2_100_000_000), add(BIG_BANG, 4e8 * YEAR), add(BIG_BANG, 1.05e9 * YEAR)]) {
+      for (let spp = 0.05 * YEAR; spp < 8e7 * YEAR; spp *= 1.03) {
+        const said = labels(rule(place, spp));
+        for (let i = 1; i < said.length; i++) if (said[i] === said[i - 1]) throw new Error(`${said} at ${spp / YEAR}`);
+      }
+    }
+  });
+
   test("nor do they touch on the narrowest phones, near the Big Bang", () => {
     for (const width of [320, 344]) {
       for (const years of [380_000, 4e8, 1.1e9]) {

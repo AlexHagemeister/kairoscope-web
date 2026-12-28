@@ -196,7 +196,7 @@ function* yearMarks(step: number, { from, to }: Range, zone: Zone): Generator<Ma
   }
 }
 
-function labelOf(tier: Tier, mark: Mark, local: LocalTime, locale: string, form: Form): string {
+function labelOf(tier: Tier, mark: Mark, local: LocalTime, locale: string, form: Form, every: number): string {
   switch (tier.kind) {
     case "clock":
     case "days":
@@ -204,7 +204,7 @@ function labelOf(tier: Tier, mark: Mark, local: LocalTime, locale: string, form:
     case "month":
       return monthTickLabel(local, locale);
     case "years":
-      return yearTickLabel(mark.index, tier.years, mark.year ?? 0, form);
+      return yearTickLabel(mark.index, tier.years, mark.year ?? 0, form, every);
   }
 }
 
@@ -213,8 +213,11 @@ function labelOf(tier: Tier, mark: Mark, local: LocalTime, locale: string, form:
 interface Ladder<T extends Labeled, M extends { at: Moment; index: number }> {
   readonly tiers: readonly T[];
   marks(tier: T, range: Range): Iterable<M>;
-  /** `spacing` is the px between this tier's ticks. `form` is given where the tuned labels leave too few. */
-  label(tier: T, mark: M, spacing: number, form?: Form): string;
+  /**
+   * `spacing` is the px between this tier's ticks, and `every` how many of them there are to a label.
+   * `form` is given where the tuned labels leave too few.
+   */
+  label(tier: T, mark: M, spacing: number, form: Form | undefined, every: number): string;
   /** The label tier is the densest whose ticks are at least this far apart, in px. */
   labelSpacing: number;
   /** The least strength of the label tier. */
@@ -264,11 +267,11 @@ function calendar(zone: Zone, locale: string): Ladder<Tier, Mark> {
       if (tier.kind === "month") return monthMarks(range, zone);
       return yearMarks(tier.years, range, zone);
     },
-    label(tier, mark, _, form) {
+    label(tier, mark, _, form, every) {
       const local = toLocal(mark.at, zone);
       // Months standing in for years still say which year begins.
-      if (form && tier.kind === "month" && mark.index % 12 === 0) return yearTickLabel(0, 1, mark.index / 12, form);
-      return labelOf(tier, mark, local, locale, form ?? "full");
+      if (form && tier.kind === "month" && mark.index % 12 === 0) return yearTickLabel(0, 1, mark.index / 12, form, 1);
+      return labelOf(tier, mark, local, locale, form ?? "full", every);
     },
     labelSpacing: LABEL_SPACING_PX,
     labelFloor: 0,
@@ -289,8 +292,9 @@ const GONE_BY = 0.45;
 
 /** The least air between two labels. */
 const LABEL_GAP_PX = 14;
-/** And at a few zooms, where otherwise only one would fit. */
-const TIGHT_GAP_PX = 4;
+/** Where otherwise only one would fit, and as the very last resort. */
+const CLOSE_GAP_PX = 10;
+const TIGHT_GAP_PX = 6;
 
 interface Placed<M> {
   mark: M;
@@ -332,7 +336,7 @@ function labelRow<T extends Labeled, M extends { at: Moment; index: number }>(
   const every = (tier: number, step: number, form?: Form): LabelRow<M> => {
     const row = placed[tier].flatMap((entry) => {
       if (entry.mark.index % step !== 0 && !ladder.keeps(live[tier], entry.mark)) return [];
-      return [{ ...entry, label: ladder.label(live[tier], entry.mark, spacingOf(tier), form) }];
+      return [{ ...entry, label: ladder.label(live[tier], entry.mark, spacingOf(tier), form, step) }];
     });
     // Where the count starts again, at a new year, the label is longer, and none may touch it.
     const starts = row.filter(isStart);
@@ -358,7 +362,7 @@ function labelRow<T extends Labeled, M extends { at: Moment; index: number }>(
         if (apart < 30 || 2 * apart > width) continue;
         const row = every(tier, step, form);
         const widest = widestOf(row);
-        if (apart < widest + TIGHT_GAP_PX || !alwaysTwo(apart, widest, width) || touches(row)) continue;
+        if (apart < widest + (form === "tight" ? TIGHT_GAP_PX : CLOSE_GAP_PX) || !alwaysTwo(apart, widest, width) || touches(row)) continue;
         // The fewest that do. Every fourth is less round, and labels close together are less calm.
         const lacks = (step === 4 ? 1 : 0) + (apart < LABEL_SPACING_PX ? 2 : 0) + (apart < widest + LABEL_GAP_PX ? 4 : 0);
         const score = apart - lacks * width;

@@ -40,7 +40,7 @@ describe("reading words", () => {
     ["today", "2026-12-27"],
     ["yesterday", "2026-12-26"],
     ["yesterday evening", "2026-12-26-17..2026-12-26-20"],
-    ["last night", "2026-12-26-21..2026-12-27-3"],
+    ["last night", "2026-12-26-21..2026-12-27-4"],
     ["this morning", "2026-12-27-5..2026-12-27-11"],
     ["the day before yesterday", "2026-12-25"],
     ["Friday", "2026-12-25"],
@@ -245,6 +245,27 @@ describe("tapping", () => {
     if (!read.ok || read.timing.start === "unknown") throw new Error();
     expect(trail(read.timing.start, context).map(({ label }) => label)).toEqual(["2000s", "2009", "summer"]);
     expect(labels(read.timing.start, context)).toEqual([["Jun", "Jul", "Aug"]]);
+  });
+
+  test("every hour of the day has steps that lead to it", () => {
+    for (let hour = 0; hour < 24; hour++) {
+      const date = { v: 1 as const, from: { year: 2009, month: 6, day: 15, hour }, about: false };
+      for (const one of [date, { ...date, from: { ...date.from, minute: 20 } }]) {
+        const steps = trail(one, context);
+        expect(steps.at(-1)!.date).toEqual(one);
+        expect(steps.map(({ label }) => label)).toContain(hour < 5 || hour > 20 ? "night" : hour < 12 ? "morning" : hour < 17 ? "afternoon" : "evening");
+      }
+    }
+  });
+
+  test("a night saved when it still ended at 3 keeps its steps", () => {
+    const old = {
+      v: 1 as const, from: { year: 2009, month: 6, day: 14, hour: 21 }, to: { year: 2009, month: 6, day: 15, hour: 3 }, about: false,
+      said: "the night of June 14, 2009",
+    };
+    expect(trail(old, context).map(({ label }) => label)).toEqual(["2000s", "2009", "Jun", "14", "night"]);
+    expect(trail(old, context).at(-1)!.date).toEqual(old);
+    expect(labels(old, context)[0]).toHaveLength(8);
   });
 
   test("a time after midnight belongs to the night before", () => {

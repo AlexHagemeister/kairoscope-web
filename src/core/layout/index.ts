@@ -19,8 +19,9 @@
  * Adding or deleting an entry is new data, and can move others to new lanes. Whoever draws can ease it.
  *
  * WHO GOES FIRST. Own spans, longest first, in the lower half of the lanes. Then own events in any
- * lane, loosest first, and next the ones that stand most alone. Then the spans that found no room
- * below take what lanes are free. If there is none at any zoom, they are only ever counted. History goes by importance, and the older first between equals.
+ * lane, loosest first, and next the ones that stand most alone. Then spans that found no room below,
+ * or would never be seen whole there, take what lanes are free. A span with no room at any zoom is
+ * only ever counted. History goes by importance, and the older first between equals.
  *
  * SCALE. Far inside a loose event or a long span, it gives its lane to closer things that need it.
  * If nothing does, it stays. History far out of scale always leaves, so up close the line is a clock

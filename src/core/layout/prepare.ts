@@ -80,7 +80,7 @@ function rowsFor({ height, top, bottom }: Room): Rows {
   const lane = (k: number) => -(reach + GROUP_ROW_PX + 6 + k * LANE_PX);
   return {
     groups: -(reach + GROUP_ROW_PX / 2),
-    more: lane(own) + 2,
+    more: lane(own) - 4,
     own: Array.from({ length: own }, (_, k) => lane(k)),
     history: Array.from({ length: history }, (_, k) => reach + LABEL_ROW_PX + (k + 1) * LANE_PX - 4),
   };

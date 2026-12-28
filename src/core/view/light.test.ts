@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { add, BIG_BANG, diffSeconds, fromUnixMs, moment, YEAR_SECONDS as YEAR } from "../time";
-import { CLOSEST, isWidest, nearLight, viewOf, widest, xOf, zoom, zoomOnLight, type Gaze } from "./index";
+import { CLOSEST, isWidest, limit, nearLight, viewOf, widest, xOf, zoom, zoomOnLight, type Gaze } from "./index";
 
 const NOW = fromUnixMs(Date.parse("2026-12-27T20:00:05.123Z"));
 const WIDTHS = [320, 375, 390, 430];
@@ -18,7 +18,8 @@ function pinch(gaze: Gaze, x: number, end: number, apart: number, to: number, wi
   const move = nearLight(gaze, x, NOW, width) ? zoomOnLight : zoom;
   const at = (i: number) => ({ x: x + ((end - x) * i) / 20, apart: apart + ((to - apart) * i) / 20 });
   for (let i = 1; i <= 20; i++) {
-    gaze = move(gaze, at(i - 1).apart / at(i).apart, at(i - 1).x, at(i).x, NOW, width);
+    // Every frame ends with `limit`, as on the screen.
+    gaze = limit(move(gaze, at(i - 1).apart / at(i).apart, at(i - 1).x, at(i).x, NOW, width), NOW, width);
     each?.(gaze);
   }
   return gaze;
@@ -36,7 +37,7 @@ describe("a pinch that starts near the light", () => {
               gaze = pinch(gaze, x + (i % 3) * 5 - 5, x + drift, 60, 60 * opens, width);
               const light = lightIn(gaze, width);
               expect(light).toBeGreaterThan(20);
-              expect(light).toBeLessThanOrEqual(width / 2 + 90);
+              expect(light).toBeLessThanOrEqual(width / 2 + 1e-6);
             }
             expect(gaze.secPerPx).toBeLessThan(1e6 * YEAR);
             if (drift >= 0) expect(lightIn(gaze, width)).toBeGreaterThan(width * 0.2);

@@ -121,7 +121,7 @@ let cells: {
   seen: number;
 } | null = null;
 
-/** The return from deep in the fog leaves it in a single frame, so the light fades out behind it. */
+/** A flight can leave the fog in a single frame, so the light fades out behind it. */
 const FADE_MS = 450;
 
 function cellsOf(columns: number, rows: number) {
@@ -145,7 +145,8 @@ function drawLight(
   const { width, secPerPx } = view;
   const end = Math.min(width, x0 + Math.max(GLOW_REACH, (GLOW_IS_GONE * YEAR_SECONDS) / secPerPx));
   const visible = end > 0 && x0 < width;
-  if (!visible && ms - (cells?.seen ?? -Infinity) > FADE_MS) return;
+  // Without motion the whole line fades instead, and nothing may linger at the present.
+  if (!visible && (calm || ms - (cells?.seen ?? -Infinity) > FADE_MS)) return;
   const reach = Math.ceil((height * OPEN_MOST * 1.55) / CELL_PX) * CELL_PX;
   const columns = Math.ceil(width / CELL_PX) + 1;
   const rows = (2 * reach) / CELL_PX;

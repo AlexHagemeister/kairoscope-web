@@ -350,8 +350,9 @@ function labelRow<T extends Labeled, M extends { at: Moment; index: number }>(
       const row = every(tier, step, true);
       const widest = widestOf(row);
       if (apart < widest + TIGHT_GAP_PX || !alwaysTwo(apart, widest, width)) continue;
-      // The fewest that do. Every fourth is less round, and a tight fit less calm, so they come last.
-      const score = apart - (step === 4 ? width : 0) - (apart < widest + LABEL_GAP_PX ? 2 * width : 0);
+      // The fewest that do. Every fourth is less round, and labels close together are less calm.
+      const lacks = (step === 4 ? 1 : 0) + (apart < LABEL_SPACING_PX ? 2 : 0) + (apart < widest + LABEL_GAP_PX ? 4 : 0);
+      const score = apart - lacks * width;
       if (!best || score > best.score) best = { row, score };
     }
   }

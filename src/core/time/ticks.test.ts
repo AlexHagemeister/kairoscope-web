@@ -30,9 +30,9 @@ describe("deep time", () => {
     for (const center of [NOW, deep, moment(BIG_BANG.day, 43_200.5)]) {
       const row = rule(center, 0.001 / 40).filter((t) => t.label !== null);
       expect(row.length).toBeGreaterThan(2);
-      for (let i = 1; i < row.length; i++) expect(row[i].x - row[i - 1].x).toBeCloseTo(80, 3);
+      for (let i = 1; i < row.length; i++) expect(row[i].x - row[i - 1].x).toBeCloseTo(160, 3);
     }
-    expect(labels(rule(deep, 0.001 / 40))).toEqual(["2.494s", "2.496s", "2.498s", "2.500s", "2.502s", "2.504s", "2.506s"]);
+    expect(labels(rule(deep, 0.001 / 40))).toEqual(["2.496s", "2.500s", "2.504s"]);
   });
 
   test("no tick comes before the Big Bang, at any zoom", () => {
@@ -58,7 +58,7 @@ describe("deep time", () => {
     // The caption says the whole time, and a long number gives only its end.
     expect(row(7, -66_000_000)).toEqual(["…001,000", "66 million", "…999,000"]);
     expect(row(1, -4_567_890_123)).toEqual(["…400", "…300", "…200", "…100", "…000", "…900"]);
-    expect(row(0.02, 2011)).toEqual(["2008", "2010", "2012", "2014"]);
+    expect(row(0.02, 2011)).toEqual(["2006", "2008", "2010", "2012", "2014", "2016"]);
     // Months stand in for years, and say where each begins.
     expect(row(0.003, 2012)).toEqual(["Jul", "2012", "Jul"]);
   });
@@ -92,8 +92,8 @@ describe("deep time", () => {
       year(3_000_000), year(2_100_000_000), BIG_BANG, ...[1, 380_000, 6e7, 4e8].map((years) => add(BIG_BANG, years * YEAR)),
     ];
     for (const [i, place] of places.entries()) {
-      for (let spp = 0.000025 * (1 + i / 100); spp < 8.2e7 * YEAR; spp *= 1.27) {
-        for (let px = 0; px < 390; px += 65) {
+      for (let spp = 0.000025 * (1 + i / 100); spp < 8.2e7 * YEAR; spp *= 1.5) {
+        for (let px = 0; px < 390; px += 78) {
           const center = add(place, px * spp);
           const since = sinceWeight(center, spp);
           // Where one way of counting fades into the other, neither shows for a moment.

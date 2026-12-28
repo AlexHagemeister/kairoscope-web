@@ -230,7 +230,8 @@ function labelStride(row: readonly { mark: { index: number }; label: string | nu
 interface Ladder<T extends { readonly interval: number }, M extends { at: Moment; index: number }> {
   readonly tiers: readonly T[];
   marks(tier: T, range: Range): Iterable<M>;
-  label(tier: T, mark: M): string;
+  /** `spacing` is the px between this tier's ticks. */
+  label(tier: T, mark: M, spacing: number): string;
   /** The label tier is the densest whose ticks are at least this far apart, in px. */
   labelSpacing: number;
   /** The least strength of the label tier. */
@@ -332,7 +333,7 @@ function ruler<T extends { readonly interval: number }, M extends { at: Moment; 
       row.push({
         mark,
         x: width / 2 + diffSeconds(mark.at, center) / secPerPx,
-        label: tier === labelTier ? ladder.label(tier, mark) : null,
+        label: tier === labelTier ? ladder.label(tier, mark, spacing) : null,
       });
     }
     if (tier === labelTier && ladder.thins(tier)) {

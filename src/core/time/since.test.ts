@@ -52,6 +52,18 @@ describe("the ruler near the Big Bang", () => {
     }
   });
 
+  // At 320 px a few zooms have none with the Big Bang exactly in the middle, where the caption names it.
+  test("nor is there a view without one at the widest zooms, with the Big Bang anywhere on the screen", () => {
+    for (const width of [375, 390, 430]) {
+      for (let spp = 3e6 * YEAR; spp < 9e6 * YEAR; spp *= 1.01) {
+        for (let years = 0; years < 1e9; years += 2e7) {
+          const shown = rule(after(years), spp, width).filter((t) => t.label !== null && t.labelOpacity > 0.5);
+          expect(shown.length).toBeGreaterThan(0);
+        }
+      }
+    }
+  });
+
   test("nothing stands at the Big Bang or before it", () => {
     for (let spp = 0.000025; spp < 4e7 * YEAR; spp *= 3) {
       if (sinceWeight(BIG_BANG, spp) < 1) continue;

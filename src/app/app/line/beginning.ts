@@ -141,7 +141,7 @@ function drawLight(
   ms: number,
   calm: boolean,
 ) {
-  const { x: x0, fogAt } = beginning;
+  const { x: x0 } = beginning;
   const { width, secPerPx } = view;
   const end = Math.min(width, x0 + Math.max(GLOW_REACH, (GLOW_IS_GONE * YEAR_SECONDS) / secPerPx));
   const visible = end > 0 && x0 < width;
@@ -153,7 +153,8 @@ function drawLight(
   if (!field) return;
   if (visible) {
     // Only fog moves by itself. Without it, the light is worked out once and rests.
-    const still = fogAt(Math.max(0, x0)) > 0 ? "" : `${x0.toFixed(2)} ${secPerPx.toPrecision(6)} ${height}`;
+    const moves = ageLog(Math.max(0, x0), x0, view) < CLEARING[1] + 2 * TORN;
+    const still = moves ? "" : `${x0.toFixed(2)} ${secPerPx.toPrecision(6)} ${height}`;
     if (still === "" || still !== field.still) {
       fillCells(field.image, view, reach, end, beginning, calm ? 0 : ms / 1000);
       field.ctx.putImageData(field.image, 0, 0);

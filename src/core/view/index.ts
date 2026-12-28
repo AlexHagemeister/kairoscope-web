@@ -2,7 +2,8 @@
 //
 // THE GAZE holds the distance from now to the middle of the screen, never the instant there. So the
 // dot is wherever now falls, a gaze resting on the present follows it exactly for as long as you
-// like, and nothing adds up from frame to frame. A clock that jumps moves the gaze with it.
+// like, and nothing adds up from frame to frame. A clock that jumps moves the gaze with it. Only near
+// the Big Bang does the gaze keep its instant instead: see `rest`.
 
 import { add, BIG_BANG, compare, countsFromBigBang, diffSeconds, moment, type Moment, type View } from "../time";
 

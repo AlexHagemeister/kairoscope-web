@@ -117,12 +117,19 @@ function countYears(years: number): string {
   return deep ? `${bigNumber(years)} years` : count(years, "year");
 }
 
+/** Closer than this, "500 million years" has no room beside "1 billion years". */
+const ROOM_FOR_YEARS_PX = 140;
+
 /**
  * "3 minutes" where that is the whole distance from the Big Bang. Further on, "day 12" or "hour 6",
  * the part of it this tick counts, as a clock's tick says "3 pm" and not the date.
  */
-export function sinceLabel(tier: SinceTier, { index, year }: SinceMark): string {
-  if (tier.kind === "years") return countYears(year);
+export function sinceLabel(tier: SinceTier, { index, year }: SinceMark, spacing: number): string {
+  if (tier.kind === "years") {
+    // At the widest zooms, "500 million". The caption says of what. Thinned out, the labels near the
+    // Big Bang would be the ones to go.
+    return tier.years >= 5e8 && spacing < ROOM_FOR_YEARS_PX ? bigNumber(year) : countYears(year);
+  }
   const ms = index * tier.ms;
   if (ms === 0) return countYears(year);
   if (ms % SEC !== 0) return `${((ms % MIN) / 1000).toFixed(tier.ms < 10 ? 3 : tier.ms < 100 ? 2 : 1)}s`;

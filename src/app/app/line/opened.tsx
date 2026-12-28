@@ -25,6 +25,9 @@ export function Opened({ things, more, foot, onPick, onClose, onCover }: {
   const [shown, setShown] = useState(things);
   if (things.length > 0 && things !== shown) setShown(things);
   const isOpen = things.length > 0;
+  /** Counts the openings. Each starts afresh: nothing is still being asked, and what needs them scrolls into sight. */
+  const [visit, setVisit] = useState({ isOpen, count: 0 });
+  if (visit.isOpen !== isOpen) setVisit({ isOpen, count: visit.count + Number(isOpen) });
   const page = useRef<HTMLDivElement>(null);
   const [scrolls, setScrolls] = useState(false);
   const which = shown.map(({ id }) => id).join();
@@ -63,7 +66,7 @@ export function Opened({ things, more, foot, onPick, onClose, onCover }: {
         >
           {shown.length === 1 && (
             <article
-              key={thing.id}
+              key={`${thing.id} ${visit.count}`}
               className={`${styles.text} ${(thing.words?.length ?? 0) > SHORT ? styles.long : ""}`}
               onClick={onClose}
             >
@@ -90,7 +93,7 @@ export function Opened({ things, more, foot, onPick, onClose, onCover }: {
             </ul>
           )}
         </div>
-        {shown.length === 1 && <div key={thing.id} className={styles.foot}>{foot(thing)}</div>}
+        {shown.length === 1 && <div key={`${thing.id} ${visit.count}`} className={styles.foot}>{foot(thing)}</div>}
       </div>
     </section>
   );

@@ -309,11 +309,11 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     }
     const answer = await mine.entries.retry(draft);
     setSaving(false);
+    // The same person may have been signed out and in again meanwhile.
+    const owner = mineNow.current ?? mine;
     if (answer.ok) {
       unsaved.current = undefined;
       done.current = true;
-      // The same person may have been signed out and in again meanwhile.
-      const owner = mineNow.current ?? mine;
       if (good.length > 0) owner.album.add(answer.entry.id, good);
       takeIn(owner, { entry: answer.entry });
       return onSaved(answer.entry);
@@ -323,7 +323,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     setFailure(answer);
     if (/^date|^ends/.test(answer.error)) setAsking(true);
     // So it leaves the line now, whatever they do with what they wrote.
-    if (answer.error === "deleted") takeIn(mine, { deleted: { id: answer.unsaved.id, deletedAt: "" } });
+    if (answer.error === "deleted") takeIn(owner, { deleted: { id: answer.unsaved.id, deletedAt: "" } });
   }
   useEffect(() => {
     // After the fields are free again.

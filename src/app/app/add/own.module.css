@@ -52,7 +52,7 @@
   outline-offset: -2px;
 }
 /* On a small phone the name of what would be erased stays in sight above the question. */
-@media (max-width: 360px) {
+@media (max-width: 360px), (max-height: 700px) {
   .own > p {
     margin-top: 4px;
     font-size: 16px;

@@ -117,7 +117,7 @@ function countYears(years: number): string {
   return deep ? `${bigNumber(years)} years` : count(years, "year");
 }
 
-/** Closer than this, "500 million years" has no room beside "1 billion years". */
+/** Closer than this, two labels like "500 million years" have no room side by side. */
 const ROOM_FOR_YEARS_PX = 140;
 
 /**
@@ -126,9 +126,9 @@ const ROOM_FOR_YEARS_PX = 140;
  */
 export function sinceLabel(tier: SinceTier, { index, year }: SinceMark, spacing: number): string {
   if (tier.kind === "years") {
-    // At the widest zooms, "500 million". The caption says of what. Thinned out, the labels near the
-    // Big Bang would be the ones to go.
-    return tier.years >= 5e8 && spacing < ROOM_FOR_YEARS_PX ? bigNumber(year) : countYears(year);
+    // Then "500 million", and the caption says of what. Thinning them out instead would often leave
+    // none on the screen, since the Big Bang has labels on one side only.
+    return tier.years >= MILLION && spacing < ROOM_FOR_YEARS_PX ? bigNumber(year) : countYears(year);
   }
   const ms = index * tier.ms;
   if (ms === 0) return countYears(year);

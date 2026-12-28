@@ -52,7 +52,8 @@ describe("the ruler near the Big Bang", () => {
     }
   });
 
-  // At 320 px a few zooms have none with the Big Bang exactly in the middle, where the caption names it.
+  // Closer in, about 3 zooms in 100 have none at 390 px, and only with the Big Bang in the middle, where
+  // the caption names it.
   test("nor is there a view without one at the widest zooms, with the Big Bang anywhere on the screen", () => {
     for (const width of [375, 390, 430]) {
       for (let spp = 3e6 * YEAR; spp < 9e6 * YEAR; spp *= 1.01) {

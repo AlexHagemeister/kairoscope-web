@@ -25,7 +25,7 @@ const FREE_LIGHT = 0.2;
 /** Extra light where the fog ends: the wall that the oldest light comes from. */
 const WALL_LIGHT = 0.16;
 /** How far the clouds tear that wall, in powers of ten of time. */
-const TORN = 0.07;
+const TORN = 0.1;
 /** How much the fog's clouds vary its light. */
 const CLOUDS = 0.62;
 /** The glow at the Big Bang itself, in px and not in time, so it is there from the widest view on. */

@@ -60,7 +60,7 @@ export function draw(ctx: CanvasRenderingContext2D, { view, now, height, zone, l
   ctx.lineCap = "round";
   ctx.textAlign = "center";
   ctx.font = `300 15px ${fontFamily}`;
-  for (const { x, rank, opacity, drawn, labelTier, label, labelOpacity } of ruler.ticks) {
+  for (const { x, rank, opacity, drawn, labelTier, label, rowOpacity, labelOpacity } of ruler.ticks) {
     const alpha = opacity;
     if (alpha <= 0) continue;
     const lit = beginning.litAt(x);
@@ -76,7 +76,7 @@ export function draw(ctx: CanvasRenderingContext2D, { view, now, height, zone, l
       ctx.stroke();
     }
     if (label !== null) {
-      ctx.globalAlpha = alpha ** (1 - lit / 2) * labelOpacity * 0.95;
+      ctx.globalAlpha = rowOpacity ** (1 - lit / 2) * labelOpacity * 0.95;
       ctx.fillStyle = litFrom(LABEL, lit);
       ctx.fillText(label, x, labelY);
     }

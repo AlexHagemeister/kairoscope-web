@@ -18,6 +18,7 @@ beforeEach(() => {
     onTouch() {},
     onGrab() { grabs++; },
     onDrag(dx) { dragged += dx; },
+    onPinchStart(x) { seen.push(`start ${x}`); },
     onPinch(factor, fromX, toX) { seen.push(`pinch ${factor.toFixed(2)} ${fromX}>${toX}`); },
     onRelease({ pxPerMs, zoomPerMs }) { speeds.push({ px: pxPerMs, zoom: zoomPerMs }); },
     onDoubleTap() { seen.push("double-tap"); },
@@ -95,7 +96,7 @@ test("a pinch zooms about the point between the fingers and is never a tap", asy
   hand.move(1, 90, 400, 40);
   hand.up(1, 60);
   await settle();
-  expect(seen).toEqual(["pinch 0.50 150>200"]);
+  expect(seen).toEqual(["start 150", "pinch 0.50 150>200"]);
   expect(speeds[0].px).toBe(0);
   expect(speeds[0].zoom).toBeCloseTo(Math.log(0.5) / 80);
 });
@@ -187,7 +188,7 @@ test("a second finger turns a hold into a pinch, and a lost touch ends it", asyn
   hand.move(2, 300, 400, 650);
   hand.up(2, 900);
   hand.up(1, 910);
-  expect(seen).toEqual(["hold 100", "let go", "pinch 0.50 150>200"]);
+  expect(seen).toEqual(["hold 100", "let go", "start 150", "pinch 0.50 150>200"]);
   seen = [];
   hand.down(1, 100, 400, 2000);
   await Bun.sleep(HELD);

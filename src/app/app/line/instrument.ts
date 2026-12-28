@@ -4,7 +4,10 @@
 import { ageAt } from "@/core/beginning";
 import { caption, fromUnixMs, type Moment, type View } from "@/core/time";
 import { deviceZone } from "@/core/time/intl-zones";
-import { flight, glideHome, HOME, isHome, isWidest, limit, pxFromNow, rest, travel, viewOf, zoom, type Gaze } from "@/core/view";
+import {
+  flight, glideHome, HOME, homeFrom, isFar, isHome, isWidest, journeyAt, limit, nearLight, pxFromNow, rest, travel, viewOf, zoom,
+  zoomOnLight, type Gaze, type Journey,
+} from "@/core/view";
 import type { Beginning } from "./beginning";
 import { draw } from "./draw";
 import { createGestures, type Motion } from "./gestures";
@@ -20,6 +23,8 @@ const GLIDE_FROM = 0.05;
 const ZOOM_PX = 300;
 /** How long it takes to go to something that was tapped. */
 const FLIGHT_MS = 900;
+/** When the phone asks for less motion, the line fades out where it was and in at the present. */
+const DISSOLVE_MS = 700;
 
 /** Pinching out by about a seventh is meant. Less is a wobble. */
 const GATHER_FROM = 0.15;
@@ -78,6 +83,12 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
   let width = 0;
   let height = 0;
   let returning = false;
+  /** The return from very far, and how long it has been under way. */
+  let journey: (Journey & { ms: number }) | null = null;
+  /** The return in place of motion, and how long it has been under way. */
+  let dissolving: { ms: number } | null = null;
+  /** The pinch, or the glide after it, holds the light at the beginning. */
+  let holdsLight = false;
   let glide: Motion | null = null;
   let going: { from: Gaze; to: Gaze; t: number } | null = null;
   /** The finger came down on a moving line, to stop it and not to touch what was passing. */
@@ -99,18 +110,30 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
 
   function returnToNow() {
     glide = going = null;
+    // The second tap on "double-tap to return" asks for what the first began.
+    if (returning) return;
     returning = true;
+    if (calm.matches) dissolving = { ms: 0 };
+    else if (isFar(gaze)) {
+      const { center } = viewOf(gaze, present(), width);
+      journey = { from: center, fromZoom: gaze.secPerPx, toZoom: homeFrom(gaze).secPerPx, ms: 0 };
+    }
+  }
+
+  function stopReturning() {
+    returning = false;
+    journey = dissolving = null;
   }
 
   function goTo(to: Gaze) {
     glide = null;
-    returning = false;
+    stopReturning();
     if (calm.matches) gaze = to;
     else going = { from: gaze, to, t: 0 };
   }
 
   function zoomBy(factor: number, fromX: number, toX: number) {
-    gaze = zoom(gaze, factor, fromX, toX, present(), width);
+    gaze = (holdsLight ? zoomOnLight : zoom)(gaze, factor, fromX, toX, present(), width);
   }
 
   /**
@@ -128,7 +151,7 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
     },
     // Not on touch: the second tap on "double-tap to return" would stop the return the first began.
     onGrab() {
-      returning = false;
+      stopReturning();
       going = null;
       zoomedOut = 0;
     },
@@ -136,6 +159,9 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
       if (!returning) gaze = travel(gaze, -dx);
       draggedSincePinch += dx;
       if (Math.abs(draggedSincePinch) > DRAG_ON_PX) zoomedOut = 0;
+    },
+    onPinchStart(x) {
+      holdsLight = nearLight(gaze, x, present(), width);
     },
     onPinch(factor, fromX, toX) {
       zoomBy(factor, fromX, toX);
@@ -163,7 +189,17 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
   });
 
   function move(elapsed: number) {
-    if (returning) {
+    if (dissolving) {
+      const before = dissolving.ms;
+      dissolving.ms += elapsed;
+      if (before < DISSOLVE_MS / 2 && dissolving.ms >= DISSOLVE_MS / 2) gaze = homeFrom(gaze);
+      if (dissolving.ms >= DISSOLVE_MS) stopReturning();
+    } else if (journey) {
+      journey.ms += elapsed;
+      const next = journeyAt(journey, journey.ms, present());
+      gaze = next ?? { ...HOME, secPerPx: journey.toZoom };
+      if (!next) stopReturning();
+    } else if (returning) {
       gaze = glideHome(gaze, elapsed);
       returning = !isHome(gaze);
     } else if (going) {
@@ -182,14 +218,25 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
     }
   }
 
+  /** Leaves this much of what is drawn, eased. */
+  function fade(strength: number) {
+    const left = Math.min(1, strength);
+    ctx.save();
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.globalAlpha = 1 - left * left * (3 - 2 * left);
+    ctx.fillRect(0, 0, width, height);
+    ctx.restore();
+  }
+
   function render() {
     const now = present();
-    if (lastNow && !returning && !going) gaze = rest(gaze, lastNow, now);
+    if (lastNow && (!returning || dissolving) && !going) gaze = rest(gaze, lastNow, now);
     lastNow = now;
     gaze = limit(gaze, now, width);
     const view = viewOf(gaze, now, width);
     const beginning = draw(ctx, { view, now, height, zone: deviceZone, locale, fontFamily, shape, ms: performance.now(), calm: calm.matches });
     things.draw(ctx, view, now, height, beginning);
+    if (dissolving) fade(Math.abs(1 - (2 * dissolving.ms) / DISSOLVE_MS));
 
     const text = caption(view.center, view.secPerPx, deviceZone, locale, now);
     if (text !== shownCaption) events.onCaption((shownCaption = text));
@@ -251,8 +298,9 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
   canvas.addEventListener("pointercancel", (e) => gestures.cancel(e.pointerId), { signal });
   canvas.addEventListener("wheel", (e) => {
     e.preventDefault();
-    returning = false;
+    stopReturning();
     glide = going = null;
+    holdsLight = false;
     if (e.ctrlKey || Math.abs(e.deltaY) >= Math.abs(e.deltaX)) {
       zoomBy(Math.exp(e.deltaY * 0.0015), e.clientX, e.clientX);
     } else {

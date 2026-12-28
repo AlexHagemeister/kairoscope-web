@@ -15,3 +15,16 @@ export function bigNumber(count: number): string {
 
 /** The finest step, in years, that bigNumber can write for a count this size. */
 export const bigNumberStep = (count: number) => (count >= BILLION ? BILLION : MILLION) / 1000;
+
+/**
+ * A count of years on a tick, on a ruler whose ticks stand `step` years apart. The caption says the
+ * whole time, so after one decimal a tick gives only the end of a long number: "66 million", "66.1
+ * million", then "…120,000" and "…250".
+ */
+export function shortYears(count: number, step: number): string {
+  if (count < MILLION) return grouped.format(count);
+  if (count % ((count >= BILLION ? BILLION : MILLION) / 10) === 0) return bigNumber(count);
+  const digits = grouped.format(count);
+  if (step >= MILLION) return `…${digits.slice(-11, -8)} million`;
+  return `…${digits.slice(step < 1000 ? -3 : -7)}`;
+}

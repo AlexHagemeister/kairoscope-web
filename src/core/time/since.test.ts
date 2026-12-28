@@ -20,12 +20,12 @@ const opening = (span: number): [Moment, number] => [add(BIG_BANG, span / 2), sp
 
 describe("the ruler near the Big Bang", () => {
   test("counts forward from it, at every zoom", () => {
-    expect(labels(...opening(1e9 * YEAR))).toContain("500 million years");
-    expect(labels(...opening(1e8 * YEAR))).toContain("50 million years");
-    expect(labels(...opening(1e6 * YEAR))).toContain("500,000 years");
+    expect(labels(...opening(1e9 * YEAR))).toEqual(["400 million", "800 million", "1.2 billion"]);
+    expect(labels(...opening(1e8 * YEAR))).toEqual(["40 million", "80 million", "120 million"]);
+    expect(labels(...opening(1e6 * YEAR))).toEqual(["400,000", "800,000", "1.2 million"]);
     expect(labels(...opening(YEAR))).toContain("200 days");
     expect(labels(...opening(86_400))).toContain("12 hours");
-    expect(labels(...opening(1))).toContain("0.5s");
+    expect(labels(...opening(1))).toContain("0.4s");
   });
 
   test("further on, a tick within a year says its part of the count", () => {

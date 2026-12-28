@@ -115,3 +115,5 @@ export function isHome(gaze: Gaze): boolean {
 }
 
 export { flight, gazeOver } from "./flight";
+export { homeFrom, isFar, journeyAt, type Journey } from "./journey";
+export { nearLight, zoomOnLight } from "./light";

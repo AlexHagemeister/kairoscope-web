@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { civilFromDays, daysFromCivil } from "./civil";
 import { namedZone } from "./intl-zones";
-import { caption } from "./labels";
+import { caption, labelWidth } from "./labels";
 import { add, compare, diffSeconds, fromUnixMs, moment, type Moment } from "./moment";
-import { BIG_BANG } from "./since";
+import { BIG_BANG, secondsSince, sinceWeight } from "./since";
 import { tickReach, ticks, type Tick } from "./ticks";
 import { toLocal, UTC, type Zone } from "./zone";
 
@@ -28,11 +28,11 @@ describe("deep time", () => {
   test("milliseconds still tick at 285 million years and at the Big Bang", () => {
     const deep = moment(daysFromCivil(-285_000_000, 7, 1), 43_200.5);
     for (const center of [NOW, deep, moment(BIG_BANG.day, 43_200.5)]) {
-      const row = rule(center, 0.001 / 40).filter((t) => t.labelTier);
-      expect(row.length).toBeGreaterThan(1);
-      for (let i = 1; i < row.length; i++) expect(row[i].x - row[i - 1].x).toBeCloseTo(200, 3);
+      const row = rule(center, 0.001 / 40).filter((t) => t.label !== null);
+      expect(row.length).toBeGreaterThan(2);
+      for (let i = 1; i < row.length; i++) expect(row[i].x - row[i - 1].x).toBeCloseTo(80, 3);
     }
-    expect(labels(rule(deep, 0.001 / 40))).toEqual(["2.495s", "2.500s", "2.505s"]);
+    expect(labels(rule(deep, 0.001 / 40))).toEqual(["2.494s", "2.496s", "2.498s", "2.500s", "2.502s", "2.504s", "2.506s"]);
   });
 
   test("no tick comes before the Big Bang, at any zoom", () => {
@@ -43,7 +43,7 @@ describe("deep time", () => {
 
   test("a 10-billion-year label at full zoom-out on a phone", () => {
     const middle = moment(Math.round(BIG_BANG.day / 2), 0);
-    expect(labels(rule(middle, (13.787e9 * YEAR) / 390, LA))).toEqual(["10 billion years ago", "now"]);
+    expect(labels(rule(middle, (13.787e9 * YEAR) / 390, LA))).toEqual(["10 billion", "5 billion", "now"]);
     // And with the present in the middle, all of time to its left.
     expect(labels(rule(NOW, (13.787e9 * YEAR) / 167, LA))).toContain("10 billion years ago");
   });
@@ -52,8 +52,15 @@ describe("deep time", () => {
     const row = (spp: number, y: number) => labels(rule(year(y), spp * YEAR));
     expect(row(100, -20_000)).toEqual(["40,000 BC", "30,000 BC", "20,000 BC", "10,000 BC", "1 BC"]);
     expect(row(1000, -200_000)).toContain("200,000 BC");
-    expect(row(4000, -4_000_000)).toEqual(["5 million years ago", "4 million years ago", "3 million years ago"]);
-    expect(row(4e6, -4_000_000_000)).toEqual(["5 billion years ago", "4 billion years ago", "3 billion years ago"]);
+    expect(row(4000, -4_000_000)).toEqual(["5 million", "4.5 million", "4 million", "3.5 million", "3 million"]);
+    expect(row(4e6, -4_000_000_000)).toEqual(["5 billion", "4.5 billion", "4 billion", "3.5 billion", "3 billion"]);
+    expect(row(700, -66_000_000)).toEqual(["66.1 million", "66 million", "65.9 million"]);
+    // The caption says the whole time, and a long number gives only its end.
+    expect(row(7, -66_000_000)).toEqual(["…001,000", "66 million", "…999,000"]);
+    expect(row(1, -4_567_890_123)).toEqual(["…400", "…300", "…200", "…100", "…000", "…900"]);
+    expect(row(0.02, 2011)).toEqual(["2008", "2010", "2012", "2014"]);
+    // Months stand in for years, and say where each begins.
+    expect(row(0.003, 2012)).toEqual(["Jul", "2012", "Jul"]);
   });
 
   test("the tick nearest the present reads 1 BC while years count, then now, within 2 px of the dot", () => {
@@ -71,8 +78,47 @@ describe("deep time", () => {
       for (let spp = 0.0001; spp < 4e7; spp *= 1.13) {
         const row = rule(center, spp * YEAR).filter((t) => t.label !== null);
         for (let i = 1; i < row.length; i++) {
-          const half = (t: Tick) => (t.label!.length * 7.2) / 2;
+          const half = (t: Tick) => labelWidth(t.label!) / 2;
           expect(row[i].x - row[i - 1].x).toBeGreaterThan(half(row[i]) + half(row[i - 1]));
+        }
+      }
+    }
+  });
+
+  // 390 px wide. Narrower, a few zooms in a thousand have one at the worst place, among numbers long ago.
+  test("two labels can be read at every zoom and place, and one beside the light", () => {
+    const places = [
+      NOW, year(1000), year(-9_000), year(-150_000), year(-66_000_000), year(-4_567_890_123), year(-11_145_179_248),
+      year(3_000_000), year(2_100_000_000), BIG_BANG, ...[1, 380_000, 6e7, 4e8].map((years) => add(BIG_BANG, years * YEAR)),
+    ];
+    for (const [i, place] of places.entries()) {
+      for (let spp = 0.000025 * (1 + i / 100); spp < 8.2e7 * YEAR; spp *= 1.27) {
+        for (let px = 0; px < 390; px += 65) {
+          const center = add(place, px * spp);
+          const since = sinceWeight(center, spp);
+          // Where one way of counting fades into the other, neither shows for a moment.
+          if ((since > 0 && since < 1) || diffSeconds(center, NOW) > 13.7e9 * YEAR) continue;
+          const light = 195 - secondsSince(center) / spp;
+          const read = rule(center, spp).filter(({ label, x, labelOpacity }) => {
+            const past = label === null ? Infinity : Math.max(-x, x - 390, 0) / labelWidth(label);
+            return past <= 0.1 + 1e-9 && labelOpacity > 0.5;
+          });
+          if (read.length < (light < 0 ? 2 : 1)) throw new Error(`${labels(read)} at ${spp} s/px, ${px} px after ${JSON.stringify(place)}`);
+        }
+      }
+    }
+  });
+
+  test("a drag moves labels and never changes which there are", () => {
+    for (let spp = 0.0001; spp < 1e9; spp *= 1.3) {
+      const before = new Map<string, boolean>();
+      for (let px = 0; px < 390; px += 13) {
+        const shown = rule(add(NOW, px * spp), spp).filter(({ x }) => x > 0 && x < 390);
+        const labeled = new Set(shown.flatMap(({ label, at }) => (label === null ? [] : [`${at.day} ${at.sec}`])));
+        for (const { at } of shown) {
+          const key = `${at.day} ${at.sec}`;
+          if (before.has(key)) expect([spp, key, labeled.has(key)]).toEqual([spp, key, before.get(key)!]);
+          before.set(key, labeled.has(key));
         }
       }
     }
@@ -217,10 +263,21 @@ describe("the caption", () => {
     const ides = moment(daysFromCivil(-43, 3, 15), 43_200);
     expect(say(ides, 1e6, UTC)).toBe("March 15, 44 BC");
     expect(say(year(-5230), 60 * YEAR, UTC)).toBe("5230 BC");
-    expect(say(year(-65_999_999), 20 * YEAR, UTC)).toBe("66,000,000 BC");
+    expect(say(year(-65_999_999), 20 * YEAR, UTC)).toBe("66 million years ago");
     expect(say(year(-66_234_567), 2e5 * YEAR, UTC)).toBe("66.2 million years ago");
     expect(say(add(BIG_BANG, 4e7 * YEAR), 3.5e7 * YEAR, UTC)).toBe("13.75 billion years ago");
     expect(say(year(-3), 1e6 * YEAR, UTC)).toBe("1 million years ago");
+  });
+
+  test("never names a year or a day a million years off, however close one looks", () => {
+    for (const spp of [0.000025, 1, 1000, 1e6, YEAR]) {
+      for (const now of [undefined, NOW]) {
+        expect(caption(year(-11_145_179_248), spp, LA, "en-US", now)).toBe("11.145 billion years ago");
+        expect(caption(year(-175_429_753), spp, LA, "en-US", now)).toBe("175.43 million years ago");
+        expect(caption(year(2_000_400), spp, LA, "en-US", now)).toBe("in 2 million years");
+      }
+    }
+    expect(say(year(-900_000), 1e6, UTC)).toBe("January 1, 900,001 BC");
   });
 
   test("rounds the far future the same way", () => {

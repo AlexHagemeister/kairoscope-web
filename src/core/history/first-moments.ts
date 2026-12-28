@@ -26,7 +26,7 @@ export const firstMoments: HistoryItem[] = [
   {
     id: "big-bang",
     name: "The Big Bang",
-    text: "The universe we know unfolds from a hot, dense beginning, perhaps just after a burst of growth far too brief to show on this line.",
+    text: "The universe we know unfolds from a hot, dense state, perhaps just after a burst of growth too brief to show here.",
     // The line starts here. How long ago that was is uncertain by 20 million years.
     start: after(0, 0, "13.8 billion years ago"),
     end: null,
@@ -63,7 +63,7 @@ export const firstMoments: HistoryItem[] = [
   {
     id: "neutrinos",
     name: "Ghost particles break free",
-    text: "Neutrinos, which slip through almost anything, begin to fly free, and millions from this moment should be inside you now.",
+    text: "Neutrinos, which slip through almost anything, fly free, and millions of them should be inside you now.",
     start: after(0.1, 2, "about a second after the Big Bang"),
     end: null,
     importance: 3,

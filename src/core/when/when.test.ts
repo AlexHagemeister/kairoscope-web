@@ -60,6 +60,8 @@ describe("what cannot be placed", () => {
     "no year is taken from: %s", (text) => expect(covers(text)).toBe("unclear"));
   test.each([
     ["trip to Paris 2008", "2008"], ["moved to Oregon in 2011", "2011"], ["mom and dad's wedding 1985", "1985"], ["2015 move to Portland", "2015"],
+    ["summer camp june 1998", "1998-6"], ["june trip to Paris 2009", "2009"], ["a year abroad 2009", "2009"], ["two weeks in Spain, june 2009", "2009-6"], ["my two year old's birthday, june 2009", "2009-6"],
+    ["spring break, april 2009", "2009-4"], ["christmas trip, december 2009", "2009-12"], ["snowboarding for the first time 2009", "2009"], ["ten year reunion june 2009", "2009-6"], ["moved out for good june 2009", "2009-6"],
     ["end of college 2012", "2012"], ["2008 June", "2008-6"], ["wedding around 2009", "~2009"], ["road trip, maybe 2009", "~2009"], ["our trip, June 98", "1998-6"],
     ["maybe the wedding 2009", "~2009"], ["wedding at the end of 2009", "2009"], ["moved start of 2015", "2015"], ["trip at the end of June 2009", "2009-6"], ["might be 2009", "~2009"], ["it could have been 2009", "~2009"],
   ])("a year is taken from: %s", (text, expected) => expect(covers(text)).toBe(expected));
@@ -68,11 +70,31 @@ describe("what cannot be placed", () => {
   test("their words stay with the year", () => expect(says("spring break 2008")).toBe("spring break 2008"));
   test("tonight, in the evening, goes on until now", () =>
     expect(covers("tonight", { now: fromUnixMs(Date.parse("2026-12-28T02:00:00Z")) })).toBe("2026-12-27-17..2026-12-27-18"));
+  test("a part of a day that is under way goes on until now, typed or tapped, and its steps still lead to it", () => {
+    for (const [at, words, days, hours] of [
+      ["2026-12-27T16:30:00Z", "this morning", "today", "2026-12-27-5..2026-12-27-8"], ["2026-12-27T16:30:00Z", "today in the morning", "today", "2026-12-27-5..2026-12-27-8"],
+      ["2026-12-28T02:30:00Z", "this evening", "today", "2026-12-27-17..2026-12-27-18"], ["2026-12-28T02:30:00Z", "this morning", "today", "2026-12-27-5..2026-12-27-11"],
+      ["2026-12-28T09:30:00Z", "last night", "yesterday", "2026-12-27-21..2026-12-28-1"], ["2026-12-28T09:30:00Z", "sunday night", "yesterday", "2026-12-27-21..2026-12-28-1"],
+    ] as const) {
+      const there = { ...context, now: fromUnixMs(Date.parse(at)) };
+      expect(covers(words, there)).toBe(hours);
+      const { start } = timingOf(words, there) as { start: GivenDate };
+      const day = offers(null, there)[0].steps.find(({ label }) => label === days)!.date;
+      const part = trail(start, there).at(-1)!.label;
+      expect(offers(day, there)[0].steps.find(({ label }) => label === part)!.date).toEqual(start);
+      expect(offers(start, there)[0].kind).toBe("hours");
+      // The next day it is still that part of the day.
+      expect(trail(start, { ...there, now: add(there.now, 86_400) }).at(-1)).toMatchObject({ label: part, date: start });
+    }
+  });
   test("tonight after midnight began the day before", () =>
     expect(covers("tonight", { now: fromUnixMs(Date.parse("2026-12-27T09:00:00Z")) })).toBe("2026-12-26-17..2026-12-27-1"));
 
   test.each([
     ["feb 30 2020", "2020"], ["tuesday march 3 2025 at 9am", "2025"], ["june 3 2009 for two weeks", "2009"], ["our trips in '98 and so on", "1998"],
+    ["2003 for two years", "2003"], ["2003 for a year", "2003"], ["june 2009 for a month", "2009"], ["two years in Spain, 2003", "2003"], ["from june 2009 for two weeks", "2009"],
+    ["our trip, early june to early july 2009", "2009"], ["between early june and early july 2009", "2009"], ["june, july 2009", "2009"], ["the week of june 3 2009", "2009"], ["saturday, sunday june 7 2009", "2009"], ["the wedding to the end of june 2009", "2009"],
+    ["2009 onwards", "2009"], ["starting in 2009", "2009"], ["beginning in 2009", "2009"], ["2009, not sure when, maybe june", "2009"], ["2009, don't know if it was june or july", "2009"],
     ["the year after 1995", "1990..1999"], ["1995 or 1997", "1990..1999"], ["not 1995", "1990..1999"], ["summers in the 90s", "1990..1999"], ["our trips in the nineties", "1990..1999"],
     ["monday march 4 2025", "2025"], ["on monday march 4 2025", "2025"], ["it was monday march 4 2025", "2025"], ["mon. march 4 2025", "2025"], ["last monday march 4 2025", "2025"],
     ["wed march 4 2025 to friday march 8 2025", "2025"], ["80s party 2009 or so we think", "2009"], ["june 5-98", null],
@@ -128,6 +150,10 @@ describe("reading words", () => {
     ["yesterday at 3:05 pm", "2026-12-26-15-5"],
     ["at 3pm", "2026-12-26-15"],
     ["9:30 am", "2026-12-27-9-30"],
+    ["9am this morning", "2026-12-27-9"],
+    ["3am this morning", "2026-12-27-3"],
+    ["yesterday evening at 7:30", "2026-12-26-19-30"],
+    ["this morning at 9pm", "unclear"],
   ])("near: %s", (text, expected) => expect(covers(text)).toBe(expected));
 
   test.each([
@@ -156,8 +182,9 @@ describe("reading words", () => {
     ["mid-june 2009", "2009-6"],
     ["mid june 2009", "2009-6"],
     ["the trip in mid-June 2009", "2009-6"],
+    ["the end of june, 2009", "2009-6"],
+    ["around early june 2009", "~2009-6"],
     ["late-summer 2009", "2009-6..2009-8"],
-    ["mid-june to mid-july 2009", "2009"],
     ["the evening of June 14, 2009", "2009-6-14-17..2009-6-14-20"],
     ["2009", "2009"],
     ["'95", "1995"],
@@ -202,6 +229,10 @@ describe("reading words", () => {
     ["from 2003 to 2007", "2003 > 2007"],
     ["2003-2007", "2003 > 2007"],
     ["98 to 02", "1998 > 2002"],
+    ["Early june to early july 2009", "2009-6 > 2009-7"],
+    ["mid-june to mid-july 2009", "2009-6 > 2009-7"],
+    ["late november to early january 2010", "2009-11 > 2010-1"],
+    ["june-july 2009", "2009-6 > 2009-7"],
     ["June 98 to August", "1998-6 > 1998-8"],
     ["June to August 98", "1998-6 > 1998-8"],
     ["June '98 to August", "1998-6 > 1998-8"],
@@ -293,6 +324,23 @@ describe("reading words", () => {
       ["noon to 5", "2026-12-26-12 > 2026-12-26-17"],
       ["9:30am to 5:30", "2026-12-26-9-30 > 2026-12-26-17-30"],
       ["5:30 to 7pm", "2026-12-26-17-30 > 2026-12-26-19"],
+      // Without spaces.
+      ["9am-11am", "2026-12-27-9 > 2026-12-27-11"],
+      ["9-11am", "2026-12-27-9 > 2026-12-27-11"],
+      ["9:30am–11:30", "2026-12-27-9-30 > 2026-12-27-11-30"],
+      ["yesterday 9-11am", "2026-12-26-9 > 2026-12-26-11"],
+      ["from noon-5pm yesterday", "2026-12-26-12 > 2026-12-26-17"],
+      ["2009-06-14 9am-11am", "2009-6-14-9 > 2009-6-14-11"],
+      ["9am-11am june 3 2009", "2009-6-3-9 > 2009-6-3-11"],
+      // Beside a part of a day.
+      ["this morning 8am to 10am", "2026-12-27-8 > 2026-12-27-10"],
+      ["this morning from 8 to 10am", "2026-12-27-8 > 2026-12-27-10"],
+      ["8am-10am this morning", "2026-12-27-8 > 2026-12-27-10"],
+      ["yesterday evening 6pm to 8pm", "2026-12-26-18 > 2026-12-26-20"],
+      ["june 3 2009 in the morning, 8am to 1pm", "2009-6-3-8 > 2009-6-3-13"],
+      ["friday night 10pm to 2am", "2026-12-25-22 > 2026-12-26-2"],
+      ["10pm to 2am this morning", "2026-12-26-22 > 2026-12-27-2"],
+      ["10pm last night to 2am this morning", "2026-12-26-22 > 2026-12-27-2"],
     ])("%s", (text, expected) => {
       for (const locale of ["en-US", "en-GB"]) {
         // Where people count to 24, 10:30 is in the morning, and no part of a night.
@@ -304,7 +352,7 @@ describe("reading words", () => {
     });
 
     test.each(["yesterday from 8 to 10", "june 3 from 8 to 10", "yesterday 5:30 to 7:30", "june 3 2009 to 9:30", "9 to 5", "last night 8am to 10am", "dinner 7pm to 9pm",
-      "9pm june 3 to 4", "9am june 3 2009 to 11", "9am christmas 2009 to 11", "9am christmas 2009 to 15"])(
+      "9pm june 3 to 4", "9am june 3 2009 to 11", "9am christmas 2009 to 11", "9am christmas 2009 to 15", "june 3-5pm", "9-5", "9-11 june 2009", "this morning 8pm to 10pm"])(
       "nobody said which half of the day, or which day: %s", (text) => expect(covers(text)).toBe("unclear"));
 
     test("midnight does not say which half the other side is in", () =>

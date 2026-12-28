@@ -71,8 +71,13 @@ export function clock(days: number, hour: number, minute: number | undefined, co
   return at;
 }
 
-export const partOf = (days: number, part: Part, said: string, context: WhenContext): GivenDate =>
-  range(clock(days, PARTS[part][0], undefined, context), clock(days, PARTS[part][1], undefined, context), said);
+/** Hours of a day, counted on past midnight. While they are under way they go on until now, since the rest has not happened. */
+export function hoursOf(days: number, first: number, last: number, said: string, context: WhenContext): GivenDate {
+  const now = today(context);
+  const hour = now.hour + 24 * (now.days - days);
+  return range(clock(days, first, undefined, context), clock(days, hour >= first && hour < last ? hour : last, undefined, context), said);
+}
+export const partOf = (days: number, part: Part, said: string, context: WhenContext) => hoursOf(days, PARTS[part][0], PARTS[part][1], said, context);
 
 /** Whether all of it is still to come. "Around" counts in its favor, as it does when saving. */
 export const isAhead = (date: GivenDate, { now, zones }: WhenContext) => compare(unclippedExtent(date, zones).softFrom, now) > 0;

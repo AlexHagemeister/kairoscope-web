@@ -2,9 +2,10 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { earlier, toMinute, type Photo } from "@/core/photo";
 import { formatTiming, type GivenDate } from "@/core/time";
 import { intlZones } from "@/core/time/intl-zones";
+import { erasing, useErasing } from "../erasing";
 import type { AlbumStore, Sending } from "../album";
 import type { PhotosClient } from "../../photos-client";
-import { Deliberate } from "./deliberate";
+import { Deliberate, DOUBLE_TAP_MS, isRepeat } from "./deliberate";
 import styles from "./photos.module.css";
 
 const COPY = {
@@ -13,6 +14,7 @@ const COPY = {
   drop: "leave it out",
   moving: "On its way.",
   erase: "erase",
+  erasing: "erasing",
   keep: "keep it",
   erases: "This erases the photo for good. Nobody can open it any more.",
 };
@@ -181,6 +183,10 @@ export function Viewer({ photos, start, album, client, onClose }: {
   const found = photos.findIndex(({ id }) => id === shown);
   const index = found >= 0 ? found : Math.min(stood, photos.length - 1);
   const photo = photos[index];
+  const isErasing = useErasing();
+  const erase = isErasing(photo?.id);
+  /** Its photos go with an entry. */
+  const isGoing = erase.busy || isErasing(photo?.entryId).busy;
   // The one that was shown is gone, and the one now in its place is what the buttons are about.
   if (found < 0 && photo) {
     setShown(photo.id);
@@ -214,10 +220,19 @@ export function Viewer({ photos, start, album, client, onClose }: {
   }
   async function run(action: Promise<{ ok: true } | { ok: false; message: string }>) {
     setBusy(true);
+    erasing.clear(shown);
     const answer = await action;
     setBusy(false);
-    setAsking(false);
     setProblem(answer.ok ? null : answer.message);
+  }
+  function passBy() {
+    setAsking(false);
+    setProblem(null);
+    erasing.clear(shown);
+  }
+  function close() {
+    erasing.clear(shown);
+    onClose();
   }
   async function moveEarlier() {
     const moved: Photo[] = [];
@@ -244,7 +259,7 @@ export function Viewer({ photos, start, album, client, onClose }: {
         // Whatever is open under this one stays open.
         if (event.key === "Escape") {
           event.preventDefault();
-          onClose();
+          close();
         }
         if (event.key === "ArrowLeft") turn(index - 1);
         if (event.key === "ArrowRight") turn(index + 1);
@@ -256,9 +271,8 @@ export function Viewer({ photos, start, album, client, onClose }: {
         onScroll={({ currentTarget: { scrollLeft, clientWidth } }) => {
           const at = photos[Math.round(scrollLeft / clientWidth)];
           if (at && at.id !== shown) {
+            passBy();
             setShown(at.id);
-            setAsking(false);
-            setProblem(null);
           }
         }}
       >
@@ -269,21 +283,28 @@ export function Viewer({ photos, start, album, client, onClose }: {
         ))}
       </div>
       <div className={styles.top}>
-        <button type="button" onClick={onClose}><span>close</span></button>
+        <button type="button" onClick={close}><span>close</span></button>
         {photos.length > 1 && <p aria-hidden="true">{index + 1} of {photos.length}</p>}
       </div>
       <div className={styles.bottom}>
-        <p role="status">{problem ?? (asking ? COPY.erases : photo.taken ? takenWords(photo.taken) : "")}</p>
-        {asking ? (
+        <p role="status">{erase.problem ?? problem ?? (asking || isGoing ? COPY.erases : photo.taken ? takenWords(photo.taken) : "")}</p>
+        {asking || isGoing ? (
           // "Keep it" is as wide as the row it stands in for, so that it is what "delete photo" turns into.
+          // It goes once the photo is being erased, which cannot be stopped.
           <div className={styles.sure}>
-            <Deliberate aria-disabled={busy} onClick={() => !busy && void run(album.remove(photo.id))}><span>{COPY.erase}</span></Deliberate>
-            <button type="button" onClick={() => setAsking(false)}><span>{COPY.keep}</span></button>
+            <Deliberate aria-disabled={busy || isGoing} onClick={() => {
+              if (busy || isGoing) return;
+              setAsking(false);
+              void erasing.run(photo.id, () => album.remove(photo.id));
+            }}>
+              <span>{isGoing ? COPY.erasing : COPY.erase}</span>
+            </Deliberate>
+            {!isGoing && <button type="button" onClick={() => setAsking(false)}><span>{COPY.keep}</span></button>}
           </div>
         ) : (
           <div>
-            {index > 0 && <button type="button" aria-disabled={busy} onClick={() => !busy && void run(moveEarlier())}><span>move left</span></button>}
-            <button type="button" onClick={() => setAsking(true)}><span>delete photo</span></button>
+            {index > 0 && <button type="button" aria-disabled={busy} onClick={({ nativeEvent }) => !busy && !isRepeat(nativeEvent, DOUBLE_TAP_MS) && void run(moveEarlier())}><span>move left</span></button>}
+            <button type="button" onClick={() => { setProblem(null); erasing.clear(photo.id); setAsking(true); }}><span>delete photo</span></button>
           </div>
         )}
       </div>

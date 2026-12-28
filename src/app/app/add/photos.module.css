@@ -235,6 +235,9 @@
 .sure button {
   animation: arrive 0.6s ease;
 }
+.viewer .sure [aria-disabled="true"] span {
+  border-color: transparent;
+}
 .viewer button {
   min-height: 46px;
   margin: 0;

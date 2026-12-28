@@ -212,7 +212,7 @@ const shared = createPerson({
   clientFor: (userId) => createEntriesClient({ userId }),
   mineFor(userId, entries) {
     const photos = createPhotosClient({ userId });
-    return { entries: entries as EntriesClient, photos, album: createAlbum({ userId, client: photos }) };
+    return { entries: entries as EntriesClient, photos, album: createAlbum({ userId, client: photos, onDeleted: () => void shared.refresh() }) };
   },
 });
 let watchers = 0;

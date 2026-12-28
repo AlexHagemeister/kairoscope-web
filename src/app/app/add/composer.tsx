@@ -5,6 +5,7 @@ import { whenTaken } from "@/core/photo";
 import { intlZones } from "@/core/time/intl-zones";
 import { given, place, say, type Giving } from "@/core/when";
 import type { EntriesClient, SaveAnswer, Unsaved } from "../../entries-client";
+import { useErasing } from "../erasing";
 import { takeIn, useAlbum, type Mine } from "../person";
 import { goSignIn } from "../sign-in";
 import { forgetIntent, forgetNote, keepNote, rememberIntent, type Typed } from "../typed-early";
@@ -271,8 +272,11 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   }
   // The date a photo carries is offered and never used without a word.
   const readable = files.filter((one) => !one.problem);
-  const taken = whenTaken(readable, { base: base?.timing ?? null, timing, chosen: giving.chosen, unplaced: giving.unplaced });
+  const existing = (base && album.photos.get(id)) || [];
+  const isErasing = useErasing();
+  const taken = whenTaken(readable, { kept: existing.filter((one) => !isErasing(one.id).busy), base: base?.timing ?? null, timing, chosen: giving.chosen, unplaced: giving.unplaced });
   const offered = taken === "undated" ? null : taken;
+  const isOnlyPhoto = files.length + (readable.some((one) => one.taken) ? 0 : existing.length) === 1;
 
   // --- saving ---
 
@@ -286,7 +290,8 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
       return setMessage(UNPLACED[giving.unread]);
     }
     const good = files.filter((one) => !one.problem).map(({ file }) => file);
-    if (base && !typed) {
+    // Something that has left the line meanwhile is asked about, like a change of its words.
+    if (base && !typed && entries.has(id)) {
       if (good.length > 0) mine.album.add(id, good);
       if (unsaved.current) mine.entries.discard(unsaved.current);
       unsaved.current = undefined;
@@ -361,7 +366,6 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     // The button that was pressed is gone. A keyboard or a voice goes on from the question, and not from an answer.
     if (document.activeElement === document.body) foot.current?.focus({ preventScroll: true });
   }, [question]);
-  const existing = (base && album.photos.get(id)) || [];
   const sending = album.sending.filter((one) => one.entryId === id);
   const leavingWords = !keeps ? COPY.onlyPhotos
     : !lasts ? COPY.leavingNotKept
@@ -414,7 +418,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
         </button>
         {/* Always there, so that a voice says what comes into it. */}
         <div role="status" className={`${styles.offer} ${asking ? styles.small : ""}`}>
-          {offered && <p>{COPY.taken(files.length === 1)} <b>{formatTiming({ start: offered, end: null }, locale, intlZones)}</b></p>}
+          {offered && <p>{COPY.taken(isOnlyPhoto)} <b>{formatTiming({ start: offered, end: null }, locale, intlZones)}</b></p>}
           {taken === "undated" && <p>{COPY.notDated(readable.length === 1, start.now)}</p>}
         </div>
         {offered && (

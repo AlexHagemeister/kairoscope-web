@@ -1,7 +1,8 @@
 import { useState } from "react";
 import type { Entry } from "@/core/entry";
+import { erasing, useErasing } from "../erasing";
 import { takeIn, useAlbum, usePerson } from "../person";
-import { Deliberate } from "./deliberate";
+import { Deliberate, isRepeat } from "./deliberate";
 import styles from "./own.module.css";
 import { Strip } from "./photos";
 
@@ -36,35 +37,42 @@ export function OwnActions({ entry, onChange }: { entry: Entry; onChange(): void
   const { mine } = usePerson();
   const album = useAlbum(mine?.album);
   const [asking, setAsking] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
+  const { busy, problem } = useErasing()(entry.id);
   if (!mine) return null;
   const hasPhotos = album.photos.has(entry.id);
 
-  async function erase() {
-    if (!mine || busy) return;
-    setBusy(true);
-    setProblem(null);
-    const answer = await mine.entries.remove(entry.id);
-    setBusy(false);
-    // It leaves the line, and this closes with it.
-    if (answer.ok) takeIn(mine, { deleted: answer.deleted });
-    else setProblem(answer.message);
+  function erase() {
+    if (!mine) return;
+    setAsking(false);
+    void erasing.run(entry.id, async () => {
+      const answer = await mine.entries.remove(entry.id);
+      // It leaves the line, and this closes with it.
+      if (answer.ok) takeIn(mine, { deleted: answer.deleted });
+      return answer;
+    });
+  }
+
+  function change({ nativeEvent }: { nativeEvent: MouseEvent }) {
+    // It comes to stand where "erase" was when that failed at once.
+    if (isRepeat(nativeEvent)) return;
+    erasing.clear(entry.id);
+    onChange();
   }
 
   return (
     <div className={styles.own}>
-      <p role="status">{problem ?? (asking ? (hasPhotos ? COPY.erasesPhotos : COPY.erases) : "")}</p>
+      <p role="status">{problem ?? (asking || busy ? (hasPhotos ? COPY.erasesPhotos : COPY.erases) : "")}</p>
       <div className={`${styles.actions} ${asking ? styles.sure : ""}`}>
-        {asking ? (
+        {asking || busy ? (
           <>
-            <Deliberate key="erase" aria-disabled={busy} onClick={() => void erase()}><span>{busy ? COPY.erasing : COPY.erase}</span></Deliberate>
-            <button key="keep" type="button" autoFocus onClick={() => { setAsking(false); setProblem(null); }}><span>{COPY.keep}</span></button>
+            <Deliberate key="erase" aria-disabled={busy} onClick={erase}><span>{busy ? COPY.erasing : COPY.erase}</span></Deliberate>
+            {/* It cannot be stopped any more. */}
+            {!busy && <button key="keep" type="button" autoFocus onClick={() => setAsking(false)}><span>{COPY.keep}</span></button>}
           </>
         ) : (
           <>
-            <button key="change" type="button" onClick={onChange}><span>{COPY.change}</span></button>
-            <button key="delete" type="button" onClick={() => setAsking(true)}><span>{COPY.delete}</span></button>
+            <button key="change" type="button" onClick={change}><span>{COPY.change}</span></button>
+            <button key="delete" type="button" onClick={() => { erasing.clear(entry.id); setAsking(true); }}><span>{COPY.delete}</span></button>
           </>
         )}
       </div>

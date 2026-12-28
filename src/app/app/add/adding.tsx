@@ -4,12 +4,14 @@ import { MAX_NAME_LENGTH, type Entry } from "@/core/entry";
 import { fromUnixMs, givenAt, type EntryTiming, type GivenDate } from "@/core/time";
 import { deviceZone } from "@/core/time/intl-zones";
 import { createEntriesClient, type Unsaved } from "../../entries-client";
+import { useErasing } from "../erasing";
 import { useAlbum, usePerson, type Mine } from "../person";
 import { goSignIn } from "../sign-in";
 import {
   forgetIntent, forgetNote, leaveIntent, likelyPerson, notes as notesHere, rememberIntent, takeIntent, type Note, type Typed,
 } from "../typed-early";
 import styles from "./add.module.css";
+import { DOUBLE_TAP_MS, isRepeat } from "./deliberate";
 import { Composer, type ComposerHandle, type Early, type Start } from "./composer";
 
 const COPY = {
@@ -62,7 +64,9 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
   const [inviting, setInviting] = useState<{ timing: EntryTiming; now: boolean } | null>(null);
   /** What was typed and not kept, and whose it is: nobody else is shown it. */
   const [drafts, setDrafts] = useState<{ of: Mine | null; all: Unsaved[] }>({ of: null, all: [] });
-  const waiting = mine && drafts.of === mine ? drafts.all : [];
+  const isErasing = useErasing();
+  // What is being erased takes what was typed for it along.
+  const waiting = mine && drafts.of === mine ? drafts.all.filter(({ id }) => !isErasing(id).busy) : [];
   /** Closed for later on this page before it was known whose they are. They can be opened once that is. */
   const [early, setEarly] = useState<Typed[]>([]);
   /** What the phone cannot name an owner for. Nobody is shown what it says before they say that it is theirs. */
@@ -72,7 +76,8 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
   const ownerless = passed.of === userId ? notes.filter(({ id }) => !passed.ids.includes(id)) : notes;
   const [claiming, setClaiming] = useState<Note | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [saidSaved, setSaidSaved] = useState(false);
+  /** The entry it says of that it is on the line. */
+  const [saidSaved, setSaidSaved] = useState<string | null>(null);
   const composer = useRef<ComposerHandle>(null);
   const button = useRef<HTMLButtonElement>(null);
   const focusPlus = useRef(false);
@@ -104,7 +109,7 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
     const likely = userId ?? likelyPerson();
     // At once, because a phone opens its keyboard only for a field focused within the touch itself.
     flushSync(() => {
-      setSaidSaved(false);
+      setSaidSaved(null);
       setComposing({ start, key: crypto.randomUUID(), userId: likely, mine, early: likely ? createEntriesClient({ userId: likely }) : null });
     });
     if (type) holder.current?.querySelector<HTMLElement>("[data-name]")?.focus({ preventScroll: true });
@@ -157,7 +162,7 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
 
   useEffect(() => {
     if (!saidSaved) return;
-    const timer = setTimeout(() => setSaidSaved(false), SAID_MS);
+    const timer = setTimeout(() => setSaidSaved(null), SAID_MS);
     return () => clearTimeout(timer);
   }, [saidSaved]);
 
@@ -207,7 +212,7 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
     : draft ? { text: notKept({ ...draft.content, when: draft.when, photos: draft.photos }, others.length), resumes: draft }
     : !mine && early.length > 0 ? { text: notKept(early[0], early.length - 1) }
     : where === "out" && ownerless.length > 0 ? { text: COPY.waits }
-    : saidSaved ? { text: COPY.saved }
+    : saidSaved && entries.has(saidSaved) ? { text: COPY.saved }
     : mine && ownerless.length > 0 ? { text: COPY.someones, claims: ownerless[0] }
     : null;
   function follow() {
@@ -230,7 +235,8 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
             type="button"
             className={styles.plus}
             aria-label="add to the line"
-            onClick={() => add(PLUS_ADDS_THERE ? looking() : null, false)}
+            // It comes to stand where "let it go" and "close" were.
+            onClick={({ nativeEvent }) => !isRepeat(nativeEvent, DOUBLE_TAP_MS) && add(PLUS_ADDS_THERE ? looking() : null, false)}
           >
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5v11M6.5 12h11" /></svg>
           </button>
@@ -269,7 +275,7 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
           onOpenPhoto={onOpenPhoto}
           onSaved={(entry) => {
             closed();
-            setSaidSaved(true);
+            setSaidSaved(entry.id);
             onSaved(entry);
           }}
           onClose={closed}

@@ -1,20 +1,22 @@
-/* Bottom center for now, in the register of the prototype's "return to the
-   present" text. The line's own guidance row needs this place, so the control
-   moves when the line arrives. */
+/* On the line's screen. The control sits top left, across from the sound. The bottom left corner is
+   free for adding something, since the thumb is there. The sentences go under the caption, clear of
+   the guidance row, and fingers pass through them to the line. */
 .account {
-  position: fixed;
-  left: 24px;
-  right: 24px;
-  bottom: max(5vh, env(safe-area-inset-bottom, 0px) + 24px);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  text-align: center;
+  position: absolute;
+  top: var(--edge-top);
+  left: 0;
+  right: 0;
+  pointer-events: none;
 }
 
 .message {
+  position: absolute;
+  top: 84px;
+  left: 24px;
+  right: 24px;
   margin: 0;
+  text-align: center;
+  text-wrap: balance;
   font-family: var(--font-cormorant), Georgia, serif;
   font-weight: 500;
   font-size: 19px;
@@ -31,16 +33,20 @@
 }
 
 .control {
-  min-height: 44px;
-  padding: 0 16px;
+  /* 44 px tall, with its words level with the sound icon, which is 31 px tall. */
+  position: absolute;
+  top: -6.5px;
+  left: calc(var(--edge-left) - 10px);
+  height: 44px;
+  padding: 0 10px;
+  pointer-events: auto;
+  white-space: nowrap;
   border: 0;
   background: none;
   font-family: var(--font-jost), system-ui, sans-serif;
   font-weight: 300;
-  font-size: 11px;
-  letter-spacing: 0.24em;
-  text-indent: 0.24em;
-  text-transform: uppercase;
+  font-size: 12px;
+  letter-spacing: 0.06em;
   color: var(--label);
   cursor: pointer;
   transition: opacity 0.35s ease;
@@ -48,8 +54,18 @@
 }
 
 .control span {
-  padding-bottom: 5px;
+  padding-bottom: 3px;
   border-bottom: 1px solid var(--dim);
+}
+
+/* Too narrow for the control beside the wordmark or the caption, so it goes under both. */
+@media (max-width: 350px) {
+  .control {
+    top: 66px;
+  }
+  .message {
+    top: 112px;
+  }
 }
 
 .control[aria-disabled="true"] {

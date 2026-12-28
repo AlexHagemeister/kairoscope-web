@@ -154,11 +154,11 @@ function firstIndex<T>(list: readonly T[], test: (item: T) => boolean): number {
  */
 export function assignLanes(
   requests: readonly Request[],
-  { needName, stagger = 1, dot = 0 }: {
+  { needName, scaleIn = (scale) => scale, dot = 0 }: {
     /** Leave out an item whenever its name does not fit. */
     needName: boolean;
-    /** Each lane is given up this factor of zoom later than the one before, so they never empty together. */
-    stagger?: number;
+    /** The zooms at which an item may take a lane, when that is not the same in all of them. */
+    scaleIn?: (scale: Window, lane: number) => Window;
     /** Now, in the requests' own seconds. */
     dot?: number;
   },
@@ -169,13 +169,12 @@ export function assignLanes(
     let bestScore = 0;
     for (let lane = 0; lane < request.lanes; lane++) {
       const blocks = (lanes[lane] ??= new Lane(dot)).blocks(request);
-      const scale = { ...request.scale, closest: request.scale.closest / stagger ** lane };
-      for (const free of gaps(scale, blocks.shape)) {
+      for (const free of gaps(scaleIn(request.scale, lane), blocks.shape)) {
         const name = largest(gaps(free, blocks.name));
         const shape = needName ? name : free;
         if (!shape) continue;
-        // Lower lanes win ties, so a sparse life stays close to the line. The stagger must not break them.
-        const inScale = (w: Window) => size({ closest: Math.max(w.closest, request.scale.closest), widest: w.widest });
+        // Lower lanes win ties, so a sparse life stays close to the line. What a lane adds must not break them.
+        const inScale = (w: Window) => size({ closest: Math.max(w.closest, request.scale.closest), widest: Math.min(w.widest, request.scale.widest) });
         const score = inScale(shape) + 2 * (name ? inScale(name) : 0);
         if (score > bestScore + 1e-9) {
           best = { request, lane, shape: { ...shape }, name: name && { ...name } };
@@ -190,16 +189,30 @@ export function assignLanes(
 
 /**
  * Zoomed in past their scale, keeps items on for as long as their lane is free, the first ones
- * first. Run it before anything of lower rank gets a lane.
+ * first, down to the zoom `until` gives. Run it before anything of lower rank gets a lane.
  */
-export function stayWhenClose(places: readonly Placed[], lanes: readonly Lane[]) {
+export function stayWhenClose(places: readonly Placed[], lanes: readonly Lane[], until: (request: Request) => number = () => 0) {
   for (const placed of places) {
     const { shape, name } = placed;
-    if (shape.closest === 0) continue;
+    const least = until(placed.request);
+    if (shape.closest <= least) continue;
     const blocks = lanes[placed.lane].blocks(placed.request, placed);
     const downTo = (blocked: Window[], widest: number) =>
-      blocked.reduce((edge, b) => (b.closest < widest ? Math.max(edge, Math.min(b.widest, widest)) : edge), 0);
+      blocked.reduce((edge, b) => (b.closest < widest ? Math.max(edge, Math.min(b.widest, widest)) : edge), least);
     shape.closest = downTo(blocks.shape, shape.closest);
     if (name) name.closest = Math.max(shape.closest, downTo(blocks.name, name.closest));
+  }
+}
+
+/** The same the other way: zoomed out, a shape outlasts its name for as long as its lane is free, out to `widest`. */
+export function stayWhenFar(places: readonly Placed[], lanes: readonly Lane[], widest: number) {
+  for (const placed of places) {
+    const { shape } = placed;
+    const lane = lanes[placed.lane];
+    // A lane keeps its items by where they end, so this one leaves it and comes back.
+    lane.remove(placed);
+    shape.widest = lane.blocks(placed.request).shape.reduce(
+      (edge, b) => (b.widest > shape.widest ? Math.min(edge, Math.max(b.closest, shape.widest)) : edge), widest);
+    lane.add(placed);
   }
 }

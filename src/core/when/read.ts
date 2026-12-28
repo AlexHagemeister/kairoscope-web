@@ -53,8 +53,8 @@ const inside = (pattern: string) => pattern.replace(/\((?!\?)/g, "(?:");
 /** Words that say no more about when, wherever they stand after a doubt. After any other it may go on to say something: "not sure, early June", "not sure when, it lasted a year". */
 const IDLE = "(?:exactly|the|it|that|this|i|we|when|if|what|which|how|long|for|or|and|sure|any|more|anymore|though|precise|exact|actual|day|date|month|year|hour|time|was|were|is|did|had|have|been|may|might|end|ended|ends|stopped|finished|over|start|started|began|happened)\\b";
 /** "When we got married": what they do not know is told in any words, but for those that name a time or a length. */
-const CLAUSE = `(?!'?\\d|(?:for (?!how)|before|after|early|mid|late|last|lasted|third|(?:end|start|beginning|middle|half|rest) of|an? (?:hour|day|week|month|year|decade)|${inside(PART)}|${WEEKDAYS.join("|")}|${inside(MONTH)}|${inside(SEASON)}|${HOLIDAY}|${TENS.join("|")}|${NUMBERS.slice(2).join("|")})\\b)[\\w']+`;
-const FORGOTTEN = `(?:(?:i |we )?(?:don'?t|do not|can'?t|cannot|can not) (?:remember|know|recall|say)|not sure|no idea)(?:(?: exactly)? (?:when|if|what|which|how)(?: ${CLAUSE}){0,12})?(?:,? ${IDLE}){0,8}|unknown|who knows|\\?+`;
+const CLAUSE = `(?!'?\\d|(?:for (?!how)|before|after|but|or|next|previous|early|mid|late|last|lasted|first|second|third|(?:end|start|beginning|middle|half|rest) of|an? (?:hour|day|week|month|year|decade)|${inside(PART)}|${WEEKDAYS.join("|")}|${inside(MONTH)}|${inside(SEASON)}|${HOLIDAY}|${TENS.join("|")}|${NUMBERS.slice(2).join("|")})\\b)[\\w']+`;
+const FORGOTTEN = `(?:(?:i |we )?(?:don'?t|do not|can'?t|cannot|can not) (?:remember|know|recall|say)|not sure|no idea)(?:(?: exactly)? (?:when|what|which|how)(?: ${CLAUSE}){0,12})?(?:,? ${IDLE}){0,8}|unknown|who knows|\\?+`;
 /** What they do not remember is a side of it, and not the date itself. */
 const ABOUT_AN_END = /\b(?:end(?:ed|s)?|finish(?:ed)?|stop(?:ped)?|over|how long|until|start(?:ed)?|began|begin(?:ning)?)\b/i;
 const ONGOING = "(?:it'?s |i'?m |and |and it'?s |and i'?m )*(?:still (?:going|on|here|there|ongoing|today|now)|still|ongoing|now|today|the present|present)(?: on)?";

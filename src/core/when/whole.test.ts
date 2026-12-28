@@ -123,7 +123,7 @@ test("a date, and doubt that says more", () => nothingLost((function* () {
   for (const doubt of doubts) for (const join of [", ", " ", " - ", ", but "]) {
     for (const [more, days] of [["maybe 2008", months(2008, 1, 12)], ["maybe june 2008", months(2008, 6)], ["maybe early 2008", months(2008, 1, 4)], ["or 2008", months(2008, 1, 12)]] as const)
       for (const by of [", ", " "]) yield [`2009${join}${doubt}${by}${more}`, [days[0], months(2009, 1, 12)[1]], [2008, 2009]];
-    for (const more of ["june or july", "if it was june or july", "but before summer", "maybe the summer", "in june", "exactly in june", "in the evening", "early", "the third week", "it was a monday", "the end of the year"]) for (const by of [", ", " "]) yield [`2009${join}${doubt}${by}${more}`, months(2009, 1, 12), [2009]];
+    for (const more of ["june or july", "if it was june or july", "but before summer", "maybe the summer", "in june", "exactly in june", "in the evening", "early", "the third week", "it was a monday", "if it was the next year", "but the first week", "or the year before that", "the end of the year"]) for (const by of [", ", " "]) yield [`2009${join}${doubt}${by}${more}`, months(2009, 1, 12), [2009]];
     for (const more of ["for two years", "it lasted two years", "it went on a year and a half"]) yield [`2009${join}${doubt}, ${more}`, [months(2009, 1)[0], months(2010, 6)[1]], [2009]];
   }
 })()));

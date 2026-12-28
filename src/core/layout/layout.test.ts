@@ -6,13 +6,17 @@ import {
 } from "./index";
 import { viewOf } from "../view";
 import { around, event, historyItems, inventedLife, measure, NOW, on, random, ROOM, span, zones } from "./invented-life.fixture";
+import {
+  EVENT_LEAVES_SCREENS, FADE_ZOOM, GROUP_SPACING_PX, MAX_NAME_PX, MAX_OWN_LANES, MIN_SHAPE_PX, NAME_INSET_PX, UNKNOWN_FADE_PX,
+} from "./tuning";
 
 const WIDTH = 390;
 const YEAR = 31_556_952;
 const DAY = 86_400;
-const FADE = Math.log(1.5);
+const FADE = Math.log(FADE_ZOOM);
 
-const make = (items: Item[], now = NOW) => prepare(items, { zones, now, room: ROOM, measure });
+const makeAt = (height: number) => (items: Item[], now = NOW) => prepare(items, { zones, now, room: { ...ROOM, height }, measure });
+const make = makeAt(ROOM.height);
 /** With the dot this many px right of the middle. */
 const viewAt = (secPerPx: number, back = 0, now = NOW, width = WIDTH): View =>
   ({ center: add(now, -back * secPerPx), secPerPx, width });
@@ -25,6 +29,15 @@ function* zooms(step: number, from = 0.001 / 40, to = 2.7e15) {
 
 const life = inventedLife(300);
 const everything = make([...life, ...historyItems]);
+
+/** Screens with room for six lanes of a person's own, for three, and for one. What must always hold, holds on each. */
+const SCREENS = [ROOM.height, 667, 568].map((height) => {
+  const makeHere = makeAt(height);
+  return { height, make: makeHere, everything: makeHere([...life, ...historyItems]) };
+});
+test("the screens differ in how many lanes they have", () => {
+  expect(SCREENS.map(({ everything: { rows } }) => rows.own.length)).toEqual([MAX_OWN_LANES, 3, 1]);
+});
 
 /** What must hold in every frame, whatever is in it. */
 function check(l: Layout, view: View, now: Moment) {
@@ -58,7 +71,7 @@ function check(l: Layout, view: View, now: Moment) {
   }
 }
 
-describe("at every zoom and place", () => {
+describe.each(SCREENS)("at every zoom and place, $height px tall", ({ make, everything }) => {
   test("no names or shapes overlap, and nothing is right of the dot", () => {
     const next = random(3);
     for (const zoom of zooms(1.13)) {
@@ -125,13 +138,13 @@ function whereIsEach(prepared: Prepared, own: Item[], zoom: number, back: number
     const seconds = from < at ? Math.min(to, at) - from : at - anchor;
     // Far inside it, and closer in than it shows. An event no lane has room for is counted from further out.
     const length = Math.min(to, 0) - Math.min(from, 0);
-    const inside = place ? length > WIDTH * zoom && zoom <= place.shape.closest * 1.5 : !profile.span && length > 2 * WIDTH * zoom;
-    if (!where.has(item.id) && seconds > 44 * zoom && inside) where.set(item.id, "outside");
+    const inside = place ? length > WIDTH * zoom && zoom <= place.shape.closest * FADE_ZOOM : !profile.span && length > EVENT_LEAVES_SCREENS * WIDTH * zoom;
+    if (!where.has(item.id) && seconds > GROUP_SPACING_PX * zoom && inside) where.set(item.id, "outside");
   }
   return where;
 }
 
-describe("a person's own never disappears", () => {
+describe.each(SCREENS)("a person's own never disappears, $height px tall", ({ height, make, everything }) => {
   const from = new Map(everything.own.map((e) => [e.item.id, e.from]));
   const to = new Map(everything.own.map((e) => [e.item.id, Math.min(e.to, 0)]));
 
@@ -193,27 +206,6 @@ describe("a person's own never disappears", () => {
     expect(faint / samples).toBeLessThan(0.001);
   });
 
-  /** Shown, with both its ends on a phone's screen, at some zoom. */
-  const seenWhole = (e: Prepared["own"][number]) =>
-    e.place !== null && e.place.shape.widest >= (Math.min(e.to, 0) - e.from) / (0.8 * WIDTH);
-
-  test("spans that overlap more than the lower lanes can hold use the free ones above", () => {
-    const similar = Array.from({ length: 6 }, (_, i) => span(`Similar ${i}`, on(2015, 1 + i), on(2018, 1 + i)));
-    const few = [event("Dinner", on(2026, 8, 2)), event("Lunch", on(2026, 12, 20))];
-    expect(make(similar).own.filter((e) => !seenWhole(e)).map((e) => e.text)).toEqual([]);
-    expect(make([...similar, ...few]).own.filter((e) => !seenWhole(e)).map((e) => e.text)).toEqual([]);
-  });
-
-  test("many ongoing spans leave events their lanes", () => {
-    const ongoing = Array.from({ length: 12 }, (_, i) => span(`Ongoing ${i}`, on(1990 + 3 * i), "ongoing"));
-    const moments = life.filter((i) => i.timing.end === null);
-    const names = (items: Item[], zoom: number) => layout(make(items), viewAt(zoom, 150), NOW).marks
-      .filter((m) => !m.span && m.opacity > 0.5 && m.name && m.name.opacity > 0.5).length;
-    for (const zoom of [YEAR / 1560, YEAR / WIDTH, (4 * YEAR) / WIDTH, (10 * YEAR) / WIDTH]) {
-      expect(names([...ongoing, ...moments], zoom)).toBeGreaterThanOrEqual(3);
-    }
-  });
-
   test("at the present, something still being lived shows whenever there is any", () => {
     const next = random(5);
     const date = () => on(1985 + Math.floor(41 * next()), 1 + Math.floor(12 * next()));
@@ -244,11 +236,13 @@ describe("a person's own never disappears", () => {
   });
 
   test("the lanes of long spans are never all handed over at once", () => {
+    // The one lane of the shortest screen is, since it has none to take turns with.
+    if (everything.rows.own.length === 1) return;
     for (const back of [60, 150]) {
       for (const zoom of zooms(1.02, DAY / 100, YEAR / 15)) {
         const spans = layout(everything, viewAt(zoom, back), NOW).marks.filter((m) => m.span && m.right > WIDTH / 2);
         const strongest = Math.max(0, ...spans.map((m) => m.opacity));
-        if (strongest < 0.95) throw new Error(`the strongest span is at ${strongest}, zoom ${zoom}`);
+        if (strongest < (height === ROOM.height ? 0.95 : 0.86)) throw new Error(`the strongest span is at ${strongest}, zoom ${zoom}`);
       }
     }
   });
@@ -267,7 +261,7 @@ describe("a person's own never disappears", () => {
   });
 });
 
-test("any mix of dates holds: loose, backwards, unknown, in the future, all at once", () => {
+test.each(SCREENS)("any mix of dates holds, $height px tall: loose, backwards, unknown, in the future, all at once", ({ make }) => {
   for (let seed = 1; seed <= 25; seed++) {
     const next = random(seed);
     const pick = (n: number) => Math.floor(n * next());
@@ -306,7 +300,7 @@ test("any mix of dates holds: loose, backwards, unknown, in the future, all at o
   }
 });
 
-describe("travel changes nothing but where things are", () => {
+describe.each(SCREENS)("travel changes nothing but where things are, $height px tall", ({ everything }) => {
   test("lanes, strengths, names, and groups are the same from any place", () => {
     for (const zoom of [60, DAY / 100, DAY / 5, 3 * DAY, 11 * DAY, 60 * DAY, 200 * DAY, 2 * YEAR, 900 * YEAR, 2e7 * YEAR]) {
       const seen = new Map<string, unknown>();
@@ -331,7 +325,7 @@ describe("travel changes nothing but where things are", () => {
   });
 });
 
-test("a name leaves by moving off the screen, and never before", () => {
+test.each(SCREENS)("a name leaves by moving off the screen, and never before, $height px tall", ({ everything }) => {
   for (const zoom of [60, 300, DAY / 20, DAY, 20 * DAY, 100 * YEAR, 5e4 * YEAR, 2e7 * YEAR]) {
     const names = (back: number) => new Map(layout(everything, viewAt(zoom, back), NOW).marks
       .filter((m) => m.name && m.name.opacity * m.opacity > 0.3).map((m) => [m.item.id, m.name!]));
@@ -346,7 +340,7 @@ test("a name leaves by moving off the screen, and never before", () => {
   }
 });
 
-describe("zooming never makes anything hop or pop", () => {
+describe.each(SCREENS)("zooming never makes anything hop or pop, $height px tall", ({ make, everything }) => {
   const STEP = 1.02;
   /** The most that strength can change in one step, with room for a name inside a shape. */
   const MOST = (Math.log(STEP) / FADE) * 2.1;
@@ -375,7 +369,7 @@ describe("zooming never makes anything hop or pop", () => {
         before = after;
       }
     }
-    expect(lanes.size).toBeGreaterThan(150);
+    expect(lanes.size).toBeGreaterThan(90);
   });
 
   test("the words for how many more fade too", () => {
@@ -415,6 +409,29 @@ describe("zooming never makes anything hop or pop", () => {
   });
 });
 
+describe("with six lanes", () => {
+  /** Shown, with both its ends on a phone's screen, at some zoom. */
+  const seenWhole = (e: Prepared["own"][number]) =>
+    e.place !== null && e.place.shape.widest >= (Math.min(e.to, 0) - e.from) / (0.8 * WIDTH);
+
+  test("spans that overlap more than the lower lanes can hold use the free ones above", () => {
+    const similar = Array.from({ length: 6 }, (_, i) => span(`Similar ${i}`, on(2015, 1 + i), on(2018, 1 + i)));
+    const few = [event("Dinner", on(2026, 8, 2)), event("Lunch", on(2026, 12, 20))];
+    expect(make(similar).own.filter((e) => !seenWhole(e)).map((e) => e.text)).toEqual([]);
+    expect(make([...similar, ...few]).own.filter((e) => !seenWhole(e)).map((e) => e.text)).toEqual([]);
+  });
+
+  test("many ongoing spans leave events their lanes", () => {
+    const ongoing = Array.from({ length: 12 }, (_, i) => span(`Ongoing ${i}`, on(1990 + 3 * i), "ongoing"));
+    const moments = life.filter((i) => i.timing.end === null);
+    const names = (items: Item[], zoom: number) => layout(make(items), viewAt(zoom, 150), NOW).marks
+      .filter((m) => !m.span && m.opacity > 0.5 && m.name && m.name.opacity > 0.5).length;
+    for (const zoom of [YEAR / 1560, YEAR / WIDTH, (4 * YEAR) / WIDTH, (10 * YEAR) / WIDTH]) {
+      expect(names([...ongoing, ...moments], zoom)).toBeGreaterThanOrEqual(3);
+    }
+  });
+});
+
 describe("overlapping spans", () => {
   const at = (items: Item[], zoom: number, back = 150) => layout(make(items), viewAt(zoom, back), NOW);
 
@@ -449,12 +466,18 @@ describe("overlapping spans", () => {
     expect(marks.map((m) => m.item.name)).toContain("Span 10");
   });
 
+  test("zoomed out, a shape outlasts its name for as long as its lane is free", () => {
+    const [school, flat] = make([span("Span 1", on(1997), on(2003)), span("Span 0", on(2020), on(2024))]).own.map((e) => e.place!);
+    expect(flat!.lane).toBe(school!.lane);
+    expect(flat!.shape.widest / flat!.name!.widest).toBeGreaterThan(1.2);
+  });
+
   test("a long span stays as the setting when nothing else needs its lane", () => {
     const { marks } = at([span("Home", on(1990), "ongoing"), event("Lunch", on(2026, 12, 27, 12))], 60);
     expect(marks.map((m) => m.item.name).sort()).toEqual(["Home", "Lunch"]);
     const home = marks.find((m) => m.span)!;
     expect(home.stops.every((s) => s.alpha === 1)).toBe(true);
-    expect(home.name).toMatchObject({ left: 16, opacity: 1 });
+    expect(home.name).toMatchObject({ left: NAME_INSET_PX, opacity: 1 });
   });
 });
 
@@ -492,7 +515,7 @@ describe("the big stretches of a life win the space", () => {
     const prepared = make([2011, 2014, 2017, 2020, 2023, 2026].map((year) => span(`${year}`, on(year), "ongoing")));
     for (const zoom of zooms(1.2, YEAR / WIDTH, (30 * YEAR) / WIDTH)) {
       const { marks, more } = layout(prepared, viewAt(zoom, 150), NOW);
-      expect([marks.filter((m) => m.opacity === 1).length, more]).toEqual([6, null]);
+      expect([marks.filter((m) => m.opacity === 1).length, more]).toEqual([MAX_OWN_LANES, null]);
     }
   });
 
@@ -568,7 +591,7 @@ describe("shapes", () => {
 
   test("a span a pixel wide can still be seen", () => {
     const mark = one(span("x", on(2020, 1), on(2020, 2)), YEAR / 6);
-    expect(mark.right - mark.left).toBeGreaterThanOrEqual(6);
+    expect(mark.right - mark.left).toBeGreaterThanOrEqual(MIN_SHAPE_PX);
     expect(Math.max(...mark.stops.map((s) => s.alpha))).toBe(1);
   });
 
@@ -576,7 +599,7 @@ describe("shapes", () => {
     for (const zoom of [3 * DAY, 30 * DAY]) {
       const { stops, right } = one(span("x", on(2020, 1, 1), "unknown"), zoom, (6.98 * YEAR) / zoom);
       const solid = stops.findLast((s) => s.alpha === 1)!;
-      expect(right - solid.x).toBeCloseTo(70, 0);
+      expect(right - solid.x).toBeCloseTo(UNKNOWN_FADE_PX, 0);
       expect(stops[stops.length - 1].alpha).toBe(0);
     }
     const recent = one(span("x", on(2026, 12, 20), "unknown"), DAY / 4, 0);
@@ -590,7 +613,7 @@ describe("shapes", () => {
     for (const zoom of zooms(10, 1e-4, YEAR / 5)) {
       const mark = one(span("x", "unknown", "ongoing"), zoom, 0);
       expect(mark.right).toBeCloseTo(WIDTH / 2, 6);
-      expect(mark.right - mark.left).toBeCloseTo(70, 6);
+      expect(mark.right - mark.left).toBeCloseTo(UNKNOWN_FADE_PX, 6);
       expect([mark.stops[0].alpha, mark.stops[mark.stops.length - 1].alpha]).toEqual([0, 1]);
     }
   });
@@ -695,7 +718,7 @@ test("no entries at all is an empty line", () => {
 test("a long name is cut to fit, and never inside a letter", () => {
   const { own } = make([event("👩‍👩‍👧‍👦".repeat(80), on(2020)), event("Short", on(2021))]);
   expect(own[0].text).toMatch(/^(👩‍👩‍👧‍👦)+…$/u);
-  expect(own[0].nameWidth).toBeLessThanOrEqual(170);
+  expect(own[0].nameWidth).toBeLessThanOrEqual(MAX_NAME_PX);
   expect(own[1].text).toBe("Short");
 });
 

@@ -2,7 +2,7 @@
 
 Everything an app reads or saves goes through here. Base address: `https://kairoscope.alexhagemeister.dev/api/v1`. All bodies are JSON.
 
-- **Who is asking.** Every request needs a signed-in person. Today that is the session cookie from `/api/auth`. A native app will send its own token, which is not built yet. A person can reach only their own entries.
+- **Who is asking.** Every request needs a signed-in person. Today that is the session cookie from `/api/auth`. A native app will send its own token, which is not built yet. A person can reach only their own entries and photos.
 - **Who you think is asking.** Send the person's user ID in a `Kairoscope-User` header (`user.id` in the answer of `/api/auth/get-session`). If someone else has signed in since, you get `another_person` and nothing is read or saved. Without it, a page left open could put one person's words in another's account. An app whose token belongs to one person can leave it out.
 - **Changes to this version** only add things. Ignore fields and error codes you don't know. Anything else gets a new version in the address.
 
@@ -82,7 +82,101 @@ Dates must not be in the future. The server allows 14 hours, since it does not k
 
 ## Deleting: `DELETE /entries/{id}`
 
-Erases the name, words, and timing for good, and answers `{ "deleted": { "id": "…", "deletedAt": "…" } }`. The ID and the time stay, so other devices hear of it. It needs no version: deleting wins over an edit made elsewhere. Deleting twice, or deleting an ID the server never had, answers the same way, and a save that arrives late is then refused.
+Erases the name, words, and timing for good, deletes the entry's photos, and answers `{ "deleted": { "id": "…", "deletedAt": "…" } }`. The ID and the time stay, so other devices hear of it. It needs no version: deleting wins over an edit made elsewhere. Deleting twice, or deleting an ID the server never had, answers the same way, and a save that arrives late is then refused.
+
+## A photo
+
+```json
+{
+  "id": "7f0c1d8e-93f7-4a7b-8f41-1c4a5b6d7e8f",
+  "entryId": "0b8f4c1e-5a53-4d0c-9d3e-2f6f3a8f1c11",
+  "place": 1,
+  "taken": { "v": 1, "from": { "year": 2009, "month": 6, "day": 14, "hour": 15, "minute": 32, "second": 10 }, "about": false },
+  "type": "image/heic",
+  "bytes": 2481913,
+  "width": 4032,
+  "height": 3024,
+  "version": 57,
+  "changedAt": "2026-12-27T18:04:05.123Z"
+}
+```
+
+- `id`: a UUID your device makes, one for each photo the person picks.
+- `place`: any number up to a billion either way. An entry's photos go from the lowest to the highest, and two with the same place go by `id`. To put one between two others, give it a number between theirs.
+- `taken`: when the file says it was taken, as a given date. Absent when the file does not say.
+- `type`, `bytes`: of the full-size file. It is kept exactly as you send it.
+- `width`, `height`: of the full-size photo, the right way up.
+- `version`, `changedAt`: as for an entry. Entries and photos share one count, and are read separately.
+
+Only `place` can change.
+
+### What your app works out from the file
+
+Read both from the original, before anything converts it. `src/core/photo` has the exact rules, with tests.
+
+- **`taken`** is EXIF's `DateTimeOriginal`, with `SubSecTimeOriginal` as `ms` and `OffsetTimeOriginal` as `offsetMin` when the file has them. In Swift: `CGImageSourceCopyPropertiesAtIndex`, then `kCGImagePropertyExifDictionary`. Split the text into its parts yourself. A `Date` or `PHAsset.creationDate` would need a time zone the file did not give. Never add a zone, and never use the time of the upload or the file's own date. If the file has no `DateTimeOriginal`, leave `taken` out.
+- **`type`** goes by the bytes of the file, not its name. One of `image/jpeg`, `image/heic`, `image/heif`, `image/png`, `image/webp`, `image/avif`, `image/gif`. At most 100,000,000 bytes.
+
+### The small copy
+
+Your device makes a small copy, and it is all the line ever loads: a JPEG, quality 0.8, 640 pixels on its longest side or the photo's own size if that is less, turned the right way up, on white if the photo has clear parts, with nothing copied over from the original's EXIF. At most 1,000,000 bytes. In Swift, `CGImageSourceCreateThumbnailAtIndex` with `kCGImageSourceCreateThumbnailWithTransform` does it without opening the full-size photo in memory. If you cannot make one, the photo cannot be added.
+
+## Adding a photo: `PUT /photos/{id}`
+
+The entry must be saved first.
+
+```json
+{ "entryId": "…", "place": 1, "taken": { }, "type": "image/heic", "bytes": 2481913, "width": 4032, "height": 3024, "smallBytes": 74210 }
+```
+
+`smallBytes` is the size of the small copy. Leave `taken` out, or send null, when there is none. The answer is what is left to do:
+
+```json
+{ "uploads": [{ "copy": "full", "method": "PUT", "url": "https://…", "headers": { "Content-Type": "image/heic", "If-None-Match": "*" } }] }
+```
+
+1. Send each file to its `url`, with that `method` and exactly those `headers`. `copy` is `full` or `small`. In Swift, `uploadTask(with:fromFile:)` works, in a background session too.
+2. Send the same `PUT /photos/{id}` again. When both files are there, the answer has the `photo`, and `uploads` is empty. Only then does it exist for anyone.
+
+**Whatever goes wrong, start again from the `PUT`.** It asks only for what is missing, so nothing that arrived is sent twice.
+
+- A url works for an hour, for that one file, at the size and type you gave. Any other answers 403. Ask again for a new one.
+- 412 from a url means the file is there already, from an earlier try. Go on.
+- The url is the key to the file. Do not log it, and do not send your session or token with it.
+- The same ID for a different photo is refused with `photo_differs`. A different `place` or `smallBytes` is fine, and once the photo exists its `place` changes only with `PATCH`.
+- An upload nobody finishes is erased between one and two days after its last url ran out. The ID can then be used again.
+
+## Showing photos: `POST /photos/links`
+
+```json
+{ "copy": "small", "ids": ["7f0c1d8e-93f7-4a7b-8f41-1c4a5b6d7e8f"] }
+```
+
+Up to 100 IDs. The answer is `{ "links": { "7f0c…": { "url": "https://…", "until": "2026-12-27T19:00:00.000Z" } } }`. A photo that is deleted, not finished, or not this person's is left out.
+
+- **`small` is for the line. Ask for `full` only when someone opens a photo.** There is a monthly limit on what can be sent to everyone together, and past it the whole app stops.
+- A photo's files never change, so keep the small copies on the device, by ID, and ask only for those you do not have. Erase yours when a photo is deleted.
+- A `full` url works for five minutes. A `small` one works for at least half an hour and stays the same for a while, so a browser can use what it has loaded.
+
+## Reading photos: `GET /photos?since=…`
+
+```json
+{ "photos": [], "deleted": [{ "id": "…", "deletedAt": "…" }], "next": "57", "more": false }
+```
+
+It works like `GET /entries`, with a `next` of its own. Never use one's `next` for the other. The two are read separately, so a photo can come before its entry does, and an entry can go before its photos do. Show a photo only when you have its entry.
+
+## Moving a photo: `PATCH /photos/{id}`
+
+`{ "place": 1.5, "version": 57 }`, where `version` is the one you have. Answers `{ "photo": … }`. If someone moved it since, the answer is `changed_elsewhere` with the `photo` as it is now.
+
+## Deleting a photo: `DELETE /photos/{id}`
+
+Answers `{ "deleted": { "id": "…", "deletedAt": "…" } }`. Like an entry: it needs no version, twice is the same as once, and a request to add it that arrives late is refused. It also cancels an upload.
+
+From that moment no url is given out for it. Both files are deleted from storage at once. If storage fails, or an upload is still under way, a daily run deletes them. Deleting an entry does the same for all of its photos.
+
+The storage company marks a deleted file as deleted and stops serving it. It does not say when the bytes leave its disks, so do not promise a person that.
 
 ## Errors
 
@@ -95,7 +189,10 @@ Every error is `{ "error": code, "message": sentence }`. The sentence can be sho
 | 401 | `signed_out` | |
 | 403 | `another_site` | A browser sent this from another site's page. |
 | 403 | `another_person` | The `Kairoscope-User` header names someone other than who is signed in. |
-| 409 | `changed_elsewhere` | Comes with `entry`. |
+| 404 | `no_entry` | There is no entry with the photo's `entryId`. Save it first. |
+| 404 | `no_photo` | |
+| 409 | `changed_elsewhere` | Comes with `entry`, or with `photo`. |
+| 409 | `photo_differs` | This ID is already a different photo. A bug in the app. |
 | 410 | `deleted` | |
 | 422 | `name_missing` | |
 | 422 | `name_too_long` | |
@@ -105,6 +202,8 @@ Every error is `{ "error": code, "message": sentence }`. The sentence can be sho
 | 422 | `date_invalid` | Such as February 30, a day with no month, or `said` that is too long. |
 | 422 | `date_in_future` | |
 | 422 | `ends_before_start` | |
+| 422 | `photo_type_unknown` | |
+| 422 | `photo_too_large` | |
 | 503 | `unavailable` | Try again later. The save may or may not have happened, and sending it again is safe. |
 
 An answer that is not JSON came from the host, not from Kairoscope. Treat it as `unavailable`.

@@ -11,7 +11,10 @@
     "test": "bun test --no-env-file",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "bun --no-env-file scripts/migrate.ts dev",
-    "db:migrate:prod": "bun --no-env-file scripts/migrate.ts prod"
+    "db:migrate:prod": "bun --no-env-file scripts/migrate.ts prod",
+    "photos:usage": "bun --no-env-file scripts/photo-storage.ts usage dev",
+    "photos:usage:prod": "bun --no-env-file scripts/photo-storage.ts usage prod",
+    "photos:origin:prod": "bun --no-env-file scripts/photo-storage.ts origin prod"
   },
   "engines": {
     "node": "24.x"
@@ -23,6 +26,7 @@
   ],
   "dependencies": {
     "@neondatabase/serverless": "1.2.2",
+    "aws4fetch": "1.0.20",
     "better-auth": "1.7.32",
     "drizzle-orm": "0.45.4",
     "next": "16.5.3",

@@ -95,6 +95,10 @@ const owner = () =>
  * One counter per person. Every write to their entries takes the next number
  * and holds this row until it commits, so their numbers commit in order. Anyone
  * who has seen number 7 has seen everything up to 7.
+ *
+ * After restoring an older copy of the database, raise every counter far past
+ * where it was. Otherwise numbers people's devices have seen are used again, and
+ * those devices miss changes.
  */
 export const changeCounters = pgTable("change_counters", {
   ownerId: owner().primaryKey(),

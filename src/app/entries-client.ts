@@ -12,9 +12,13 @@ import { intlZones } from "@/core/time/intl-zones";
 const COPY = {
   unreachable: "Could not reach Kairoscope. You can try again.",
   unavailable: "Kairoscope is not working right now. You can try again.",
+  discarded: "That was not saved.",
 };
 
-/** `error` is a code from API.md, or "unreachable" when no answer came. `message` can be shown as it is. */
+/**
+ * `error` is a code from API.md, "unreachable" when no answer came, or "discarded" when the person
+ * dropped it before it was sent. `message` can be shown as it is.
+ */
 export interface Failure {
   ok: false;
   error: string;
@@ -32,6 +36,8 @@ export interface Unsaved {
   base: Entry | null;
   /** Versions of it that were sent and may have arrived, though no answer came back. */
   sent: EntryContent[];
+  /** Which call to `save` this is from. Only that one may forget it. */
+  token: string;
 }
 
 export interface Changes {
@@ -63,6 +69,8 @@ export function createEntriesClient({
   const prefix = `kairoscope.unsaved.${userId}.`;
   /** Holds what storage would not take, such as when it is full. */
   const memory = new Map<string, Unsaved>();
+  /** How many times each entry's unsaved text was discarded, so a save still waiting knows not to go. */
+  const discards = new Map<string, number>();
 
   function recall(id: string): Unsaved | null {
     const held = memory.get(id);
@@ -81,7 +89,8 @@ export function createEntriesClient({
       memory.set(unsaved.id, unsaved);
     }
   }
-  function discard(id: string) {
+  function forget(id: string, token: string | undefined) {
+    if (recall(id)?.token !== token) return;
     memory.delete(id);
     try {
       storage.removeItem(prefix + id);
@@ -100,7 +109,8 @@ export function createEntriesClient({
     return mine;
   }
 
-  async function ask<T>(method: string, path: string, body?: object): Promise<Answer<T>> {
+  /** `part` is what a good answer must hold. Without it nothing counts as saved. */
+  async function ask<T>(method: string, path: string, part: keyof T & string, body?: object): Promise<Answer<T>> {
     let response: Response;
     let answer: unknown;
     try {
@@ -118,7 +128,7 @@ export function createEntriesClient({
       return { ok: false, error: "unreachable", message: COPY.unreachable };
     }
     if (typeof answer === "object" && answer !== null) {
-      if (response.ok) return { ok: true, ...(answer as T) };
+      if (response.ok && part in answer) return { ok: true, ...(answer as T) };
       const { error, message, entry } = answer as Partial<Failure>;
       if (error && message) return { ok: false, error, message, entry };
     }
@@ -133,11 +143,17 @@ export function createEntriesClient({
    * before it is sent, and forgotten once it is saved. After any failure it is in `unsaved()`.
    */
   function save(id: string, content: EntryContent, base: Entry | null = null): Promise<Answer<{ entry: Entry }>> {
-    keep({ id, content, base, sent: recall(id)?.sent ?? [] });
-    return inTurn(id, () => sendSave(id, content, base));
+    const draft: Unsaved = { id, content, base, sent: recall(id)?.sent ?? [], token: crypto.randomUUID() };
+    const before = discards.get(id);
+    keep(draft);
+    return inTurn(id, () => sendSave(draft, () => discards.get(id) !== before));
   }
 
-  async function sendSave(id: string, content: EntryContent, base: Entry | null): Promise<Answer<{ entry: Entry }>> {
+  async function sendSave(draft: Unsaved, discarded: () => boolean): Promise<Answer<{ entry: Entry }>> {
+    const { id, content, base, token } = draft;
+    const dropped: Failure = { ok: false, error: "discarded", message: COPY.discarded };
+    if (discarded()) return dropped;
+
     // The same rules as the server's, but in the person's own zone.
     const text = parseText(content.name, content.words);
     if (!text.ok) return refused(text.problem);
@@ -146,45 +162,49 @@ export function createEntriesClient({
     const clean: EntryContent = { ...text.value, timing: when.value };
 
     // Something newer may be waiting behind this one. Keep that, and note what is being sent.
-    const kept = recall(id) ?? { id, content, base, sent: [] };
+    const kept = recall(id) ?? draft;
     const attempts = [...kept.sent.filter((other) => !sameContent(other, clean)), clean].slice(-MOST_SENT);
     keep({ ...kept, sent: attempts });
 
-    const put = (version: number | null) => ask<{ entry: Entry }>("PUT", pathOf(id), { ...clean, version });
+    const put = (version: number | null) => ask<{ entry: Entry }>("PUT", pathOf(id), "entry", { ...clean, version });
     let answer = await put(base?.version ?? null);
     if (!answer.ok && answer.error === "changed_elsewhere" && answer.entry) {
       // If what is there is an earlier save of ours whose answer got lost,
       // nobody else changed it. Save on top of it.
       const { entry } = answer;
-      if (attempts.some((attempt) => sameContent(attempt, entry))) answer = await put(entry.version);
+      if (attempts.some((attempt) => sameContent(attempt, entry))) {
+        if (discarded()) return dropped;
+        answer = await put(entry.version);
+      }
     }
-    if (answer.ok) {
-      // The person may have typed more while this one was on its way.
-      const now = recall(id);
-      if (now && sameContent(now.content, content)) discard(id);
-    }
+    if (answer.ok) forget(id, token);
     return answer;
   }
 
   return {
     save,
 
-    /** Deletes an entry for good, along with anything typed for it that was not saved. */
-    remove: (id: string): Promise<Answer<{ deleted: DeletedEntry }>> =>
-      inTurn(id, async () => {
-        const answer = await ask<{ deleted: DeletedEntry }>("DELETE", pathOf(id));
-        if (answer.ok) discard(id);
+    /** Deletes an entry for good, along with anything typed for it until now that was not saved. */
+    remove(id: string): Promise<Answer<{ deleted: DeletedEntry }>> {
+      const token = recall(id)?.token;
+      return inTurn(id, async () => {
+        const answer = await ask<{ deleted: DeletedEntry }>("DELETE", pathOf(id), "deleted");
+        if (answer.ok) forget(id, token);
         return answer;
-      }),
+      });
+    },
 
-    /** Everything, or what changed since the `next` of an earlier answer. */
+    /**
+     * Everything, or what changed since the `next` of an earlier answer. A save made meanwhile can be
+     * newer than what this brings: keep the copy with the higher version, and what is deleted stays so.
+     */
     async changes(since?: string): Promise<Answer<Changes>> {
       const entries = new Map<string, Entry>();
       const deleted = new Map<string, DeletedEntry>();
       let next = since;
       for (;;) {
         const query = next === undefined ? "" : `?since=${encodeURIComponent(next)}`;
-        const page = await ask<Changes & { more: boolean }>("GET", `/api/v1/entries${query}`);
+        const page = await ask<Changes & { more: boolean }>("GET", `/api/v1/entries${query}`, "entries");
         if (!page.ok) return page;
         // Something that changes while the pages are read comes again on a later one.
         for (const entry of page.entries) entries.set(entry.id, entry);
@@ -209,8 +229,11 @@ export function createEntriesClient({
       return [...ids].map(recall).filter((unsaved) => unsaved !== null);
     },
 
-    /** Forgets something unsaved, because the person said to. */
-    discard,
+    /** Forgets something unsaved, because the person said to. What is waiting to be sent is not sent. */
+    discard(id: string) {
+      discards.set(id, (discards.get(id) ?? 0) + 1);
+      forget(id, recall(id)?.token);
+    },
   };
 }
 

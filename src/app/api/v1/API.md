@@ -57,22 +57,22 @@ A stored timing comes back as it was saved, with its keys in any order. If your 
 2. While `more` is true, ask again with `since` set to `next`.
 3. Keep the last `next`. Later, send it as `since` to get only what changed, deletions included.
 
-`next` is a string to hand back, not a number to work with. Changes arrive oldest first. Nothing is missed, even if it is saved while you read, and an entry that changes meanwhile comes again on a later page. Replace your copy with what arrives, and drop what is in `deleted`.
+`next` is a string to hand back, not a number to work with. Changes arrive oldest first. Nothing is missed, even if it is saved while you read, and an entry that changes meanwhile comes again on a later page. Drop what is in `deleted`, for good. For the rest, keep whichever copy has the higher `version`: an answer that was on its way while you saved can hold an older one than you have.
 
 On `bad_since`, read from the beginning again. After that, an entry you have that did not come back is no longer on the server. Do not discard anything your device has not managed to save.
 
 ## Saving: `PUT /entries/{id}`
 
-Creates and edits. Send the whole entry, with `Content-Type: application/json`:
+Creates and edits, with `Content-Type: application/json`. Send these four fields and no others. `id` and `changedAt` are refused, and so is a body over 1,000,000 characters.
 
 ```json
 { "name": "…", "timing": { "start": { "v": 1, "from": { "year": 2009 }, "about": false }, "end": null }, "words": "…", "version": 41 }
 ```
 
-`version` is the version the person was editing. Leave it out for a new entry. The answer is `{ "entry": … }` with its new version.
+`version` is the version the person was editing. Leave it out for a new entry. If the server has no entry with this ID, the save creates one, whatever `version` says. The save replaces everything, so words you leave out are erased. The answer is `{ "entry": … }` with its new version.
 
 - **The same save again changes nothing** and answers with the entry. If no answer came, send it again.
-- **A save made from an old version is refused** with `changed_elsewhere`, and `entry` in the answer is what the server has now. Nothing is overwritten. To put the person's text on top of it, save again with that entry's version. Clocks play no part, so a wrong one does no harm.
+- **A save made from an old version, or with none for an entry that exists, is refused** with `changed_elsewhere`, and `entry` in the answer is what the server has now. Nothing is overwritten. To put the person's text on top of it, save again with that entry's version. Clocks play no part, so a wrong one does no harm.
 - **After a lost answer, a newer save can meet your own older one.** If the `entry` in a `changed_elsewhere` holds what you sent earlier and heard nothing about, nobody else changed it. Save again with its version.
 - **A deleted entry stays deleted.** Saving it answers `deleted`. To keep the text, save it under a new ID.
 

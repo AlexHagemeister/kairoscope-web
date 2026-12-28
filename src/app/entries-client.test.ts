@@ -93,6 +93,8 @@ describe("what the person typed is kept", () => {
     expect(await client().save(ID, rain)).toMatchObject({ error: "unavailable" });
     network = [new Response("<h1>A sign-in page</h1>")];
     expect(await client().save(ID, rain)).toMatchObject({ error: "unavailable" });
+    network = [Response.json({ hello: 1 })];
+    expect(await client().save(ID, rain)).toMatchObject({ error: "unavailable" });
     expect(client().unsaved()).toMatchObject([{ content: rain }]);
   });
 
@@ -159,6 +161,41 @@ test("saves made while one is on its way land in order", async () => {
   expect(answers.map((answer) => answer.ok)).toEqual([true, true, true]);
   expect(await stored()).toMatchObject([{ name: "Snow" }]);
   expect(open.unsaved()).toEqual([]);
+});
+
+test("typing something and taking it back leaves nothing old behind", async () => {
+  const open = client();
+  const answers = await Promise.all([open.save(ID, rain), open.save(ID, named("Hail")), open.save(ID, rain)]);
+  expect(answers.map((answer) => answer.ok)).toEqual([true, true, true]);
+  expect(await stored()).toMatchObject([{ name: "Rain" }]);
+  expect(open.unsaved()).toEqual([]);
+});
+
+test("what is discarded while it waits is never sent, and what is typed after that is", async () => {
+  const open = client();
+  network = ["lost"];
+  const first = open.save(ID, rain);
+  const waiting = open.save(ID, named("Hail"));
+  open.discard(ID);
+  const after = open.save(ID, named("Snow"));
+  expect(open.unsaved()).toMatchObject([{ content: { name: "Snow" } }]);
+  expect(await first).toMatchObject({ error: "discarded" });
+  expect(await waiting).toMatchObject({ error: "discarded" });
+  // The one request that never arrives is Snow's, since the others were not sent.
+  expect(await after).toMatchObject({ error: "unreachable" });
+  expect(await stored()).toEqual([]);
+  expect(open.unsaved()).toMatchObject([{ content: { name: "Snow" } }]);
+});
+
+test("a delete keeps what is typed after it", async () => {
+  const { entry } = must(await client().save(ID, rain));
+  const open = client();
+  const removed = open.remove(ID);
+  const typed = open.save(ID, named("Hail"), entry);
+  expect((await removed).ok).toBe(true);
+  expect(open.unsaved()).toMatchObject([{ content: { name: "Hail" } }]);
+  expect(await typed).toMatchObject({ error: "deleted" });
+  expect(open.unsaved()).toMatchObject([{ content: { name: "Hail" } }]);
 });
 
 test("a delete waits for the save before it", async () => {

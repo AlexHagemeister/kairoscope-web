@@ -198,7 +198,8 @@ export async function changesSince(db: Db, ownerId: string, since: number): Prom
       .orderBy(asc(measured.version)),
   );
   if (rows.length === 0 && since > 0) {
-    // A number from the future means the database went back to an older copy.
+    // A number from the future: a mistake, or the database went back to an older
+    // copy. This cannot tell once the numbers catch up. See changeCounters.
     const [counter] = await withoutValues(async () =>
       db.select({ last: changeCounters.last }).from(changeCounters).where(eq(changeCounters.ownerId, ownerId)),
     );

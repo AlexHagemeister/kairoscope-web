@@ -46,12 +46,11 @@ export interface Intent {
   words?: string;
   /** What they typed for when, while it has no place on the line yet. */
   when?: string;
-  /** They closed it to go on with later, so it is not to open by itself. */
-  later?: boolean;
   /** Kept on the phone already, under this name (entries-client.ts). */
   draft?: string;
 }
 const KEY = "kairoscope.adding";
+const LATER_KEY = "kairoscope.adding-later";
 const KEEPS_MS = 15 * 60_000;
 
 export function rememberIntent(intent: Intent) {
@@ -77,4 +76,27 @@ export function takeIntent(): Intent | null {
   } catch {
     return null;
   }
+}
+
+/** Something typed before it was known whose it is, and closed to go on with later. It lasts as long as the tab. */
+export type Later = Pick<Intent, "timing" | "name" | "words" | "when">;
+
+export function notesForLater(): Later[] {
+  try {
+    const notes: unknown = JSON.parse(sessionStorage.getItem(LATER_KEY) ?? "[]");
+    return Array.isArray(notes) ? notes : [];
+  } catch {
+    return [];
+  }
+}
+export function keepForLater(note: Later) {
+  try {
+    sessionStorage.setItem(LATER_KEY, JSON.stringify([...notesForLater(), note]));
+  } catch {}
+}
+/** They have an owner now, who keeps them. */
+export function forgetLater() {
+  try {
+    sessionStorage.removeItem(LATER_KEY);
+  } catch {}
 }

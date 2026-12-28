@@ -15,10 +15,12 @@ let fates: ("ok" | "unreachable" | "photo_unreadable" | "hangs")[];
 let calls: string[];
 let there: Photo[];
 let loads: number;
+let offline: boolean;
 /** The pages that are open, and who waits for each to close. */
 let open: Map<string, (() => void)[]>;
 beforeEach(() => {
   open = new Map();
+  offline = false;
   [items, unsent, fates, calls, there, loads] = [new Map(), [], [], [], [], 0];
 });
 
@@ -64,6 +66,8 @@ function album(userId = "ada") {
         return send(one);
       },
       async discard(one) {
+        calls.push(`discard ${one.place}`);
+        if (offline) return failure("unreachable");
         unsent = unsent.filter(({ id }) => id !== one.id);
         return { ok: true };
       },
@@ -109,6 +113,20 @@ test("the network's failures are tried again by themselves, and a bad file is no
   expect(mine.get().sending.length).toBe(1);
   await mine.drop(mine.get().sending[0].key);
   expect([mine.get().sending, unsent]).toEqual([[], []]);
+});
+
+test("a photo left out while offline is never added when the connection is back", async () => {
+  fates = ["unreachable"];
+  const mine = album();
+  mine.add("e", [file()]);
+  await soon();
+  offline = true;
+  await mine.drop(mine.get().sending[0].key);
+  expect(mine.get().sending[0].problem).toBe("unreachable");
+  offline = false;
+  await mine.refresh();
+  await soon();
+  expect([calls, mine.get().sending, idsOf(mine, "e")]).toEqual([["add 1", "discard 1", "discard 1"], [], []]);
 });
 
 test("the next visit knows what a closed page cut off", async () => {

@@ -139,6 +139,8 @@ export function createAlbum({
     }
   }
   const failed = new Map<string, string>();
+  /** Left out by the person, though the server may not have heard it yet. */
+  const dropped = new Set<string>();
   const find = (key: string) => album.sending.find((one) => one.key === key);
 
   function letGo(id: string) {
@@ -174,7 +176,10 @@ export function createAlbum({
 
     /** Reads what is new, and tries again what the network stopped. */
     refresh(): Promise<void> {
-      for (const one of album.sending) if (one.problem && PASSING.includes(failed.get(one.key)!)) void run(one);
+      for (const one of album.sending) {
+        if (one.problem && dropped.has(one.key)) void this.drop(one.key);
+        else if (one.problem && PASSING.includes(failed.get(one.key)!)) void run(one);
+      }
       clearTimeout(again);
       reading ??= (async () => {
         const answer = await client.changes(next);
@@ -204,12 +209,15 @@ export function createAlbum({
     },
     retry(key: string) {
       const one = find(key);
-      if (one?.problem) void run(one);
+      if (!one?.problem) return;
+      dropped.delete(key);
+      void run(one);
     },
     /** Drops a photo that has not arrived. */
     async drop(key: string) {
       const one = find(key);
       if (!one) return;
+      dropped.add(key);
       const unsent = unsentOf(one);
       const answer = unsent ? await client.discard(unsent) : { ok: true as const };
       if (answer.ok) finish(key);

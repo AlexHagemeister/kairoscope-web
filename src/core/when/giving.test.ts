@@ -72,9 +72,10 @@ describe("saying when", () => {
   test("words with no place survive every tap but a place", () => {
     const waiting = type(begin(), "by the lake");
     const stretch = reshape(waiting, true, context);
-    for (const state of [stretch, turnTo(stretch, "end"), leaveOpen(stretch, "end", "ongoing")]) {
+    for (const state of [stretch, turnTo(stretch, "end")]) {
       expect([state.words, state.unplaced]).toEqual(["by the lake", true]);
     }
+    expect(leaveOpen(stretch, "end", "ongoing")).toMatchObject({ words: "", unplaced: false });
     expect(says(tap(tap(stretch, "1990s"), "1998"))).toBe("from by the lake");
   });
 

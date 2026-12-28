@@ -95,11 +95,11 @@ export function back(state: Giving, context: WhenContext): Giving {
   return before ? place(state, before.date) : { ...state, at: null };
 }
 
-/** An end that has no date: still going, or nobody remembers. */
+/** An end that has no date: still going, or nobody remembers. That settles it, so words for it have no place left. */
 export function leaveOpen(state: Giving, side: Side, as: "unknown" | "ongoing"): Giving {
   const { timing } = state;
   const next: EntryTiming = side === "end" ? { ...timing, end: as } : { ...timing, start: "unknown" };
-  return { timing: next, side, at: null, chosen: true, ...waiting(state) };
+  return { timing: next, side, at: null, chosen: true, ...NO_WORDS };
 }
 
 export function turnTo(state: Giving, side: Side): Giving {

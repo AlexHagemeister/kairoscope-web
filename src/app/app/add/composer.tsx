@@ -5,7 +5,7 @@ import { intlZones } from "@/core/time/intl-zones";
 import { given, place, type Giving, type WhenContext } from "@/core/when";
 import type { SaveAnswer, Unsaved } from "../../entries-client";
 import { takeIn, useAlbum, type Mine } from "../person";
-import { forgetIntent, goSignIn, rememberIntent } from "../sign-in";
+import { forgetIntent, goSignIn, keepForLater, rememberIntent } from "../sign-in";
 import styles from "./add.module.css";
 import { Picked, Strip, toMinute } from "./photos";
 import { UNPLACED, When } from "./when";
@@ -135,8 +135,8 @@ export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, on
   const mineNow = useRef(mine);
   /** What is typed waits in this tab, since nobody is known to own it yet. */
   const inTab = useRef(false);
-  const intent = (later?: boolean) => ({
-    timing, now: start.now && !giving.chosen, chosen: giving.chosen, name, words, when: giving.unplaced ? giving.words : undefined, later,
+  const intent = () => ({
+    timing, now: start.now && !giving.chosen, chosen: giving.chosen, name, words, when: giving.unplaced ? giving.words : undefined,
   });
   useEffect(() => {
     mineNow.current = mine;
@@ -292,7 +292,10 @@ export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, on
     onClose();
   }
   function forLater() {
-    if (!mine) rememberIntent(intent(true));
+    if (!mine) {
+      keepForLater(intent());
+      forgetIntent();
+    }
     onClose();
   }
 
@@ -351,6 +354,7 @@ export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, on
           <When
             giving={giving}
             said={message !== null}
+            onSetAside={(said) => setWords((words) => (words.trim() ? `${words.trimEnd()}\n${said}` : said))}
             context={context}
             onChange={(next) => {
               setMessage(null);

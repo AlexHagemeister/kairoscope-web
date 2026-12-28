@@ -128,6 +128,9 @@ describe("reading words", () => {
     ["march 2003 to 07", "2003-3 > 2007"],
     ["nov to feb 2010", "2009-11 > 2010-2"],
     ["december to february 2009", "2008-12 > 2009-2"],
+    ["christmas 2009 to new year's", "2009-12-25 > 2010-1-1"],
+    ["christmas to new year's", "2025-12-25 > 2026-1-1"],
+    ["2009, still here", "2009 > ongoing"],
     ["november to february", "2025-11 > 2026-2"],
     ["june to august", "2026-6 > 2026-8"],
     ["1998 to 02", "1998 > 2002"],
@@ -177,7 +180,7 @@ describe("reading words", () => {
     expect(says("around 2009")).toBe("around 2009");
   });
 
-  test.each(["", "  ", "?", "blue", "a while back", "February 30, 2009", "13/13/2009", "when we lived by the lake", "at 3", "25:00", "99", "a year ago today", "June 14 today", "June 2009 to 9", "yesterday 5:30", "to", "from", "until", "- -"])(
+  test.each(["", "  ", "?", "blue", "a while back", "February 30, 2009", "13/13/2009", "when we lived by the lake", "at 3", "25:00", "99", "a year ago today", "June 14 today", "June 2009 to 9", "June 28, 2009 to 3", "june 28 to 3", "dec 30, 2009 to 2", "summer 2009, still in high school", "yesterday 5:30", "to", "from", "until", "- -"])(
     "says so when it cannot read: %p", (text) => expect(typeof timingOf(text)).toBe("string"));
 
   test("whatever it reads can be saved, or is refused in the person's words", () => {

@@ -5,7 +5,7 @@ import { fromUnixMs, givenAt, type EntryTiming, type GivenDate } from "@/core/ti
 import { deviceZone } from "@/core/time/intl-zones";
 import type { Unsaved } from "../../entries-client";
 import { useAlbum, usePerson, type Mine } from "../person";
-import { forgetIntent, goSignIn, rememberIntent, takeIntent } from "../sign-in";
+import { forgetIntent, forgetLater, goSignIn, notesForLater, rememberIntent, takeIntent } from "../sign-in";
 import styles from "./add.module.css";
 import { Composer, type ComposerHandle, type Start } from "./composer";
 
@@ -50,6 +50,8 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
   /** What was typed and not kept, and whose it is: nobody else is shown it. */
   const [drafts, setDrafts] = useState<{ of: Mine | null; all: Unsaved[] }>({ of: null, all: [] });
   const waiting = mine && drafts.of === mine ? drafts.all : [];
+  /** Closed for later before it was known whose they are. They can be opened once that is. */
+  const [unowned, setUnowned] = useState(notesForLater);
   const [problem, setProblem] = useState<string | null>(null);
   const [saidSaved, setSaidSaved] = useState(false);
   const composer = useRef<ComposerHandle>(null);
@@ -99,13 +101,14 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
   // Back from signing in, to what they were about to do.
   useEffect(() => {
     if (!mine) return;
+    for (const { name = "", timing, words, when } of notesForLater()) {
+      const content = { name: name.slice(0, MAX_NAME_LENGTH), timing, ...(words?.trim() && { words }) };
+      mine.entries.keep({ id: crypto.randomUUID(), content, base: null, when });
+    }
+    forgetLater();
     const intent = takeIntent();
     if (!intent) return;
     const name = intent.name?.slice(0, MAX_NAME_LENGTH) ?? "";
-    if (intent.later) {
-      const content = { name, timing: intent.timing, ...(intent.words?.trim() && { words: intent.words }) };
-      return void mine.entries.keep({ id: crypto.randomUUID(), content, base: null, when: intent.when });
-    }
     const draft = intent.draft && mine.entries.unsaved().find((one) => one.draft === intent.draft);
     const start: Start | null = draft
       ? { base: draft.base, timing: draft.content.timing, chosen: true, unsaved: draft }
@@ -127,6 +130,7 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
 
   function closed() {
     setComposing(null);
+    setUnowned(notesForLater());
     lookForWaiting();
     button.current?.focus({ preventScroll: true });
   }
@@ -148,7 +152,8 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
     stuck ? { text: "a photo was not added", opens: stuck.entryId }
     : moving ? { text: `adding ${photos(moving)}, stay here`, opens: album.sending[0].entryId }
     : lost ? { text: `${photos(lost.count)} not added to “${short(entries.get(lost.entryId)!.name)}”`, opens: lost.entryId }
-    : draft ? { text: `not kept yet: “${short(draft.content.name.trim() || draft.content.words?.trim() || draft.when || "no name")}”${others.length > 0 ? `, and ${others.length} more` : ""}`, resumes: draft }
+    : draft ? { text: notKept({ ...draft.content, when: draft.when }, others.length), resumes: draft }
+    : !mine && unowned.length > 0 ? { text: notKept(unowned[0], unowned.length - 1) }
     : saidSaved ? { text: COPY.saved }
     : null;
   function follow() {
@@ -203,3 +208,5 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
 }
 
 const short = (text: string) => (text.length > 24 ? `${text.slice(0, 22).trimEnd()}…` : text);
+const notKept = ({ name, words, when }: { name?: string; words?: string; when?: string }, others: number) =>
+  `not kept yet: “${short(name?.trim() || words?.trim() || when || "no name")}”${others > 0 ? `, and ${others} more` : ""}`;

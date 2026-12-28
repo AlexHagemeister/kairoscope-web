@@ -18,11 +18,13 @@ export const UNPLACED = {
 };
 
 /** Saying when, by tapping or in words. Both change the same answer, and every tap is an answer. */
-export function When({ giving, said, context, onChange }: {
+export function When({ giving, said, context, onSetAside, onChange }: {
   giving: Giving;
   /** Something is being said at the foot of the screen, so it is not said here too. */
   said: boolean;
   context: WhenContext;
+  /** Words for an end that turned out to have no date. They go with the rest of what they wrote. */
+  onSetAside(words: string): void;
   onChange(next: Giving): void;
 }) {
   const { timing, side, at, words, unread, unplaced } = giving;
@@ -39,6 +41,11 @@ export function When({ giving, said, context, onChange }: {
   function change(to: Giving) {
     setPage(0);
     onChange(to);
+  }
+
+  function open(as: "unknown" | "ongoing") {
+    if (unplaced) onSetAside(words.trim());
+    change(leaveOpen(giving, side, as));
   }
 
   // The step that was tapped is gone, and what a voice was reading with it. It goes on from the answer.
@@ -85,13 +92,13 @@ export function When({ giving, said, context, onChange }: {
       {stretch && (
         <div className={styles.open}>
           {side === "end" && (
-            <button type="button" aria-pressed={timing.end === "ongoing"} onClick={() => change(leaveOpen(giving, "end", "ongoing"))}>
+            <button type="button" aria-pressed={timing.end === "ongoing"} onClick={() => open("ongoing")}>
               still going
             </button>
           )}
           {/* Where it starts, so it is only there to go back to. */}
-          {timing[side] !== "unknown" && (
-            <button type="button" onClick={() => change(leaveOpen(giving, side, "unknown"))}>I don’t remember</button>
+          {(timing[side] !== "unknown" || unplaced) && (
+            <button type="button" onClick={() => open("unknown")}>I don’t remember</button>
           )}
         </div>
       )}
@@ -106,8 +113,9 @@ export function When({ giving, said, context, onChange }: {
               key={step.label}
               type="button"
               aria-label={step.spoken}
-              aria-current={i === steps.length - 1 ? "step" : undefined}
-              onClick={() => i < steps.length - 1 && change(place(giving, step.date))}
+              // While their words wait for a place, the step they had taken is no answer yet, and tapping it makes it one.
+              aria-current={i === steps.length - 1 && !unplaced ? "step" : undefined}
+              onClick={() => (i < steps.length - 1 || unplaced) && change(place(giving, step.date))}
             >
               {step.label}
             </button>

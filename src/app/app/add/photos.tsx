@@ -147,7 +147,10 @@ export function Viewer({ photos, start, album, client, onClose }: {
   const index = found >= 0 ? found : Math.min(stood, photos.length - 1);
   const photo = photos[index];
   // The one that was shown is gone, and the one now in its place is what the buttons are about.
-  if (found < 0 && photo) setShown(photo.id);
+  if (found < 0 && photo) {
+    setShown(photo.id);
+    setAsking(false);
+  }
   if (found >= 0 && found !== stood) setStood(found);
 
   useEffect(() => {

@@ -101,7 +101,7 @@ function readSpan(text: string, context: WhenContext): EntryTiming | null {
   // The beginning, and still going.
   // "9am today" is a time, so "today" and "now" need a word that leads up to them. "Still" does not.
   const leads = "(?:,| -|–| to| until| till| through| and)";
-  if (!match(text, ONGOING) && (m = match(text, `(?:(?:since|from|began|started|it began|it started)(?: in| on)? |in |on )?(.+?)(?:${leads}*(?: -|–| to| until| till| through| and) (?:${ONGOING})|${leads}* (?:it'?s |i'?m )*(?:still|ongoing)(?: .+)?)`))) {
+  if (!match(text, ONGOING) && (m = match(text, `(?:(?:since|from|began|started|it began|it started)(?: in| on)? |in |on )?(.+?)(?:${leads}*(?: -|–| to| until| till| through| and) (?:${ONGOING})|${leads}* (?:it'?s |i'?m )*(?:still(?: (?:going|on|here|there|ongoing|today|now))?|ongoing)(?: on)?)`))) {
     const start = one(m[1]);
     if (start) return { start, end: "ongoing" };
   }
@@ -134,7 +134,7 @@ function readSpan(text: string, context: WhenContext): EntryTiming | null {
 }
 
 const SAYS_A_YEAR = /\b\d{4}\b|'\d{2}\b|\b(?:ago|last|this|today|tonight|yesterday|now)\b/i;
-const HAS_A_SEASON = new RegExp(`\\b(?:${MONTH}|${SEASON})(?:\\b|$)`, "i");
+const HAS_A_SEASON = new RegExp(`\\b(?:${MONTH}|${SEASON}|${Object.keys(HOLIDAYS).join("|")})(?:\\b|$)`, "i");
 
 /** "June to August 2009", "June 3 to 9", "2003 to 07": each side takes from the other what it left out. */
 function pair(first: string, second: string, one: (words: string) => GivenDate | null, now: number): [GivenDate, GivenDate] | null {
@@ -153,7 +153,12 @@ function pair(first: string, second: string, one: (words: string) => GivenDate |
     }
   }
   const month = new RegExp(`\\b${MONTH}`, "i").exec(a)?.[0];
-  if (month && match(b, `${DAY}(?:,? \\d{4})?`) && !/^\d{4}$/.test(b)) b = `${month} ${b}`;
+  if (month && match(b, `${DAY}(?:,? \\d{4})?`) && !/^\d{4}$/.test(b)) {
+    // "June 28 to 3" does not say which month the 3rd is in.
+    const day = Number(/\b(\d{1,2})(?:st|nd|rd|th)?\b(?!\d)/i.exec(a)?.[1] ?? 0);
+    if (parseInt(b, 10) < day) return null;
+    b = `${month} ${b}`;
+  }
 
   const yearIn = (words: string) => Number(/\b(\d{4})\b/.exec(words)?.[1] ?? 0) || null;
   const lacks = (words: string) => HAS_A_SEASON.test(words) && !SAYS_A_YEAR.test(words);

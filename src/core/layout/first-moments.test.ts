@@ -78,11 +78,12 @@ describe("zooming in on the beginning", () => {
   });
 });
 
+const placed = (ms: number): Item => ({
+  id: "mine", kind: "own", name: "Before anything",
+  timing: { start: { v: 1, from: { ...civilFromDays(BIG_BANG.day), hour: 0, minute: 0, second: Math.floor(ms / 1000), ms: ms % 1000, offsetMin: 0 }, about: false }, end: null },
+});
+
 test("an entry of a person's own, placed in the first moments, stands where it was put", () => {
-  const placed = (ms: number): Item => ({
-    id: "mine", kind: "own", name: "Before anything",
-    timing: { start: { v: 1, from: { ...civilFromDays(BIG_BANG.day), hour: 0, minute: 0, second: Math.floor(ms / 1000), ms: ms % 1000, offsetMin: 0 }, about: false }, end: null },
-  });
   for (const ms of [2, 400, 7000, 33_000, 97_000, 399_000]) {
     for (let second = 0; second < 130; second += 7) {
       const prepared = prepareAt([placed(ms)], START + second * 1000 + 321);
@@ -90,6 +91,13 @@ const zoom = Math.min(0.01, ms / 1000 / 100);
       const mark = shown(prepared, zoom, 200 - ms / 1000 / zoom, fromUnixMs(START + second * 1000 + 900)).find(({ item }) => item.id === "mine");
       expect(Math.abs(mark!.center - 200)).toBeLessThan(26);
     }
+  }
+});
+
+test("nor is it lost where seconds from now are too large to tell its place from the screen's", () => {
+  for (let second = 1; second < 400; second++) {
+    const prepared = prepareAt([placed(second * 1000)], START + 321);
+    expect(shown(prepared, 0.01, 200 - second * 100).map(({ item }) => item.id)).toEqual(["mine"]);
   }
 });
 

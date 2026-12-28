@@ -49,7 +49,9 @@ export function drawTrace(brush: Brush, trace: Mark, opacity: number, glows: boo
   if (glows && trace.item.id !== BIG_BANG_ID) {
     ctx.save();
     ctx.beginPath();
-    ctx.rect(beginning.x, 0, 1e5, 2 * cy);
+    // Usually the beginning is trillions of px away, so start no further off than a glow is wide.
+    const start = Math.max(-20, beginning.x);
+    ctx.rect(start, 0, 20_000, 2 * cy);
     ctx.clip();
     // Faint layers, each narrower, so the glow has no edge.
     for (const reach of GLOW_PX) {

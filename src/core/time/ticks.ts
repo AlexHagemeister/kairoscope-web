@@ -6,7 +6,7 @@
 import { civilFromDays, daysFromCivil, type LocalTime } from "./civil";
 import { clockTickLabel, labelWidth, monthTickLabel, yearTickLabel } from "./labels";
 import { add, compare, DAY_SECONDS, diffSeconds, latest, moment, type Moment } from "./moment";
-import { YEAR_SECONDS } from "./numbers";
+import { YEAR_SECONDS, type Form } from "./numbers";
 import { BIG_BANG, clockSteps, SINCE_LADDER, sinceLabel, sinceMarks, sinceWeight, type Labeled, type SinceMark, type SinceTier } from "./since";
 import { toLocal, toMoment, type Zone } from "./zone";
 
@@ -191,12 +191,12 @@ function* yearMarks(step: number, { from, to }: Range, zone: Zone): Generator<Ma
     const year = tickYear(index, step);
     const at = toMoment({ day: daysFromCivil(year, 1, 1), sec: 0 }, zone);
     if (compare(at, to) > 0) return;
-    // Single years thin out by the number people read, and year 0 reads "1 BC".
-    yield { at, index: step === 1 && year <= 0 ? 1 - year : index, year };
+    // Single years thin out by the number people read. Year 0 reads "1 BC", and the count starts there.
+    yield { at, index: step === 1 && year < 0 ? 1 - year : index, year };
   }
 }
 
-function labelOf(tier: Tier, mark: Mark, local: LocalTime, locale: string): string {
+function labelOf(tier: Tier, mark: Mark, local: LocalTime, locale: string, form: Form): string {
   switch (tier.kind) {
     case "clock":
     case "days":
@@ -204,7 +204,7 @@ function labelOf(tier: Tier, mark: Mark, local: LocalTime, locale: string): stri
     case "month":
       return monthTickLabel(local, locale);
     case "years":
-      return yearTickLabel(mark.index, tier.years, mark.year ?? 0);
+      return yearTickLabel(mark.index, tier.years, mark.year ?? 0, form);
   }
 }
 
@@ -213,8 +213,8 @@ function labelOf(tier: Tier, mark: Mark, local: LocalTime, locale: string): stri
 interface Ladder<T extends Labeled, M extends { at: Moment; index: number }> {
   readonly tiers: readonly T[];
   marks(tier: T, range: Range): Iterable<M>;
-  /** `spacing` is the px between this tier's ticks. `short` where the tuned labels leave too few. */
-  label(tier: T, mark: M, spacing: number, short: boolean): string;
+  /** `spacing` is the px between this tier's ticks. `form` is given where the tuned labels leave too few. */
+  label(tier: T, mark: M, spacing: number, form?: Form): string;
   /** The label tier is the densest whose ticks are at least this far apart, in px. */
   labelSpacing: number;
   /** The least strength of the label tier. */
@@ -264,11 +264,11 @@ function calendar(zone: Zone, locale: string): Ladder<Tier, Mark> {
       if (tier.kind === "month") return monthMarks(range, zone);
       return yearMarks(tier.years, range, zone);
     },
-    label(tier, mark, _, short) {
+    label(tier, mark, _, form) {
       const local = toLocal(mark.at, zone);
       // Months standing in for years still say which year begins.
-      if (short && tier.kind === "month" && mark.index % 12 === 0) return yearTickLabel(0, 1, mark.index / 12);
-      return labelOf(tier, mark, local, locale);
+      if (form && tier.kind === "month" && mark.index % 12 === 0) return yearTickLabel(0, 1, mark.index / 12, form);
+      return labelOf(tier, mark, local, locale, form ?? "full");
     },
     labelSpacing: LABEL_SPACING_PX,
     labelFloor: 0,
@@ -290,7 +290,7 @@ const GONE_BY = 0.45;
 /** The least air between two labels. */
 const LABEL_GAP_PX = 14;
 /** And at a few zooms, where otherwise only one would fit. */
-const TIGHT_GAP_PX = 8;
+const TIGHT_GAP_PX = 4;
 
 interface Placed<M> {
   mark: M;
@@ -299,8 +299,15 @@ interface Placed<M> {
 type LabelRow<M> = (Placed<M> & { label: string })[];
 
 const isStart = ({ mark }: Placed<{ index: number }>) => mark.index === 0;
-/** Where a count starts, its longer label counts for nothing here, since its neighbors make room. */
-const widestOf = (row: LabelRow<{ index: number }>) => Math.max(0, ...row.map((entry) => (isStart(entry) ? 0 : labelWidth(entry.label))));
+/** Years, months, and a new count can stand closer than a tier's ticks do on average. */
+const touches = (row: LabelRow<unknown>) =>
+  row.some(({ x, label }, i) => i > 0 && x - row[i - 1].x < (labelWidth(label) + labelWidth(row[i - 1].label)) / 2 + TIGHT_GAP_PX);
+
+/** Where a count starts, its longer label counts for nothing here, since its neighbors make room. Two starts can't. */
+function widestOf(row: LabelRow<{ index: number }>): number {
+  const spared = row.filter(isStart).length < 2;
+  return Math.max(0, ...row.map((entry) => (spared && isStart(entry) ? 0 : labelWidth(entry.label))));
+}
 
 /**
  * Whether labels this far apart always leave two on the screen, each at least three fifths whole,
@@ -322,10 +329,10 @@ function labelRow<T extends Labeled, M extends { at: Moment; index: number }>(
   { secPerPx, width }: View,
 ): LabelRow<M> {
   const spacingOf = (tier: number) => live[tier].interval / secPerPx;
-  const every = (tier: number, step: number, short = false): LabelRow<M> => {
+  const every = (tier: number, step: number, form?: Form): LabelRow<M> => {
     const row = placed[tier].flatMap((entry) => {
       if (entry.mark.index % step !== 0 && !ladder.keeps(live[tier], entry.mark)) return [];
-      return [{ ...entry, label: ladder.label(live[tier], entry.mark, spacingOf(tier), short) }];
+      return [{ ...entry, label: ladder.label(live[tier], entry.mark, spacingOf(tier), form) }];
     });
     // Where the count starts again, at a new year, the label is longer, and none may touch it.
     const starts = row.filter(isStart);
@@ -341,22 +348,26 @@ function labelRow<T extends Labeled, M extends { at: Moment; index: number }>(
   }
   if (alwaysTwo(tuned.apart, widestOf(tuned.row), width)) return tuned.row;
 
-  let best: { row: LabelRow<M>; score: number } | null = null;
-  for (let tier = 0; tier <= labelTier; tier++) {
-    for (const step of live[tier].steps) {
-      const apart = step * spacingOf(tier);
-      // Too close for any label, or too far for all of them.
-      if (apart < 30 || 2 * apart > width) continue;
-      const row = every(tier, step, true);
-      const widest = widestOf(row);
-      if (apart < widest + TIGHT_GAP_PX || !alwaysTwo(apart, widest, width)) continue;
-      // The fewest that do. Every fourth is less round, and labels close together are less calm.
-      const lacks = (step === 4 ? 1 : 0) + (apart < LABEL_SPACING_PX ? 2 : 0) + (apart < widest + LABEL_GAP_PX ? 4 : 0);
-      const score = apart - lacks * width;
-      if (!best || score > best.score) best = { row, score };
+  // Words are left out only where no row of whole ones does.
+  for (const form of ["full", "plain", "tight"] as const) {
+    let best: { row: LabelRow<M>; score: number } | null = null;
+    for (let tier = 0; tier <= labelTier; tier++) {
+      for (const step of live[tier].steps) {
+        const apart = step * spacingOf(tier);
+        // Too close for any label, or too far for all of them.
+        if (apart < 30 || 2 * apart > width) continue;
+        const row = every(tier, step, form);
+        const widest = widestOf(row);
+        if (apart < widest + TIGHT_GAP_PX || !alwaysTwo(apart, widest, width) || touches(row)) continue;
+        // The fewest that do. Every fourth is less round, and labels close together are less calm.
+        const lacks = (step === 4 ? 1 : 0) + (apart < LABEL_SPACING_PX ? 2 : 0) + (apart < widest + LABEL_GAP_PX ? 4 : 0);
+        const score = apart - lacks * width;
+        if (!best || score > best.score) best = { row, score };
+      }
     }
+    if (best) return best.row;
   }
-  return best?.row ?? tuned.row;
+  return tuned.row;
 }
 
 function ruler<T extends Labeled, M extends { at: Moment; index: number }>(

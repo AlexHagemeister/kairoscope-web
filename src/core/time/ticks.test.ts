@@ -55,9 +55,13 @@ describe("deep time", () => {
     expect(row(4000, -4_000_000)).toEqual(["5 million", "4.5 million", "4 million", "3.5 million", "3 million"]);
     expect(row(4e6, -4_000_000_000)).toEqual(["5 billion", "4.5 billion", "4 billion", "3.5 billion", "3 billion"]);
     expect(row(700, -66_000_000)).toEqual(["66.1 million", "66 million", "65.9 million"]);
-    // The caption says the whole time, and a long number gives only its end.
-    expect(row(7, -66_000_000)).toEqual(["…001,000", "66 million", "…999,000"]);
-    expect(row(1, -4_567_890_123)).toEqual(["…400", "…300", "…200", "…100", "…000", "…900"]);
+    expect(row(7, -66_000_000)).toEqual(["66.001 million", "66 million", "65.999 million"]);
+    expect(row(1, -66_000_000)).toEqual(["66,000,200", "66,000,100", "66,000,000", "65,999,900", "65,999,800"]);
+    // Years long ago never read as years to come, down to single ones.
+    for (const spp of [0.002, 0.015, 0.02, 0.05]) {
+      for (const y of [-65_999_999, -999_999_999, -1_099_999]) expect(row(spp, y).join()).not.toContain("in ");
+      expect(row(spp, 2_000_000).join()).toContain("2,000,000");
+    }
     expect(row(0.02, 2011)).toEqual(["2006", "2008", "2010", "2012", "2014", "2016"]);
     // Months stand in for years, and say where each begins.
     expect(row(0.003, 2012)).toEqual(["Jul", "2012", "Jul"]);
@@ -88,7 +92,7 @@ describe("deep time", () => {
   // 390 px wide. Narrower, a few zooms in a thousand have one at the worst place, among numbers long ago.
   test("two labels can be read at every zoom and place, and one beside the light", () => {
     const places = [
-      NOW, year(1000), year(-9_000), year(-150_000), year(-66_000_000), year(-4_567_890_123), year(-11_145_179_248),
+      NOW, year(1000), year(1), year(-9_000), year(-150_000), year(-66_000_000), year(-4_567_890_123), year(-11_145_179_248),
       year(3_000_000), year(2_100_000_000), BIG_BANG, ...[1, 380_000, 6e7, 4e8].map((years) => add(BIG_BANG, years * YEAR)),
     ];
     for (const [i, place] of places.entries()) {
@@ -104,6 +108,19 @@ describe("deep time", () => {
             return past <= 0.1 + 1e-9 && labelOpacity > 0.5;
           });
           if (read.length < (light < 0 ? 2 : 1)) throw new Error(`${labels(read)} at ${spp} s/px, ${px} px after ${JSON.stringify(place)}`);
+        }
+      }
+    }
+  });
+
+  test("nor do they touch on the narrowest phones, near the Big Bang", () => {
+    for (const width of [320, 344]) {
+      for (const years of [380_000, 4e8, 1.1e9]) {
+        for (let spp = 1; spp < 1e9; spp *= 1.07) {
+          const row = rule(add(BIG_BANG, years * YEAR), spp, LA, width).filter((t) => t.label !== null).sort((a, b) => a.x - b.x);
+          for (let i = 1; i < row.length; i++) {
+            expect(row[i].x - row[i - 1].x).toBeGreaterThan((labelWidth(row[i].label!) + labelWidth(row[i - 1].label!)) / 2);
+          }
         }
       }
     }

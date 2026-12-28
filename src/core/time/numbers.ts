@@ -17,14 +17,17 @@ export function bigNumber(count: number): string {
 export const bigNumberStep = (count: number) => (count >= BILLION ? BILLION : MILLION) / 1000;
 
 /**
- * A count of years on a tick, on a ruler whose ticks stand `step` years apart. The caption says the
- * whole time, so after one decimal a tick gives only the end of a long number: "66 million", "66.1
- * million", then "…120,000" and "…250".
+ * How a tick says a count of years. "plain" leaves out the words around the number, which the caption
+ * says. "tight" is the last resort: all digits, which are narrower than "100.012 million", and only
+ * the end of a number of billions.
  */
-export function shortYears(count: number, step: number): string {
-  if (count < MILLION) return grouped.format(count);
-  if (count % ((count >= BILLION ? BILLION : MILLION) / 10) === 0) return bigNumber(count);
+export type Form = "full" | "plain" | "tight";
+
+/** The number itself, the same way all along a ruler whose ticks stand `step` years apart. */
+export function yearsOnTick(count: number, step: number, form: Form): string {
   const digits = grouped.format(count);
-  if (step >= MILLION) return `…${digits.slice(-11, -8)} million`;
-  return `…${digits.slice(step < 1000 ? -3 : -7)}`;
+  if (count < MILLION) return digits;
+  const inWords = step >= bigNumberStep(count) || count % BILLION === 0;
+  if (inWords && (form !== "tight" || count >= BILLION)) return bigNumber(count);
+  return form === "tight" && count >= BILLION ? `…${digits.slice(-7)}` : digits;
 }

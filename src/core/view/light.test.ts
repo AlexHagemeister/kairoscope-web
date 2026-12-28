@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { add, BIG_BANG, diffSeconds, fromUnixMs, moment, YEAR_SECONDS as YEAR } from "../time";
-import { CLOSEST, isWidest, limit, nearLight, viewOf, widest, xOf, zoom, zoomOnLight, type Gaze } from "./index";
+import { CLOSEST, isWidest, limit, viewOf, widest, xOf, zoom, zoomFrom, type Gaze } from "./index";
 
 const NOW = fromUnixMs(Date.parse("2026-12-27T20:00:05.123Z"));
 const WIDTHS = [320, 375, 390, 430];
@@ -13,9 +13,12 @@ const withLightAt = (x: number, secPerPx: number, width = 390): Gaze => {
 const lightIn = (gaze: Gaze, width: number) => xOf(BIG_BANG, viewOf(gaze, NOW, width));
 const placeOf = (years: number, gaze: Gaze, width: number) => xOf(add(BIG_BANG, years * YEAR), viewOf(gaze, NOW, width));
 
+/** Whether a pinch from there is anything but the ordinary one. */
+const holds = (gaze: Gaze, x: number, width = 390) => zoomFrom(gaze, x, NOW, width) !== zoom;
+
 /** Two fingers open from `apart` to `to`, and their middle goes from `x` to `end`, in 20 moves. */
 function pinch(gaze: Gaze, x: number, end: number, apart: number, to: number, width: number, each?: (gaze: Gaze) => void): Gaze {
-  const move = nearLight(gaze, x, NOW, width) ? zoomOnLight : zoom;
+  const move = zoomFrom(gaze, x, NOW, width);
   const at = (i: number) => ({ x: x + ((end - x) * i) / 20, apart: apart + ((to - apart) * i) / 20 });
   for (let i = 1; i <= 20; i++) {
     // Every frame ends with `limit`, as on the screen.
@@ -57,9 +60,10 @@ describe("a pinch that starts near the light", () => {
       last = light;
     });
     expect(last).toBeGreaterThan(80);
-    expect(lightIn(zoomOnLight(end, 1, 90, 90, NOW, 390), 390)).toBeCloseTo(last, 6);
+    const held = zoomFrom(end, 90, NOW, 390);
+    expect(lightIn(held(end, 1, 90, 90, NOW, 390), 390)).toBeCloseTo(last, 6);
     // As two fingers drag anything else.
-    expect(lightIn(zoomOnLight(end, 1, 90, 60, NOW, 390), 390)).toBeCloseTo(last - 30, 6);
+    expect(lightIn(held(end, 1, 90, 60, NOW, 390), 390)).toBeCloseTo(last - 30, 6);
   });
 
   test("goes on down to the closest zoom, and stands still there", () => {
@@ -73,8 +77,8 @@ describe("a pinch that starts near the light", () => {
 
   test("zooms out as any pinch does", () => {
     const gaze = withLightAt(100, 1e6 * YEAR);
-    expect(nearLight(gaze, 110, NOW, 390)).toBe(true);
-    expect(zoomOnLight(gaze, 1.4, 110, 118, NOW, 390)).toEqual(zoom(gaze, 1.4, 110, 118, NOW, 390));
+    expect(holds(gaze, 110)).toBe(true);
+    expect(zoomFrom(gaze, 110, NOW, 390)(gaze, 1.4, 110, 118, NOW, 390)).toEqual(zoom(gaze, 1.4, 110, 118, NOW, 390));
   });
 });
 
@@ -85,7 +89,7 @@ describe("every other pinch is what it was", () => {
         const gaze = { offset: moment(Math.round(-years * 365.25), 0), secPerPx };
         const light = lightIn(gaze, 390);
         if (light >= 0) continue;
-        for (let x = 0; x <= 390; x += 10) expect(nearLight(gaze, x, NOW, 390)).toBe(false);
+        for (let x = 0; x <= 390; x += 10) expect(holds(gaze, x)).toBe(false);
       }
     }
   });
@@ -95,8 +99,8 @@ describe("every other pinch is what it was", () => {
       const gaze = allOfTime(width);
       expect(isWidest(gaze, NOW, width)).toBe(true);
       const earth = placeOf(9.25e9, gaze, width);
-      expect(nearLight(gaze, earth, NOW, width)).toBe(false);
-      for (let x = earth; x <= width; x += 5) expect(nearLight(gaze, x, NOW, width)).toBe(false);
+      expect(holds(gaze, earth, width)).toBe(false);
+      for (let x = earth; x <= width; x += 5) expect(holds(gaze, x, width)).toBe(false);
     }
   });
 
@@ -106,7 +110,7 @@ describe("every other pinch is what it was", () => {
       for (const apart of [45, 60, 120, 250]) {
         const gaze = withLightAt(light, (280e6 * YEAR) / apart);
         const galaxies = placeOf(280e6, gaze, 390);
-        expect(nearLight(gaze, galaxies, NOW, 390)).toBe(false);
+        expect(holds(gaze, galaxies)).toBe(false);
         expect(placeOf(280e6, pinch(gaze, galaxies, galaxies, 60, 240, 390), 390)).toBeCloseTo(galaxies, 3);
       }
     }

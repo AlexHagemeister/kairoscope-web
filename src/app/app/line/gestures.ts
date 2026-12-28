@@ -185,6 +185,8 @@ export function createGestures(handlers: GestureHandlers) {
         return;
       }
       if (fingers.size === 1) pinch.endedAt = t;
+      // Of three fingers, the two that stay are another pinch.
+      if (fingers.size === 2) handlers.onPinchStart(pair().x);
       if (fingers.size > 0) return;
       if (start) {
         if (t - start.t <= TAP_MS) finishTap(point, t);

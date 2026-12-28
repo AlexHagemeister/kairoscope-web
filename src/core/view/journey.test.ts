@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { add, BIG_BANG, diffSeconds, fromUnixMs, moment, YEAR_SECONDS as YEAR } from "../time";
-import { CLOSEST, HOME, homeFrom, isFar, journeyAt, travel, viewOf, widest, xOf, type Gaze, type Journey } from "./index";
+import { CLOSEST, HOME, viewOf, widest, xOf, type Gaze } from "./index";
+import { journeyAt, type Journey } from "./journey";
 
 const NOW = fromUnixMs(Date.parse("2026-12-27T20:00:05.123Z"));
 const from = (yearsAgo: number, fromZoom: number, toZoom = Math.max(fromZoom, HOME.secPerPx)): Journey => ({
@@ -20,14 +21,6 @@ function frames(journey: Journey): Gaze[] {
     all.push(gaze);
   }
 }
-
-test("only a return from hundreds of screens away is one. Nearer, the glide home is as it was", () => {
-  for (const px of [31, 1000, 99_000]) expect(isFar(travel(HOME, -px))).toBe(false);
-  expect(isFar(travel(HOME, -101_000))).toBe(true);
-  // From all of time, and from the whole of a life, at the zooms that show them.
-  expect(isFar({ offset: BIG_BANG, secPerPx: widest(NOW, 390) })).toBe(false);
-  expect(isFar({ offset: moment(-80 * 365, 0), secPerPx: YEAR / 100 })).toBe(false);
-});
 
 describe("the way home from very far", () => {
   test("starts where one is, exactly, and ends on the present", () => {
@@ -73,12 +66,5 @@ describe("the way home from very far", () => {
         if (all[i].secPerPx > 1) expect(Math.abs(x - 195)).toBeLessThan(60);
       }
     }
-  });
-
-  test("arrives no closer than the line opens at, and otherwise as close as one was", () => {
-    const back = (secPerPx: number): Gaze => ({ offset: moment(-1e10, 0), secPerPx });
-    expect(homeFrom(back(CLOSEST))).toEqual(HOME);
-    expect(homeFrom(back(3600)).secPerPx).toBe(3600);
-    expect(homeFrom(travel({ ...HOME, secPerPx: CLOSEST }, -500))).toEqual({ ...HOME, secPerPx: CLOSEST });
   });
 });

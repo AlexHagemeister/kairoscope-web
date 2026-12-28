@@ -17,11 +17,18 @@ const REST = [0.25, 0.5] as const;
 /** How fast it comes: zooming in by this power of e brings it all but a third of the way. */
 const COMES_BY = 0.6;
 
+export type Zoom = typeof zoom;
+
 /**
- * Whether a pinch that starts with its middle at `x` means the light. Left of it there is nothing else
- * to mean. Decide it once, when the second finger lands, so a pinch never changes its mind.
+ * How a pinch that starts with its middle at `x` zooms. Ask once, when the second finger lands, so a
+ * pinch never changes its mind.
  */
-export function nearLight(gaze: Gaze, x: number, now: Moment, width: number): boolean {
+export function zoomFrom(gaze: Gaze, x: number, now: Moment, width: number): Zoom {
+  return nearLight(gaze, x, now, width) ? zoomOnLight : zoom;
+}
+
+/** Whether a finger there means the light. Left of it there is nothing else to mean. */
+function nearLight(gaze: Gaze, x: number, now: Moment, width: number): boolean {
   const light = xOf(BIG_BANG, viewOf(gaze, now, width));
   if (light < 0 || light > width) return false;
   const beside = FIRST_THINGS / gaze.secPerPx < AIM_PX ? Math.max(light, REACH_PX) : light;
@@ -33,7 +40,7 @@ export function nearLight(gaze: Gaze, x: number, now: Moment, width: number): bo
  * comes in between them, as far as leaves a good view of what follows it. It moves only as they zoom,
  * so it never jumps. Zooming out already brings it to the fingers.
  */
-export function zoomOnLight(gaze: Gaze, factor: number, fromX: number, toX: number, now: Moment, width: number): Gaze {
+function zoomOnLight(gaze: Gaze, factor: number, fromX: number, toX: number, now: Moment, width: number): Gaze {
   const zoomed = zoom(gaze, factor, fromX, toX, now, width);
   const { secPerPx } = zoomed;
   if (secPerPx > gaze.secPerPx) return zoomed;

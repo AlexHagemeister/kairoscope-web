@@ -8,7 +8,7 @@
 // read differently on two devices ("Sun 27", "27 Sun"): each carries its own language data.
 
 import { civilFromDays, dayInDateRange, type LocalTime } from "./civil";
-import { bigNumber, bigNumberStep, grouped, MILLION, shortYears, YEAR_SECONDS } from "./numbers";
+import { bigNumber, bigNumberStep, grouped, MILLION, YEAR_SECONDS, yearsOnTick, type Form } from "./numbers";
 import { atTheBigBang, countsFromBigBang, sinceCaption } from "./since";
 import { FIELDS, localBounds, precisionOf, type GivenDate, type PartialDate, type Precision } from "./given-date";
 import { wholeMs, type Moment } from "./moment";
@@ -28,17 +28,19 @@ const inYears = (count: number) => `in ${bigNumber(count)} years`;
 
 /**
  * Labels the tick `index` steps of `step` years from year 0, which is `year`. From a million years on
- * it is short, because two of them have to fit: "66 million", "…250". Only the widest view has the
- * room to say "10 billion years ago".
+ * it is only the number, because two have to fit: "66 million", "65,999,900". Only the widest view has
+ * the room to say "10 billion years ago".
  */
-export function yearTickLabel(index: number, step: number, year: number): string {
+export function yearTickLabel(index: number, step: number, year: number, form: Form): string {
+  const deep = step >= MILLION;
   // Year 0 sits within 2 px of the dot at any zoom that labels these ticks.
-  if (step >= MILLION && index === 0) return "now";
-  const count = step >= MILLION ? Math.abs(index) * step : year > 0 ? year : 1 - year;
+  if (deep && index === 0) return "now";
+  const count = deep ? Math.abs(index) * step : year > 0 ? year : 1 - year;
   if (count < MILLION) return yearLabel(year);
-  if (step === 1e10) return index < 0 ? yearsAgo(count) : inYears(count);
-  const short = shortYears(count, step);
-  return index > 0 && !short.startsWith("…") ? `in ${short}` : short;
+  const ahead = deep ? index > 0 : year > 0;
+  if (step === 1e10) return ahead ? inYears(count) : yearsAgo(count);
+  const number = yearsOnTick(count, step, form);
+  return ahead && form === "full" ? `in ${number}` : number;
 }
 
 /** About how wide a tick's label is, in px, from measuring Jost at 15 px. It is within a few px. */

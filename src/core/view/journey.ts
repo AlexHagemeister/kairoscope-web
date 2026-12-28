@@ -4,17 +4,7 @@
 // zooming and panning" (2003): the zoom and the travel are one movement, and even to the eye.
 
 import { add, diffSeconds, moment, type Moment } from "../time";
-import { HOME, pxFromNow, type Gaze } from "./index";
-
-/** From further than this the glide home would take more than 1.6 seconds, most of it a blur. */
-const FAR_PX = 100_000;
-
-export const isFar = (gaze: Gaze) => Math.abs(pxFromNow(gaze)) > FAR_PX;
-
-/** Where a return ends. From afar never closer than the line opens at, so one arrives at a clock. */
-export function homeFrom(gaze: Gaze): Gaze {
-  return isFar(gaze) ? { ...HOME, secPerPx: Math.max(gaze.secPerPx, HOME.secPerPx) } : { ...gaze, offset: HOME.offset };
-}
+import { type Gaze } from "./index";
 
 export interface Journey {
   /** The time it sets out from. It stays put while now moves on. */

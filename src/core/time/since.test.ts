@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { caption } from "./labels";
+import { caption, labelWidth } from "./labels";
 import { add, compare, diffSeconds, fromUnixMs, moment, type Moment } from "./moment";
 import { BIG_BANG, sinceWeight } from "./since";
 import { ticks, type Tick } from "./ticks";
@@ -20,9 +20,9 @@ const opening = (span: number): [Moment, number] => [add(BIG_BANG, span / 2), sp
 
 describe("the ruler near the Big Bang", () => {
   test("counts forward from it, at every zoom", () => {
-    expect(labels(...opening(1e9 * YEAR))).toEqual(["400 million", "800 million", "1.2 billion"]);
-    expect(labels(...opening(1e8 * YEAR))).toEqual(["40 million", "80 million", "120 million"]);
-    expect(labels(...opening(1e6 * YEAR))).toEqual(["400,000", "800,000", "1.2 million"]);
+    expect(labels(...opening(1e9 * YEAR))).toEqual(["400 million years", "800 million years", "1.2 billion years"]);
+    expect(labels(...opening(1e8 * YEAR))).toEqual(["40 million years", "80 million years", "120 million years"]);
+    expect(labels(...opening(1e6 * YEAR))).toEqual(["400,000 years", "800,000 years", "1.2 million years"]);
     expect(labels(...opening(YEAR))).toContain("200 days");
     expect(labels(...opening(86_400))).toContain("12 hours");
     expect(labels(...opening(1))).toContain("0.4s");
@@ -43,7 +43,7 @@ describe("the ruler near the Big Bang", () => {
           const row = rule(center, spp).filter((t) => t.label !== null);
           expect(row.some((t) => t.labelOpacity > 0.5)).toBe(true);
           row.sort((a, b) => a.x - b.x);
-          const half = (t: Tick) => (t.label!.length * 7.2) / 2;
+          const half = (t: Tick) => labelWidth(t.label!) / 2;
           for (let i = 1; i < row.length; i++) {
             expect(row[i].x - row[i - 1].x).toBeGreaterThan(half(row[i]) + half(row[i - 1]));
           }

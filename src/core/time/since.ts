@@ -5,7 +5,7 @@
 // there has something true to read. Years here are 365.25 days, with no months and no time of day.
 
 import { daysFromCivil } from "./civil";
-import { bigNumber, bigNumberStep, grouped, MILLION, shortYears, YEAR_SECONDS } from "./numbers";
+import { bigNumber, bigNumberStep, grouped, MILLION, YEAR_SECONDS, yearsOnTick, type Form } from "./numbers";
 import { add, DAY_SECONDS, diffSeconds, moment, type Moment } from "./moment";
 
 /**
@@ -133,17 +133,18 @@ const ROOM_FOR_YEARS_PX = 140;
 
 /**
  * "3 minutes" where that is the whole distance from the Big Bang. Further on, "day 12" or "hour 6",
- * the part of it this tick counts, as a clock's tick says "3 pm" and not the date.
+ * the part of it this tick counts, as a clock's tick says "3 pm" and not the date. Without a `form`
+ * it is the tuned one.
  */
-export function sinceLabel(tier: SinceTier, { index, year }: SinceMark, spacing: number, short = false): string {
+export function sinceLabel(tier: SinceTier, { index, year }: SinceMark, spacing: number, form?: Form): string {
   if (tier.kind === "years") {
-    if (short) return shortYears(year, tier.years);
+    if (form) return `${yearsOnTick(year, tier.years, form)}${form === "full" ? (year === 1 ? " year" : " years") : ""}`;
     // Then "500 million", and the caption says of what. Thinning them out instead would often leave
     // none on the screen, since the Big Bang has labels on one side only.
     return tier.years >= MILLION && spacing < ROOM_FOR_YEARS_PX ? bigNumber(year) : countYears(year);
   }
   const ms = index * tier.ms;
-  if (ms === 0) return countYears(year);
+  if (ms === 0) return form && form !== "full" ? yearsOnTick(year, 1, form) : countYears(year);
   if (ms % SEC !== 0) return `${((ms % MIN) / 1000).toFixed(tier.ms < 10 ? 3 : tier.ms < 100 ? 2 : 1)}s`;
   const at = UNITS.findIndex((unit) => ms % unit.ms === 0);
   const { name, ms: size } = UNITS[at];

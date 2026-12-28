@@ -1,9 +1,28 @@
 // The present's heartbeat: one soft tick on every whole second, at every zoom. Alex tuned every
 // number here by ear (DESIGN.md, "Sound"). When audio cannot start, there is silence and no error.
 
-const PEAK = 0.16;
+const PEAK = 0.213;
+/** Seconds from silence to the peak. It was 22 ms until Alex chose this one. */
+const ATTACK = 0.014;
+const DECAY = 0.068;
+/** Seconds of notice. Without it a busy phone starts the noise late, partway up the curve, and that tick is louder. */
+const AHEAD = 0.01;
 /** Seconds of swell whenever ticking starts, or starts again. */
 const SWELL = 4;
+
+/** One rate everywhere, so that it is one sound everywhere. The browser fits it to the phone's own. */
+const NOISE_RATE = 48_000;
+/** The same noise every time, since each draw is a slightly different tick, and this is the one Alex chose. */
+function chosenNoise(audio: BaseAudioContext): AudioBuffer {
+  const noise = audio.createBuffer(1, NOISE_RATE * 0.12, NOISE_RATE);
+  const samples = noise.getChannelData(0);
+  let seed = 20261227;
+  for (let i = 0; i < samples.length; i++) {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    samples[i] = seed / 2 ** 31 - 1;
+  }
+  return noise;
+}
 
 export interface Sound {
   /** Call every frame with the time of day in seconds. Ticks when a new second begins. */
@@ -37,12 +56,8 @@ export function createSound(): Sound {
   }
 
   function tick(audio: AudioContext, volume: number) {
-    const t = audio.currentTime;
-    if (!noise) {
-      noise = audio.createBuffer(1, Math.floor(audio.sampleRate * 0.12), audio.sampleRate);
-      const samples = noise.getChannelData(0);
-      for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
-    }
+    const t = audio.currentTime + AHEAD;
+    noise ??= chosenNoise(audio);
     const source = audio.createBufferSource();
     source.buffer = noise;
     const band = audio.createBiquadFilter();
@@ -55,8 +70,8 @@ export function createSound(): Sound {
     low.Q.value = 0.5;
     const gain = audio.createGain();
     gain.gain.setValueAtTime(0.0001, t);
-    gain.gain.exponentialRampToValueAtTime(volume, t + 0.022);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+    gain.gain.exponentialRampToValueAtTime(volume, t + ATTACK);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + ATTACK + DECAY);
     source.connect(band).connect(low).connect(gain).connect(audio.destination);
     source.start(t);
     source.stop(t + 0.12);

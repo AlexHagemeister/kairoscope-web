@@ -123,9 +123,9 @@ function whereIsEach(prepared: Prepared, own: Item[], zoom: number, back: number
   const at = diffSeconds(now, prepared.epoch);
   for (const { item, place, from, to, anchor } of prepared.own) {
     const seconds = from < at ? Math.min(to, at) - from : at - anchor;
-    const whole = place && place.shape.widest >= (Math.min(to, 0) - Math.min(from, 0)) / (0.8 * WIDTH);
-    // Far inside it, or closer in than it shows.
-    if (place && !where.has(item.id) && seconds > 44 * zoom && (whole || zoom <= place.shape.closest * 1.5)) where.set(item.id, "outside");
+    // Far inside it, and closer in than it shows.
+    const inside = Math.min(to, 0) - Math.min(from, 0) > WIDTH * zoom && place && zoom <= place.shape.closest * 1.5;
+    if (!where.has(item.id) && seconds > 44 * zoom && inside) where.set(item.id, "outside");
   }
   return where;
 }
@@ -151,9 +151,9 @@ describe("a person's own never disappears", () => {
     expect(looked).toBeGreaterThan(10_000);
   });
 
-  test("a span just about as long as the screen is always shown or counted", () => {
+  test("a span no longer than the screen is always shown or counted", () => {
     const next = random(3);
-    const lives = [life, ...Array.from({ length: 40 }, () => Array.from({ length: 18 }, (_, i) => {
+    const lives = [life, inventedLife(24), ...Array.from({ length: 40 }, () => Array.from({ length: 18 }, (_, i) => {
       const year = 1990 + Math.floor(34 * next());
       return span(`${i}`, on(year), next() < 0.3 ? "ongoing" : on(year + Math.floor((2026 - year) * next())));
     }))];
@@ -161,14 +161,14 @@ describe("a person's own never disappears", () => {
       const prepared = make(own);
       for (const e of prepared.own.filter(({ profile }) => profile.span)) {
         const end = Math.min(e.to, 0);
-        for (const screens of [0.3, 0.6, 1, 2, 4]) {
+        if (e.from >= end) continue;
+        for (const screens of [0.05, 0.13, 0.18, 0.25, 0.4, 0.6, 0.8, 0.99]) {
           const zoom = (end - e.from) / (screens * WIDTH);
           const view = viewAt(zoom, -(e.from + end) / 2 / zoom);
           const l = layout(prepared, view, NOW);
           const held = [...l.groups.flatMap((g) => membersOf(prepared, g, view, NOW)), ...moreItems(prepared, view, NOW)];
-          if (l.marks.some((m) => m.item === e.item && m.opacity >= 0.5) || held.includes(e.item)) continue;
-          // Hidden only where it shows whole further out.
-          expect(e.place!.shape.widest).toBeGreaterThanOrEqual((end - e.from) / (0.8 * WIDTH));
+          const shown = l.marks.some((m) => m.item === e.item && m.opacity >= 0.5);
+          if (shown === held.includes(e.item)) throw new Error(`${e.item.name} at ${screens} screens: ${shown ? "twice" : "nowhere"}`);
         }
       }
     }
@@ -416,7 +416,7 @@ describe("overlapping spans", () => {
     expect([more, groups]).toEqual([null, []]);
   });
 
-  test("more than there are lanes for: the ones no zoom shows whole are counted", () => {
+  test("more than there are lanes for: the ones no zoom shows are counted", () => {
     const many = Array.from({ length: 24 }, (_, i) => span(`Span ${i}`, on(2026 - i), "ongoing"));
     const prepared = make(many);
     const never = prepared.own.filter((e) => !e.place).length;

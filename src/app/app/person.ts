@@ -85,8 +85,8 @@ export function createPerson({ ask, clientFor, tryAgainMs = TRY_AGAIN_MS }: Opti
     if (mine !== question) return;
     if (!who) {
       // Someone whose entries are here stays signed in until the server says otherwise.
-      if (person.where !== "in") set({ where: "out", note: COPY.nobodyReached });
-      else if (!haveRead) set({ note: COPY.notReached });
+      if (person.where === "asking" || person.where === "out") set({ where: "out", note: COPY.nobodyReached });
+      else if (person.where === "in" && !haveRead) set({ note: COPY.notReached });
       return tryLater();
     }
     if (who.where !== "in") {

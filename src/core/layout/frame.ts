@@ -6,7 +6,7 @@ import { gather, type Range } from "./groups";
 import type { Window } from "./lanes";
 import type { Entry, Item, Prepared } from "./prepare";
 import { SEEN, type Profile } from "./profile";
-import { FADE_ZOOM, GROUP_SPACING_PX, MIN_SHAPE_PX, NAME_INSET_PX, PHONE_PX, UNKNOWN_FADE_PX, WHOLE_SCREENS } from "./tuning";
+import { FADE_ZOOM, GROUP_SPACING_PX, MIN_SHAPE_PX, NAME_INSET_PX, PHONE_PX, UNKNOWN_FADE_PX } from "./tuning";
 
 export interface ShapeStop {
   readonly x: number;
@@ -56,7 +56,7 @@ export interface Group {
 export interface Layout {
   readonly marks: readonly Mark[];
   readonly groups: readonly Group[];
-  /** How many of the person's own reach across this view with no room, and show in full at no zoom. */
+  /** How many of the person's own reach across this view with no lane left for them. */
   readonly more: {
     readonly count: number;
     /** When it is only one. */
@@ -88,13 +88,12 @@ const IN_GROUP = 1;
 const ACROSS = 2;
 
 /**
- * Whether an entry that is ACROSS has to be counted. Zooming out from it, it would never come, so
- * nothing else says it is there. The others are only seen from too close, and show from further out.
+ * Whether an entry that is ACROSS has to be counted: a person looking at its time would expect it
+ * here. The others are hidden only while you are far inside them, and show from further out.
  */
 function isMissed({ place, from, to }: Entry, zoom: number): boolean {
-  if (!place) return true;
-  const wholeAt = (Math.min(to, 0) - Math.min(from, 0)) / (WHOLE_SCREENS * PHONE_PX);
-  return place.shape.widest < wholeAt && zoom > place.shape.closest * FADE_ZOOM;
+  if (!place || zoom > place.shape.closest * FADE_ZOOM) return true;
+  return Math.min(to, 0) - Math.min(from, 0) <= PHONE_PX * zoom;
 }
 
 interface Whereabouts {

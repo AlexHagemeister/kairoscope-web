@@ -33,7 +33,7 @@
  *
  * GROUPS. An own entry that does not show is counted at its place on the line, in a group. One that is
  * too long up close to have a place there is out of scale, and leaves: it shows from further out.
- * The few that would not, because their lanes are taken there, are counted in `more` instead. So at
+ * One whose lane is taken where it would fit the screen, or further out, is counted in `more`. So at
  * every zoom an own entry is shown, or counted once, or is something you are far inside of. When two groups are about to join, the smaller number fades out
  * and the larger one takes over its count, then slides to the middle of both. A number stands at the
  * middle of what it counts, up to about 100 px from any one entry. So an entry at the edge of the
@@ -51,4 +51,4 @@ export { layout, membersOf, moreItems, trace, type Group, type Layout, type Mark
 export { hits, type Hit } from "./hit";
 export { openGroup } from "./open-group";
 export { pack, unpack, type Packed } from "./pack";
-export { NAME_RISE_PX } from "./tuning";
+export { LIFE_PX, NAME_RISE_PX } from "./tuning";

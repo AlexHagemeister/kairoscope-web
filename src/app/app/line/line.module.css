@@ -40,7 +40,8 @@
 /* Signing in stands under the caption on a screen this narrow (account.module.css). */
 @media (max-width: 350px) {
   .header {
-    padding-bottom: 40px;
+    /* A phone gives a near miss to the nearest button, so what is under it stays well clear. */
+    padding-bottom: 54px;
   }
 }
 

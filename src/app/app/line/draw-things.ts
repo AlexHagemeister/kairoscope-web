@@ -1,6 +1,6 @@
 // Draws what is on the line. Where everything goes is worked out in core/layout.
 
-import { NAME_RISE_PX, type Group, type Layout, type Mark, type ShapeStop } from "@/core/layout";
+import { LIFE_PX, NAME_RISE_PX, type Group, type Layout, type Mark, type ShapeStop } from "@/core/layout";
 import { strengthAt, type Veil } from "./veil";
 
 /** How names are drawn, and so how they must be measured. */
@@ -107,9 +107,6 @@ function fillFor(ctx: CanvasRenderingContext2D, left: number, right: number, sto
   });
   return fill;
 }
-
-/** Narrower than this a whole life shows as one stretch, once its entries have gone (LIFE_PX in core/layout). */
-const LIFE_PX = 78;
 
 export function drawCounts({ ctx, cy }: Brush, groups: readonly Group[], more: Layout["more"], total: number, opacity: number) {
   ctx.textAlign = "center";

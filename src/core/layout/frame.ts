@@ -53,7 +53,7 @@ export interface Group {
 export interface Layout {
   readonly marks: readonly Mark[];
   readonly groups: readonly Group[];
-  /** How many of the person's own reach across this view with no lane left for them. */
+  /** How many of the person's own reach across this view and show at no zoom at all. */
   readonly more: { readonly count: number; readonly y: number; readonly opacity: number } | null;
 }
 
@@ -73,7 +73,7 @@ const strength = (window: Window | null, zoom: number) =>
 
 /** Where each own item is at a zoom. 0 when it shows, and otherwise one of these. */
 const IN_GROUP = 1;
-/** Hidden, and too long on the screen to stand at one place. */
+/** Hidden, and too long on the screen to stand at one place. It is counted only if no zoom shows it. */
 const ACROSS = 2;
 
 interface Whereabouts {
@@ -135,7 +135,7 @@ export function layout(prepared: Prepared, view: View, now: Moment): Layout {
   own.forEach((entry, i) => {
     weights[i + 1] = weights[i] + (state[i] === IN_GROUP ? hidden[i] : 0);
     counts[i + 1] = counts[i] + Number(state[i] === IN_GROUP);
-    if (state[i] !== ACROSS) return;
+    if (state[i] !== ACROSS || entry.place) return;
     const px = pxOnScreen(entry, view, centerTime, nowTime);
     if (px <= 0) return;
     acrossWeight += hidden[i] * Math.min(1, px / EDGE_PX);
@@ -165,6 +165,12 @@ export function layout(prepared: Prepared, view: View, now: Moment): Layout {
     groups,
     more: acrossCount > 0 ? { count: acrossCount, y: rows.more, opacity: Math.min(1, acrossWeight) } : null,
   };
+}
+
+/** Where an entry falls on the line itself, whether or not it shows in a lane. Null when it is off the screen. */
+export function trace(entry: Entry, view: View, now: Moment): Mark | null {
+  const xOf = (at: Moment) => view.width / 2 + diffSeconds(at, view.center) / view.secPerPx;
+  return markOf(entry, xOf, xOf(now), view.width, 1, -1, 0, 0);
 }
 
 function markOf(
@@ -263,10 +269,13 @@ function cut(points: readonly ShapeStop[], left: number, right: number): ShapeSt
 }
 
 /** What a group holds right now, in time order. */
-export function membersOf(prepared: Prepared, group: Group, view: View, now: Moment): Item[] {
+export const membersOf = (prepared: Prepared, group: Group, view: View, now: Moment): Item[] =>
+  entriesIn(prepared, group, view, now).map((entry) => entry.item);
+
+export function entriesIn(prepared: Prepared, group: Group, view: View, now: Moment): Entry[] {
   const { state } = whereabouts(prepared, view.secPerPx, diffSeconds(now, prepared.epoch));
   return group.ranges.toSorted((a, b) => a[0] - b[0]).flatMap(([first, end]) =>
-    prepared.own.slice(first, end).filter((_, i) => state[first + i] === IN_GROUP).map((entry) => entry.item));
+    prepared.own.slice(first, end).filter((_, i) => state[first + i] === IN_GROUP));
 }
 
 /** What `more` counts. */
@@ -275,6 +284,6 @@ export function moreItems(prepared: Prepared, view: View, now: Moment): Item[] {
   const { state } = whereabouts(prepared, view.secPerPx, nowTime);
   const center = diffSeconds(view.center, prepared.epoch);
   return prepared.own
-    .filter((entry, i) => state[i] === ACROSS && pxOnScreen(entry, view, center, nowTime) > 0)
+    .filter((entry, i) => state[i] === ACROSS && !entry.place && pxOnScreen(entry, view, center, nowTime) > 0)
     .map((entry) => entry.item);
 }

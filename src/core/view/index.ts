@@ -101,3 +101,5 @@ export function glideHome(gaze: Gaze, elapsedMs: number): Gaze {
 export function isHome(gaze: Gaze): boolean {
   return compare(gaze.offset, ZERO) === 0;
 }
+
+export { flight, gazeOver } from "./flight";

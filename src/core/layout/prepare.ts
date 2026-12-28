@@ -103,6 +103,21 @@ function fit(name: string, measure: Measure): { text: string; nameWidth: number 
   return { text: cut(low), nameWidth: measure(cut(low)) };
 }
 
+/**
+ * Every width `prepare` will ask `measure` for. With these it can run where there is no screen to
+ * measure on.
+ */
+export function widthsOf(names: Iterable<string>, measure: Measure): Map<string, number> {
+  const widths = new Map([["0", measure("0")]]);
+  const record: Measure = (text) => {
+    const width = widths.get(text) ?? measure(text);
+    widths.set(text, width);
+    return width;
+  };
+  for (const name of names) fit(name, record);
+  return widths;
+}
+
 export function prepare(
   items: readonly Item[],
   { zones, now, room, measure }: { zones: Zones; now: Moment; room: Room; measure: Measure },

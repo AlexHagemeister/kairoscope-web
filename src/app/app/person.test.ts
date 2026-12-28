@@ -1,0 +1,122 @@
+import { expect, test } from "bun:test";
+import type { Entry } from "@/core/entry";
+import type { Answer, Changes } from "../entries-client";
+import { createPerson, type Who } from "./person";
+
+const entry = (id: string, version = 1): Entry =>
+  ({ id, version, name: id, timing: { start: "unknown", end: "ongoing" }, changedAt: "2026-01-01T00:00:00.000Z" });
+const page = (entries: Entry[], next = "1", deleted: string[] = []): Answer<Changes> =>
+  ({ ok: true, entries, deleted: deleted.map((id) => ({ id, deletedAt: "" })), next });
+const failure = (error: string): Answer<Changes> => ({ ok: false, error, message: error });
+const soon = (ms = 1) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Answers in the order they are asked for. The last one repeats. */
+function setUp(whos: Who[], answers: (Answer<Changes> | Promise<Answer<Changes>>)[], tryAgainMs = [5]) {
+  const asked: [string, string | undefined][] = [];
+  const person = createPerson({
+    ask: async () => (whos.length > 1 ? whos.shift()! : whos[0]),
+    clientFor: (userId) => ({
+      changes: async (since) => {
+        asked.push([userId, since]);
+        return answers.length > 1 ? answers.shift()! : answers[0];
+      },
+    }),
+    tryAgainMs,
+  });
+  return { person, asked, names: () => [...person.get().entries.keys()].sort() };
+}
+const ana: Who = { where: "in", userId: "ana" };
+const ben: Who = { where: "in", userId: "ben" };
+
+test("signed out, nothing is read", async () => {
+  const { person, asked } = setUp([{ where: "out" }], [page([])]);
+  await person.refresh();
+  expect(person.get().where).toBe("out");
+  expect(asked).toEqual([]);
+});
+
+test("signed in, entries are read, and then only what is new", async () => {
+  const { person, asked, names } = setUp([ana], [page([entry("a"), entry("b")], "7"), page([entry("c")], "8", ["a"])]);
+  await person.refresh();
+  expect(names()).toEqual(["a", "b"]);
+  await person.refresh();
+  expect(names()).toEqual(["b", "c"]);
+  expect(asked).toEqual([["ana", undefined], ["ana", "7"]]);
+});
+
+test("a failed read says so, tries again, and takes it back", async () => {
+  const { person, names } = setUp([ana], [failure("unreachable"), page([entry("a")])]);
+  await person.refresh();
+  expect(person.get()).toMatchObject({ where: "in", note: "Could not reach your entries. Trying again." });
+  await soon(20);
+  expect(names()).toEqual(["a"]);
+  expect(person.get().note).toBeNull();
+});
+
+test("a later failure keeps what is there and says nothing", async () => {
+  const { person, names } = setUp([ana, null], [page([entry("a")]), failure("unavailable")], [10_000]);
+  await person.refresh();
+  await person.refresh();
+  expect(person.get()).toMatchObject({ where: "in", note: null });
+  expect(names()).toEqual(["a"]);
+  person.stop();
+});
+
+test("no answer about who is there reads as signed out, until one comes", async () => {
+  const { person, names } = setUp([null, ana], [page([entry("a")])]);
+  await person.refresh();
+  expect(person.get().where).toBe("out");
+  await soon(20);
+  expect(names()).toEqual(["a"]);
+});
+
+test("signing out empties it at once, and an answer on its way is not let in", async () => {
+  let answer!: (value: Answer<Changes>) => void;
+  const { person, names } = setUp([ana], [page([entry("a")]), new Promise((resolve) => (answer = resolve))]);
+  await person.refresh();
+  const reading = person.refresh();
+  await soon();
+  person.leave();
+  expect(names()).toEqual([]);
+  answer(page([entry("b")]));
+  await reading;
+  expect(names()).toEqual([]);
+  expect(person.get()).toMatchObject({ where: "out", userId: null });
+});
+
+test("someone else signed in: the first one's entries are gone before the second one's come", async () => {
+  const { person, asked, names } = setUp([ana, ben], [page([entry("a")]), page([entry("b")])]);
+  await person.refresh();
+  const seen: string[][] = [];
+  person.subscribe(() => seen.push(names()));
+  await person.refresh();
+  expect(seen[0]).toEqual([]);
+  expect(names()).toEqual(["b"]);
+  expect(asked[1]).toEqual(["ben", undefined]);
+});
+
+test.each(["signed_out", "another_person"])("%s empties it", async (error) => {
+  const { person, names } = setUp([ana, ana, { where: "out" }], [page([entry("a")]), failure(error)]);
+  await person.refresh();
+  await person.refresh();
+  expect(names()).toEqual([]);
+  expect(person.get().where).toBe("out");
+  person.stop();
+});
+
+test("a page back from the browser's memory shows nothing until it knows who is there", async () => {
+  const { person, names } = setUp([ana], [page([entry("a")])]);
+  await person.refresh();
+  const back = person.returned();
+  expect(names()).toEqual([]);
+  await back;
+  expect(names()).toEqual(["a"]);
+});
+
+test("a lost place starts over, and drops what does not come back", async () => {
+  const { person, names } = setUp([ana], [page([entry("a"), entry("b")]), failure("bad_since"), page([entry("b", 2)])]);
+  await person.refresh();
+  await person.refresh();
+  await soon(20);
+  expect(names()).toEqual(["b"]);
+});

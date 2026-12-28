@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { add, BIG_BANG, diffSeconds, fromUnixMs, moment, type Moment, type View } from "../time";
-import { hit, layout, membersOf, moreItems, prepare, type Item, type Layout, type Prepared } from "./index";
+import {
+  hits, layout, membersOf, moreItems, openGroup, pack, prepare, trace, unpack, widthsOf,
+  type Item, type Layout, type Prepared,
+} from "./index";
+import { viewOf } from "../view";
 import { around, event, historyItems, inventedLife, measure, NOW, on, random, ROOM, span, zones } from "./invented-life.fixture";
 
 const WIDTH = 390;
@@ -97,7 +101,7 @@ describe("at every zoom and place", () => {
   });
 });
 
-/** Where each own item is: "shown", "group", or "more". Fails if it is in two places. */
+/** Where each own item is: "shown", "group", "more", or "elsewhere", at another zoom. Fails if it is in two places. */
 function whereIsEach(prepared: Prepared, own: Item[], zoom: number, back: number, now = NOW) {
   // A group can stand up to 110 px from an entry it counts, so it can be just off the phone's edge.
   const view = viewAt(zoom, back, now, WIDTH + 2 * (110 - 40));
@@ -116,6 +120,12 @@ function whereIsEach(prepared: Prepared, own: Item[], zoom: number, back: number
   const more = moreItems(prepared, view, now);
   expect(more.length).toBe(l.more?.count ?? 0);
   for (const { id } of more) put(id, "more");
+  // Too long to stand at one place here, and it has a zoom of its own.
+  const at = diffSeconds(now, prepared.epoch);
+  for (const { item, place, from, to, anchor } of prepared.own) {
+    const seconds = from < at ? Math.min(to, at) - from : at - anchor;
+    if (place && !where.has(item.id) && seconds > 44 * zoom) where.set(item.id, "elsewhere");
+  }
   return where;
 }
 
@@ -123,7 +133,7 @@ describe("a person's own never disappears", () => {
   const from = new Map(everything.own.map((e) => [e.item.id, e.from]));
   const to = new Map(everything.own.map((e) => [e.item.id, Math.min(e.to, 0)]));
 
-  test("every entry on the screen is shown or counted, once", () => {
+  test("every entry on the screen is shown, counted once, or shows at another zoom", () => {
     let looked = 0;
     for (const zoom of zooms(1.17)) {
       for (const back of [0, 150, (3 * YEAR) / zoom, (17 * YEAR) / zoom]) {
@@ -154,7 +164,7 @@ describe("a person's own never disappears", () => {
         }
       }
     }
-    // Only an entry crossing between a group and "more" may dip, for a moment.
+    // Only an entry growing too long for its group may dip, for a moment.
     expect(faint / samples).toBeLessThan(0.001);
   });
 
@@ -382,10 +392,17 @@ describe("overlapping spans", () => {
     expect([more, groups]).toEqual([null, []]);
   });
 
-  test("more than there are lanes for: the rest are counted", () => {
+  test("more than there are lanes for: the ones no zoom shows are counted", () => {
+    const many = Array.from({ length: 24 }, (_, i) => span(`Span ${i}`, on(2026 - i), "ongoing"));
+    const prepared = make(many);
+    const never = prepared.own.filter((e) => !e.place).length;
+    expect(never).toBeGreaterThan(0);
+    expect(layout(prepared, viewAt(1), NOW).more!.count).toBe(never);
+  });
+
+  test("up close, more than there are lanes for leave the closest in scale", () => {
     const many = Array.from({ length: 11 }, (_, i) => span(`Span ${i}`, on(2026 - 2 ** (10 - i)), "ongoing"));
-    const { marks, more } = at(many, 1);
-    expect(marks.length + more!.count).toBe(11);
+    const { marks } = at(many, 1);
     // Up close, the ones that began last are the ones nearest in scale.
     expect(marks.map((m) => m.item.name)).toContain("Span 10");
   });
@@ -587,17 +604,79 @@ describe("a finger", () => {
   const lunch = l.marks.find((m) => m.item.name === "Lunch")!;
 
   test("finds a dot, a name, and nothing in an empty place", () => {
-    expect(hit(l, lunch.center, lunch.y)).toEqual({ mark: lunch });
-    expect(hit(l, lunch.name!.left + lunch.name!.width, lunch.y - 10)).toEqual({ mark: lunch });
-    expect(hit(l, 200, 300)).toBeNull();
+    expect(hits(l, lunch.center, lunch.y)).toEqual([{ mark: lunch }]);
+    expect(hits(l, lunch.name!.left + lunch.name!.width, lunch.y - 10)).toEqual([{ mark: lunch }]);
+    expect(hits(l, 200, 300)).toEqual([]);
+  });
+
+  test("between two things, it may mean either, and on one of them it does not", () => {
+    const dot = (id: string, x: number, y: number) =>
+      ({ ...lunch, item: { ...lunch.item, id }, name: null, left: x - 3, right: x + 3, center: x, y });
+    const three = { marks: [dot("a", 100, -200), dot("b", 120, -200), dot("c", 100, -172)], groups: [], more: null };
+    const ids = (x: number, y: number) => hits(three, x, y).map((h) => "mark" in h && h.mark.item.id);
+    expect(ids(100, -200)).toEqual(["a"]);
+    expect(ids(111, -200)).toEqual(["b", "a"]);
+    expect(ids(100, -185)).toEqual(["c", "a"]);
+    expect(ids(95, -205)).toEqual(["a"]);
   });
 
   test("finds a group, and the group knows what it holds", () => {
     const view = viewAt(60 * DAY, 100);
     const crowded = layout(everything, view, NOW);
     const group = crowded.groups.find((g) => g.opacity === 1 && g.x > 20)!;
-    const found = hit(crowded, group.x, group.y + 15);
-    expect(found).toEqual({ group });
+    expect(hits(crowded, group.x, group.y + 15)).toEqual([{ group }]);
     expect(membersOf(everything, group, view, NOW)).toHaveLength(group.count);
   });
+});
+
+describe("opening a group", () => {
+  test("leads closer in until every entry has shown, or to the entries themselves", () => {
+    for (const zoom of [DAY, 20 * DAY, YEAR / 40, 5 * YEAR]) {
+      const view = viewAt(zoom, 150);
+      for (const group of layout(everything, view, NOW).groups) {
+        if (group.passing) continue;
+        const opened = openGroup(everything, group, view, NOW);
+        if ("items" in opened) {
+          expect(opened.items).toHaveLength(group.count);
+          continue;
+        }
+        expect(opened.gaze.secPerPx).toBeLessThan(zoom);
+        const held = new Set(membersOf(everything, group, view, NOW));
+        const { marks } = layout(everything, viewOf(opened.gaze, NOW, WIDTH), NOW);
+        expect(marks.some((m) => held.has(m.item) && m.opacity >= 0.5)).toBe(true);
+      }
+    }
+  });
+
+  test("things no zoom can part are listed", () => {
+    const prepared = make(Array.from({ length: 40 }, (_, i) => event(`Thing ${i}`, on(2020, 5, 5, 12, 30))));
+    let view = viewAt(DAY, diffSeconds(NOW, fromUnixMs(Date.UTC(2020, 4, 5, 12, 30))) / DAY);
+    for (let taps = 0; taps < 4; taps++) {
+      const [group] = layout(prepared, view, NOW).groups;
+      const opened = openGroup(prepared, group, view, NOW);
+      if ("items" in opened) return expect(opened.items).toHaveLength(group.count);
+      view = viewOf(opened.gaze, NOW, WIDTH);
+    }
+    throw new Error("never listed");
+  });
+});
+
+test("packed and unpacked, it lays out the same", () => {
+  const own = [...life, event("A name far too long to be drawn whole on a phone", on(2020, 2))];
+  const widths = widthsOf(own.map((item) => item.name), measure);
+  // As it goes to another thread: only what was measured beforehand, and only what can be copied.
+  const there = prepare(own, { zones, now: NOW, room: ROOM, measure: (text) => widths.get(text)! });
+  const back = unpack(structuredClone(pack(there, own)), own, zones);
+  for (const zoom of zooms(2)) {
+    const view = viewAt(zoom, 150);
+    expect(layout(back, view, NOW)).toEqual(layout(there, view, NOW));
+  }
+  expect(unpack(pack(make([]), []), [], zones).own).toEqual([]);
+});
+
+test("an entry can be traced on the line when no lane shows it", () => {
+  const [entry] = make([event("Then", on(2009))]).own;
+  const back = (17 * YEAR) / DAY;
+  expect(trace(entry, viewAt(DAY, back), NOW)).toMatchObject({ y: 0, name: null, opacity: 1 });
+  expect(trace(entry, viewAt(DAY), NOW)).toBeNull();
 });

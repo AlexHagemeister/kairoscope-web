@@ -1,0 +1,47 @@
+import type { Group, Layout, Mark } from "@/core/layout";
+
+export const NO_LAYOUT: Layout = { marks: [], groups: [], more: null };
+
+const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+/** Closer than this, two things are in the same place. */
+const SAME_PX = 2;
+
+/**
+ * Part of the way from one layout to another of the same view, after an entry was added, changed, or
+ * deleted. What is in both slides to its new lane, and the rest fades. `t` runs from 0 to 1.
+ */
+export function between(from: Layout, to: Layout, t: number): Layout {
+  if (t >= 1) return to;
+  const fade = <T extends { readonly opacity: number }>(thing: T, share: number): T => ({ ...thing, opacity: thing.opacity * share });
+
+  const before = new Map(from.marks.map((mark) => [mark.item.id, mark]));
+  const marks = to.marks.map((mark): Mark => {
+    const was = before.get(mark.item.id);
+    // One whose date has changed is somewhere else in time, and does not slide through the years.
+    if (!was || Math.abs(was.center - mark.center) > SAME_PX) return fade(mark, t);
+    before.delete(mark.item.id);
+    return { ...mark, y: mix(was.y, mark.y, t), opacity: mix(was.opacity, mark.opacity, t), name: nameBetween(was.name, mark.name, t) };
+  });
+
+  const old = [...from.groups];
+  const groups = to.groups.map((group): Group => {
+    const i = old.findIndex((was) => was.count === group.count && Math.abs(was.x - group.x) < SAME_PX);
+    if (i < 0) return fade(group, t);
+    const [was] = old.splice(i, 1);
+    return { ...group, opacity: mix(was.opacity, group.opacity, t) };
+  });
+
+  return {
+    marks: [...[...before.values()].map((mark) => fade(mark, 1 - t)), ...marks],
+    groups: [...old.map((group) => fade(group, 1 - t)), ...groups],
+    more: to.more ? fade(to.more, from.more ? 1 : t) : from.more && fade(from.more, 1 - t),
+  };
+}
+
+function nameBetween(was: Mark["name"], is: Mark["name"], t: number): Mark["name"] {
+  if (!was || !is) {
+    const name = is ?? was;
+    return name && { ...name, opacity: name.opacity * (is ? t : 1 - t) };
+  }
+  return { ...is, left: mix(was.left, is.left, t), opacity: mix(was.opacity, is.opacity, t) };
+}

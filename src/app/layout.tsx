@@ -5,7 +5,8 @@ import "./globals.css";
 // Downloaded at build time and served from our own site.
 const cormorant = Cormorant_Garamond({
   subsets: ["latin"],
-  weight: "500",
+  weight: ["300", "500", "600"],
+  style: ["normal", "italic"],
   variable: "--font-cormorant",
 });
 const jost = Jost({ subsets: ["latin"], weight: "300", variable: "--font-jost" });

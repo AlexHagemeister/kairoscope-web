@@ -56,7 +56,7 @@ describe("what cannot be placed", () => {
   test.each([
     ["trip to Paris 2008", "2008"], ["moved to Oregon in 2011", "2011"], ["mom and dad's wedding 1985", "1985"], ["2015 move to Portland", "2015"],
     ["end of college 2012", "2012"], ["2008 June", "2008-6"], ["wedding around 2009", "~2009"], ["road trip, maybe 2009", "~2009"], ["our trip, June 98", "1998-6"],
-    ["maybe the wedding 2009", "~2009"], ["might be 2009", "~2009"], ["it could have been 2009", "~2009"],
+    ["maybe the wedding 2009", "~2009"], ["wedding at the end of 2009", "2009"], ["moved start of 2015", "2015"], ["trip at the end of June 2009", "2009-6"], ["might be 2009", "~2009"], ["it could have been 2009", "~2009"],
   ])("a year is taken from: %s", (text, expected) => expect(covers(text)).toBe(expected));
   test("tonight, at noon, is still to come", () => expect(covers("tonight")).toBe("ahead"));
   test("each end of a stretch keeps its own words", () => expect(says("summer '98 to 2002")).toBe("summer '98, until 2002"));

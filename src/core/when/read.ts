@@ -89,7 +89,7 @@ const AHEAD = `(?:sometime |some time |maybe |probably |early |late )*(?:the )?(
 const DOUBTS = /^(?:maybe|perhaps|probably|possibly|i think|i guess|(?:it )?(?:might|could|may|must) (?:be|have been))\b/i;
 const DOUBT = /(?:^|[ ,])(about|around|roughly|approximately|circa|ca\.?|c\.|~|maybe|probably|perhaps|i think|i guess)$/i;
 /** Right beside the year, these put it on one side of it, or leave it open. */
-const BESIDE = "before|after|since|until|till?|by|prior|than|from|to|through|past|beyond|over|under|almost|nearly|towards?|end|start|beginning|pre|post|or|and|between";
+const BESIDE = "before|after|since|until|till?|by|prior|than|from|to|through|past|beyond|over|under|almost|nearly|towards?|(?:by|towards?) (?:the )?(?:end|start|beginning)|pre|post|or|and|between";
 const LEANS = new RegExp(`(?:^|\\b)(?:${BESIDE})$`, "i");
 const LEANS_ON = new RegExp(`^(?:${BESIDE}|bce?|ad|ce)\\b`, "i");
 /** Anywhere, these say it was not then, or count from it, or that nobody knows. */

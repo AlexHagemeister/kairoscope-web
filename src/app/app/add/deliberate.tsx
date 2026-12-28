@@ -19,25 +19,27 @@ if (typeof document !== "undefined") {
   }, true);
 }
 
+/** Whether this click is the second tap of a double-tap, on whatever stood there a moment ago. */
+export const isRepeat = ({ timeStamp, clientX, clientY }: MouseEvent) =>
+  before !== null && timeStamp - before.at < QUICK_MS && Math.hypot(clientX - before.x, clientY - before.y) < SAME_PLACE_PX;
+
 /**
  * A button for what cannot be taken back. It answers only a tap of its own: never the second tap of a
- * double-tap on whatever stood there before it, nor one from before it could be read. It goes by when
- * the finger came down on the glass, so a slow phone changes nothing.
+ * double-tap, nor one from before it had been on the screen long enough to be read.
  */
 export function Deliberate({ onClick, ...button }: ComponentProps<"button">) {
   const since = useRef(Infinity);
   useEffect(() => {
-    since.current = performance.now();
+    // Counted from when it is drawn. A tap that waited out a slow moment comes before that.
+    const frame = requestAnimationFrame(() => (since.current = performance.now()));
+    return () => cancelAnimationFrame(frame);
   }, []);
   return (
     <button
       type="button"
       {...button}
       onClick={(event) => {
-        const { timeStamp, clientX, clientY } = event.nativeEvent;
-        const isRepeat = before !== null && timeStamp - before.at < QUICK_MS && Math.hypot(clientX - before.x, clientY - before.y) < SAME_PLACE_PX;
-        if (isRepeat || timeStamp - since.current < QUICK_MS) return;
-        onClick?.(event);
+        if (!isRepeat(event.nativeEvent) && event.timeStamp - since.current >= QUICK_MS) onClick?.(event);
       }}
     />
   );

@@ -116,6 +116,7 @@ export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, on
   const nameField = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const page = useRef<HTMLDivElement>(null);
+  const foot = useRef<HTMLElement>(null);
   const unsaved = useRef<Unsaved | undefined>(start.unsaved);
   const album = useAlbum(mine?.album);
 
@@ -302,6 +303,14 @@ export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, on
 
   const isOut = (!mine && out) || failure?.error === "signed_out" || failure?.error === "another_person";
   const theirs = failure?.error === "changed_elsewhere" ? failure.entry : undefined;
+  const question = leaving ? "leaving" : theirs ? "theirs" : failure?.error === "deleted" ? "deleted" : null;
+  const asked = useRef(question);
+  useEffect(() => {
+    if (asked.current === question) return;
+    asked.current = question;
+    // The button that was pressed is gone. A keyboard or a voice goes on from the question, and not from an answer.
+    if (document.activeElement === document.body) foot.current?.focus({ preventScroll: true });
+  }, [question]);
   const existing = (base && album.photos.get(id)) || [];
   const sending = album.sending.filter((one) => one.entryId === id);
   const leavingWords = !typed ? COPY.onlyPhotos
@@ -413,14 +422,14 @@ export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, on
         />
       </div>
 
-      <footer className={styles.foot}>
+      <footer ref={foot} tabIndex={-1} className={styles.foot}>
         <div role="status" className={styles.says}>
           {said && <p>{said}</p>}
           {theirs && !message && (
             <p className={styles.theirs}><b>{theirs.name}</b> {formatTiming(theirs.timing, locale, intlZones)}{theirs.words && <> · {theirs.words}</>}</p>
           )}
         </div>
-        <div className={`${styles.actions} ${leaving || theirs || failure?.error === "deleted" ? styles.asks : ""}`}>
+        <div className={`${styles.actions} ${question ? styles.asks : ""}`}>
           {leaving ? (
             // What loses nothing stands where "close" was, under the finger. It waits too: photos do not come back.
             <Fragment key="leaving">

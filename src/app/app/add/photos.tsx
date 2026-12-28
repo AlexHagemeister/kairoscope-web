@@ -121,7 +121,7 @@ export function Strip({ photos, sending, album, client, onOpen }: {
         <p className={styles.trouble} role="status">
           {about.problem ?? COPY.moving}{" "}
           {about.problem && <><button type="button" onClick={() => album.retry(about.key)}>{COPY.again}</button>{" "}</>}
-          <Deliberate onClick={() => void album.drop(about.key)}>{COPY.drop}</Deliberate>
+          <Deliberate key={about.key} onClick={() => void album.drop(about.key)}>{COPY.drop}</Deliberate>
         </p>
       )}
     </div>

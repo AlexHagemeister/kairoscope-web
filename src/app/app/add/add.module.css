@@ -388,6 +388,7 @@
 /* --- the foot --- */
 
 .foot {
+  outline: none;
   flex: none;
   pointer-events: auto;
   background: var(--ground);

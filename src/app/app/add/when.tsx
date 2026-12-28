@@ -5,6 +5,7 @@ import {
   type Giving, type Offer, type Side, type WhenContext,
 } from "@/core/when";
 import styles from "./add.module.css";
+import { isRepeat } from "./deliberate";
 
 const NAMES: Record<Offer["kind"], string> = {
   recent: "just now, or a day or so ago", decades: "decades", years: "years", seasons: "seasons", months: "months", days: "days",
@@ -92,7 +93,8 @@ export function When({ giving, said, context, onSetAside, onChange }: {
       {stretch && (
         <div className={styles.open}>
           {side === "end" && (
-            <button type="button" aria-pressed={timing.end === "ongoing"} onClick={() => open("ongoing")}>
+            // It slides to where "I don't remember" was once that is tapped.
+            <button type="button" aria-pressed={timing.end === "ongoing"} onClick={(event) => !isRepeat(event.nativeEvent) && open("ongoing")}>
               still going
             </button>
           )}

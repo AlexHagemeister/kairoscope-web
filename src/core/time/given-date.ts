@@ -1,6 +1,7 @@
 // A date the way a person gave it. This is what gets stored, as JSON, and nothing here fills in
 // what they left out (VISION invariant 4).
 
+import { isStorableText, isVisibleText } from "../text";
 import { civilFromDays, daysFromCivil, daysInMonth, type LocalTime } from "./civil";
 import { compare, moment, wholeMs, type Moment } from "./moment";
 import { toLocal, type Zone } from "./zone";
@@ -196,10 +197,6 @@ function runsForward(from: PartialDate, to: PartialDate): boolean {
   return compare(start, moment(end.day, end.sec + slack)) < 0;
 }
 
-/** Has something to see, and nothing Postgres refuses in JSON: a null character or half an emoji. */
-const isStorableText = (text: string) =>
-  /[\p{L}\p{N}\p{P}\p{S}]/u.test(text) && !text.includes("\0") && text.isWellFormed();
-
 /** Reads a stored or submitted date. Returns a clean copy, or why it was refused. */
 export function parseGivenDate(input: unknown): Parsed<GivenDate, DateProblem> {
   try {
@@ -212,7 +209,7 @@ export function parseGivenDate(input: unknown): Parsed<GivenDate, DateProblem> {
     }
     if (raw.said !== undefined) {
       if (typeof raw.said !== "string") throw new Refused("shape");
-      if (!isStorableText(raw.said) || raw.said.length > MAX_SAID_LENGTH) throw new Refused("said");
+      if (!isVisibleText(raw.said) || !isStorableText(raw.said) || raw.said.length > MAX_SAID_LENGTH) throw new Refused("said");
       value.said = raw.said;
     }
     return { ok: true, value };

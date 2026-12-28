@@ -5,6 +5,7 @@ An instrument for observing the lived moment. A full-screen visualization of tim
 - `VISION.md` says what Kairoscope is and where it could go. `CLAUDE.md` says how agents build it.
 - `index.html` is the prototype: one self-contained file, no build step, no dependencies beyond Google Fonts. The app serves it at `/` until the full app replaces it. The full app is being built at `/app`.
 - `DESIGN.md` explains the visual metaphor's laws, the design sensibility, and the tick system. Read it before changing the visualization. Agents especially: the constraints in that file are content, not styling.
+- `src/app/api/v1/API.md` is the contract for reading and saving entries, for the web app and a native one alike.
 
 ## Run
 

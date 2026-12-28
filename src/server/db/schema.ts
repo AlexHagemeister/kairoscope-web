@@ -2,7 +2,9 @@
 // drizzle/ from this file. Never edit a migration that has been applied: change
 // this file and generate a new one.
 
-import { boolean, index, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { bigint, boolean, check, index, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import type { EntryTiming } from "@/core/time";
 
 const instant = (name: string) => timestamp(name, { withTimezone: true });
 const createdAt = () => instant("created_at").notNull().defaultNow();
@@ -77,4 +79,64 @@ export const verifications = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [index("verifications_identifier_idx").on(t.identifier)],
+);
+
+// What people put on the line. src/server/entries/store.ts is the only code
+// that reads or writes these two tables.
+
+// Removing a person is refused while they have entries. When that is built it
+// has to erase photo files too, which a cascade would leave behind.
+const owner = () =>
+  text("owner_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "restrict" });
+
+/**
+ * One counter per person. Every write to their entries takes the next number
+ * and holds this row until it commits, so their numbers commit in order. Anyone
+ * who has seen number 7 has seen everything up to 7.
+ *
+ * After restoring an older copy of the database, add the same large number to
+ * every counter and to every entry's version. Otherwise numbers people's devices
+ * have seen are used again, and those devices miss changes.
+ */
+export const changeCounters = pgTable("change_counters", {
+  ownerId: owner().primaryKey(),
+  last: bigint("last", { mode: "number" }).notNull(),
+});
+
+/**
+ * The key is the person and the ID together, so an ID that somebody else uses is
+ * just an ID this person has not used.
+ *
+ * For photos: a table of their own that refers to (owner_id, id) and takes its
+ * numbers from the same counter. Adding one then never touches the entry, and a
+ * save of the entry never touches its photos.
+ */
+export const entries = pgTable(
+  "entries",
+  {
+    ownerId: owner(),
+    id: uuid("id").notNull(),
+    name: text("name"),
+    timing: jsonb("timing").$type<EntryTiming>(),
+    words: text("words"),
+    /** The number this person's counter gave the last change. */
+    version: bigint("version", { mode: "number" }).notNull(),
+    changedAt: instant("changed_at").notNull(),
+    // Not in the API yet. Kept because it cannot be worked out later.
+    createdAt: instant("created_at"),
+    deleted: boolean("deleted").notNull().default(false),
+  },
+  (t) => [
+    primaryKey({ columns: [t.ownerId, t.id] }),
+    unique("entries_owner_version_unique").on(t.ownerId, t.version),
+    // A deleted entry keeps its ID, its owner, and when, and nothing else.
+    check(
+      "entries_deleted_is_empty",
+      sql`case when ${t.deleted}
+        then ${t.name} is null and ${t.timing} is null and ${t.words} is null and ${t.createdAt} is null
+        else ${t.name} is not null and ${t.timing} is not null and ${t.createdAt} is not null end`,
+    ),
+  ],
 );

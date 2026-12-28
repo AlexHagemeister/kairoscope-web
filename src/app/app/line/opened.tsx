@@ -1,0 +1,89 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { Description } from "./describe";
+import styles from "./opened.module.css";
+
+/** Words longer than this read better from a straight left edge. */
+const SHORT = 160;
+
+/**
+ * What a tap on the line opened, under the ruler where history was: one thing to read, or several to
+ * choose from. The line stays in reach above it. Only words too long for the space take the finger,
+ * to scroll, and they scroll up over the line.
+ */
+export function Opened({ things, onPick, onClose, onCover }: {
+  things: readonly Description[];
+  onPick(id: string): void;
+  onClose(): void;
+  /** How much of the line the words have scrolled over, from 0 to 1. */
+  onCover(share: number): void;
+}) {
+  // What closes stays while it fades.
+  const [shown, setShown] = useState(things);
+  if (things.length > 0 && things !== shown) setShown(things);
+  const isOpen = things.length > 0;
+  const page = useRef<HTMLDivElement>(null);
+  const [scrolls, setScrolls] = useState(false);
+  const which = shown.map(({ id }) => id).join();
+
+  useLayoutEffect(() => {
+    const element = page.current;
+    if (!element) return;
+    const fit = () => setScrolls(element.scrollHeight > element.clientHeight + 1);
+    fit();
+    const sizes = new ResizeObserver(fit);
+    sizes.observe(element);
+    return () => sizes.disconnect();
+  }, [shown]);
+  useLayoutEffect(() => {
+    if (isOpen) page.current?.scrollTo(0, 0);
+  }, [which, isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      onCover(0);
+    };
+  }, [isOpen, which, onClose, onCover]);
+
+  const [thing] = shown;
+  return (
+    <section className={`${styles.opened} ${isOpen ? styles.open : ""}`} inert={!isOpen} aria-live="polite">
+      <div
+        ref={page}
+        className={`${styles.page} ${scrolls ? styles.scrolls : ""}`}
+        onScroll={({ currentTarget: { scrollTop, clientHeight } }) => isOpen && onCover(Math.min(1, scrollTop / (clientHeight * 0.3)))}
+      >
+        {shown.length === 1 && (
+          <article
+            key={thing.id}
+            className={`${styles.text} ${(thing.words?.length ?? 0) > SHORT ? styles.long : ""}`}
+            onClick={onClose}
+          >
+            <h2>{thing.name}</h2>
+            <p className={styles.when}>{thing.when}</p>
+            {thing.words && <p className={styles.words}>{thing.words}</p>}
+            {thing.source && (
+              <a href={thing.source.url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}>
+                <span>{thing.source.title}</span>
+              </a>
+            )}
+          </article>
+        )}
+        {shown.length > 1 && (
+          <ul key={which} className={styles.text}>
+            {shown.map(({ id, name, when }) => (
+              <li key={id}>
+                <button type="button" onClick={() => onPick(id)}>
+                  <b>{name}</b> <span>{when}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </section>
+  );
+}

@@ -12,6 +12,8 @@ export interface GestureHandlers {
   /** The last finger lifted from a drag or a pinch, still moving. */
   onRelease(motion: Motion): void;
   onDoubleTap(): void;
+  /** One tap, at once. A second one may still be coming, so this is only for showing it was felt. */
+  onFirstTap?(x: number, y: number): void;
   /** One tap that did not turn into a double-tap, so it comes DOUBLE_TAP_MS late. */
   onTap?(x: number, y: number): void;
 }
@@ -91,6 +93,7 @@ export function createGestures(handlers: GestureHandlers) {
       handlers.onDoubleTap();
     } else {
       lastTap = { ...point, t, timer: setTimeout(settleTap, DOUBLE_TAP_MS) };
+      handlers.onFirstTap?.(point.x, point.y);
     }
   }
 

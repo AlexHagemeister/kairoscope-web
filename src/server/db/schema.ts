@@ -3,8 +3,11 @@
 // this file and generate a new one.
 
 import { sql } from "drizzle-orm";
-import { bigint, boolean, check, index, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
-import type { EntryTiming } from "@/core/time";
+import {
+  bigint, boolean, check, doublePrecision, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid,
+} from "drizzle-orm/pg-core";
+import type { PhotoType } from "@/core/photo";
+import type { EntryTiming, GivenDate } from "@/core/time";
 
 const instant = (name: string) => timestamp(name, { withTimezone: true });
 const createdAt = () => instant("created_at").notNull().defaultNow();
@@ -81,8 +84,8 @@ export const verifications = pgTable(
   (t) => [index("verifications_identifier_idx").on(t.identifier)],
 );
 
-// What people put on the line. src/server/entries/store.ts is the only code
-// that reads or writes these two tables.
+// What people put on the line. src/server/entries/store.ts reads and writes
+// entries, and src/server/photos/store.ts photos.
 
 // Removing a person is refused while they have entries. When that is built it
 // has to erase photo files too, which a cascade would leave behind.
@@ -92,13 +95,15 @@ const owner = () =>
     .references(() => users.id, { onDelete: "restrict" });
 
 /**
- * One counter per person. Every write to their entries takes the next number
- * and holds this row until it commits, so their numbers commit in order. Anyone
- * who has seen number 7 has seen everything up to 7.
+ * One counter per person. Every write to their entries or photos takes the next
+ * number and holds this row until it commits, so their numbers commit in order.
+ * Anyone who has seen number 7 has seen everything up to 7.
  *
  * After restoring an older copy of the database, add the same large number to
- * every counter and to every entry's version. Otherwise numbers people's devices
- * have seen are used again, and those devices miss changes.
+ * every counter and to every entry's and photo's version. Otherwise numbers
+ * people's devices have seen are used again, and those devices miss changes.
+ * Restoring never brings back photo files. A photo deleted since comes back
+ * without its files, and one added since leaves files that no row knows of.
  */
 export const changeCounters = pgTable("change_counters", {
   ownerId: owner().primaryKey(),
@@ -108,10 +113,6 @@ export const changeCounters = pgTable("change_counters", {
 /**
  * The key is the person and the ID together, so an ID that somebody else uses is
  * just an ID this person has not used.
- *
- * For photos: a table of their own that refers to (owner_id, id) and takes its
- * numbers from the same counter. Adding one then never touches the entry, and a
- * save of the entry never touches its photos.
  */
 export const entries = pgTable(
   "entries",
@@ -137,6 +138,65 @@ export const entries = pgTable(
       sql`case when ${t.deleted}
         then ${t.name} is null and ${t.timing} is null and ${t.words} is null and ${t.createdAt} is null
         else ${t.name} is not null and ${t.timing} is not null and ${t.createdAt} is not null end`,
+    ),
+  ],
+);
+
+/**
+ * A photo's row. Its two files are in the bucket, under a name made from the
+ * owner and the ID (src/server/photos/files.ts), so a row that has lost
+ * everything else can still say which files to erase.
+ *
+ * A table of its own, so adding a photo never touches the entry, and a save of
+ * the entry never touches its photos.
+ */
+export const photos = pgTable(
+  "photos",
+  {
+    ownerId: owner(),
+    id: uuid("id").notNull(),
+    /**
+     * - uploading: links were handed out, and the files are not both here yet.
+     *   Nobody is told of it.
+     * - kept: both files are here.
+     * - deleted: the mark that it was, for syncing. Never goes away.
+     * - abandoned: nobody finished the upload. Goes away once its files are erased.
+     */
+    stage: text("stage").$type<"uploading" | "kept" | "deleted" | "abandoned">().notNull(),
+    entryId: uuid("entry_id"),
+    place: doublePrecision("place"),
+    /** As the file says it, and null when it does not say. */
+    taken: jsonb("taken").$type<GivenDate>(),
+    type: text("type").$type<PhotoType>(),
+    bytes: integer("bytes"),
+    width: integer("width"),
+    height: integer("height"),
+    version: bigint("version", { mode: "number" }),
+    changedAt: instant("changed_at").notNull(),
+    // Not in the API. Kept because it cannot be worked out later.
+    createdAt: instant("created_at"),
+    /** When the last upload link stops working. A file can arrive until then, and a little after. */
+    linksUntil: instant("links_until"),
+    /** The to-do list for erasing. Only an erase that worked, after no more files can arrive, clears it. */
+    filesToErase: boolean("files_to_erase").notNull().default(false),
+  },
+  (t) => [
+    primaryKey({ columns: [t.ownerId, t.id] }),
+    unique("photos_owner_version_unique").on(t.ownerId, t.version),
+    foreignKey({ columns: [t.ownerId, t.entryId], foreignColumns: [entries.ownerId, entries.id] }).onDelete("restrict"),
+    index("photos_entry_idx").on(t.ownerId, t.entryId),
+    check(
+      "photos_stage_fits",
+      sql`case
+        when ${t.stage} in ('uploading', 'kept') then
+          ${t.entryId} is not null and ${t.place} is not null and ${t.type} is not null and ${t.bytes} is not null
+          and ${t.width} is not null and ${t.height} is not null and ${t.createdAt} is not null
+          and ${t.linksUntil} is not null and not ${t.filesToErase} and (${t.version} is not null) = (${t.stage} = 'kept')
+        when ${t.stage} in ('deleted', 'abandoned') then
+          ${t.entryId} is null and ${t.place} is null and ${t.taken} is null and ${t.type} is null and ${t.bytes} is null
+          and ${t.width} is null and ${t.height} is null and ${t.createdAt} is null
+          and (${t.version} is not null) = (${t.stage} = 'deleted')
+        else false end`,
     ),
   ],
 );

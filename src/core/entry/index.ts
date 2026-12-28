@@ -123,3 +123,5 @@ function sameJson(a: unknown, b: unknown): boolean {
   const left = given(a);
   return left.length === right.size && left.every(([key, value]) => right.has(key) && sameJson(value, right.get(key)));
 }
+
+export { learn, NOTHING_KNOWN, type Known } from "./known";

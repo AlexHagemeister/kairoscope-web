@@ -1,0 +1,139 @@
+/* In the intro's voice: the name in bold gold, then what there is to say in the light face. */
+
+.opened {
+  position: absolute;
+  inset: 0;
+  container-type: size;
+  /* Below the ruler's labels, however tall the ticks (tickReach in core/time). */
+  --under-ruler: calc(50cqh + 7px + min(65px, 8.7cqh) + 44px);
+  --top: calc(var(--edge-top) + 96px);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.45s ease;
+}
+.opened.open {
+  opacity: 1;
+}
+
+.page {
+  position: absolute;
+  top: var(--top);
+  bottom: calc(var(--edge-bottom) + 38px);
+  left: 0;
+  right: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  touch-action: pan-y;
+  /* Soft edges, so words come and go like everything else on the line. */
+  mask-image: linear-gradient(transparent, #000 28px, #000 calc(100% - 28px), transparent);
+}
+
+.text {
+  box-sizing: border-box;
+  max-width: 30em;
+  margin: 0 auto;
+  padding: calc(var(--under-ruler) - var(--top)) max(28px, env(safe-area-inset-right, 0px) + 14px) 28px
+    max(28px, env(safe-area-inset-left, 0px) + 14px);
+  list-style: none;
+  text-align: center;
+  font-family: var(--font-cormorant), Georgia, serif;
+  font-weight: 300;
+  font-size: 19px;
+  line-height: 1.45;
+  letter-spacing: 0.02em;
+  color: var(--label);
+}
+.scrolls .text > * {
+  pointer-events: auto;
+}
+.text.long {
+  text-align: left;
+}
+
+.text h2 {
+  margin: 0;
+  font-weight: 600;
+  font-size: 24px;
+  line-height: 1.25;
+  color: var(--gold-bright);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.when {
+  margin: 0.45em 0 0;
+  font-family: var(--font-jost), system-ui, sans-serif;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  overflow-wrap: anywhere;
+}
+.words {
+  margin: 0.7em 0 0;
+  text-wrap: pretty;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.text a {
+  display: inline-block;
+  padding: 14px 10px;
+  pointer-events: auto;
+  font-family: var(--font-jost), system-ui, sans-serif;
+  font-size: 12px;
+  line-height: 16px;
+  letter-spacing: 0.06em;
+  color: var(--label);
+  text-decoration: none;
+}
+.text a span {
+  padding-bottom: 3px;
+  border-bottom: 1px solid var(--dim);
+}
+
+/* The name first, then the rest, as in the intro and quicker. */
+.text h2,
+.text li {
+  animation: arrive 0.5s ease backwards;
+}
+.text h2 ~ * {
+  animation: arrive 0.8s ease 0.18s backwards;
+}
+
+.text button {
+  pointer-events: auto;
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  line-height: 1.2;
+  color: inherit;
+  cursor: pointer;
+}
+.text button b {
+  display: block;
+  font-weight: 600;
+  color: var(--gold);
+}
+.text button span {
+  font-family: var(--font-jost), system-ui, sans-serif;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+}
+.text button:focus-visible,
+.text a:focus-visible {
+  outline: 2px solid var(--gold-bright);
+  outline-offset: -2px;
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .opened {
+    transition: none;
+  }
+}

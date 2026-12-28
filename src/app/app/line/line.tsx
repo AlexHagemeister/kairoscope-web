@@ -1,14 +1,23 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import type { Item } from "@/core/layout";
+import { usePerson } from "../person";
+import { describeEntry, describeHistory, HISTORY_ITEMS, type Description } from "./describe";
 import { Help } from "./help";
 import { startInstrument, type Instrument } from "./instrument";
 import { Intro } from "./intro";
 import styles from "./line.module.css";
 import { recall, remember } from "./memory";
+import { Opened } from "./opened";
+import { createThings, type Things } from "./things";
 import { HELP_TITLE } from "./words";
 
 const never = () => () => {};
+/** How long a switch says what it did. */
+const SAID_MS = 2500;
+/** Between the words at the top or bottom of the screen and the things on the line. */
+const CLEAR_PX = 14;
 
 /**
  * The line, full screen. Nothing of it comes from the server: the server and the phone write dates
@@ -29,10 +38,42 @@ function Screen({ children }: { children?: ReactNode }) {
   const [away, setAway] = useState(false);
   const [soundOn, setSoundOn] = useState(() => !recall("sound-off"));
   const [helpOpen, setHelpOpen] = useState(false);
+  const [historyOn, setHistoryOn] = useState(() => !recall("history-off"));
+  const [historySeen, setHistorySeen] = useState(() => recall("history-seen"));
+  const [historySaid, setHistorySaid] = useState(false);
+  const [openIds, setOpenIds] = useState<string[]>([]);
+
+  const header = useRef<HTMLElement>(null);
+  const hint = useRef<HTMLParagraphElement>(null);
+  const historyChip = useRef<HTMLButtonElement>(null);
+  const things = useRef<Things | null>(null);
+  const { userId, entries } = usePerson();
+  const own = useMemo((): Item[] =>
+    [...entries.values()].map(({ id, name, timing }) => ({ id, kind: "own", name, timing })), [entries]);
+  // Straight from what is there now, so what is deleted or signed out of closes by itself.
+  const open = useMemo((): Description[] => openIds.flatMap((id) => {
+    const entry = entries.get(id);
+    return (entry ? describeEntry(entry) : describeHistory(id)) ?? [];
+  }), [openIds, entries]);
 
   useEffect(() => {
     if (!canvas.current) return;
-    const started = startInstrument(canvas.current, {
+    const laid = createThings(canvas.current, HISTORY_ITEMS, {
+      onOpen: setOpenIds,
+      onClose: () => setOpenIds((ids) => (ids.length > 0 ? [] : ids)),
+      goTo: (gaze) => instrument.current?.goTo(gaze),
+      onHistorySeen: () => {
+        if (!recall("history-seen")) remember("history-seen", true);
+        setHistorySeen(true);
+      },
+      room() {
+        const height = canvas.current!.clientHeight;
+        const below = Math.min(hint.current!.getBoundingClientRect().top, historyChip.current!.getBoundingClientRect().top);
+        return { height, top: header.current!.getBoundingClientRect().bottom + CLEAR_PX, bottom: height - below + CLEAR_PX };
+      },
+    });
+    things.current = laid;
+    const started = startInstrument(canvas.current, laid, {
       // Straight to the page: it changes as often as every frame while you travel.
       onCaption: (text) => {
         if (captionText.current) captionText.current.textContent = text;
@@ -47,27 +88,50 @@ function Screen({ children }: { children?: ReactNode }) {
     instrument.current = started;
     return () => {
       started?.stop();
-      instrument.current = null;
+      laid.stop();
+      instrument.current = things.current = null;
     };
   }, []);
 
   useEffect(() => instrument.current?.setSoundOn(soundOn), [soundOn]);
+  useEffect(() => things.current?.setOwn(userId, own), [userId, own]);
+  useEffect(() => things.current?.setHistoryOn(historyOn), [historyOn]);
+  useEffect(() => things.current?.setOpen(open.map(({ id }) => id)), [open]);
+  useEffect(() => {
+    if (!historySaid) return;
+    const timer = setTimeout(() => setHistorySaid(false), SAID_MS);
+    return () => clearTimeout(timer);
+  }, [historySaid, historyOn]);
   useEffect(() => {
     if (introGone) instrument.current?.reveal();
   }, [introGone]);
 
   const onIntroGone = useCallback(() => setIntroGone(true), []);
   const closeHelp = useCallback(() => setHelpOpen(false), []);
+  const close = useCallback(() => setOpenIds([]), []);
+  const onCover = useCallback((share: number) => {
+    // Long words scroll up over the line, and it makes way for them.
+    if (canvas.current) canvas.current.style.opacity = String(1 - 0.92 * share);
+  }, []);
+  const isOpen = open.length > 0;
 
   function toggleSound() {
     remember("sound-off", soundOn);
     setSoundOn(!soundOn);
   }
 
+  function toggleHistory() {
+    remember("history-off", historyOn);
+    setHistoryOn(!historyOn);
+    setHistorySaid(true);
+    // An opened piece of history goes with it.
+    setOpenIds([]);
+  }
+
   return (
     <div className={styles.screen}>
       <canvas ref={canvas} className={styles.stage} aria-hidden="true" />
-      <header className={styles.header}>
+      <header ref={header} className={styles.header}>
         <h1 className={styles.wordmark}>Kairoscope</h1>
         <p className={styles.caption}>
           <span ref={captionText} />
@@ -77,17 +141,28 @@ function Screen({ children }: { children?: ReactNode }) {
 
       {/* Out of reach behind the intro, for a keyboard or VoiceOver too. */}
       <div inert={!introGone}>
+        {/* Keyed by person, so nothing of one is left fading out in front of the next. */}
+        <Opened key={userId} things={open} onPick={(id) => setOpenIds([id])} onClose={close} onCover={onCover} />
         {/* One row, one thing to do next: how to move at the present, how to return away from it. */}
         <button
           type="button"
-          className={`${styles.chip} ${styles.return} ${away ? styles.visible : ""}`}
-          inert={!away}
+          className={`${styles.chip} ${styles.return} ${away && !isOpen ? styles.visible : ""}`}
+          inert={!away || isOpen}
           onClick={() => instrument.current?.returnToNow()}
         >
           <span>double-tap to return</span> <span>to the present moment</span>
         </button>
-        <p className={`${styles.hint} ${away ? styles.gone : ""}`}>
-          <span>Pinch to zoom</span>
+        <button
+          type="button"
+          className={`${styles.chip} ${styles.return} ${isOpen ? styles.visible : ""}`}
+          inert={!isOpen}
+          onClick={close}
+        >
+          <span>tap anywhere to close</span>
+        </button>
+        <p ref={hint} className={`${styles.hint} ${historySeen || !historyOn ? "" : styles.first} ${away || isOpen ? styles.gone : ""}`}>
+          {/* At the present, up close, nothing shows that the past is full. Until they have seen it, say so. */}
+          <span>{historySeen || !historyOn ? "Pinch to zoom" : "Pinch to see all of time"}</span>
           <span className={styles.separator}> · </span>
           <span>drag to travel</span>
         </p>
@@ -105,6 +180,23 @@ function Screen({ children }: { children?: ReactNode }) {
             <line className={styles.slash} x1="5" y1="5" x2="20" y2="19" />
           </svg>
         </button>
+        <button
+          ref={historyChip}
+          type="button"
+          className={`${styles.chip} ${styles.history} ${historyOn ? "" : styles.muted} ${isOpen ? styles.away : ""}`}
+          aria-label={historyOn ? "hide history" : "show history"}
+          inert={isOpen}
+          onClick={toggleHistory}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="4.6" />
+            <path className={styles.wave} d="M16.1 9.7c2.7-.5 4.5-.3 4.8.6.5 1.4-3 3.7-7.8 5.2s-9.2 1.7-9.7.3c-.3-.9 1-2.2 3.4-3.5" />
+            <line className={styles.slash} x1="5" y1="5" x2="19" y2="19" />
+          </svg>
+        </button>
+        <p className={`${styles.said} ${historySaid ? styles.visible : ""}`} role="status">
+          {historySaid && (historyOn ? "history on" : "history off")}
+        </p>
         <button
           type="button"
           className={`${styles.chip} ${styles.helpChip}`}

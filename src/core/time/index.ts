@@ -56,7 +56,7 @@ export { add, compare, diffSeconds, earliest, fromUnixMs, latest, moment, toUnix
 export { civilFromDays, daysFromCivil, daysInMonth, type CivilDate, type LocalTime } from "./civil";
 export { fixedZone, toLocal, toMoment, UTC, type Zone, type Zones } from "./zone";
 export {
-  givenAt, MAX_SAID_LENGTH, MAX_YEAR, parseGivenDate, precisionOf,
+  givenAt, MAX_OFFSET_MIN, MAX_SAID_LENGTH, MAX_YEAR, parseGivenDate, precisionOf,
   type DateProblem, type GivenDate, type Parsed, type PartialDate, type Precision,
 } from "./given-date";
 export { AROUND_SECONDS, extent, middle, spanExtent, unclippedExtent, type Extent, type SpanExtent, type Stretch } from "./extent";
@@ -68,3 +68,4 @@ export { caption, formatGiven, yearLabel } from "./labels";
 export { YEAR_SECONDS } from "./numbers";
 export { atTheBigBang, BIG_BANG, BIG_BANG_UNCERTAINTY_YEARS, BIG_BANG_YEARS_AGO, countsFromBigBang, secondsSince } from "./since";
 export { tickReach, ticks, type Ruler, type Tick, type View } from "./ticks";
+export { formatTiming } from "./timing-words";

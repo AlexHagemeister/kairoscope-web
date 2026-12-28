@@ -1,0 +1,283 @@
+// What is on the line: a person's own entries and the world's history. It holds both layouts, eases
+// them when they change, draws them each frame, and knows what a finger touched.
+//
+// The two are laid out apart, so history waits for nobody and leaves without moving an entry.
+
+import {
+  hits, layout, moreItems, openGroup, prepare, trace,
+  type Entry, type Hit, type Item, type Layout, type Prepared, type Room,
+} from "@/core/layout";
+import { diffSeconds, type Moment, type View } from "@/core/time";
+import { intlZones } from "@/core/time/intl-zones";
+import type { Gaze } from "@/core/view";
+import type { Beginning } from "./beginning";
+import { drawCounts, drawMark, drawTrace, nameFont, type Brush } from "./draw-things";
+import { createPreparer } from "./preparer";
+import { between, NO_LAYOUT } from "./settle";
+
+/** Entries slide and fade to their new places when one is added, changed, or deleted. */
+const SETTLE_MS = 700;
+/** Lights, dimming, and history come and go at about this pace. */
+const EASE_MS = 160;
+/** A touched thing glows at once, before the wait that tells a tap from a double-tap is over. */
+const PRESS_MS = 450;
+/** Everything else, while something is open. */
+const DIMMED = 0.3;
+/** Something opened closes once the line has carried it this far off the screen. More than a name is long. */
+const GONE_PX = 220;
+/** Longest to wait for the font before measuring names without it. */
+const FONT_MS = 3000;
+
+export interface ThingsEvents {
+  /** What a tap opened. Several, when it could have meant any of them. */
+  onOpen(ids: string[]): void;
+  /** Nothing should be open any more. */
+  onClose(): void;
+  goTo(gaze: Gaze): void;
+  /** Some history showed on the screen. */
+  onHistorySeen(): void;
+  /** The space there is for things, now that the screen has this height. */
+  room(): Room;
+}
+
+export type Things = ReturnType<typeof createThings>;
+
+export function createThings(canvas: HTMLCanvasElement, history: readonly Item[], events: ThingsEvents) {
+  const { fontFamily } = getComputedStyle(canvas);
+  const ruler = document.createElement("canvas").getContext("2d")!;
+  let widths = new Map<string, number>();
+  const measure = (text: string) => {
+    let width = widths.get(text);
+    if (width === undefined) {
+      ruler.font = nameFont(fontFamily);
+      widths.set(text, (width = ruler.measureText(text).width));
+    }
+    return width;
+  };
+
+  let owner: string | null = null;
+  let items: readonly Item[] | null = null;
+  let own: Prepared | null = null;
+  let ownBefore: Prepared | null = null;
+  let settling = 1;
+  /** Came while the last change was still settling. */
+  let ownNext: Prepared | null = null;
+  let past: Prepared | null = null;
+
+  let ready = false;
+  let size = "";
+  let zone = "";
+  let askedAt: Moment | null = null;
+
+  let historyOn = true;
+  let historyShown = 0;
+  let open: readonly string[] = [];
+  let opened = 0;
+  let pressed: { id: string; until: number } | null = null;
+  const lights = new Map<string, number>();
+
+  let last: { view: View; now: Moment; time: number; height: number; layout: Layout } | null = null;
+
+  const preparer = createPreparer((prepared) => {
+    if (!items) return;
+    if (settling < 1) ownNext = prepared;
+    else settleTo(prepared);
+  });
+
+  function settleTo(prepared: Prepared | null) {
+    ownBefore = own;
+    own = prepared;
+    ownNext = null;
+    settling = 0;
+  }
+
+  function prepareOwn(now: Moment) {
+    if (!ready || !size || !items) return;
+    if (items.length === 0) {
+      preparer.drop();
+      ownNext = null;
+      if (own) settleTo(null);
+    } else {
+      preparer.ask({ items, now, room: events.room(), measure });
+    }
+  }
+
+  function prepareAll(now: Moment) {
+    if (!ready) return;
+    askedAt = now;
+    zone = zoneName();
+    past = prepare(history, { zones: intlZones, now, room: events.room(), measure });
+    prepareOwn(now);
+  }
+
+  const font = document.fonts.load(nameFont(fontFamily)).catch(() => {});
+  const begin = () => {
+    // The names may have been measured in another face.
+    widths = new Map();
+    ready = true;
+    size = "";
+  };
+  const patience = setTimeout(begin, FONT_MS);
+  void font.then(() => {
+    clearTimeout(patience);
+    begin();
+  });
+
+  function entryOf(id: string): Entry | undefined {
+    const byId = (entry: Entry) => entry.item.id === id;
+    return own?.own.find(byId) ?? past?.history.find(byId);
+  }
+  /** Looked up once, not in every frame. */
+  let openEntries: { from: unknown[]; entries: Entry[] } = { from: [], entries: [] };
+  function entriesOpen(): Entry[] {
+    const from = [open, own, past];
+    if (from.some((part, i) => part !== openEntries.from[i])) {
+      openEntries = { from, entries: open.flatMap((id) => entryOf(id) ?? []) };
+    }
+    return openEntries.entries;
+  }
+
+  function ownLayout(view: View, now: Moment, elapsed: number): Layout {
+    if (settling < 1) {
+      settling = Math.min(1, settling + elapsed / SETTLE_MS);
+      if (settling === 1) {
+        ownBefore = null;
+        if (ownNext) settleTo(ownNext);
+      }
+    }
+    const is = own ? layout(own, view, now) : NO_LAYOUT;
+    if (settling === 1) return is;
+    const was = ownBefore ? layout(ownBefore, view, now) : NO_LAYOUT;
+    return between(was, is, settling * settling * (3 - 2 * settling));
+  }
+
+  function draw(ctx: CanvasRenderingContext2D, view: View, now: Moment, height: number, beginning: Beginning) {
+    const time = performance.now();
+    const elapsed = last ? Math.min(100, time - last.time) : 0;
+    const ease = (from: number, to: number) => {
+      const eased = to + (from - to) * Math.exp(-elapsed / EASE_MS);
+      return Math.abs(eased - to) < 0.004 ? to : eased;
+    };
+    // A clock set back would leave things standing after now.
+    if (ready && (size !== `${view.width} ${height}` || (askedAt && diffSeconds(now, askedAt) < -1))) {
+      size = `${view.width} ${height}`;
+      prepareAll(now);
+    }
+
+    opened = ease(opened, open.length > 0 ? 1 : 0);
+    historyShown = past ? ease(historyShown, historyOn ? 1 : 0) : 0;
+    // Its words take the place of history while something is open.
+    const historyOpacity = historyShown * (1 - opened);
+    const world = past && historyOpacity > 0 ? layout(past, view, now) : NO_LAYOUT;
+    const mine = ownLayout(view, now, elapsed);
+    const shown: Layout = {
+      marks: [...world.marks.map((mark) => ({ ...mark, opacity: mark.opacity * historyOpacity })), ...mine.marks],
+      groups: mine.groups,
+      more: mine.more,
+    };
+    last = { view, now, time, height, layout: shown };
+
+    const lit = new Set(open);
+    if (pressed && time < pressed.until) lit.add(pressed.id);
+    for (const id of lit) if (!lights.has(id)) lights.set(id, 0);
+    for (const [id, light] of lights) {
+      const next = ease(light, lit.has(id) ? 1 : 0);
+      if (next === 0 && !lit.has(id)) lights.delete(id);
+      else lights.set(id, next);
+    }
+
+    const brush: Brush = { ctx, cy: height / 2, beginning };
+    const dimmed = 1 - (1 - DIMMED) * opened;
+    ctx.save();
+    ctx.font = nameFont(fontFamily);
+    ctx.textBaseline = "alphabetic";
+    for (const mark of shown.marks) {
+      const light = lights.get(mark.item.id) ?? 0;
+      drawMark(brush, mark, mark.opacity * (dimmed + (1 - dimmed) * light), light);
+    }
+    drawCounts(brush, shown.groups, shown.more, own?.own.length ?? 0, dimmed);
+    const traced = entriesOpen();
+    for (const entry of traced) {
+      const on = trace(entry, view, now);
+      if (on) drawTrace(brush, on, opened, traced.length === 1);
+    }
+    ctx.restore();
+
+    if (open.length > 0) {
+      const wider = { ...view, width: view.width + 2 * GONE_PX };
+      if (!entriesOpen().some((entry) => trace(entry, wider, now))) events.onClose();
+    }
+    if (historyOpacity > 0.9 && world.marks.some((mark) => mark.opacity > 0.5)) events.onHistorySeen();
+  }
+
+  /** `y` from the top of the screen. */
+  const at = (x: number, y: number): Hit[] => (last ? hits(last.layout, x, y - last.height / 2) : []);
+
+  function onReturn() {
+    // A trip can change the zone, and with it where "today" is.
+    if (!document.hidden && zone && zone !== zoneName()) size = "";
+  }
+  document.addEventListener("visibilitychange", onReturn);
+
+  return {
+    draw,
+
+    press(x: number, y: number) {
+      const [first, ...others] = at(x, y);
+      if (first && "mark" in first && others.length === 0) {
+        pressed = { id: first.mark.item.id, until: performance.now() + PRESS_MS };
+      }
+    },
+
+    tap(x: number, y: number) {
+      const found = at(x, y);
+      if (!last || found.length === 0) return events.onClose();
+      const { view, now } = last;
+      const [first] = found;
+      if ("mark" in first) {
+        const ids = found.flatMap((hit) => ("mark" in hit ? hit.mark.item.id : []));
+        // The one that is open already: the second tap puts it away.
+        if (ids.length === 1 && open.length === 1 && ids[0] === open[0]) events.onClose();
+        else events.onOpen(ids);
+      } else if (!own) {
+        events.onClose();
+      } else if ("more" in first) {
+        events.onOpen(moreItems(own, view, now).map((item) => item.id));
+      } else {
+        const inside = openGroup(own, first.group, view, now);
+        if ("gaze" in inside) {
+          events.onClose();
+          events.goTo(inside.gaze);
+        } else {
+          events.onOpen(inside.items.map((item) => item.id));
+        }
+      }
+    },
+
+    /** Whose entries, and what they are. One person's leave the screen at once, before another's come. */
+    setOwn(person: string | null, next: readonly Item[]) {
+      if (person !== owner) {
+        preparer.drop();
+        own = ownBefore = ownNext = null;
+        settling = 1;
+      }
+      owner = person;
+      items = person === null ? null : next;
+      prepareOwn(last?.now ?? askedAt!);
+    },
+    setHistoryOn(on: boolean) {
+      historyOn = on;
+    },
+    setOpen(ids: readonly string[]) {
+      open = ids;
+    },
+    stop() {
+      clearTimeout(patience);
+      document.removeEventListener("visibilitychange", onReturn);
+      preparer.stop();
+      ready = false;
+    },
+  };
+}
+
+const zoneName = () => Intl.DateTimeFormat().resolvedOptions().timeZone;

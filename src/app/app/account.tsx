@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import styles from "./account.module.css";
+import { leave, usePerson } from "./person";
 
 const COPY = {
   notInvited: "Kairoscope is not open to this account yet.",
@@ -38,21 +39,6 @@ function takeErrorCode(): string | null {
 /** Longest to wait for an answer, in ms. */
 const WAIT = 10_000;
 
-type State = "none" | "out" | "in";
-
-async function whoIsThere(): Promise<State> {
-  // Twice, since one dropped request should not tell someone they are signed out.
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const response = await fetch("/api/auth/get-session", { signal: AbortSignal.timeout(4000) });
-      // Previews answer 404: there is no signing in there.
-      if (response.status === 404) return "none";
-      if (response.ok) return (await response.json()) ? "in" : "out";
-    } catch {}
-  }
-  return "out";
-}
-
 /** Null when the request never got an answer. */
 function post(path: string, body: object): Promise<Response | null> {
   return fetch(path, {
@@ -68,31 +54,23 @@ function post(path: string, body: object): Promise<Response | null> {
  * signed in after the page has loaded, and any failure reads as signed out.
  */
 export function Account() {
-  const [state, setState] = useState<State | "asking">("asking");
+  const { where, note } = usePerson();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
-    let gone = false;
-    async function arrive() {
-      const code = takeErrorCode();
-      if (code) setMessage(sentenceFor(code));
-      const next = await whoIsThere();
-      if (!gone) setState(next);
-    }
-    void arrive();
+    const code = takeErrorCode();
+    // The address is only readable here, after the page has loaded.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (code) setMessage(sentenceFor(code));
     // The back button can restore this page as it was left, before signing in.
     const onShow = (event: PageTransitionEvent) => {
       if (!event.persisted) return;
       setBusy(false);
       setMessage(null);
-      void whoIsThere().then((next) => !gone && setState(next));
     };
     window.addEventListener("pageshow", onShow);
-    return () => {
-      gone = true;
-      window.removeEventListener("pageshow", onShow);
-    };
+    return () => window.removeEventListener("pageshow", onShow);
   }, []);
 
   /** Runs one request, and says what is happening if it takes more than a second. */
@@ -129,31 +107,32 @@ export function Account() {
 
   async function signOut() {
     const response = await waitFor(post("/api/auth/sign-out", {}), COPY.signingOut);
-    if (response?.ok) setState("out");
+    if (response?.ok) leave();
     setMessage(response?.ok ? COPY.signedOut : response ? COPY.stillSignedIn : COPY.notReached);
     setBusy(false);
   }
 
+  const said = message ?? note;
   return (
     <div className={styles.account}>
       <p className={styles.message} role="status">
-        {message && (
-          <span key={message} className={message === COPY.openingGoogle ? styles.atOnce : undefined}>
-            {message}
+        {said && (
+          <span key={said} className={said === COPY.openingGoogle ? styles.atOnce : undefined}>
+            {said}
           </span>
         )}
       </p>
-      {(state === "in" || state === "out") && (
+      {(where === "in" || where === "out") && (
         // aria-disabled and not disabled, which would drop keyboard focus.
         <button
           type="button"
           className={styles.control}
           aria-disabled={busy}
           onClick={() => {
-            if (!busy) void (state === "in" ? signOut() : signIn());
+            if (!busy) void (where === "in" ? signOut() : signIn());
           }}
         >
-          <span>{state === "in" ? "Sign out" : "Sign in"}</span>
+          <span>{where === "in" ? "Sign out" : "Sign in"}</span>
         </button>
       )}
     </div>

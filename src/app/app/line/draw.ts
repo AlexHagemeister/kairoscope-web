@@ -1,23 +1,20 @@
-// Draws one frame. The numbers are the prototype's, tuned by Alex (DESIGN.md). Entries and history
-// will be drawn here too, from a layout worked out in core.
+// Draws one frame of the ruler and the dot. The numbers are the prototype's, tuned by Alex
+// (DESIGN.md). What is on the line is drawn over it by things.ts.
 
 import { tickReach, ticks, type Moment, type View, type Zone } from "@/core/time";
 import { xOf } from "@/core/view";
 import { beginningOf, drawBeginning, type Beginning, type Shape } from "./beginning";
 
-const GOLD = "#E8C56A";
-const GOLD_BRIGHT = "#FFD780";
-const LABEL = "#9C8A5E";
+const GOLD = "232,197,106"; // #E8C56A
+const GOLD_BRIGHT = "255,215,128"; // #FFD780
+const LABEL = "156,138,94"; // #9C8A5E
 /** Ticks and words over the light at the beginning go toward this, so they stay readable. */
-const LIT = "#FFEBC2";
-const channels = (hex: string) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
-function litFrom(hex: string, lit: number): string {
-  if (lit === 0) return hex;
-  const to = channels(LIT);
-  return `rgb(${channels(hex).map((from, i) => Math.round(from + (to[i] - from) * lit)).join(",")})`;
+const LIT = [255, 235, 194];
+/** A color as "232,197,106", made paler where it is lit. */
+export function litFrom(color: string, lit: number): string {
+  if (lit === 0) return `rgb(${color})`;
+  return `rgb(${color.split(",").map((from, i) => Math.round(+from + (LIT[i] - +from) * lit)).join(",")})`;
 }
-/** GOLD_BRIGHT, for glows. */
-const GLOW = "255,215,128";
 
 export interface Scene {
   view: View;
@@ -34,7 +31,8 @@ export interface Scene {
   calm: boolean;
 }
 
-export function draw(ctx: CanvasRenderingContext2D, { view, now, height, zone, locale, fontFamily, shape, ms, calm }: Scene) {
+/** Returns where the beginning is, for what is drawn over it. */
+export function draw(ctx: CanvasRenderingContext2D, { view, now, height, zone, locale, fontFamily, shape, ms, calm }: Scene): Beginning {
   const { width } = view;
   const cy = height / 2;
   const nowX = xOf(now, view);
@@ -86,14 +84,15 @@ export function draw(ctx: CanvasRenderingContext2D, { view, now, height, zone, l
 
   ctx.globalAlpha = 1;
   if (nowX > -80 && nowX < width + 80) drawDot(ctx, nowX, cy, height, now);
+  return beginning;
 }
 
 /** The line is lost in the fog, and strong where light can cross. The fog is the veil. */
 function lineInk(ctx: CanvasRenderingContext2D, { fogAt }: Beginning, from: number, to: number) {
-  if (fogAt(from) === 0) return GOLD;
+  if (fogAt(from) === 0) return `rgb(${GOLD})`;
   const ink = ctx.createLinearGradient(from, 0, to, 0);
   for (let i = 0; i <= 24; i++) {
-    ink.addColorStop(i / 24, `rgba(232,197,106,${1 - 0.75 * fogAt(from + ((to - from) * i) / 24)})`);
+    ink.addColorStop(i / 24, `rgba(${GOLD},${1 - 0.75 * fogAt(from + ((to - from) * i) / 24)})`);
   }
   return ink;
 }
@@ -103,8 +102,8 @@ function drawDot(ctx: CanvasRenderingContext2D, x: number, y: number, height: nu
   const pulse = 1 + 0.04 * Math.sin(now.sec * Math.PI);
   const radius = (Math.min(30, height * 0.042) + 8) * 1.4 * pulse;
   const glow = ctx.createRadialGradient(x, y, 0, x, y, radius);
-  glow.addColorStop(0, `rgba(${GLOW},0.10)`);
-  glow.addColorStop(1, `rgba(${GLOW},0)`);
+  glow.addColorStop(0, `rgba(${GOLD_BRIGHT},0.10)`);
+  glow.addColorStop(1, `rgba(${GOLD_BRIGHT},0)`);
   ctx.fillStyle = glow;
   ctx.beginPath();
   ctx.arc(x, y, radius, 0, Math.PI * 2);
@@ -112,7 +111,7 @@ function drawDot(ctx: CanvasRenderingContext2D, x: number, y: number, height: nu
 
   ctx.beginPath();
   ctx.arc(x, y, 6 * pulse, 0, Math.PI * 2);
-  ctx.fillStyle = GOLD_BRIGHT;
+  ctx.fillStyle = `rgb(${GOLD_BRIGHT})`;
   ctx.fill();
 }
 

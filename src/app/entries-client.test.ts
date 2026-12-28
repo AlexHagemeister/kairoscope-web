@@ -4,6 +4,7 @@ import type { Db } from "@/server/db/client";
 import { users } from "@/server/db/schema";
 import { emptyDatabase } from "@/server/db/test-database";
 import { handleChanges, handleDelete, handleSave } from "@/server/entries/handler";
+import { testBucket } from "@/server/photos/test-files";
 import { createEntriesClient } from "./entries-client";
 
 const ID = "0b8f4c1e-5a53-4d0c-9d3e-2f6f3a8f1c11";
@@ -51,7 +52,7 @@ async function send(path: string, init: RequestInit): Promise<Response> {
   if (fate instanceof Response) return fate;
   if (fate === "lost") throw new TypeError("Load failed");
   const request = new Request(`https://kairoscope.test${path}`, init);
-  const backend = { who: async () => ({ id: signedIn }), db: () => db };
+  const backend = { who: async () => ({ id: signedIn }), db: () => db, files: () => testBucket().files };
   const id = new URL(request.url).pathname.split("/")[4];
   const handle = () =>
     init.method === "GET" ? handleChanges(request, backend)

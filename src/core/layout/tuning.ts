@@ -11,6 +11,8 @@ export const MAX_HISTORY_LANES = 4;
 
 /** The row for groups, between the tallest tick and the first lane. */
 export const GROUP_ROW_PX = 26;
+/** The row for what is only counted, above the top lane. */
+export const MORE_ROW_PX = 20;
 /** From the tallest tick to the bottom of the ruler's label row. */
 export const LABEL_ROW_PX = 30;
 

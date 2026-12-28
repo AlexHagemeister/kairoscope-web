@@ -57,6 +57,8 @@ test.each([
   `import { createAuthClient } from "better-auth/react";`,
   `void import("drizzle-orm/neon-http");`,
   `import { GET } from "../route";`,
+  `import Layout from "../layout";`,
+  `import Layout from "@/app/layout";`,
   "void import(`@/server/db/client`);",
   `import "../../../scripts/backup";`,
 ])("a screen may not contain %s", async (code) => {
@@ -66,7 +68,7 @@ test.each([
 });
 
 test("a screen may import core, other screens, and React", async () => {
-  const code = `"use client";\nimport "react"; import "@/core/time"; import "./page.module.css";`;
+  const code = `"use client";\nimport "react"; import "@/core/time"; import "@/core/layout"; import "./page.module.css";`;
   expect(await boundaryErrors(screen, code)).toEqual([]);
 });
 

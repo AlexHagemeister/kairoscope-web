@@ -86,7 +86,7 @@ The app (`/app`, `src/app/app/line`) carries over the prototype's drawing, sound
 - **The intro plays once on each device.** After that the line fades in from black. Sound still needs a first touch, and swells in from it.
 - **Muting is remembered** on the device.
 - **The caption names the year** when you are zoomed in on another one: "Dec 21, 1226 at 4:02 PM". The prototype leaves it out there, and any past reads as this year.
-- **Signing in and out** is small text at the top left, across from the sound, and its messages appear under the caption. The bottom left corner is free for adding something.
+- **Signing in and out** is small text at the top left, across from the sound, and its messages appear under the caption, below the name of the time in view. The bottom left corner is free for adding something.
 - **Controls look the same and take a touch 44 px wide or more.**
 
 ## The beginning
@@ -116,6 +116,23 @@ Alex on the first version, a haze over the far end (2026-12-27): "It doesn't loo
 - **The other answer** is at `/app?beginning=edge`: time starts as a wall of light the height of the instrument, like a door ajar or the edge of a sunrise. It is more dramatic up close, and says "edge" where the opening says "birth". Once Alex picks, delete the `Shape` type in `beginning.ts` and what it switches.
 
 A third take bent the ticks into arcs around the Big Bang. It was dropped because it bent the tick at the present too, and the ruler should not change near what it measures.
+
+## What is on the line
+
+How entries and history look and answer a finger in the app. All of it is the crew's first answer, *to judge*. Where things go is worked out in `src/core/layout`, whose header explains the rules and whose `tuning.ts` holds the numbers. The colors and strengths are in `draw-things.ts`.
+
+- **Yours above, the world's below.** A person's own entries stand above the ruler: shapes in the dot's gold (#FFD780), names in champagne gold (#E8C56A), 13px Jost. History stands below the ruler's labels in their muted gold (#9C8A5E), smaller and thinner.
+- **An event is a small dot, and a span is a thin line.** A loose date is never an edge: a loose event is a soft stretch, strongest in the middle, and a span's vague end fades out. A span still being lived runs into the dot. Nothing is drawn to the right of the dot.
+- **A number stands for entries there is no room for,** at their place on the line. One alone is a plain dot. Tapping a number goes closer until what it holds comes apart. Where no zoom would part them, it lists them. Zoomed out until a whole life is one number, a short gold stretch under it shows how much of the line that life is.
+- **"and 3 more"**, in muted gold above the rest, counts the spans that belong at this zoom and have no lane left. When it is only one, it gives its name: "and The studio". Tapping it opens them. What you are far inside of leaves without a word, and comes back as you zoom out.
+- **Opening something lights its place on the line.** The rest dims, its stretch of time glows on the line itself, and its words come up under the ruler where history was, in the intro's voice: the name in bold gold, then when, then the words in the light face. There is no box and no button. Tapping anywhere closes it, and the guidance row says so. The line still moves under the fingers, and closes it by carrying it off the screen.
+- **When** reads exactly as loosely as it was given, or in the person's own words. A span still going is "since August 2017". An end nobody knows is left out: "from 2007", "until 1999".
+- **Long words scroll up over the line,** and the line makes way for them.
+- **A touched thing glows at once.** It opens a moment later, once it is clear that no second tap is coming. A tap that catches a moving line opens nothing. When a tap could mean two things about equally near, both light up and their names are listed to choose from.
+- **Everything eases.** When entries change, the ones that stay slide to their new lanes and the others fade. Only signing out is sudden: that person's entries are gone at once.
+- **At the beginning** the light is the Big Bang's own mark, so it has a name under it and no dot or stretch. Names over the light go pale, like the ruler's.
+- **History is turned off and on** by a small ringed planet above the "?", drawn like the sound icon and struck through when off. It says "history off" beside itself for a moment, because at the closest zooms there is no history to see leave. It is remembered on the device.
+- **The first hint is "Pinch to see all of time"** until this device has shown some history once. The line opens at one second, where nothing shows that the past is full. After that it is "Pinch to zoom". The first hint is in the muted label gold and not the dim hint tone, so that a newcomer can read it.
 
 ## Sound
 

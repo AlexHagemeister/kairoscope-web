@@ -106,6 +106,9 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
       mine.entries.keep({ id: crypto.randomUUID(), content, base: null, when });
     }
     forgetLater();
+    // Its owner may sign out, and it is not to be shown after that.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setUnowned([]);
     const intent = takeIntent();
     if (!intent) return;
     const name = intent.name?.slice(0, MAX_NAME_LENGTH) ?? "";
@@ -115,7 +118,6 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
       : intent.draft ? null
       : { base: null, timing: intent.now ? { start: now(), end: null } : intent.timing, chosen: intent.chosen ?? !intent.now, now: intent.now, name, words: intent.words, when: intent.when };
     // One that is open already holds the same words.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (start) setComposing((open) => open ?? { start, key: crypto.randomUUID(), userId, mine });
   }, [mine, userId]);
   // After what came back above, and again whenever entries change: erasing one erases what was typed for it.

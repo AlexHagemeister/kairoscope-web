@@ -75,6 +75,8 @@ describe("saying when", () => {
     for (const state of [stretch, turnTo(stretch, "end")]) {
       expect([state.words, state.unplaced]).toEqual(["by the lake", true]);
     }
+    const around = toggleAround(type(tap(tap(begin(), "2000s"), "2009"), "by the lake"));
+    expect([around.unplaced, around.timing.start]).toEqual([false, { v: 1, from: { year: 2009 }, about: true, said: "by the lake" }]);
     expect(leaveOpen(stretch, "end", "ongoing")).toMatchObject({ words: "", unplaced: false });
     expect(says(tap(tap(stretch, "1990s"), "1998"))).toBe("from by the lake");
   });

@@ -130,6 +130,7 @@ export function toggleAround(state: Giving): Giving {
   const date = current(state);
   if (!date) return state;
   const next = { ...date, about: !date.about };
+  if (state.unplaced) return place(state, next);
   return { ...state, timing: put(state.timing, state.side, next), at: next, chosen: true, ...NO_WORDS };
 }
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Entry } from "@/core/entry";
 import { takeIn, useAlbum, usePerson } from "../person";
+import { Deliberate } from "./deliberate";
 import styles from "./own.module.css";
 import { Strip } from "./photos";
 
@@ -49,10 +50,10 @@ export function Own({ entry, onChange, onOpenPhoto }: { entry: Entry; onChange()
         onOpen={onOpenPhoto}
       />
       <p role="status">{problem ?? (asking ? (photos.length > 0 ? COPY.erasesPhotos : COPY.erases) : "")}</p>
-      <div ref={actions} className={styles.actions}>
+      <div ref={actions} className={`${styles.actions} ${asking ? styles.sure : ""}`}>
         {asking ? (
           <>
-            <button key="erase" type="button" aria-disabled={busy} onClick={() => void erase()}><span>{busy ? COPY.erasing : COPY.erase}</span></button>
+            <Deliberate key="erase" aria-disabled={busy} onClick={() => void erase()}><span>{busy ? COPY.erasing : COPY.erase}</span></Deliberate>
             <button key="keep" type="button" autoFocus onClick={() => { setAsking(false); setProblem(null); }}><span>{COPY.keep}</span></button>
           </>
         ) : (

@@ -4,6 +4,7 @@ import { formatTiming, type GivenDate } from "@/core/time";
 import { intlZones } from "@/core/time/intl-zones";
 import type { AlbumStore, Sending } from "../album";
 import type { PhotosClient } from "../../photos-client";
+import { Deliberate } from "./deliberate";
 import styles from "./photos.module.css";
 
 const COPY = {
@@ -120,7 +121,7 @@ export function Strip({ photos, sending, album, client, onOpen }: {
         <p className={styles.trouble} role="status">
           {about.problem ?? COPY.moving}{" "}
           {about.problem && <><button type="button" onClick={() => album.retry(about.key)}>{COPY.again}</button>{" "}</>}
-          <button type="button" onClick={() => void album.drop(about.key)}>{COPY.drop}</button>
+          <Deliberate key={about.key} onClick={() => void album.drop(about.key)}>{COPY.drop}</Deliberate>
         </p>
       )}
     </div>
@@ -235,8 +236,9 @@ export function Viewer({ photos, start, album, client, onClose }: {
       <div className={styles.bottom}>
         <p role="status">{problem ?? (asking ? COPY.erases : photo.taken ? takenWords(photo.taken) : "")}</p>
         {asking ? (
-          <div>
-            <button type="button" aria-disabled={busy} onClick={() => !busy && void run(album.remove(photo.id))}><span>{COPY.erase}</span></button>
+          // "Keep it" is as wide as the row it stands in for, so that it is what "delete photo" turns into.
+          <div className={styles.sure}>
+            <Deliberate aria-disabled={busy} onClick={() => !busy && void run(album.remove(photo.id))}><span>{COPY.erase}</span></Deliberate>
             <button type="button" onClick={() => setAsking(false)}><span>{COPY.keep}</span></button>
           </div>
         ) : (

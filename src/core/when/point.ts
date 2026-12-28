@@ -61,7 +61,7 @@ export function pointedAt(at: Moment, secPerPx: number, context: WhenContext): G
  * stretch with the finger in the middle, on one clock, because it happened once and not in each time zone.
  */
 function underFinger(at: Moment, seconds: number): GivenDate {
-  const unit = seconds < 2 ? "ms" : seconds < 120 ? "second" : "minute";
+  const unit = seconds < 30 ? "ms" : seconds < 1800 ? "second" : "minute";
   const [from, to] = [-seconds / 2, seconds / 2].map((away) => givenAt(latest(BIG_BANG, add(at, away)), unit, UTC).from);
   return range(from, to);
 }

@@ -114,7 +114,7 @@ function secondsSaid(said: string): [number, number] {
   };
   if (known[said]) return known[said];
   const [, a, b, scale, unit] =
-    /^(?:about |between )?([\d,]+)(?: (?:to|and) ([\d,]+))? ?(million)? (second|minute|hour|day|year)s after the Big Bang$/.exec(said)!;
+    /^(?:about |between )?([\d,]+)(?: (?:to|and) ([\d,]+))? ?(million)? (second|minute|hour|day|year)s after(?: the Big Bang)?$/.exec(said)!;
   const size = { second: 1, minute: 60, hour: 3600, day: 86_400, year: YEAR_SECONDS }[unit!]! * (scale ? 1e6 : 1);
   const seconds = (n: string) => Number(n.replaceAll(",", "")) * size;
   return [seconds(a!), seconds(b ?? a!)];

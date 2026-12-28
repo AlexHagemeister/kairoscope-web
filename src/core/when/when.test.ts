@@ -309,7 +309,7 @@ describe("pointing", () => {
         const [left, right] = [from, to].map((end) => (diffSeconds(end, BIG_BANG) - seconds) / secPerPx);
         expect(left!).toBeLessThanOrEqual(0);
         expect(right!).toBeGreaterThan(0);
-        if (seconds > 0.01) expect(right! - left!).toBeLessThan(40);
+        if (seconds > 0.01) expect(right! - left!).toBeLessThan(30);
         // The same wherever the phone goes.
         expect(unclippedExtent(date, { ...zones, viewer: UTC })).toEqual({ from, to, softFrom: from, softTo: to });
       }

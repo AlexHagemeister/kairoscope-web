@@ -482,9 +482,10 @@ describe("the big stretches of a life win the space", () => {
     }
   });
 
-  test("something from this very minute stays, however close one looks", () => {
-    const minute = event("Now", on(2026, 12, 27, 18, 30));
-    expect(layout(make([minute]), viewAt(1 / 60, 40), NOW).marks[0]?.opacity).toBe(1);
+  test("something from just now or today stays, however close one looks", () => {
+    for (const start of [on(2026, 12, 27, 18, 30), around(on(2026, 12, 27, 18, 30)), on(2026, 12, 27, 18), on(2026, 12, 27)]) {
+      expect(layout(make([event("Now", start)]), viewAt(1 / 60, 40), NOW).marks[0]?.opacity).toBe(1);
+    }
   });
 
   test("six things still going fill the six lanes at every zoom from a year out", () => {

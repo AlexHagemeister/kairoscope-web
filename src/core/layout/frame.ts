@@ -7,7 +7,7 @@ import { gather, type Range } from "./groups";
 import type { Window } from "./lanes";
 import type { Entry, Item, Prepared } from "./prepare";
 import { SEEN, type Profile } from "./profile";
-import { EVENT_LEAVES_SCREENS, FADE_ZOOM, GROUP_SPACING_PX, MIN_SHAPE_PX, NAME_INSET_PX, PHONE_PX, SPAN_YIELDS_SCREENS, UNKNOWN_FADE_PX } from "./tuning";
+import { EVENT_LEAVES_SCREENS, FADE_ZOOM, GROUP_SPACING_PX, MIN_SHAPE_PX, NAME_INSET_PX, OVER_YIELDS_SCREENS, PHONE_PX, SPAN_YIELDS_SCREENS, UNKNOWN_FADE_PX } from "./tuning";
 
 export interface ShapeStop {
   readonly x: number;
@@ -94,10 +94,10 @@ const ACROSS = 2;
  * it here. What is wide for that is hidden only while you are far inside it, and shows from further out.
  * An event that no lane has room for is counted in a group there.
  */
-function missed({ place, profile, from, to, rest }: Entry, zoom: number): number {
+function missed({ item, place, profile, from, to, rest }: Entry, zoom: number): number {
   if (place ? zoom > place.shape.closest * FADE_ZOOM : profile.span) return 1;
   const screens = (Math.min(to, 0) - Math.min(from, 0) + (rest.to - rest.from)) / (PHONE_PX * zoom);
-  const most = profile.span ? SPAN_YIELDS_SCREENS : place ? 1 : EVENT_LEAVES_SCREENS;
+  const most = !profile.span ? (place ? 1 : EVENT_LEAVES_SCREENS) : item.timing.end === "ongoing" ? SPAN_YIELDS_SCREENS : OVER_YIELDS_SCREENS;
   return ramp((most * FADE_ZOOM) / screens);
 }
 

@@ -31,13 +31,14 @@
  *
  * SCALE. Far inside a long span, it gives its lane to closer things that need it. If nothing does, it
  * stays. A loose event leaves once it is much wider than the screen, needed or not: a bar from
- * edge to edge says nothing about when. One dated to the minute is not loose, and stays. History far out of scale always leaves, so up close the line
+ * edge to edge says nothing about when. One dated to the day is not loose, and stays. History far out of scale always leaves, so up close the line
  * is a clock and the person's own.
  *
  * GROUPS. An own entry that does not show is counted at its place on the line, in a group. One that is
  * too long up close to have a place there is out of scale, and leaves: it shows, or for an event is
  * counted, from further out.
- * One whose lane is taken where you are not far inside it, or further out, is counted in `more`. So at
+ * One whose lane is taken where you are not far inside it, or further out, is counted in `more`:
+ * `missed` in frame.ts says how far that is. So at
  * every zoom an own entry is shown, or counted once, or is something you are far inside of. When two groups are about to join, the smaller number fades out
  * and the larger one takes over its count, then slides to the middle of both. A number stands at the
  * middle of what it counts, up to about 100 px from any one entry. So an entry at the edge of the

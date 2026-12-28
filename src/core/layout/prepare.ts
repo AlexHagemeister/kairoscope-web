@@ -6,8 +6,8 @@ import { buildTree, type Tree } from "./groups";
 import { assignLanes, stayWhenClose, stayWhenFar, type Lane, type Place, type Placed, type Request, type Window } from "./lanes";
 import { profileOf, SEEN, type Profile } from "./profile";
 import {
-  CHAPTERS_YEARS, EARLIEST_SEC_PER_PX, EVENT_LANES, EVENT_LEAVES_SCREENS, EVENT_YIELDS_SCREENS, EXACT_SECONDS, FADE_ZOOM, GROUP_ROW_PX, HISTORY_FROM_BIG_BANG_PX, HISTORY_FROM_DOT_PX, HISTORY_LEAVES_SCREENS, LABEL_ROW_PX, LANE_PX,
-  LEAST_LIFE_YEARS, LIFE_PX, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MORE_ROW_PX, PHONE_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS,
+  CHAPTERS_YEARS, EARLIEST_SEC_PER_PX, EVENT_LANES, EVENT_LEAVES_SCREENS, EVENT_YIELDS_SCREENS, FADE_ZOOM, GROUP_ROW_PX, GROUP_SPACING_PX, HISTORY_FROM_BIG_BANG_PX, HISTORY_FROM_DOT_PX, HISTORY_LEAVES_SCREENS, LABEL_ROW_PX, LANE_PX,
+  LEAST_LIFE_YEARS, LIFE_PX, LOOSE_SECONDS, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MIN_SHAPE_PX, MORE_ROW_PX, OVER_YIELDS_SCREENS, PHONE_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS,
   UNKNOWN_FADE_PX,
 } from "./tuning";
 
@@ -227,7 +227,7 @@ export function prepare(
   /** Where a span may show in each lane. It wins a lane by `seenWhole`, and holds it a little closer in. */
   const spanIn = (d: Draft) => ({ closest }: Window, lane: number): Window => {
     if (lane < lowerHalf) return { closest: closest / (SPAN_YIELDS_SCREENS * SPAN_STAGGER ** lane), widest };
-    if (d.to < Infinity && lane < rows.own.length - EVENT_LANES) return { closest: closest / SPAN_YIELDS_SCREENS, widest };
+    if (d.to < Infinity && lane < rows.own.length - EVENT_LANES) return { closest: closest / OVER_YIELDS_SCREENS, widest };
     return { closest: Math.max(chapters * FADE_ZOOM ** (lane - middleOfUpper), closest), widest };
   };
   /** Events hand the upper lanes over one after the other, so that they are never all between the two. */
@@ -248,11 +248,12 @@ export function prepare(
   const events = ownOrder.filter((d) => !d.profile.span);
   placeOwn(events, from(EVENT_YIELDS_SCREENS), rows.own.length);
 
-  // Anywhere in the room that is left, where it shows over more of the zooms that matter for it.
+  // Anywhere in the room that is left, where it shows over more of the zooms that matter for it. One
+  // that shows until a number can stand for it is fine where it is.
   const matters = (d: Draft) => ({ closest: d.length / (SPAN_YIELDS_SCREENS * PHONE_PX), widest: wholeLife });
   for (const d of spans) {
     const old = ownPlaces.get(d);
-    if (old && old.shape.closest <= matters(d).closest && old.shape.widest >= wholeLife) continue;
+    if (old && old.shape.closest <= matters(d).closest && old.shape.widest >= Math.min(wholeLife, d.length / GROUP_SPACING_PX)) continue;
     if (old) ownLanes[old.lane].remove(old);
     ownPlaces.delete(d);
     placeOwn([d], matters, rows.own.length, { scaleIn: anyZoom, needName: false });
@@ -265,11 +266,12 @@ export function prepare(
   }
   placeOwn(closeUp.filter((d) => !ownPlaces.has(d)), anyZoom, rows.own.length);
   stayWhenClose(placesOf(closeUp), ownLanes);
-  stayWhenFar(placesOf(spans), ownLanes, widest);
+  // Past this a span is drawn longer than it is.
+  stayWhenFar(placesOf(spans.filter((d) => ownPlaces.has(d) && ownPlaces.get(d)!.shape.widest * MIN_SHAPE_PX < d.length)), ownLanes, widest);
   // Last of all, events stay a little longer where nothing wanted the lane, and then leave.
   stayWhenClose(placesOf(events.toSorted((a, b) => a.length - b.length || byId(a, b))), ownLanes, (r) => {
     const length = r.to - r.from + (r.rest.to - r.rest.from);
-    return length > EXACT_SECONDS ? length / (EVENT_LEAVES_SCREENS * PHONE_PX) : 0;
+    return length > LOOSE_SECONDS ? length / (EVENT_LEAVES_SCREENS * PHONE_PX) : 0;
   });
 
   // History: what matters most, and between equals the older, because zoomed far out everything

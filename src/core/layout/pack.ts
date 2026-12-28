@@ -10,7 +10,6 @@ import { profileOf, type Profile } from "./profile";
 
 /** A person's own only. History is short enough to prepare where it is drawn. */
 export interface Packed {
-  readonly epoch: Moment;
   readonly rows: Rows;
   readonly digitWidth: number;
   /** ENTRY numbers for each entry. */
@@ -21,51 +20,52 @@ export interface Packed {
   readonly tree: Float64Array<ArrayBuffer>;
 }
 
-const ENTRY = 13; // item, from, to, anchor, what rounding lost from those three, name width, lane, shape's closest and widest, name's closest and widest
-const NODE = 7; // first, end, center and what rounding lost from it, joins, and the indexes of its two parts
+const ENTRY = 14; // item, from, to, and anchor in days and seconds, length, name width, lane, shape's closest and widest, name's closest and widest
+const NODE = 7; // first, end, center in days and seconds, joins, and the indexes of its two parts
 const NONE = -1;
 
 type Node = NonNullable<Tree>;
 
-export function pack({ epoch, rows, digitWidth, own, tree }: Prepared, items: readonly Item[]): Packed {
+export function pack({ rows, digitWidth, own, tree }: Prepared, items: readonly Item[]): Packed {
   const indexOf = new Map(items.map((item, i) => [item, i]));
   const entries = new Float64Array(own.length * ENTRY);
   const cut = new Map<number, string>();
-  own.forEach(({ item, from, to, anchor, rest, nameWidth, text, place }, i) => {
+  own.forEach(({ item, from, to, anchor, length, nameWidth, text, place }, i) => {
     const { shape, name } = place ?? { shape: null, name: null };
     entries.set([
-      indexOf.get(item)!, from, to, anchor, rest.from, rest.to, rest.anchor, nameWidth, place?.lane ?? NONE,
+      indexOf.get(item)!, from.day, from.sec, to.day, to.sec, anchor.day, anchor.sec, length, nameWidth, place?.lane ?? NONE,
       shape?.closest ?? NONE, shape?.widest ?? NONE, name?.closest ?? NONE, name?.widest ?? NONE,
     ], i * ENTRY);
     if (text !== item.name) cut.set(i, text);
   });
-  return { epoch, rows, digitWidth, entries, cut, tree: packTree(tree, own.length) };
+  return { rows, digitWidth, entries, cut, tree: packTree(tree, own.length) };
 }
 
 /** `items` are the ones it was prepared from, in the same order, and so are `zones`. */
-export function unpack({ epoch, rows, digitWidth, entries, cut, tree }: Packed, items: readonly Item[], zones: Zones): Prepared {
+export function unpack({ rows, digitWidth, entries, cut, tree }: Packed, items: readonly Item[], zones: Zones): Prepared {
   const window = (at: number): Window | null =>
     entries[at] === NONE ? null : { closest: entries[at], widest: entries[at + 1] };
+  const moment = (at: number): Moment => ({ day: entries[at], sec: entries[at + 1] });
   const own = Array.from({ length: entries.length / ENTRY }, (_, i): Entry => {
     const at = i * ENTRY;
     const item = items[entries[at]];
-    const shape = window(at + 9);
+    const shape = window(at + 10);
     let profile: Profile | null = null;
     return {
       item,
       get profile() {
         return (profile ??= profileOf(item.timing, zones));
       },
-      from: entries[at + 1],
-      to: entries[at + 2],
-      anchor: entries[at + 3],
-      rest: { from: entries[at + 4], to: entries[at + 5], anchor: entries[at + 6] },
-      nameWidth: entries[at + 7],
+      from: moment(at + 1),
+      to: moment(at + 3),
+      anchor: moment(at + 5),
+      length: entries[at + 7],
+      nameWidth: entries[at + 8],
       text: cut.get(i) ?? item.name,
-      place: shape && { lane: entries[at + 8], shape, name: window(at + 11) },
+      place: shape && { lane: entries[at + 9], shape, name: window(at + 12) },
     };
   });
-  return { epoch, rows, digitWidth, own, ownTimes: own.map(({ anchor, rest }) => ({ seconds: anchor, rest: rest.anchor })), tree: unpackTree(tree), history: [] };
+  return { rows, digitWidth, own, tree: unpackTree(tree), history: [] };
 }
 
 // Loops and not recursion: a tree of evenly spaced days can be thousands deep.
@@ -78,7 +78,7 @@ function packTree(tree: Tree, leaves: number): Float64Array<ArrayBuffer> {
   const indexOf = new Map(order.map((node, i) => [node, i]));
   const packed = new Float64Array((2 * leaves - 1) * NODE);
   order.forEach(({ first, end, center, joins, parts }, i) => {
-    packed.set([first, end, center.seconds, center.rest, joins, ...(parts ? parts.map((part) => indexOf.get(part)!) : [NONE, NONE])], i * NODE);
+    packed.set([first, end, center.day, center.sec, joins, ...(parts ? parts.map((part) => indexOf.get(part)!) : [NONE, NONE])], i * NODE);
   });
   return packed;
 }
@@ -88,7 +88,7 @@ function unpackTree(packed: Float64Array): Tree {
   for (let at = 0; at < packed.length; at += NODE) {
     const left = packed[at + 5];
     nodes.push({
-      first: packed[at], end: packed[at + 1], center: { seconds: packed[at + 2], rest: packed[at + 3] }, joins: packed[at + 4],
+      first: packed[at], end: packed[at + 1], center: { day: packed[at + 2], sec: packed[at + 3] }, joins: packed[at + 4],
       parts: left === NONE ? null : [nodes[left], nodes[packed[at + 6]]],
     });
   }

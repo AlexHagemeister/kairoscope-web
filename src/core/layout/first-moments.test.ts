@@ -178,9 +178,3 @@ test("a date from before the Big Bang stands at it, at every zoom", () => {
     expect(mark!.center).toBeCloseTo(100, 3);
   }
 });
-
-test("prepared times count from now, for history too", () => {
-  const { history: [bigBang], epoch } = prepareAt([{ id: "b", kind: "history", name: "B", timing: { start: { after: [0, 0], said: "x" }, end: null } }], START);
-  expect(bigBang!.from).toBe(diffSeconds(BIG_BANG, epoch));
-  expect(bigBang!.anchor).toBe(bigBang!.from);
-});

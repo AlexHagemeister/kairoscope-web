@@ -1,7 +1,6 @@
 // The slow half: run it when the entries, the time zone, or the screen's height change.
 
-import { BIG_BANG, diffSeconds, isSinceDate, tickReach, YEAR_SECONDS, type LineTiming, type Moment, type Zones } from "../time";
-import { between, isEarly, shift, timeOf, type Time } from "./early";
+import { add, BIG_BANG, compare, diffSeconds, earliest, isSinceDate, latest, tickReach, YEAR_SECONDS, type LineTiming, type Moment, type Zones } from "../time";
 import { buildTree, type Tree } from "./groups";
 import { assignLanes, stayWhenClose, stayWhenFar, type Lane, type Place, type Placed, type Request, type Window } from "./lanes";
 import { profileOf, SEEN, type Profile } from "./profile";
@@ -38,24 +37,18 @@ export interface Entry {
   readonly text: string;
   readonly nameWidth: number;
   readonly place: Place | null;
-  /**
-   * Seconds from `Prepared.epoch`. For deciding, never for drawing: too coarse up close in deep time.
-   * What begins after now stands at the dot, and so does a span still going since nobody knows when.
-   */
-  readonly from: number;
-  readonly to: number;
+  /** What begins after now stands at the dot, and so does a span still going since nobody knows when. */
+  readonly from: Moment;
+  readonly to: Moment;
+  /** Seconds it had lasted when it was prepared. */
+  readonly length: number;
   /** Where it counts as standing when it is in a group. */
-  readonly anchor: number;
-  /** What rounding lost from each of them, early in time. 0 everywhere else. */
-  readonly rest: { readonly from: number; readonly to: number; readonly anchor: number };
+  readonly anchor: Moment;
 }
 
 export interface Prepared {
-  /** The `now` this was prepared at. */
-  readonly epoch: Moment;
   /** In time order of their anchors. */
   readonly own: readonly Entry[];
-  readonly ownTimes: readonly Time[];
   readonly tree: Tree;
   /** Only the items that show at some zoom. */
   readonly history: readonly Entry[];
@@ -131,45 +124,25 @@ export function prepare(
 ): Prepared {
   const rows = rowsFor(room);
 
-  /**
-   * Times here are seconds from `origin`, and `dot` is now among them. A person's own count from now,
-   * and near the Big Bang keep in `rest` what that rounds away.
-   * History counts from the Big Bang: from now, one number that size steps by 64 seconds, and what
-   * happened in the first minute would all fall on one instant.
-   */
-  const draft = (item: Item, origin: Moment) => {
-    const since = (at: Moment) => diffSeconds(at, origin);
-    const dot = since(now);
+  const draft = (item: Item) => {
     const profile = profileOf(item.timing, zones);
-    const first = profile.stops[0].at;
-    const last = profile.stops[profile.stops.length - 1].at;
+    const begins = profile.stops[0].at;
     // Something dated today may not have begun yet, and stands at the dot.
-    const from = Math.min(dot, since(first));
-    const seen = Math.min(dot, since(profile.stops.find((s) => s.alpha >= SEEN)!.at));
-    const ongoing = item.timing.end === "ongoing";
-    const to = ongoing ? Infinity : Math.max(from, since(last));
-    const rest = {
-      from: timeOf(first, origin).rest,
-      to: ongoing ? 0 : timeOf(last, origin).rest,
-      nameFrom: timeOf(profile.stops.find((s) => s.alpha >= SEEN)!.at, origin).rest,
-    };
-    const length = Math.min(dot, to) - from + (rest.to - rest.from);
-    const middle = isEarly(from) ? shift({ seconds: from, rest: rest.from }, length / 2) : { seconds: (from + Math.min(dot, to)) / 2, rest: 0 };
+    const from = earliest(now, begins);
+    const to = latest(from, profile.stops[profile.stops.length - 1].at);
+    const length = diffSeconds(earliest(now, to), from);
     return {
-      item, profile, ...fit(item.name, measure), from, to, dot,
-      begins: since(first),
-      seen,
-      anchor: middle.seconds,
-      middle,
-      rest,
-      length,
+      item, profile, ...fit(item.name, measure), begins, from, to, length,
+      seen: earliest(now, profile.stops.find((s) => s.alpha >= SEEN)!.at),
+      anchor: add(from, length / 2),
+      ongoing: item.timing.end === "ongoing",
     };
   };
   type Draft = ReturnType<typeof draft>;
   const byId = (a: Draft, b: Draft) => (a.item.id < b.item.id ? -1 : 1);
 
-  const own = items.filter(({ kind }) => kind === "own").map((item) => draft(item, now)).sort((a, b) => between(b.middle, a.middle) || byId(a, b));
-  const history = items.filter(({ kind }) => kind === "history").map((item) => draft(item, BIG_BANG));
+  const own = items.filter(({ kind }) => kind === "own").map(draft).sort((a, b) => compare(a.anchor, b.anchor) || byId(a, b));
+  const history = items.filter(({ kind }) => kind === "history").map(draft);
 
   const request = (d: Draft, scale: Window, lanes: number): Request => ({
     from: d.from,
@@ -178,7 +151,6 @@ export function prepare(
     after: d.profile.fadesAfter ? UNKNOWN_FADE_PX : 0,
     nameWidth: d.nameWidth,
     nameFrom: d.seen,
-    rest: d.rest,
     scale,
     lanes,
   });
@@ -188,13 +160,13 @@ export function prepare(
   // the top is for events. Then spans that found nothing, up close. Then events, in any lane: the named
   // before the unnamed, the loosest first, and among those the ones that stand most alone. Last, spans
   // move to where events left more room, and each stays on as far as it can.
-  const begins = own.reduce((least, d) => Math.min(least, d.from), 0);
-  const widest = Math.max(-begins, LEAST_LIFE_YEARS * YEAR_SECONDS) / LIFE_PX;
+  const life = own.reduce((most, d) => Math.max(most, diffSeconds(now, d.from)), LEAST_LIFE_YEARS * YEAR_SECONDS);
+  const widest = life / LIFE_PX;
   /** All of it on half a phone, which is how far out names have to fit. */
   const wholeLife = (widest * LIFE_PX) / (PHONE_PX / 2);
   const alone = new Map(own.map((d, i) => [d, Math.min(
-    i > 0 ? between(own[i - 1].middle, d.middle) : Infinity,
-    i + 1 < own.length ? between(d.middle, own[i + 1].middle) : Infinity,
+    i > 0 ? diffSeconds(d.anchor, own[i - 1].anchor) : Infinity,
+    i + 1 < own.length ? diffSeconds(own[i + 1].anchor, d.anchor) : Infinity,
   )]));
   const ownOrder = [...own].sort((a, b) =>
     Number(!a.text) - Number(!b.text)
@@ -205,7 +177,7 @@ export function prepare(
   const ownPlaces = new Map<Draft, Placed>();
   const placeOwn = (order: Draft[], scale: (d: Draft) => Window, lanes: number, options?: { scaleIn: (scale: Window, lane: number) => Window; needName: boolean }) => {
     const requests = order.map((d) => request(d, scale(d), lanes));
-    assignLanes(requests, { needName: false, ...options }, ownLanes).forEach((found, i) => {
+    assignLanes(requests, { needName: false, dot: now, ...options }, ownLanes).forEach((found, i) => {
       if (found) ownPlaces.set(order[i], found);
     });
   };
@@ -216,14 +188,14 @@ export function prepare(
 
   const spans = ownOrder.filter((d) => d.profile.span);
   const closeUp = spans.toSorted((a, b) =>
-    Number(b.to === Infinity) - Number(a.to === Infinity) || a.length - b.length || byId(a, b));
+    Number(b.ongoing) - Number(a.ongoing) || a.length - b.length || byId(a, b));
   const lowerHalf = Math.ceil(rows.own.length / 2);
   const chapters = (CHAPTERS_YEARS * YEAR_SECONDS) / PHONE_PX;
   const seenWhole = (d: Draft) => ({ closest: d.length / PHONE_PX, widest: wholeLife });
   /** Where a span may show in each lane. It wins a lane by `seenWhole`, and holds it a little closer in. */
   const spanIn = (d: Draft) => ({ closest }: Window, lane: number): Window => {
     if (lane < lowerHalf) return { closest: closest / (SPAN_YIELDS_SCREENS * SPAN_STAGGER ** lane), widest };
-    if (d.to < Infinity && lane < rows.own.length - EVENT_LANES) return { closest: closest / OVER_YIELDS_SCREENS, widest };
+    if (!d.ongoing && lane < rows.own.length - EVENT_LANES) return { closest: closest / OVER_YIELDS_SCREENS, widest };
     return { closest: Math.max(chapters * FADE_ZOOM ** (lane - middleOfUpper), closest), widest };
   };
   /** Events hand the upper lanes over one after the other, so that they are never all between the two. */
@@ -238,7 +210,7 @@ export function prepare(
   };
   placeSpans([]);
   // Rarely, spans that ended hold every lane up close. Something still being lived must show at the present.
-  const ongoing = closeUp.filter((d) => d.to === Infinity);
+  const ongoing = closeUp.filter((d) => d.ongoing);
   if (ongoing.length > 0 && !placesOf(ongoing).some((p) => p.shape.closest === 0)) placeSpans([ongoing[0]]);
 
   const events = ownOrder.filter((d) => !d.profile.span);
@@ -255,7 +227,7 @@ export function prepare(
     placeOwn([d], matters, rows.own.length, { scaleIn: anyZoom, needName: false });
     const moved = ownPlaces.get(d);
     // One that shows at the present stays there.
-    if (!old || (moved && !(d.to === Infinity && old.shape.closest === 0 && moved.shape.closest > 0))) continue;
+    if (!old || (moved && !(d.ongoing && old.shape.closest === 0 && moved.shape.closest > 0))) continue;
     if (moved) ownLanes[moved.lane].remove(moved);
     ownLanes[old.lane].add(old);
     ownPlaces.set(d, old);
@@ -266,34 +238,30 @@ export function prepare(
   stayWhenFar(placesOf(spans.filter((d) => ownPlaces.has(d) && ownPlaces.get(d)!.shape.widest * MIN_SHAPE_PX < d.length)), ownLanes, widest);
   // Last of all, events stay a little longer where nothing wanted the lane, and then leave.
   stayWhenClose(placesOf(events.toSorted((a, b) => a.length - b.length || byId(a, b))), ownLanes, (r) => {
-    const length = r.to - r.from + (r.rest.to - r.rest.from);
+    const length = diffSeconds(r.to, r.from);
     return length > LOOSE_SECONDS ? length / (EVENT_LEAVES_SCREENS * PHONE_PX) : 0;
   });
 
   // History: what matters most, and between equals the older, because zoomed far out everything
   // recent falls on the same few px.
   const historyOrder = [...history].sort((a, b) =>
-    (a.item.importance ?? 3) - (b.item.importance ?? 3) || a.from - b.from || byId(a, b));
+    (a.item.importance ?? 3) - (b.item.importance ?? 3) || compare(a.from, b.from) || byId(a, b));
   const historyPlaces = assignLanes(historyOrder.map((d) => request(
     d,
     {
       closest: d.length / (HISTORY_LEAVES_SCREENS * PHONE_PX),
-      widest: Math.min((d.dot - d.from) / HISTORY_FROM_DOT_PX, apartFromBigBang(d.item.timing, d.anchor)),
+      widest: Math.min(diffSeconds(now, d.from) / HISTORY_FROM_DOT_PX, apartFromBigBang(d.item.timing, diffSeconds(d.anchor, BIG_BANG))),
     },
     rows.history.length,
-  )), { needName: true, dot: diffSeconds(now, BIG_BANG) }, []);
+  )), { needName: true, dot: now }, []);
 
   const entry = (d: Draft, place: Place | null): Entry => ({
     item: d.item, profile: d.profile, text: d.text, nameWidth: d.nameWidth, place,
-    from: d.begins - d.dot, to: d.to - d.dot, anchor: d.anchor - d.dot,
-    rest: { from: d.rest.from, to: d.rest.to, anchor: d.middle.rest },
+    from: d.begins, to: d.to, length: d.length, anchor: d.anchor,
   });
-  const ownTimes = own.map((d) => d.middle);
   return {
-    epoch: now,
     own: own.map((d) => entry(d, ownPlaces.get(d) ?? null)),
-    ownTimes,
-    tree: buildTree(ownTimes),
+    tree: buildTree(own),
     history: historyOrder
       .map((d, i) => entry(d, historyPlaces[i]))
       .filter((e) => e.place !== null),

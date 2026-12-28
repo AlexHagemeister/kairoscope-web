@@ -20,7 +20,7 @@
  * inside that one, so names go before shapes. Everything fades inside its window and is gone at the
  * edge, so nothing pops, and nothing overlaps even while it fades.
  *
- * Adding or deleting an entry is new data, and can move others to new lanes. Whoever draws can ease it.
+ * Adding or deleting an entry is new data, and can move others to new lanes. So can preparing again days later. Whoever draws can ease it.
  *
  * WHO GOES FIRST. Own spans, longest first, wherever they are seen whole and their name fits. With a
  * good part of a life in view they may take every lane, so a life reads as its chapters. Closer in,

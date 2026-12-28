@@ -20,6 +20,8 @@ const make = makeAt(ROOM.height);
 /** With the dot this many px right of the middle. */
 const viewAt = (secPerPx: number, back = 0, now = NOW, width = WIDTH): View =>
   ({ center: add(now, -back * secPerPx), secPerPx, width });
+/** Seconds from now, and an end that is still to come counts as now. */
+const fromNow = (at: Moment, now = NOW) => Math.min(0, diffSeconds(at, now));
 const xOf = (at: Moment, view: View) => view.width / 2 + diffSeconds(at, view.center) / view.secPerPx;
 
 /** Every zoom from a millisecond to the Big Bang, `step` apart. */
@@ -133,11 +135,9 @@ function whereIsEach(prepared: Prepared, own: Item[], zoom: number, back: number
   const more = moreItems(prepared, view, now);
   expect(more.length).toBe(l.more?.count ?? 0);
   for (const { id } of more) put(id, "more");
-  const at = diffSeconds(now, prepared.epoch);
-  for (const { item, place, profile, from, to, anchor } of prepared.own) {
-    const seconds = from < at ? Math.min(to, at) - from : at - anchor;
+  for (const { item, place, profile, from, to, anchor, length } of prepared.own) {
+    const seconds = diffSeconds(from, now) < 0 ? fromNow(to, now) - fromNow(from, now) : diffSeconds(now, anchor);
     // Far inside it, and closer in than it shows. An event no lane has room for is counted from further out.
-    const length = Math.min(to, 0) - Math.min(from, 0);
     const inside = place ? length > WIDTH * zoom && zoom <= place.shape.closest * FADE_ZOOM : !profile.span && length > EVENT_LEAVES_SCREENS * WIDTH * zoom;
     if (!where.has(item.id) && seconds > GROUP_SPACING_PX * zoom && inside) where.set(item.id, "outside");
   }
@@ -145,8 +145,8 @@ function whereIsEach(prepared: Prepared, own: Item[], zoom: number, back: number
 }
 
 describe.each(SCREENS)("a person's own never disappears, $height px tall", ({ height, make, everything }) => {
-  const from = new Map(everything.own.map((e) => [e.item.id, e.from]));
-  const to = new Map(everything.own.map((e) => [e.item.id, Math.min(e.to, 0)]));
+  const from = new Map(everything.own.map((e) => [e.item.id, diffSeconds(e.from, NOW)]));
+  const to = new Map(everything.own.map((e) => [e.item.id, fromNow(e.to)]));
 
   test("every entry on the screen is shown, counted once, or shows from further out", () => {
     let looked = 0;
@@ -174,11 +174,11 @@ describe.each(SCREENS)("a person's own never disappears, $height px tall", ({ he
     for (const own of lives) {
       const prepared = make(own);
       for (const e of prepared.own.filter(({ profile }) => profile.span)) {
-        const end = Math.min(e.to, 0);
-        if (e.from >= end) continue;
+        const [from, end] = [diffSeconds(e.from, NOW), fromNow(e.to)];
+        if (from >= end) continue;
         for (const screens of [0.05, 0.13, 0.18, 0.25, 0.4, 0.6, 0.8, 0.99]) {
-          const zoom = (end - e.from) / (screens * WIDTH);
-          const view = viewAt(zoom, -(e.from + end) / 2 / zoom);
+          const zoom = (end - from) / (screens * WIDTH);
+          const view = viewAt(zoom, -(from + end) / 2 / zoom);
           const l = layout(prepared, view, NOW);
           const held = [...l.groups.flatMap((g) => membersOf(prepared, g, view, NOW)), ...moreItems(prepared, view, NOW)];
           const shown = l.marks.some((m) => m.item === e.item && m.opacity >= 0.5);
@@ -288,8 +288,8 @@ test.each(SCREENS)("any mix of dates holds, $height px tall: loose, backwards, u
           check(layout(prepared, view, now), view, now);
           const where = whereIsEach(prepared, own, zoom, back, now);
           for (const e of prepared.own) {
-            const left = WIDTH / 2 + back + Math.min(0, e.from - later) / zoom;
-            const right = WIDTH / 2 + back + (Math.min(e.to, later) - later) / zoom;
+            const left = WIDTH / 2 + back + fromNow(e.from, now) / zoom;
+            const right = WIDTH / 2 + back + fromNow(e.to, now) / zoom;
             if (right > 0 && left < WIDTH && !where.has(e.item.id)) {
               throw new Error(`seed ${seed}: ${e.item.id} is nowhere at zoom ${zoom}, back ${back}`);
             }
@@ -409,10 +409,18 @@ describe.each(SCREENS)("zooming never makes anything hop or pop, $height px tall
   });
 });
 
+test("opened again a moment later, everything keeps its lane, also where two are equally long or equally close", () => {
+  for (const own of [inventedLife(300, 1), inventedLife(1000, 4)]) {
+    const lanes = (now: Moment) => make(own, now).own.map(({ item, place }) => [item.id, place?.lane]);
+    const first = lanes(NOW);
+    for (const later of [0.137, 1.1, 59.9]) expect(lanes(add(NOW, later))).toEqual(first);
+  }
+});
+
 describe("with six lanes", () => {
   /** Shown, with both its ends on a phone's screen, at some zoom. */
   const seenWhole = (e: Prepared["own"][number]) =>
-    e.place !== null && e.place.shape.widest >= (Math.min(e.to, 0) - e.from) / (0.8 * WIDTH);
+    e.place !== null && e.place.shape.widest >= e.length / (0.8 * WIDTH);
 
   test("spans that overlap more than the lower lanes can hold use the free ones above", () => {
     const similar = Array.from({ length: 6 }, (_, i) => span(`Similar ${i}`, on(2015, 1 + i), on(2018, 1 + i)));
@@ -487,9 +495,8 @@ describe("the big stretches of a life win the space", () => {
     for (const items of [life, inventedLife(60, 2), inventedLife(1000, 4), [...life, event("The founding", around(on(900)))]]) {
       const prepared = make(items);
       const spans = prepared.own.filter((e) => e.profile.span);
-      const length = (e: Prepared["own"][number]) => Math.min(e.to, 0) - e.from;
-      const longest = new Set(spans.toSorted((a, b) => length(b) - length(a)).slice(0, 10).map((e) => e.item));
-      const zoom = -Math.min(...spans.map((e) => e.from)) / 330;
+      const longest = new Set(spans.toSorted((a, b) => b.length - a.length).slice(0, 10).map((e) => e.item));
+      const zoom = -Math.min(...spans.map((e) => fromNow(e.from))) / 330;
       const shown = layout(prepared, viewAt(zoom, 155), NOW).marks.filter((m) => m.opacity >= 0.5 && longest.has(m.item));
       expect(shown.length).toBeGreaterThanOrEqual(8);
       expect(shown.filter((m) => m.name && m.name.opacity >= 0.5).length).toBeGreaterThanOrEqual(7);

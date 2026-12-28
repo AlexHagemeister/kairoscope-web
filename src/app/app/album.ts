@@ -74,7 +74,10 @@ const loadBlob = async (url: string, signal?: AbortSignal) => {
   };
   try {
     wait();
-    const response = await fetch(url, { signal: signal ? AbortSignal.any([signal, stop.signal]) : stop.signal });
+    // AbortSignal.any is not on iPhones before iOS 17.4.
+    signal?.addEventListener("abort", () => stop.abort());
+    if (signal?.aborted) stop.abort();
+    const response = await fetch(url, { signal: stop.signal });
     if (!response.ok || !response.body) throw new Error(String(response.status));
     const parts: BlobPart[] = [];
     for (const reader = response.body.getReader(); ; wait()) {

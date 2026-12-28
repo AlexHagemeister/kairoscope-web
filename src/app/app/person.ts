@@ -4,8 +4,10 @@
 // not saved is the client's to keep (entries-client.ts).
 
 import { useSyncExternalStore } from "react";
-import { learn, NOTHING_KNOWN, type Entry, type Known } from "@/core/entry";
+import { learn, NOTHING_KNOWN, type DeletedEntry, type Entry, type Known } from "@/core/entry";
 import { createEntriesClient, type EntriesClient } from "../entries-client";
+import { createPhotosClient, type PhotosClient } from "../photos-client";
+import { createAlbum, type Album, type AlbumStore } from "./album";
 
 const COPY = {
   finding: "Finding your entries.",
@@ -21,11 +23,22 @@ export interface Person {
   where: Where;
   userId: string | null;
   entries: ReadonlyMap<string, Entry>;
+  /** "out" only because nobody could be asked. They may well be signed in. */
+  unreached: boolean;
   /** What to tell the person about their entries, if anything. */
   note: string | null;
+  /** How this person saves and deletes. Null when nobody is signed in. */
+  mine: Mine | null;
 }
 
-const NOBODY: Person = { where: "asking", userId: null, entries: NOTHING_KNOWN.entries, note: null };
+/** What is made for one person, and dropped when they leave. */
+export interface Mine {
+  entries: EntriesClient;
+  photos: PhotosClient;
+  album: AlbumStore;
+}
+
+const NOBODY: Person = { where: "asking", unreached: false, userId: null, entries: NOTHING_KNOWN.items, note: null, mine: null };
 
 /** An answer to "who is signed in?", or null when none came. */
 export type Who = { where: "none" | "out" } | { where: "in"; userId: string } | null;
@@ -38,13 +51,14 @@ const SLOW_MS = 1_500;
 interface Options {
   ask: () => Promise<Who>;
   clientFor: (userId: string) => Pick<EntriesClient, "changes">;
+  mineFor?: (userId: string, entries: Pick<EntriesClient, "changes">) => Mine;
   tryAgainMs?: readonly number[];
 }
 
-export function createPerson({ ask, clientFor, tryAgainMs = TRY_AGAIN_MS }: Options) {
+export function createPerson({ ask, clientFor, mineFor, tryAgainMs = TRY_AGAIN_MS }: Options) {
   let person = NOBODY;
   let client: Pick<EntriesClient, "changes"> | null = null;
-  let known: Known = NOTHING_KNOWN;
+  let known: Known<Entry> = NOTHING_KNOWN;
   let next: string | undefined;
   /** This person's entries have come at least once, even if there were none. */
   let haveRead = false;
@@ -63,6 +77,7 @@ export function createPerson({ ask, clientFor, tryAgainMs = TRY_AGAIN_MS }: Opti
   function forget(where: Where, note: string | null = null) {
     question++;
     clearTimeout(again);
+    person.mine?.album.stop();
     client = null;
     known = NOTHING_KNOWN;
     next = undefined;
@@ -85,7 +100,7 @@ export function createPerson({ ask, clientFor, tryAgainMs = TRY_AGAIN_MS }: Opti
     if (mine !== question) return;
     if (!who) {
       // Someone whose entries are here stays signed in until the server says otherwise.
-      if (person.where === "asking" || person.where === "out") set({ where: "out", note: COPY.nobodyReached });
+      if (person.where === "asking" || person.where === "out") set({ where: "out", unreached: person.unreached || person.where === "asking", note: COPY.nobodyReached });
       else if (person.where === "in" && !haveRead) set({ note: COPY.notReached });
       return tryLater();
     }
@@ -98,8 +113,10 @@ export function createPerson({ ask, clientFor, tryAgainMs = TRY_AGAIN_MS }: Opti
     if (who.userId !== person.userId || !client) {
       forget("in");
       client = clientFor(who.userId);
-      set({ userId: who.userId });
+      set({ userId: who.userId, mine: mineFor?.(who.userId, client) ?? null });
     }
+    // Photos are read apart from entries, and neither waits for the other.
+    void person.mine?.album.refresh();
     await read(client);
   }
 
@@ -114,9 +131,11 @@ export function createPerson({ ask, clientFor, tryAgainMs = TRY_AGAIN_MS }: Opti
     if (answer.ok) {
       failures = 0;
       haveRead = true;
-      known = learn(known, answer);
+      known = learn(known, answer.entries, answer.deleted);
+      // Photos still on their way to something deleted elsewhere have nowhere to go.
+      for (const { id } of answer.deleted) person.mine?.album.entryGone(id);
       next = answer.next;
-      return set({ entries: known.entries, note: null });
+      return set({ entries: known.items, note: null });
     }
     if (answer.error === "signed_out" || answer.error === "another_person") {
       forget("out", COPY.signedOut);
@@ -138,6 +157,14 @@ export function createPerson({ ask, clientFor, tryAgainMs = TRY_AGAIN_MS }: Opti
       return () => void listeners.delete(listener);
     },
     refresh,
+    /** What a save or a deletion here was answered with. The next read brings it again, and changes nothing. */
+    takeIn(mine: Mine, { entry, deleted }: { entry?: Entry; deleted?: DeletedEntry }) {
+      // Someone else may have signed in while the answer was on its way.
+      if (person.mine !== mine) return;
+      known = learn(known, entry ? [entry] : [], deleted ? [deleted] : []);
+      if (deleted) mine.album.entryGone(deleted.id);
+      set({ entries: known.items });
+    },
     /** The person signed out here. */
     leave: () => forget("out"),
     /** The page came back from the browser's memory, and may be another person's by now. */
@@ -168,7 +195,14 @@ async function whoIsThere(): Promise<Who> {
 }
 
 // One for the page, like the session it mirrors. It asks nothing until a screen looks at it.
-const shared = createPerson({ ask: whoIsThere, clientFor: (userId) => createEntriesClient({ userId }) });
+const shared = createPerson({
+  ask: whoIsThere,
+  clientFor: (userId) => createEntriesClient({ userId }),
+  mineFor(userId, entries) {
+    const photos = createPhotosClient({ userId });
+    return { entries: entries as EntriesClient, photos, album: createAlbum({ userId, client: photos }) };
+  },
+});
 let watchers = 0;
 let watching: AbortController | null = null;
 
@@ -192,3 +226,9 @@ function subscribe(listener: () => void) {
 
 export const usePerson = (): Person => useSyncExternalStore(subscribe, shared.get, () => NOBODY);
 export const leave = shared.leave;
+export const takeIn = shared.takeIn;
+
+const EMPTY_ALBUM: Album = { photos: new Map(), sending: [], lost: [] };
+const nothing = () => () => {};
+export const useAlbum = (album: AlbumStore | undefined): Album =>
+  useSyncExternalStore(album?.subscribe ?? nothing, album?.get ?? (() => EMPTY_ALBUM), () => EMPTY_ALBUM);

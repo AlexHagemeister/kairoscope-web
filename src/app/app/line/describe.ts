@@ -2,6 +2,7 @@ import type { Entry } from "@/core/entry";
 import { history } from "@/core/history";
 import type { Item } from "@/core/layout";
 import { formatTiming } from "@/core/time";
+import { intlZones } from "@/core/time/intl-zones";
 
 /** What there is to read about something on the line. */
 export interface Description {
@@ -10,6 +11,8 @@ export interface Description {
   when: string;
   words?: string;
   source?: { title: string; url: string };
+  /** The person's own, so it can be changed. */
+  entry?: Entry;
 }
 
 export const BIG_BANG_ID = "big-bang";
@@ -20,8 +23,10 @@ export const HISTORY_ITEMS: readonly Item[] = history.map(({ id, name, start, en
 const worldById = new Map(history.map((item) => [item.id, item]));
 const locale = () => new Intl.DateTimeFormat().resolvedOptions().locale;
 
-export const describeEntry = ({ id, name, timing, words }: Entry): Description =>
-  ({ id, name, when: formatTiming(timing, locale()), words });
+export function describeEntry(entry: Entry): Description {
+  const { id, name, timing, words } = entry;
+  return { id, name, when: formatTiming(timing, locale(), intlZones), words, entry };
+}
 
 export function describeHistory(id: string): Description | null {
   const item = worldById.get(id);

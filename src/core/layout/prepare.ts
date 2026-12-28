@@ -1,6 +1,6 @@
 // The slow half: run it when the entries, the time zone, or the screen's height change.
 
-import { BIG_BANG, diffSeconds, tickReach, type LineTiming, type Moment, type Zones } from "../time";
+import { BIG_BANG, diffSeconds, isSinceDate, tickReach, type LineTiming, type Moment, type Zones } from "../time";
 import { buildTree, type Tree } from "./groups";
 import { assignLanes, stayWhenClose, type Lane, type Place, type Placed, type Request, type Window } from "./lanes";
 import { profileOf, SEEN, type Profile } from "./profile";
@@ -118,9 +118,12 @@ export function widthsOf(names: Iterable<string>, measure: Measure): Map<string,
   return widths;
 }
 
-/** The widest zoom at which history this many seconds after the Big Bang can be told apart from it. */
-const apartFromBigBang = (seconds: number) =>
-  seconds <= 0 ? Infinity : Math.max(EARLIEST_SEC_PER_PX, seconds / HISTORY_FROM_BIG_BANG_PX);
+/**
+ * The widest zoom at which something dated from the Big Bang can be told apart from it, by its seconds
+ * after it. What is dated from now has no such limit.
+ */
+const apartFromBigBang = ({ start }: LineTiming, seconds: number) =>
+  start === "unknown" || !isSinceDate(start) || seconds <= 0 ? Infinity : Math.max(EARLIEST_SEC_PER_PX, seconds / HISTORY_FROM_BIG_BANG_PX);
 
 export function prepare(
   items: readonly Item[],
@@ -242,7 +245,7 @@ export function prepare(
     d,
     {
       closest: d.length / (HISTORY_LEAVES_SCREENS * PHONE_PX),
-      widest: Math.min((d.dot - d.from) / HISTORY_FROM_DOT_PX, apartFromBigBang(d.anchor)),
+      widest: Math.min((d.dot - d.from) / HISTORY_FROM_DOT_PX, apartFromBigBang(d.item.timing, d.anchor)),
     },
     rows.history.length,
   )), { needName: true, dot: diffSeconds(now, BIG_BANG) }, []);

@@ -1,0 +1,51 @@
+// Where to look so that a date can be seen on the line, or null when it can be already. A line that
+// moves with every answer is hard to follow, so it moves only when it must.
+
+import { extent, latest, earliest, diffSeconds, spanExtent, add, type EntryTiming, type LineTiming, type Moment, type View, type Zones } from "../time";
+import { gazeOver, HOME, xOf, type Gaze } from "../view";
+
+/** Seen well enough: at least this wide, and at most this share of the screen. */
+const LEAST_PX = 10;
+const MOST_SHARE = 0.9;
+/** How much of the screen it takes after a move. A single date leaves more of what is around it. */
+const DATE_SHARE = 0.3;
+const STRETCH_SHARE = 0.6;
+/** Nothing is looked at more closely than this many seconds across the screen. */
+const CLOSEST_SECONDS = 600;
+/** From either edge of the screen. */
+const EDGE_PX = 16;
+
+/** Something that just happened stands this far from the dot, so that it is seen beside it. */
+const FROM_DOT_PX = 120;
+const JUST_SECONDS = 600;
+
+/**
+ * Where to look once it is on the line. Something from the last minutes would be out of sight at the
+ * zoom the line opens at, so the line draws back a little, and the present stays where it is.
+ */
+export function lookAtPlaced(timing: EntryTiming, view: View, zones: Zones, now: Moment): Gaze | null {
+  const { start, end } = timing;
+  if (end === null && start !== "unknown" && Math.abs(xOf(now, view) - view.width / 2) < 1) {
+    const { from } = extent(start, zones, now);
+    const ago = diffSeconds(now, from);
+    if (ago < JUST_SECONDS) return ago / view.secPerPx > FROM_DOT_PX ? { ...HOME, secPerPx: ago / FROM_DOT_PX } : null;
+  }
+  return lookAt(timing, view, zones, now);
+}
+
+export function lookAt({ start, end }: LineTiming, view: View, zones: Zones, now: Moment): Gaze | null {
+  if (start === "unknown" && (end === null || end === "unknown")) return null;
+  const { softFrom, softTo } = end === null ? extent(start as Exclude<typeof start, "unknown">, zones, now) : spanExtent(start, end, zones, now);
+  const from = earliest(softFrom, now);
+  const to = latest(from, earliest(softTo, now));
+  const [left, right] = [xOf(from, view), xOf(to, view)];
+  const width = right - left;
+  if (left >= EDGE_PX && right <= view.width - EDGE_PX && width >= LEAST_PX && width <= view.width * MOST_SHARE) return null;
+  // A minute at the present is on the screen however close one looks.
+  if (diffSeconds(now, to) < 1 && right >= 0 && right <= view.width && left < 0 && diffSeconds(to, from) < 120) return null;
+
+  const share = end === null ? DATE_SHARE : STRETCH_SHARE;
+  const least = CLOSEST_SECONDS * share;
+  const short = least - diffSeconds(to, from);
+  return short > 0 ? gazeOver(add(from, -short / 2), add(to, short / 2), share, now, view.width) : gazeOver(from, to, share, now, view.width);
+}

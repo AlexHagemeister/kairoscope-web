@@ -2,7 +2,7 @@
 
 import { describe, expect, test } from "bun:test";
 import { history } from "../history";
-import { add, BIG_BANG, fromUnixMs, UTC, type Zones } from "../time";
+import { add, BIG_BANG, civilFromDays, fromUnixMs, UTC, type Zones } from "../time";
 import { CLOSEST, widest } from "../view";
 import { layout, prepare, type Item, type Prepared } from "./index";
 
@@ -34,6 +34,8 @@ test("moments a fraction of a second apart keep their places, whenever the page 
 describe("zooming in on the beginning", () => {
   const items: Item[] = history.map(({ id, name, start, end, importance }) => ({ id, kind: "history", name, timing: { start, end }, importance }));
   const prepared = prepareAt(items, START);
+  /** Dated from the Big Bang. */
+  const early = new Set(history.filter(({ id, start }) => id !== "big-bang" && "after" in start).map(({ id }) => id));
   const zooms: number[] = [];
   for (let zoom = CLOSEST; zoom < widest(fromUnixMs(START), WIDTH); zoom *= 1.05) zooms.push(zoom);
   const companions = (zoom: number, left: number) => shown(prepared, zoom, left).filter(({ item }) => item.id !== "big-bang").map(({ item }) => item.id);
@@ -44,8 +46,7 @@ describe("zooming in on the beginning", () => {
 
   test("everything in the first billion years shows somewhere", () => {
     const seen = new Set(zooms.flatMap((zoom) => companions(zoom, 60)));
-    const early = history.filter(({ start }) => "after" in start).map(({ id }) => id).filter((id) => id !== "big-bang");
-    expect(early.filter((id) => !seen.has(id))).toEqual([]);
+    expect([...early].filter((id) => !seen.has(id))).toEqual([]);
   });
 
   test("something new comes before long, and never a crowd", () => {
@@ -53,8 +54,9 @@ describe("zooming in on the beginning", () => {
       let empty = 0;
       let longest = 0;
       for (const zoom of zooms) {
-        const count = companions(zoom, left).length;
-        expect(count).toBeLessThanOrEqual(5);
+        const names = companions(zoom, left);
+        const count = names.length;
+        expect(names.filter((id) => early.has(id)).length).toBeLessThanOrEqual(4);
         empty = count === 0 ? empty + 1 : 0;
         longest = Math.max(longest, empty);
       }
@@ -67,6 +69,28 @@ describe("zooming in on the beginning", () => {
     const now = fromUnixMs(START);
     const all = shown(prepared, widest(now, WIDTH), 28).map(({ item }) => item.id);
     expect(all).toContain("big-bang");
+    // Dated from now, so the light takes nothing from it.
+    for (const width of [320, 390, 430]) {
+      const view = { center: now, secPerPx: widest(now, width), width };
+      expect(layout(prepared, view, now).marks.find(({ item }) => item.id === "milky-way")?.opacity).toBe(1);
+    }
     expect(all.filter((id) => ["hydrogen-nuclei", "helium-nuclei", "hydrogen-atoms", "first-stars"].includes(id))).toEqual([]);
   });
+});
+
+test("an entry of a person's own, placed in the first moments, stands where it was put", () => {
+  const placed = (ms: number): Item => ({
+    id: "mine", kind: "own", name: "Before anything",
+    timing: { start: { v: 1, from: { ...civilFromDays(BIG_BANG.day), hour: 0, minute: 0, second: Math.floor(ms / 1000), ms: ms % 1000, offsetMin: 0 }, about: false }, end: null },
+  });
+  for (const ms of [2, 400, 7000]) {
+    for (let second = 0; second < 130; second += 7) {
+      const prepared = prepareAt([placed(ms)], START + second * 1000 + 321);
+      const mark = shown(prepared, ms / 1000 / 100, 100, fromUnixMs(START + second * 1000 + 900))[0];
+      expect(Math.abs(mark!.center - 200 - 50 / ms)).toBeLessThan(0.01);
+    }
+  }
+  const { own, history: none } = prepareAt([placed(400)], START);
+  expect(own[0]!.from).toBeLessThan(-4e17);
+  expect(none).toEqual([]);
 });

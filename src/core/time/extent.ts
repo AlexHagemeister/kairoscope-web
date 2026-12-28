@@ -2,7 +2,7 @@
 // Extents are worked out when needed and never stored.
 
 import { add, compare, diffSeconds, earliest, latest, type Moment } from "./moment";
-import { clockUnitSeconds, hasClock, localBounds, precisionOf, type GivenDate, type PartialDate, type Precision } from "./given-date";
+import { clockUnitSeconds, hasClock, localBounds, precisionOf, type PartialDate, type Precision } from "./given-date";
 import { isSinceDate, sinceExtent, type HistoryDate } from "./since-date";
 import { fixedZone, toMoment, type Zone, type Zones } from "./zone";
 
@@ -101,8 +101,8 @@ export interface SpanExtent extends Extent {
  * of its own, so `from` and `to` then cover only the end that is known.
  */
 export function spanExtent(
-  start: GivenDate | "unknown",
-  end: GivenDate | "unknown" | "ongoing",
+  start: HistoryDate | "unknown",
+  end: HistoryDate | "unknown" | "ongoing",
   zones: Zones,
   now: Moment,
 ): SpanExtent {

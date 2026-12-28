@@ -10,10 +10,10 @@ test("each time has its name, in order", () => {
     "blinding light, everywhere",
     "a glowing fog no light can cross",
     "the fog clears, and light breaks free",
-    "the first light, fading",
+    "the old glow, fading from sight",
     "the long dark, before any star",
     "somewhere in here, the dark ends",
-    "stars gather into galaxies",
+    "galaxies gather and grow",
   ]);
 });
 

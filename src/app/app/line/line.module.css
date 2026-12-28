@@ -18,6 +18,10 @@
   /* The bottom row keeps clear of a chip in either corner. */
   --clear-left: max(64px, env(safe-area-inset-left, 0px) + 58px);
   --clear-right: max(64px, env(safe-area-inset-right, 0px) + 58px);
+  /* While something is being added: what the keyboard leaves of the screen (seen-screen.ts), how much
+     of that the line keeps, and what stays under the last row. */
+  --line-room: calc(max(24px, env(safe-area-inset-top, 0px)) + 184px);
+  --foot-gap: calc(env(safe-area-inset-bottom, 0px) + 10px);
 }
 
 .stage {
@@ -26,6 +30,34 @@
   width: 100%;
   height: 100%;
   display: block;
+  transition: transform 0.7s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.35s ease;
+}
+
+/* The instrument glides up, still running, and what is being added stands under it. */
+.composing .stage {
+  /* The line itself stands this far above the end of its room: ticks, and the ruler's labels. */
+  transform: translateY(calc(var(--seen-top, 0px) + var(--line-room) - 112px - 50%));
+}
+/* No room for both. */
+.composing[data-short] .stage {
+  opacity: 0;
+}
+.screen[data-low] {
+  --line-room: 148px;
+}
+.screen[data-short] {
+  --line-room: 0px;
+}
+.screen[data-typing] {
+  --foot-gap: 2px;
+}
+.header,
+.around {
+  transition: opacity 0.45s ease;
+}
+.composing .header,
+.composing .around {
+  opacity: 0;
 }
 
 .header {
@@ -64,6 +96,14 @@
   font-size: clamp(12px, 1.8vmin, 15px);
 }
 
+.caption .gone {
+  display: none;
+}
+/* Where a resting finger points. */
+.pointed {
+  color: var(--gold-bright);
+}
+
 /* What to call the time in view, near the beginning of time. */
 .age {
   margin: 0.7em 0 0;
@@ -75,6 +115,11 @@
   line-height: 1.4;
   color: var(--label);
   opacity: 0;
+}
+
+/* It names the middle of the screen, and the finger is somewhere else. */
+.age.unsaid {
+  visibility: hidden;
 }
 
 /* Clear of the sign-in control, which sits under the caption there. */
@@ -367,6 +412,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .stage,
+  .header,
+  .around,
   .return,
   .intro {
     transition: none;

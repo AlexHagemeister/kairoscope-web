@@ -105,7 +105,7 @@ describe("dates counted from the Big Bang", () => {
 /** What a date's words name, earliest and latest, in seconds after the Big Bang. */
 function secondsSaid(said: string): [number, number] {
   const known: Record<string, [number, number]> = {
-    "about 20 millionths of a second after the Big Bang": [20e-6, 20e-6],
+    "about a hundred-thousandth of a second after the Big Bang": [3e-6, 24e-6],
     "in the first thousandth of a second after the Big Bang": [1e-4, 1e-3],
     "about a twentieth of a second after the Big Bang": [0.05, 0.05],
     "about a second after the Big Bang": [1, 1],
@@ -114,8 +114,8 @@ function secondsSaid(said: string): [number, number] {
   };
   if (known[said]) return known[said];
   const [, a, b, scale, unit] =
-    /^(?:about |between )?([\d,]+)(?: (?:to|and) ([\d,]+))? ?(million)? (minute|hour|day|year)s after the Big Bang$/.exec(said)!;
-  const size = { minute: 60, hour: 3600, day: 86_400, year: YEAR_SECONDS }[unit!]! * (scale ? 1e6 : 1);
+    /^(?:about |between )?([\d,]+)(?: (?:to|and) ([\d,]+))? ?(million)? (second|minute|hour|day|year)s after the Big Bang$/.exec(said)!;
+  const size = { second: 1, minute: 60, hour: 3600, day: 86_400, year: YEAR_SECONDS }[unit!]! * (scale ? 1e6 : 1);
   const seconds = (n: string) => Number(n.replaceAll(",", "")) * size;
   return [seconds(a!), seconds(b ?? a!)];
 }
@@ -272,6 +272,7 @@ const WIDTH = 390;
 const GAP = 44;
 
 const apart = ({ start }: HistoryItem, years: number) =>
+  !isSinceDate(start) ||
   secondsSince(middle(extent(start, zones, NOW))) / YEAR >= (years / WIDTH) * HISTORY_FROM_BIG_BANG_PX;
 
 /** What a simple layout would show for the last `years` years, by rank. A span that began earlier sits at the edge. */
@@ -301,7 +302,7 @@ describe("every zoom has a handful worth seeing", () => {
     const crowded = spans.filter((span) =>
       [0, 1, 2, 3].some((fifth) => {
         const oldest = span * (1 - fifth / 5);
-        // What is too close to the Big Bang to stand apart from it at this zoom is not shown (core/layout).
+        // What is dated from the Big Bang and too close to stand apart from it is not shown (core/layout).
         return history.filter((i) => apart(i, span) && age(i.start) <= oldest && age(i.start) > oldest - span / 5).length > 16;
       }),
     );

@@ -145,10 +145,12 @@ export function layout(prepared: Prepared, view: View, now: Moment): Layout {
     if (mark) marks.push(mark);
   };
   // `markOf` drops what is off the screen, by its exact place. Thousands of a person's own are worth
-  // a rough look first, which would be too coarse for history in deep time.
+  // a quick look first.
   for (const entry of history) show(entry, rows.history);
+  // In deep time these seconds are too large to be exact, so look that much further.
+  const rough = Math.abs(centerTime) * 4 * Number.EPSILON;
   for (const entry of own) {
-    const past = reach + entry.nameWidth * zoom;
+    const past = reach + entry.nameWidth * zoom + rough;
     if (Math.min(entry.from, nowTime) <= centerTime + past && entry.to >= centerTime - past) show(entry, rows.own);
   }
 

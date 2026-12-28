@@ -4,6 +4,7 @@ import { after, yearsAfter } from "./dates";
 import type { HistoryItem } from "./types";
 
 const OBSERVABLE = { title: "Observable universe, Wikipedia", url: "https://en.wikipedia.org/wiki/Observable_universe" };
+const CHRONOLOGY = { title: "Chronology of the universe, Wikipedia", url: "https://en.wikipedia.org/wiki/Chronology_of_the_universe" };
 const COOLING = {
   title: "Big-Bang cosmology, Particle Data Group",
   url: "https://pdg.lbl.gov/2024/reviews/rpp2024-rev-bbang-cosmology.pdf",
@@ -25,7 +26,7 @@ export const firstMoments: HistoryItem[] = [
   {
     id: "big-bang",
     name: "The Big Bang",
-    text: "Space and time unfold from a hot, dense beginning, perhaps just after a burst of growth far too brief to show on this line.",
+    text: "The universe we know unfolds from a hot, dense beginning, perhaps just after a burst of growth far too brief to show on this line.",
     // The line starts here. How long ago that was is uncertain by 20 million years.
     start: after(0, 0, "13.8 billion years ago"),
     end: null,
@@ -34,29 +35,26 @@ export const firstMoments: HistoryItem[] = [
   },
   {
     id: "hydrogen-nuclei",
-    name: "The first hydrogen nuclei",
-    text: "Quarks lock together into protons, and a single proton is already the heart of a hydrogen atom, still without its electron.",
-    start: after(10e-6, 30e-6, "about 20 millionths of a second after the Big Bang"),
+    name: "Hydrogen's heart forms",
+    text: "Tiny particles called quarks lock into protons, and one proton alone is the heart of a hydrogen atom, still missing its electron.",
+    start: after(3e-6, 24e-6, "about a hundred-thousandth of a second after the Big Bang"),
     end: null,
     importance: 2,
-    source: { title: "The early universe, CERN", url: "https://home.cern/science/physics/early-universe" },
+    source: CHRONOLOGY,
   },
   {
     id: "matter-remains",
-    name: "Matter outlasts antimatter",
-    text: "The two destroy each other almost completely, but about one particle in a billion is left over, and nobody knows why.",
+    name: "Matter wins, just barely",
+    text: "Protons and antiprotons destroy each other, but about one proton in a billion is left over, and nobody knows why.",
     start: after(0.1e-3, 1e-3, "in the first thousandth of a second after the Big Bang"),
     end: null,
     importance: 3,
-    source: {
-      title: "The matter-antimatter asymmetry problem, CERN",
-      url: "https://home.cern/science/physics/matter-antimatter-asymmetry-problem",
-    },
+    source: { title: "Brief history of the universe, UCLA", url: "https://www.astro.ucla.edu/~wright/BBhistory.html" },
   },
   {
     id: "next-star-wide",
-    name: "As wide as to the next star",
-    text: "Everything we can see in the sky today would still fit between the Sun and the star nearest to it.",
+    name: "All we see, to the next star",
+    text: "The space that holds every galaxy we can see today would still fit between the Sun and the nearest star.",
     start: after(0.04, 0.065, "about a twentieth of a second after the Big Bang"),
     end: null,
     importance: 4,
@@ -65,7 +63,7 @@ export const firstMoments: HistoryItem[] = [
   {
     id: "neutrinos",
     name: "Ghost particles break free",
-    text: "Neutrinos stop colliding with everything else and fly off, and millions of them should be inside you right now.",
+    text: "Neutrinos, which slip through almost anything, begin to fly free, and millions from this moment should be inside you now.",
     start: after(0.1, 2, "about a second after the Big Bang"),
     end: null,
     importance: 3,
@@ -75,8 +73,17 @@ export const firstMoments: HistoryItem[] = [
     },
   },
   {
+    id: "antimatter-gone",
+    name: "Antimatter is all but gone",
+    text: "Electrons and their antimatter twins destroy each other and turn to light, and about one electron in a billion is left.",
+    start: after(5, 25, "about 15 seconds after the Big Bang"),
+    end: null,
+    importance: 4,
+    source: { title: "Big Bang chronology, Georgia State University", url: "https://hyperphysics.gsu.edu/hbase/Astro/bbcloc.html" },
+  },
+  {
     id: "helium-nuclei",
-    name: "The first helium nuclei",
+    name: "Helium's heart forms",
     text: "For a few minutes all of space is one furnace, and it makes most of the helium there is today.",
     start: after(3 * 60, 5 * 60, "3 to 5 minutes after the Big Bang"),
     end: null,
@@ -86,7 +93,7 @@ export const firstMoments: HistoryItem[] = [
   {
     id: "thinner-than-air",
     name: "Thinner than air",
-    text: "What fills space, most of it light, now weighs less than the air you are breathing.",
+    text: "A roomful of space, filled mostly with light, now weighs less than a roomful of air.",
     start: after(4.5 * 3600, 6 * 3600, "about 5 hours after the Big Bang"),
     end: null,
     importance: 4,
@@ -95,7 +102,7 @@ export const firstMoments: HistoryItem[] = [
   {
     id: "cooler-than-the-sun",
     name: "Cooler than the Sun's heart",
-    text: "For its first week the whole universe was hotter than the middle of the Sun, and it is cooling still.",
+    text: "For more than a week everywhere was hotter than the middle of the Sun, and space has been cooling ever since.",
     start: after((HOTTER_THAN_THE_SUN - 1) * DAY_SECONDS, (HOTTER_THAN_THE_SUN + 1) * DAY_SECONDS, "about 9 days after the Big Bang"),
     end: null,
     importance: 4,
@@ -103,8 +110,8 @@ export const firstMoments: HistoryItem[] = [
   },
   {
     id: "milky-way-wide",
-    name: "As wide as the Milky Way",
-    text: "Everything we can see in the sky today, every galaxy there is to see, fits in the width of this one.",
+    name: "All we see, one galaxy wide",
+    text: "The space that holds every galaxy we can see today would now fit across this one.",
     start: yearsAfter(0.6, 1.4, "about a year after the Big Bang"),
     end: null,
     importance: 3,
@@ -112,8 +119,8 @@ export const firstMoments: HistoryItem[] = [
   },
   {
     id: "glow-softens",
-    name: "The glow softens",
-    text: "A human lifetime in, the light filling space fades from X-rays to ultraviolet, the kind that burns skin.",
+    name: "The X-ray glow softens",
+    text: "A human lifetime in, the light filling space, once mostly X-rays, is mostly ultraviolet, and it is cooling still.",
     start: yearsAfter(50, 90, "about 70 years after the Big Bang"),
     end: null,
     importance: 4,
@@ -121,8 +128,8 @@ export const firstMoments: HistoryItem[] = [
   },
   {
     id: "andromeda-wide",
-    name: "As wide as to Andromeda",
-    text: "Everything we can see in the sky today would fit between here and Andromeda, the nearest large galaxy.",
+    name: "All we see, out to Andromeda",
+    text: "The space that holds every galaxy we can see today would reach only as far as Andromeda, our nearest large neighbor.",
     start: yearsAfter(450, 650, "about 550 years after the Big Bang"),
     end: null,
     importance: 4,
@@ -130,17 +137,17 @@ export const firstMoments: HistoryItem[] = [
   },
   {
     id: "first-electrons-caught",
-    name: "The first electrons caught",
-    text: "Helium nuclei begin to hold on to one electron each, a first step toward whole atoms.",
+    name: "Helium catches an electron",
+    text: "It is now cool enough for helium to hold on to one electron, the first step from bare nuclei to whole atoms.",
     start: yearsAfter(15_000, 21_000, "about 18,000 years after the Big Bang"),
     end: null,
     importance: 4,
-    source: { title: "Chronology of the universe, Wikipedia", url: "https://en.wikipedia.org/wiki/Chronology_of_the_universe" },
+    source: CHRONOLOGY,
   },
   {
     id: "matter-outweighs-light",
     name: "Matter outweighs light",
-    text: "Until now light and neutrinos outweighed everything, and from here on the pull of matter, most of it dark, shapes the universe.",
+    text: "Light and neutrinos weighed more until now, when matter, most of it dark, takes over, and its pull will build the galaxies.",
     start: yearsAfter(50_000, 54_000, "about 52,000 years after the Big Bang"),
     end: null,
     importance: 3,
@@ -153,12 +160,12 @@ export const firstMoments: HistoryItem[] = [
     start: yearsAfter(100_000, 300_000, "between 100,000 and 300,000 years after the Big Bang"),
     end: null,
     importance: 3,
-    source: { title: "The universe's first type of molecule, NASA", url: "https://www.nasa.gov/image-article/first-molecule-found/" },
+    source: CHRONOLOGY,
   },
   {
     id: "hydrogen-atoms",
     name: "The first hydrogen atoms",
-    text: "Protons catch electrons and keep them, and the light this sets free is the oldest anyone has seen.",
+    text: "Bare protons, there almost from the start, catch electrons and keep them, and the light this sets free is the oldest ever seen.",
     start: yearsAfter(LIGHT_IS_FREE - 90_000, LIGHT_IS_FREE + 90_000, "about 380,000 years after the Big Bang"),
     end: null,
     importance: 1,
@@ -179,8 +186,8 @@ export const firstMoments: HistoryItem[] = [
   {
     id: "first-stars",
     name: "The first stars",
-    text: "Gas gathers until it shines, and inside those stars the first carbon, oxygen, and iron are made.",
-    start: yearsAfter(FIRST_STARS, 400e6, "between 100 and 400 million years after the Big Bang"),
+    text: "Gas gathers until it shines, and inside those stars the first carbon, oxygen, and iron should have been made.",
+    start: yearsAfter(FIRST_STARS, 250e6, "between 100 and 250 million years after the Big Bang"),
     end: null,
     importance: 2,
     source: {
@@ -191,8 +198,8 @@ export const firstMoments: HistoryItem[] = [
   {
     // The record as of 2026-12-27. When it falls, change the date, the words, and the source.
     id: "early-galaxy",
-    name: "The oldest galaxy yet seen",
-    text: "It is already shining, far brighter than anyone expected, and its light has taken nearly all of time to reach us.",
+    name: "The earliest galaxy yet seen",
+    text: "It is already shining, far brighter than most models predicted, and its light has taken nearly all of time to reach us.",
     start: yearsAfter(FIRST_GALAXIES - 10e6, FIRST_GALAXIES + 10e6, "about 280 million years after the Big Bang"),
     end: null,
     importance: 4,
@@ -203,8 +210,8 @@ export const firstMoments: HistoryItem[] = [
   },
   {
     id: "clear-space",
-    name: "Starlight clears the haze",
-    text: "Light from the young stars has broken apart nearly all the hydrogen between the galaxies, and space is clear, as it is now.",
+    name: "The last haze lifts",
+    text: "Light from young stars has broken apart nearly all the hydrogen between the galaxies, and space is clear, as it is now.",
     start: yearsAfter(0.9e9, 1.1e9, "about a billion years after the Big Bang"),
     end: null,
     importance: 5,

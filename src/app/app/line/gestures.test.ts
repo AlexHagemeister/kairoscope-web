@@ -5,6 +5,7 @@ let seen: string[];
 let speeds: { px: number; zoom: number }[];
 let dragged: number;
 let grabs: number;
+let takesHold: boolean;
 let hand: ReturnType<typeof createGestures>;
 
 beforeEach(() => {
@@ -12,6 +13,7 @@ beforeEach(() => {
   speeds = [];
   dragged = 0;
   grabs = 0;
+  takesHold = true;
   hand = createGestures({
     onTouch() {},
     onGrab() { grabs++; },
@@ -20,6 +22,10 @@ beforeEach(() => {
     onRelease({ pxPerMs, zoomPerMs }) { speeds.push({ px: pxPerMs, zoom: zoomPerMs }); },
     onDoubleTap() { seen.push("double-tap"); },
     onTap(x, y) { seen.push(`tap ${x},${y}`); },
+    onHold(x) { seen.push(`hold ${x}`); return takesHold; },
+    onHoldMove(x) { seen.push(`slide ${x}`); },
+    onHoldEnd() { seen.push("lift"); },
+    onHoldCancel() { seen.push("let go"); },
   });
 });
 afterEach(() => hand.stop());
@@ -132,4 +138,59 @@ test("a finger whose lift was never heard does not spoil the next drag", () => {
   flick(300, 200, 1000);
   expect(dragged).toBe(-100);
   expect(seen).toEqual([]);
+});
+
+const HELD = 520;
+
+test("a finger that rests is holding, slides without dragging, and lifts", async () => {
+  hand.down(1, 100, 400, 0);
+  await Bun.sleep(HELD);
+  hand.move(1, 160, 400, 600);
+  hand.up(1, 700);
+  await settle();
+  expect(seen).toEqual(["hold 100", "slide 160", "lift"]);
+  expect([dragged, grabs, speeds.length]).toEqual([0, 0, 0]);
+});
+
+test("a hold nobody takes leaves the finger free to drag", async () => {
+  takesHold = false;
+  hand.down(1, 100, 400, 0);
+  await Bun.sleep(HELD);
+  hand.move(1, 160, 400, 600);
+  hand.up(1, 700);
+  expect(seen).toEqual(["hold 100"]);
+  expect([dragged, grabs]).toEqual([60, 1]);
+});
+
+test("a drag, a pinch, a tap, and a lingering second tap never hold", async () => {
+  hand.down(1, 100, 400, 0);
+  hand.move(1, 130, 400, 100);
+  await Bun.sleep(HELD);
+  hand.up(1, 600);
+  hand.down(1, 100, 400, 1000);
+  hand.down(2, 200, 400, 1050);
+  await Bun.sleep(HELD);
+  hand.up(1, 1600);
+  hand.up(2, 1610);
+  tap(100, 3000);
+  hand.down(1, 100, 400, 3150);
+  await Bun.sleep(HELD);
+  hand.up(1, 3800);
+  await settle();
+  expect(seen.filter((what) => /hold|lift/.test(what))).toEqual([]);
+});
+
+test("a second finger turns a hold into a pinch, and a lost touch ends it", async () => {
+  hand.down(1, 100, 400, 0);
+  await Bun.sleep(HELD);
+  hand.down(2, 200, 400, 600);
+  hand.move(2, 300, 400, 650);
+  hand.up(2, 900);
+  hand.up(1, 910);
+  expect(seen).toEqual(["hold 100", "let go", "pinch 0.50 150>200"]);
+  seen = [];
+  hand.down(1, 100, 400, 2000);
+  await Bun.sleep(HELD);
+  hand.cancel(1);
+  expect(seen).toEqual(["hold 100", "let go"]);
 });

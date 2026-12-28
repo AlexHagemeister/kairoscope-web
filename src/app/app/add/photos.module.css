@@ -1,0 +1,223 @@
+/* An entry's photos: a row of small copies under its words, and one at a time over the whole screen. */
+
+.photos {
+  pointer-events: auto;
+}
+.strip {
+  display: flex;
+  gap: 8px;
+  width: max-content;
+  max-width: 100%;
+  margin: 0.8em auto 0;
+  padding: 0;
+  overflow-x: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  touch-action: pan-x;
+  list-style: none;
+}
+.strip li {
+  flex: none;
+  height: 92px;
+}
+.photos button {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.photos button:focus-visible,
+.viewer button:focus-visible {
+  outline: 1px solid var(--gold-bright);
+  outline-offset: -1px;
+}
+.strip img,
+.blank {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 3px;
+  animation: arrive 0.6s ease;
+}
+.blank {
+  background: var(--dim);
+  opacity: 0.35;
+}
+
+.sending {
+  position: relative;
+  aspect-ratio: 1;
+}
+.sending button {
+  position: relative;
+}
+.sending img {
+  opacity: 0.45;
+}
+.bar {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  height: 2px;
+  background: rgba(5, 4, 3, 0.6);
+}
+.bar i {
+  display: block;
+  height: 100%;
+  background: var(--gold-bright);
+  transform-origin: left;
+  transition: transform 0.3s ease;
+}
+.stuck {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-cormorant), Georgia, serif;
+  font-size: 32px;
+  font-weight: 600;
+  color: var(--gold-bright);
+}
+.trouble {
+  margin: 8px 0 0;
+  font-family: var(--font-jost), system-ui, sans-serif;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.trouble button {
+  display: inline-block;
+  width: auto;
+  height: auto;
+  min-height: 44px;
+  padding: 0 8px;
+  color: var(--gold);
+  text-decoration: underline;
+  text-decoration-color: var(--label);
+  text-underline-offset: 5px;
+}
+
+.viewer {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  background: var(--ground);
+  color: var(--label);
+  outline: none;
+  animation: arrive 0.35s ease;
+}
+.row {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  overflow-x: auto;
+  overscroll-behavior: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  touch-action: pan-x;
+}
+.row figure {
+  position: relative;
+  flex: none;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  scroll-snap-align: center;
+  scroll-snap-stop: always;
+}
+.row figure > img,
+.small {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.row img {
+  object-fit: contain;
+}
+.row figure > img {
+  opacity: 0;
+  transition: opacity 0.4s ease;
+}
+.row figure > img.here {
+  opacity: 1;
+}
+.small {
+  aspect-ratio: auto !important;
+}
+.small img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.row figcaption {
+  position: absolute;
+  left: 24px;
+  right: 24px;
+  bottom: 150px;
+  text-align: center;
+  font-size: 13px;
+}
+.top,
+.bottom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  pointer-events: none;
+  font-size: 13px;
+  letter-spacing: 0.06em;
+}
+.top {
+  top: 0;
+  padding: calc(max(12px, env(safe-area-inset-top, 0px) + 4px)) max(16px, env(safe-area-inset-right, 0px) + 14px) 16px max(16px, env(safe-area-inset-left, 0px) + 14px);
+  background: linear-gradient(rgba(5, 4, 3, 0.8), transparent);
+}
+.bottom {
+  bottom: 0;
+  flex-direction: column;
+  padding: 24px max(16px, env(safe-area-inset-right, 0px) + 14px) max(18px, env(safe-area-inset-bottom, 0px) + 4px) max(16px, env(safe-area-inset-left, 0px) + 14px);
+  background: linear-gradient(transparent, rgba(5, 4, 3, 0.85));
+}
+.bottom p {
+  margin: 0;
+  min-height: 1.5em;
+  text-align: center;
+  text-wrap: balance;
+}
+.bottom div {
+  display: flex;
+  gap: 20px;
+}
+.viewer button {
+  min-height: 46px;
+  margin: 0;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  color: var(--gold);
+  pointer-events: auto;
+  cursor: pointer;
+}
+.viewer button span {
+  padding-bottom: 3px;
+  border-bottom: 1px solid var(--dim);
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+  }
+}

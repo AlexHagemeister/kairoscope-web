@@ -36,10 +36,10 @@ const AGES: readonly { from: number; name: string }[] = [
   { from: 0, name: "blinding light, everywhere" },
   { from: HOTTER_THAN_THE_SUN / 365.25, name: "a glowing fog no light can cross" },
   { from: LIGHT_IS_FREE * 0.9, name: "the fog clears, and light breaks free" },
-  { from: 1e6, name: "the first light, fading" },
+  { from: 1e6, name: "the old glow, fading from sight" },
   { from: GLOW_IS_GONE, name: "the long dark, before any star" },
   { from: FIRST_STARS, name: "somewhere in here, the dark ends" },
-  { from: FIRST_GALAXIES, name: "stars gather into galaxies" },
+  { from: FIRST_GALAXIES, name: "galaxies gather and grow" },
 ];
 const LAST_YEAR = 1e9;
 const AT_THE_BIG_BANG = "about 13.8 billion years ago";

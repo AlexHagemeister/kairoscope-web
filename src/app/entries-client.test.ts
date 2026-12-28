@@ -287,3 +287,31 @@ describe("a save whose answer was lost", () => {
     expect(await stored()).toMatchObject([{ name: "Snow" }]);
   });
 });
+
+describe("what is still being typed", () => {
+  test("is kept without being sent, letter by letter, as one draft", async () => {
+    const mine = client();
+    const first = mine.keep({ id: ID, content: named("R"), base: null, when: "by the lake" });
+    const second = mine.keep({ id: ID, content: named("Rain"), base: null, when: undefined }, first);
+    expect(await stored()).toEqual([]);
+    const kept = client().unsaved();
+    expect(kept.map(({ content, when }) => [content.name, when])).toEqual([["Rain", undefined]]);
+    must(await mine.retry(second));
+    expect([mine.unsaved(), (await stored()).map(({ name }) => name)]).toEqual([[], ["Rain"]]);
+  });
+
+  test("is offered back to the one who typed it, and to nobody else", () => {
+    client("ada").keep({ id: ID, content: named("Rain"), base: null });
+    expect([client("ada").unsaved().length, client("grace").unsaved().length]).toEqual([1, 0]);
+  });
+
+  test("after a failed save, more typing stays the same draft", async () => {
+    const mine = client();
+    network = ["lost"];
+    const { unsaved } = lost(await mine.retry(mine.keep({ id: ID, content: named("Rain"), base: null })));
+    const more = mine.keep({ id: ID, content: named("Rain again"), base: null }, unsaved);
+    expect(mine.unsaved().length).toBe(1);
+    must(await mine.retry(more));
+    expect((await stored()).map(({ name }) => name)).toEqual(["Rain again"]);
+  });
+});

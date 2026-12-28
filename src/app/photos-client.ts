@@ -65,15 +65,21 @@ const MOST_LINKS = 100;
 /** Asking, sending, and asking again is two. The third is for a link that ran out meanwhile. */
 const ROUNDS = 3;
 
+/** What a photo's own file says, and its small copy. */
+export interface Look {
+  facts: Omit<PhotoFacts, "entryId" | "place">;
+  small: Blob;
+}
+
 /** What is known about a photo while it is being added. */
 interface Work extends Unsent {
-  /** What was read from the file. Kept, so a retry does not do it again. */
-  ready?: { facts: PhotoFacts; small: Blob };
   /** Whether the server may have heard of it. */
   asked: boolean;
   /** Stops the try that is running. */
   stop?: AbortController;
 }
+
+export type PhotosClient = ReturnType<typeof createPhotosClient>;
 
 export function createPhotosClient({
   userId,
@@ -93,8 +99,21 @@ export function createPhotosClient({
     return turn;
   }
 
+  /** Kept for as long as the file is, so nothing opens a large photo twice. */
+  const looked = new WeakMap<Blob, Promise<Answer<Look>>>();
+  function look(file: Blob): Promise<Answer<Look>> {
+    let looking = looked.get(file);
+    if (!looking) {
+      looking = inLine(() => read(file));
+      looked.set(file, looking);
+      // What failed may work the next time.
+      void looking.then((answer) => answer.ok || looked.delete(file));
+    }
+    return looking;
+  }
+
   /** Reads what the server must know, from the file as it was picked. */
-  async function prepare({ file, entryId, place }: Work): Promise<Work["ready"] | Failure> {
+  async function read(file: Blob): Promise<Answer<Look>> {
     if (file.size > MAX_PHOTO_BYTES) return refusal("photo_too_large", PHOTO_PROBLEMS.photo_too_large);
     const unreadable = refusal("photo_unreadable", "That photo could not be read.");
     try {
@@ -105,19 +124,16 @@ export function createPhotosClient({
       const shrunk = await makeSmall(file);
       if (!shrunk) return unreadable;
       const { small, width, height } = shrunk;
-      return { facts: { entryId, place, ...(taken && { taken }), type, bytes: file.size, width, height }, small };
+      return { ok: true, facts: { ...(taken && { taken }), type, bytes: file.size, width, height }, small };
     } catch {
       return unreadable;
     }
   }
 
   async function run(work: Work, onProgress: OnProgress, signal: AbortSignal): Promise<Answer<{ photo: Photo }>> {
-    if (!work.ready) {
-      const ready = await inLine(() => prepare(work));
-      if (!ready || "ok" in ready) return ready ?? unavailable();
-      work.ready = ready;
-    }
-    const { facts, small } = work.ready;
+    const ready = await look(work.file);
+    if (!ready.ok) return ready;
+    const { facts, small } = ready;
     const files = { full: work.file, small };
     const all = files.full.size + small.size;
 
@@ -125,6 +141,8 @@ export function createPhotosClient({
       if (signal.aborted) return unreachable();
       work.asked = true;
       const answer = await ask<{ photo?: Photo; uploads: Upload[] }>("PUT", pathOf(work.id), "uploads", {
+        entryId: work.entryId,
+        place: work.place,
         ...facts,
         smallBytes: small.size,
       });
@@ -160,6 +178,9 @@ export function createPhotosClient({
   }
 
   return {
+    /** Reads a photo before it is added: when it was taken, and a small copy to show. Adding it then does not read it again. */
+    look,
+
     /**
      * Adds a photo to an entry the server already has. `place` orders an entry's photos, lowest
      * first: one more than the last to put it at the end, or between two to put it there. After

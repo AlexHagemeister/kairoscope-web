@@ -16,6 +16,15 @@ export interface GestureHandlers {
   onFirstTap?(x: number, y: number): void;
   /** One tap that did not turn into a double-tap, so it comes DOUBLE_TAP_MS late. */
   onTap?(x: number, y: number): void;
+  /**
+   * One finger has rested in place long enough to mean something by it. Say true to take it: the
+   * line then stays still, and the finger is followed until it lifts or is taken away.
+   */
+  onHold?(x: number, y: number): boolean;
+  onHoldMove?(x: number, y: number): void;
+  onHoldEnd?(): void;
+  /** A second finger came down, or the phone took the touch. */
+  onHoldCancel?(): void;
 }
 
 /** How fast the fingers were going when they left, per ms. */
@@ -29,7 +38,7 @@ export interface Motion {
 
 /** A finger that wanders further than this is dragging, not tapping. */
 const TAP_SLOP_PX = 10;
-/** A finger held longer than this is not tapping. */
+/** A finger held longer than this is not tapping. It is holding. */
 const TAP_MS = 500;
 /** From one tap's end to the next one's start. The prototype's 300 ms. */
 const DOUBLE_TAP_MS = 300;
@@ -55,6 +64,15 @@ export function createGestures(handlers: GestureHandlers) {
   let lastTap: (Point & { t: number; timer: ReturnType<typeof setTimeout> }) | null = null;
   let steps: Step[] = [];
   const pinch = { x: 0, endedAt: -Infinity };
+  let holdTimer: ReturnType<typeof setTimeout> | undefined;
+  let holding = false;
+
+  function cancelHold() {
+    clearTimeout(holdTimer);
+    if (!holding) return;
+    holding = false;
+    handlers.onHoldCancel?.();
+  }
 
   const pair = () => {
     const [a, b] = [...fingers.values()];
@@ -82,6 +100,7 @@ export function createGestures(handlers: GestureHandlers) {
 
   function grab() {
     start = null;
+    clearTimeout(holdTimer);
     settleTap();
     handlers.onGrab();
   }
@@ -101,8 +120,10 @@ export function createGestures(handlers: GestureHandlers) {
     down(id: number, x: number, y: number, t: number) {
       fingers.set(id, { x, y });
       handlers.onTouch();
+      const held = holding;
+      cancelHold();
       if (fingers.size > 1) {
-        if (start) grab();
+        if (start || held) grab();
         steps = [];
         return;
       }
@@ -114,11 +135,23 @@ export function createGestures(handlers: GestureHandlers) {
         if (near && t - lastTap.t <= DOUBLE_TAP_MS) clearTimeout(lastTap.timer);
         else settleTap();
       }
+      // A second tap that lingers is still a second tap.
+      if (lastTap) return;
+      holdTimer = setTimeout(() => {
+        if (!start || !handlers.onHold?.(start.x, start.y)) return;
+        start = null;
+        holding = true;
+      }, TAP_MS);
     },
 
     move(id: number, x: number, y: number, t: number) {
       const was = fingers.get(id);
       if (!was) return;
+      if (holding) {
+        fingers.set(id, { x, y });
+        handlers.onHoldMove?.(x, y);
+        return;
+      }
       if (start && Math.hypot(x - start.x, y - start.y) > TAP_SLOP_PX) grab();
       if (fingers.size === 2) {
         const before = pair();
@@ -142,6 +175,12 @@ export function createGestures(handlers: GestureHandlers) {
       const point = fingers.get(id);
       if (!point) return;
       fingers.delete(id);
+      clearTimeout(holdTimer);
+      if (holding) {
+        holding = false;
+        handlers.onHoldEnd?.();
+        return;
+      }
       if (fingers.size === 1) pinch.endedAt = t;
       if (fingers.size > 0) return;
       if (start) {
@@ -160,6 +199,7 @@ export function createGestures(handlers: GestureHandlers) {
 
     /** The system took the touch away: a notification pulled down, a call coming in. */
     cancel(id: number) {
+      cancelHold();
       fingers.delete(id);
       start = null;
       settleTap();
@@ -168,11 +208,13 @@ export function createGestures(handlers: GestureHandlers) {
 
     /** Every finger is gone, whatever was heard about them. */
     letGo() {
+      cancelHold();
       fingers.clear();
       start = null;
     },
 
     stop() {
+      clearTimeout(holdTimer);
       fingers.clear();
       if (lastTap) clearTimeout(lastTap.timer);
       lastTap = null;

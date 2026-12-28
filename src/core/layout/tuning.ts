@@ -53,7 +53,7 @@ export const SPAN_STAGGER = FADE_ZOOM ** 2;
 export const HISTORY_LEAVES_SCREENS = 30;
 /** History that began this close to the dot is as good as now at that zoom, and leaves. */
 export const HISTORY_FROM_DOT_PX = 8;
-/** And the same at the other end: this close to the Big Bang it is as good as the Big Bang, and leaves. */
+/** The same at the other end: what is dated from the Big Bang and this close to it is as good as the Big Bang, and leaves. */
 export const HISTORY_FROM_BIG_BANG_PX = 8;
 /** What is too early to stand apart at any zoom shows beside it once a pixel is this many seconds, near the closest. */
 export const EARLIEST_SEC_PER_PX = 1e-4;

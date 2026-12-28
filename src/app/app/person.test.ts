@@ -66,7 +66,8 @@ test("a later failure keeps what is there and says nothing", async () => {
 test("no answer about who is there reads as signed out, until one comes", async () => {
   const { person, names } = setUp([null, ana], [page([entry("a")])]);
   await person.refresh();
-  expect(person.get()).toMatchObject({ where: "out", note: "Could not reach Kairoscope. Trying again." });
+  // Which is not the same as being signed out.
+  expect(person.get()).toMatchObject({ where: "out", unreached: true, note: "Could not reach Kairoscope. Trying again." });
   await soon(20);
   expect(names()).toEqual(["a"]);
   expect(person.get().note).toBeNull();

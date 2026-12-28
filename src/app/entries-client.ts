@@ -27,6 +27,8 @@ export interface Unsaved {
   draft: string;
   /** Names this one try. */
   attempt: string;
+  /** What they typed for when, while it has no place on the line yet. */
+  when?: string;
 }
 
 export interface Changes {
@@ -102,6 +104,16 @@ export function createEntriesClient({
   }
 
   return {
+    /**
+     * Keeps what the person is typing, without sending it, so that closing the page loses nothing.
+     * Pass what this returned the last time to keep on with the same draft. Save it with `retry`.
+     */
+    keep(typed: Pick<Unsaved, "id" | "content" | "base" | "when">, before?: Unsaved): Unsaved {
+      const unsaved = { sent: [], draft: crypto.randomUUID(), attempt: crypto.randomUUID(), ...before, ...typed };
+      keep(unsaved);
+      return unsaved;
+    },
+
     /**
      * Creates an entry, or edits `base`, the entry the person was looking at. What they typed is kept
      * before it is sent, and forgotten once it is saved. After any failure it stays in `unsaved()`

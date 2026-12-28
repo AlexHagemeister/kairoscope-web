@@ -65,6 +65,7 @@
   font-family: var(--font-jost), system-ui, sans-serif;
   font-size: 13px;
   letter-spacing: 0.08em;
+  text-wrap: balance;
   overflow-wrap: anywhere;
 }
 .words {
@@ -98,7 +99,7 @@
   animation: arrive 0.8s ease 0.18s backwards;
 }
 
-.text button {
+.text li button {
   pointer-events: auto;
   display: block;
   width: 100%;
@@ -111,17 +112,17 @@
   color: inherit;
   cursor: pointer;
 }
-.text button b {
+.text li button b {
   display: block;
   font-weight: 600;
   color: var(--gold);
 }
-.text button span {
+.text li button span {
   font-family: var(--font-jost), system-ui, sans-serif;
   font-size: 12px;
   letter-spacing: 0.06em;
 }
-.text button:focus-visible,
+.text li button:focus-visible,
 .text a:focus-visible {
   outline: 2px solid var(--gold-bright);
   outline-offset: -2px;

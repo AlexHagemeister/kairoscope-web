@@ -180,7 +180,7 @@ function nearestTo(seconds: number, finger: number): [seconds: number, words: st
   }
   const digits = Math.max(1, Math.ceil(-Math.log10(finger)));
   const part = Number(seconds.toFixed(digits));
-  return part > 0 ? [part, `${part.toFixed(digits).replace(/0+$/, "")} seconds`] : [seconds, `less than ${(10 ** -digits).toFixed(digits)} seconds`];
+  return part > 0 ? [part, part === 1 ? "1 second" : `${part.toFixed(digits).replace(/0+$/, "")} seconds`] : [seconds, `less than ${(10 ** -digits).toFixed(digits)} seconds`];
 }
 
 function distance(seconds: number, secPerPx: number): string {

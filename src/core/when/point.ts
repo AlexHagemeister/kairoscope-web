@@ -2,7 +2,7 @@
 // day on a screen that shows a century, so the date is only as fine as what a finger can tell apart.
 
 import {
-  add, BIG_BANG, civilFromDays, countsFromBigBang, givenAt, latest, secondsSince, sinceWords, toLocal, UTC, YEAR_SECONDS,
+  add, BIG_BANG, civilFromDays, countsFromBigBang, givenAt, latest, sinceWords, toLocal, UTC, YEAR_SECONDS,
   type GivenDate, type Moment, type Precision,
 } from "../time";
 import { compare, inYears, isAhead, isDeep, isHere, justNow, range, today, type WhenContext } from "./build";
@@ -61,19 +61,22 @@ const IN_YEARS = 20 * YEAR_SECONDS;
 
 /**
  * What a finger covers where the ruler counts from the Big Bang: a stretch with the finger in the
- * middle, because no hour, day, or century of a calendar begins there. Its ends are no finer than a
- * tenth or so of its width. A clock time is on one clock, since it happened once and not in each zone.
+ * middle, because no hour, day, or century of a calendar begins there. Its ends are
+ * hardly finer than its width calls for. A clock time is on one clock, since it happened once and not in each zone.
  */
 function underFinger(at: Moment, seconds: number): GivenDate {
   const ends = [-seconds / 2, seconds / 2].map((away) => latest(BIG_BANG, add(at, away)));
   if (seconds < IN_YEARS) {
-    const unit = seconds < 30 ? "ms" : seconds < 1800 ? "second" : "minute";
+    const unit = seconds < 30 ? "ms" : seconds < 1800 ? "second" : seconds < 30 * 3600 ? "minute" : "hour";
     const [from, to] = ends.map((end) => givenAt(end, unit, UTC).from);
     return range(from, to);
   }
   const step = 10 ** Math.floor(Math.log10(seconds / YEAR_SECONDS / 10));
-  const [first, last] = ends.map((end) => Math.round(secondsSince(end) / YEAR_SECONDS / step) * step);
-  return inYears(civilFromDays(BIG_BANG.day).year + first, last - first);
+  // Read off the calendar they are saved in. Its years are a little shorter than the ruler's, and over
+  // a billion of them that adds up to 20,000.
+  const begins = civilFromDays(BIG_BANG.day).year;
+  const [first, last] = ends.map((end) => Math.round((civilFromDays(end.day).year - begins) / step) * step);
+  return inYears(begins + first, last - first);
 }
 
 /** Longer ago than this, nobody means their own life. */

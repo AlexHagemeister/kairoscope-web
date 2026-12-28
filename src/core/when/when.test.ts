@@ -295,17 +295,19 @@ describe("pointing", () => {
   const SINCE_YEAR = 365.25 * 86_400;
   const hold = (seconds: number, secPerPx: number, zone = "America/Los_Angeles") => {
     const there = { ...context, zones: { ...zones, viewer: namedZone(zone)! } };
-    const date = pointedAt(add(BIG_BANG, seconds), secPerPx, there)!;
+    const at = add(BIG_BANG, seconds);
+    const date = pointedAt(at, secPerPx, there)!;
     expect(parseWhen({ start: date, end: null }, { zones: there.zones, now }).ok).toBe(true);
     const { from, to } = unclippedExtent(date, there.zones);
-    return { said: date.said, ends: [from, to].map((end) => (diffSeconds(end, BIG_BANG) - seconds) / secPerPx) as [number, number] };
+    return { said: date.said, ends: [from, to].map((end) => diffSeconds(end, at) / secPerPx) as [number, number] };
   };
 
   test("wherever a finger is near the Big Bang, at any zoom and in any zone, what it means has it in the middle", () => {
     for (const zone of ["America/Los_Angeles", "Pacific/Auckland"]) {
       // From the closest zoom to the widest at which the ruler counts from there.
       for (let secPerPx = 0.001 / 40; secPerPx < 8e6 * SINCE_YEAR; secPerPx *= 1.7) {
-        for (const px of [0, 3, 14, 40, 111, 230, 380]) {
+        // Close to it, and as far from it as the ruler goes on counting from there.
+        for (const px of [0, 3, 14, 40, 111, 230, 380, 1e5, 1e7, ...[1e4, 1e6, 2e8, 1e9].map((years) => (years * SINCE_YEAR) / secPerPx)]) {
           const seconds = px * secPerPx;
           if (seconds > 1.1e9 * SINCE_YEAR) continue;
           const [left, right] = hold(seconds, secPerPx, zone).ends;
@@ -327,7 +329,7 @@ describe("pointing", () => {
     for (const [seconds, secPerPx, said] of [
       [1.9 * Y, 0.03 * Y, "2 years"], [1.9 * DAY, 0.02 * DAY, "2 days"], [9 * DAY, 0.1 * DAY, "9 days"], [8.99 * DAY, 0.1 * DAY, "9 days"],
       [14.9, 0.15, "15 seconds"], [235, 2, "4 minutes"], [Y, 0.01 * Y, "1 year"], [365 * DAY, DAY, "1 year"], [59.7, 0.5, "1 minute"],
-      [0.005, 2.5e-5, "0.005 seconds"], [0.052, 1e-3, "0.05 seconds"], [1.4 * Y, 0.005 * Y, "about 1 year"],
+      [0.005, 2.5e-5, "0.005 seconds"], [0.052, 1e-3, "0.05 seconds"], [0.96, 0.01, "1 second"], [0.9992, 4e-4, "1 second"], [0.1, 0.004, "0.1 seconds"], [1.4 * Y, 0.005 * Y, "about 1 year"],
       [94.6 * Y, 0.77 * Y, "95 years"], [380_000 * Y, 3800 * Y, "380,000 years"], [17.3e6 * Y, 1e5 * Y, "17.3 million years"],
     ] as const) expect(hold(seconds, secPerPx).said).toBe(`${said} after the Big Bang`);
   });
@@ -336,6 +338,8 @@ describe("pointing", () => {
     const date = pointedAt(add(BIG_BANG, 7), 0.03, context)!;
     expect(spelled({ ...date, said: "when it all began" }, "en-US")).toBe("7 seconds after the Big Bang");
     expect(spelled(date, "en-US")).toBeNull();
+    const first = pointedAt(BIG_BANG, 1000 * SINCE_YEAR, context)!;
+    expect(spelled({ ...first, said: "when it all began" }, "en-US")).toBe("up to 13,000 years after the Big Bang");
   });
 
   test("looking at a second there does not draw back to minutes", () => {

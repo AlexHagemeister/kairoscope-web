@@ -58,7 +58,7 @@ export {
   givenAt, MAX_SAID_LENGTH, MAX_YEAR, parseGivenDate, precisionOf,
   type DateProblem, type GivenDate, type Parsed, type PartialDate, type Precision,
 } from "./given-date";
-export { AROUND_SECONDS, extent, middle, spanExtent, type Extent, type SpanExtent, type Stretch } from "./extent";
+export { AROUND_SECONDS, extent, middle, spanExtent, unclippedExtent, type Extent, type SpanExtent, type Stretch } from "./extent";
 export {
   checkNewEntry, isSpan, parseTiming, SERVER_SLACK_SECONDS,
   type EntryTiming, type NewEntryProblem, type TimingProblem,

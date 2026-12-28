@@ -1,0 +1,603 @@
+import { describe, expect, test } from "bun:test";
+import { add, BIG_BANG, diffSeconds, fromUnixMs, moment, type Moment, type View } from "../time";
+import { hit, layout, membersOf, moreItems, prepare, type Item, type Layout, type Prepared } from "./index";
+import { around, event, historyItems, inventedLife, measure, NOW, on, random, ROOM, span, zones } from "./invented-life.fixture";
+
+const WIDTH = 390;
+const YEAR = 31_556_952;
+const DAY = 86_400;
+const FADE = Math.log(1.5);
+
+const make = (items: Item[], now = NOW) => prepare(items, { zones, now, room: ROOM, measure });
+/** With the dot this many px right of the middle. */
+const viewAt = (secPerPx: number, back = 0, now = NOW, width = WIDTH): View =>
+  ({ center: add(now, -back * secPerPx), secPerPx, width });
+const xOf = (at: Moment, view: View) => view.width / 2 + diffSeconds(at, view.center) / view.secPerPx;
+
+/** Every zoom from a millisecond to the Big Bang, `step` apart. */
+function* zooms(step: number, from = 0.001 / 40, to = 2.7e15) {
+  for (let zoom = from; zoom <= to; zoom *= step) yield zoom;
+}
+
+const life = inventedLife(300);
+const everything = make([...life, ...historyItems]);
+
+/** What must hold in every frame, whatever is in it. */
+function check(l: Layout, view: View, now: Moment) {
+  const dot = xOf(now, view);
+  const rows = new Map<number, [number, number][]>();
+  const put = (y: number, left: number, right: number) => rows.set(y, [...(rows.get(y) ?? []), [left, right]]);
+  for (const { left, right, y, stops, name, opacity, center } of l.marks) {
+    for (const x of [left, right, center, ...stops.map((s) => s.x)]) {
+      if (!Number.isFinite(x) || x < -41 || x > view.width + 41) throw new Error(`x is ${x}`);
+    }
+    if (!(opacity > 0 && opacity <= 1) || right < left) throw new Error("bad mark");
+    stops.forEach((s, i) => {
+      if (!(s.alpha >= 0 && s.alpha <= 1) || (i > 0 && s.x < stops[i - 1].x)) throw new Error("bad stops");
+    });
+    if (stops.length < 2 || stops[0].x !== left || stops[stops.length - 1].x !== right) throw new Error("stops do not match ends");
+    // Shapes past the edge are cut, so only the part on the screen is compared.
+    const from = Math.min(left, name?.left ?? left);
+    const to = Math.max(right, name ? name.left + name.width : right);
+    if (Math.max(right, to) > dot + 1e-6 && left < view.width) throw new Error(`past the dot by ${to - dot}`);
+    if (to > 0 && from < view.width) put(y, Math.max(from, 0), Math.min(to, view.width));
+  }
+  for (const g of l.groups) {
+    if (g.x + g.width / 2 > dot + 1e-6) throw new Error("group past the dot");
+    if (g.opacity > 0.05) put(g.y, g.x - g.width / 2, g.x + g.width / 2);
+  }
+  for (const [y, row] of rows) {
+    row.sort((a, b) => a[0] - b[0]);
+    for (let i = 1; i < row.length; i++) {
+      if (row[i][0] < row[i - 1][1] - 1e-6) throw new Error(`overlap at y ${y}, zoom ${view.secPerPx}: ${row[i - 1]} and ${row[i]}`);
+    }
+  }
+}
+
+describe("at every zoom and place", () => {
+  test("no names or shapes overlap, and nothing is right of the dot", () => {
+    const next = random(3);
+    for (const zoom of zooms(1.13)) {
+      for (const back of [0, 150, 900, next() * (40 * YEAR) / zoom, next() * (diffSeconds(NOW, BIG_BANG) / zoom)]) {
+        const view = viewAt(zoom, back);
+        check(layout(everything, view, NOW), view, NOW);
+      }
+    }
+  });
+
+  test("the same holds long after it was prepared, as now moves on", () => {
+    for (const later of [0.4, 60, 3600, 2 * DAY, 40 * DAY, YEAR]) {
+      const now = add(NOW, later);
+      for (const zoom of zooms(1.4)) {
+        for (const back of [0, 150, later / zoom]) {
+          const view = viewAt(zoom, back, now);
+          check(layout(everything, view, now), view, now);
+        }
+      }
+    }
+  });
+
+  test("lives of every size and shape hold too", () => {
+    for (const [size, seed] of [[33, 1], [60, 2], [120, 3], [1000, 4]]) {
+      const prepared = make([...inventedLife(size, seed), ...historyItems]);
+      for (const zoom of zooms(1.6)) {
+        for (const back of [0, 150, (seed * 5 * YEAR) / zoom]) {
+          const view = viewAt(zoom, back);
+          check(layout(prepared, view, NOW), view, NOW);
+        }
+      }
+    }
+  });
+
+  test("the dot off the left edge leaves an empty screen", () => {
+    for (const zoom of zooms(3)) {
+      const { marks, groups } = layout(everything, viewAt(zoom, -500), NOW);
+      expect([marks.filter((m) => m.right > 0).length, groups.length]).toEqual([0, 0]);
+    }
+  });
+});
+
+/** Where each own item is: "shown", "group", or "more". Fails if it is in two places. */
+function whereIsEach(prepared: Prepared, own: Item[], zoom: number, back: number, now = NOW) {
+  // A group can stand up to 110 px from an entry it counts, so it can be just off the phone's edge.
+  const view = viewAt(zoom, back, now, WIDTH + 2 * (110 - 40));
+  const l = layout(prepared, view, now);
+  const where = new Map<string, string>();
+  const put = (id: string, place: string) => {
+    if (where.has(id)) throw new Error(`${id} is in ${where.get(id)} and ${place} at zoom ${zoom}`);
+    where.set(id, place);
+  };
+  for (const m of l.marks) if (m.item.kind === "own" && m.opacity >= 0.5) put(m.item.id, "shown");
+  for (const g of l.groups) {
+    const members = membersOf(prepared, g, view, now);
+    expect(members.length).toBe(g.passing ? 0 : g.count);
+    for (const { id } of members) put(id, "group");
+  }
+  const more = moreItems(prepared, view, now);
+  expect(more.length).toBe(l.more?.count ?? 0);
+  for (const { id } of more) put(id, "more");
+  return where;
+}
+
+describe("a person's own never disappears", () => {
+  const from = new Map(everything.own.map((e) => [e.item.id, e.from]));
+  const to = new Map(everything.own.map((e) => [e.item.id, Math.min(e.to, 0)]));
+
+  test("every entry on the screen is shown or counted, once", () => {
+    let looked = 0;
+    for (const zoom of zooms(1.17)) {
+      for (const back of [0, 150, (3 * YEAR) / zoom, (17 * YEAR) / zoom]) {
+        const where = whereIsEach(everything, life, zoom, back);
+        for (const { id } of life) {
+          const left = WIDTH / 2 + back + from.get(id)! / zoom;
+          const right = WIDTH / 2 + back + to.get(id)! / zoom;
+          if (right < 0 || left > WIDTH) continue;
+          looked++;
+          if (!where.has(id)) throw new Error(`${id} is nowhere at zoom ${zoom}, back ${back}`);
+        }
+      }
+    }
+    expect(looked).toBeGreaterThan(10_000);
+  });
+
+  test("the number that counts an entry can be read", () => {
+    let samples = 0;
+    let faint = 0;
+    for (const zoom of zooms(1.01, DAY / 400, YEAR / 4)) {
+      const view = viewAt(zoom, 150);
+      const l = layout(everything, view, NOW);
+      const shown = new Set(l.marks.map((m) => m.item.id));
+      for (const g of l.groups) {
+        for (const { id } of membersOf(everything, g, view, NOW)) {
+          samples++;
+          if (g.opacity < 0.4 && !shown.has(id)) faint++;
+        }
+      }
+    }
+    // Only an entry crossing between a group and "more" may dip, for a moment.
+    expect(faint / samples).toBeLessThan(0.001);
+  });
+
+  /** Shown, with both its ends on a phone's screen, at some zoom. */
+  const seenWhole = (e: Prepared["own"][number]) =>
+    e.place !== null && e.place.shape.widest >= (Math.min(e.to, 0) - e.from) / (0.8 * WIDTH);
+
+  test("spans that overlap more than the lower lanes can hold use the free ones above", () => {
+    const similar = Array.from({ length: 6 }, (_, i) => span(`Similar ${i}`, on(2015, 1 + i), on(2018, 1 + i)));
+    const few = [event("Dinner", on(2026, 8, 2)), event("Lunch", on(2026, 12, 20))];
+    expect(make(similar).own.filter((e) => !seenWhole(e)).map((e) => e.text)).toEqual([]);
+    expect(make([...similar, ...few]).own.filter((e) => !seenWhole(e)).map((e) => e.text)).toEqual([]);
+  });
+
+  test("many ongoing spans leave events their lanes", () => {
+    const ongoing = Array.from({ length: 12 }, (_, i) => span(`Ongoing ${i}`, on(1990 + 3 * i), "ongoing"));
+    const moments = life.filter((i) => i.timing.end === null);
+    const names = (items: Item[], zoom: number) => layout(make(items), viewAt(zoom, 150), NOW).marks
+      .filter((m) => !m.span && m.opacity > 0.5 && m.name && m.name.opacity > 0.5).length;
+    for (const zoom of [YEAR / 1560, YEAR / WIDTH, (4 * YEAR) / WIDTH, (10 * YEAR) / WIDTH]) {
+      expect(names([...ongoing, ...moments], zoom)).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  test("at the present, something still being lived shows whenever there is any", () => {
+    const next = random(5);
+    const date = () => on(1985 + Math.floor(41 * next()), 1 + Math.floor(12 * next()));
+    for (let i = 0; i < 300; i++) {
+      const spans = Array.from({ length: 1 + Math.floor(20 * next()) }, (_, k) =>
+        span(`${k}`, date(), next() < 0.5 ? "ongoing" : date()));
+      const own = next() < 0.5 ? spans : [...spans, ...life.filter((e) => e.timing.end === null)];
+      const ongoing = spans.filter((s) => s.timing.end === "ongoing").length;
+      const shown = layout(make(own), viewAt(1 / 60), NOW).marks.filter((m) => m.span).length;
+      if (shown < Math.min(1, ongoing)) throw new Error(`life ${i}: ${shown} of ${ongoing} ongoing spans at home`);
+    }
+  });
+
+  test("a number on its way out or in is faint", () => {
+    const clumps = Array.from({ length: 64 }, (_, c) => Array.from({ length: 6 }, (_, k) =>
+      ({ ...event("x", { v: 1, from: { year: 2024, month: 1, day: 1, hour: 12 }, about: false }), id: `c${c}-${k}` })))
+      .flatMap((clump, c) => clump.map((item, k) => {
+        const at = new Date(Date.UTC(2025, 0, 1 + 10 * c, 12, k));
+        return { ...item, timing: { start: on(at.getUTCFullYear(), at.getUTCMonth() + 1, at.getUTCDate(), 12, k), end: null } };
+      }));
+    for (const prepared of [make(clumps), everything]) {
+      for (const zoom of zooms(1.01, 1000, YEAR / 4)) {
+        for (const g of layout(prepared, viewAt(zoom, 600), NOW).groups) {
+          if (g.passing && g.opacity > 0.501) throw new Error(`a passing ${g.count} is at ${g.opacity}, zoom ${zoom}`);
+        }
+      }
+    }
+  });
+
+  test("the lanes of long spans are never all handed over at once", () => {
+    for (const back of [60, 150]) {
+      for (const zoom of zooms(1.02, DAY / 100, YEAR / 15)) {
+        const spans = layout(everything, viewAt(zoom, back), NOW).marks.filter((m) => m.span && m.right > WIDTH / 2);
+        const strongest = Math.max(0, ...spans.map((m) => m.opacity));
+        if (strongest < 0.95) throw new Error(`the strongest span is at ${strongest}, zoom ${zoom}`);
+      }
+    }
+  });
+
+  test("zoomed out past a life, all of it is one group", () => {
+    const { groups, marks } = layout(everything, viewAt(5 * YEAR, 100), NOW);
+    expect(groups.map((g) => g.count)).toEqual([300]);
+    expect(marks.every((m) => m.item.kind === "history")).toBe(true);
+  });
+
+  test("twenty things on one day are all there", () => {
+    const day = Array.from({ length: 20 }, (_, i) => event(`Thing ${i}`, on(2020, 5, 5)));
+    const prepared = make(day);
+    const back = diffSeconds(NOW, fromUnixMs(Date.UTC(2020, 4, 5, 12)));
+    for (const zoom of zooms(1.5, 1, 30 * DAY)) expect(whereIsEach(prepared, day, zoom, back / zoom).size).toBe(20);
+  });
+});
+
+test("any mix of dates holds: loose, backwards, unknown, in the future, all at once", () => {
+  for (let seed = 1; seed <= 25; seed++) {
+    const next = random(seed);
+    const pick = (n: number) => Math.floor(n * next());
+    const years = [2, 30, 3000][seed % 3];
+    const date = () => {
+      const parts = [2027 - pick(years), 1 + pick(12), 1 + pick(28), pick(24), pick(60)].slice(0, 1 + pick(5));
+      const given = on(...(parts as [number]));
+      return next() < 0.3 ? around(given) : given;
+    };
+    const own = Array.from({ length: 1 + pick(150) }, (_, i) => {
+      const name = "word ".repeat(1 + pick(9));
+      const end = [date(), "ongoing", "unknown"] as const;
+      const item = next() < 0.6 ? event(name, date())
+        : next() < 0.2 ? span(name, "unknown", next() < 0.5 ? "ongoing" : date())
+        : span(name, date(), end[pick(3)]);
+      return { ...item, id: `r${i}` };
+    });
+    const prepared = make(own);
+    for (const later of [0, 3 * DAY]) {
+      const now = add(NOW, later);
+      for (const zoom of zooms(1.9)) {
+        for (const back of [0, 150, (next() * years * YEAR) / zoom]) {
+          const view = viewAt(zoom, back, now);
+          check(layout(prepared, view, now), view, now);
+          const where = whereIsEach(prepared, own, zoom, back, now);
+          for (const e of prepared.own) {
+            const left = WIDTH / 2 + back + Math.min(0, e.from - later) / zoom;
+            const right = WIDTH / 2 + back + (Math.min(e.to, later) - later) / zoom;
+            if (right > 0 && left < WIDTH && !where.has(e.item.id)) {
+              throw new Error(`seed ${seed}: ${e.item.id} is nowhere at zoom ${zoom}, back ${back}`);
+            }
+          }
+        }
+      }
+    }
+  }
+});
+
+describe("travel changes nothing but where things are", () => {
+  test("lanes, strengths, names, and groups are the same from any place", () => {
+    for (const zoom of [60, DAY / 100, DAY / 5, 3 * DAY, 11 * DAY, 60 * DAY, 200 * DAY, 2 * YEAR, 900 * YEAR, 2e7 * YEAR]) {
+      const seen = new Map<string, unknown>();
+      const groups = new Map<string, { x: number; opacity: number; count: number }>();
+      const compareTo = <T>(map: Map<string, T>, key: string, value: T, same: (a: T, b: T) => boolean) => {
+        const before = map.get(key);
+        if (before !== undefined && !same(before, value)) throw new Error(`${key} changed at zoom ${zoom}`);
+        map.set(key, value);
+      };
+      for (let back = 0; back < 3000; back += 37) {
+        const l = layout(everything, viewAt(zoom, back), NOW);
+        for (const { item, lane, y, opacity, name } of l.marks) {
+          compareTo(seen, item.id, JSON.stringify([lane, y, opacity]), (a, b) => a === b);
+          if (name) compareTo(seen, `${item.id} name`, name.opacity, (a, b) => a === b);
+        }
+        for (const g of l.groups) {
+          if (!g.passing) compareTo(groups, JSON.stringify(g.ranges), { x: g.x - back, opacity: g.opacity, count: g.count }, (a, b) =>
+            a.count === b.count && Math.abs(a.x - b.x) < 1e-3 && Math.abs(a.opacity - b.opacity) < 1e-9);
+        }
+      }
+    }
+  });
+});
+
+test("a name leaves by moving off the screen, and never before", () => {
+  for (const zoom of [60, 300, DAY / 20, DAY, 20 * DAY, 100 * YEAR, 5e4 * YEAR, 2e7 * YEAR]) {
+    const names = (back: number) => new Map(layout(everything, viewAt(zoom, back), NOW).marks
+      .filter((m) => m.name && m.name.opacity * m.opacity > 0.3).map((m) => [m.item.id, m.name!]));
+    let before = names(0);
+    for (let back = 5; back < 1500; back += 5) {
+      const after = names(back);
+      for (const [id, { left, width }] of before) {
+        if (!after.has(id) && left < WIDTH - 6 && left + width > 6) throw new Error(`${id} left early at zoom ${zoom}, back ${back}`);
+      }
+      before = after;
+    }
+  }
+});
+
+describe("zooming never makes anything hop or pop", () => {
+  const STEP = 1.02;
+  /** The most that strength can change in one step, with room for a name inside a shape. */
+  const MOST = (Math.log(STEP) / FADE) * 2.1;
+
+  test("an item keeps its lane, and its strength changes little by little", () => {
+    const lanes = new Map<string, number>();
+    for (const back of [0, 120]) {
+      let before = new Map<string, number>();
+      for (const zoom of zooms(STEP)) {
+        const after = new Map<string, number>();
+        for (const m of layout(everything, viewAt(zoom, back), NOW).marks) {
+          const { id } = m.item;
+          if ((lanes.get(id) ?? m.lane) !== m.lane) throw new Error(`${id} changed lanes`);
+          lanes.set(id, m.lane);
+          // Near the edge a mark can leave by moving off, which is not a pop.
+          if (m.left < 12 || m.right > WIDTH - 12) continue;
+          after.set(id, m.opacity);
+          if (m.name) after.set(`${id} name`, m.name.opacity);
+        }
+        const marks = new Set(layout(everything, viewAt(zoom, back), NOW).marks.map((m) => m.item.id));
+        for (const [id, strength] of before) {
+          const now = after.get(id) ?? (marks.has(id.replace(" name", "")) ? null : 0);
+          if (now !== null && !after.has(id) && strength > MOST) throw new Error(`${id} popped out at ${zoom}`);
+          if (after.has(id) && Math.abs(after.get(id)! - strength) > MOST) throw new Error(`${id} jumped at ${zoom}`);
+        }
+        before = after;
+      }
+    }
+    expect(lanes.size).toBeGreaterThan(150);
+  });
+
+  test("groups slide and fade, and never jump", () => {
+    const step = 1.01;
+    for (const back of [0, 130]) {
+      let before: Layout["groups"] = [];
+      for (const zoom of zooms(step, DAY / 400, 50 * YEAR)) {
+        const { groups } = layout(everything, viewAt(zoom, back), NOW);
+        const near = (g: Layout["groups"][number], others: Layout["groups"]) =>
+          others.some((o) => Math.abs(o.x - g.x) < 12 && o.opacity > g.opacity - 0.35);
+        for (const [some, others] of [[before, groups], [groups, before]] as const) {
+          for (const g of some) {
+            if (g.opacity < 0.35 || g.x < 15 || g.x > WIDTH - 15) continue;
+            if (!near(g, others)) throw new Error(`a group of ${g.count} jumped at zoom ${zoom}`);
+          }
+        }
+        before = groups;
+      }
+    }
+  });
+});
+
+describe("overlapping spans", () => {
+  const at = (items: Item[], zoom: number, back = 150) => layout(make(items), viewAt(zoom, back), NOW);
+
+  test("take a lane each, the longest nearest the line", () => {
+    const { marks } = at([
+      span("Short", on(2020), on(2021)), span("Long", on(2010), "ongoing"), span("Middle", on(2016), on(2023)),
+    ], YEAR / 15);
+    const lane = Object.fromEntries(marks.map((m) => [m.item.name, m.lane]));
+    expect(lane).toEqual({ Long: 0, Middle: 1, Short: 2 });
+  });
+
+  test("one after the other share the lanes there are", () => {
+    const { marks, more, groups } = at(
+      Array.from({ length: 7 }, (_, i) => span(`${i}`, on(1996 + 4 * i), on(1998 + 4 * i))), YEAR / 14, 180);
+    expect(marks.filter((m) => m.opacity === 1)).toHaveLength(7);
+    expect(new Set(marks.map((m) => m.lane)).size).toBeLessThanOrEqual(3);
+    expect([more, groups]).toEqual([null, []]);
+  });
+
+  test("more than there are lanes for: the rest are counted", () => {
+    const many = Array.from({ length: 11 }, (_, i) => span(`Span ${i}`, on(2026 - 2 ** (10 - i)), "ongoing"));
+    const { marks, more } = at(many, 1);
+    expect(marks.length + more!.count).toBe(11);
+    // Up close, the ones that began last are the ones nearest in scale.
+    expect(marks.map((m) => m.item.name)).toContain("Span 10");
+  });
+
+  test("a long span stays as the setting when nothing else needs its lane", () => {
+    const { marks } = at([span("Home", on(1990), "ongoing"), event("Lunch", on(2026, 12, 27, 12))], 60);
+    expect(marks.map((m) => m.item.name).sort()).toEqual(["Home", "Lunch"]);
+    const home = marks.find((m) => m.span)!;
+    expect(home.stops.every((s) => s.alpha === 1)).toBe(true);
+    expect(home.name).toMatchObject({ left: 16, opacity: 1 });
+  });
+});
+
+describe("shapes", () => {
+  const one = (item: Item, zoom: number, back = 150) => {
+    const [mark] = layout(make([item]), viewAt(zoom, back), NOW).marks;
+    return mark;
+  };
+
+  test("a span fades across its loose ends and is solid between them", () => {
+    const { stops, left, right } = one(span("x", on(2010), on(2020)), YEAR / 15, 150);
+    expect(right - left).toBeCloseTo(11 * 15, 0);
+    expect([stops[0].alpha, stops[stops.length - 1].alpha]).toEqual([0, 0]);
+    const solid = stops.filter((s) => s.alpha === 1);
+    expect(solid[solid.length - 1].x - solid[0].x).toBeCloseTo(9 * 15, 0);
+  });
+
+  test("a name stands where its loose shape can be seen", () => {
+    const item = event("x", around(on(2001)));
+    const start = diffSeconds(NOW, fromUnixMs(Date.UTC(2000, 0, 3)));
+    expect(layout(make([item]), viewAt(DAY / 40, start / (DAY / 40)), NOW).marks.every((m) => m.name === null || m.name.left > WIDTH)).toBe(true);
+    const mark = one(item, YEAR / 100, 25.5 * 100);
+    const under = mark.stops.find((s) => s.x >= mark.name!.left - 1e-6)!;
+    expect(under.alpha).toBeGreaterThanOrEqual(0.3);
+  });
+
+  test("a short loose span does not change at once as it grows", () => {
+    const ink = (px: number) => {
+      const { stops } = one(span("x", on(2010), on(2011)), (2 * YEAR) / px, (15.99 * px) / 2);
+      return stops.slice(1).reduce((sum, s, i) => sum + ((s.alpha + stops[i].alpha) / 2) * (s.x - stops[i].x), 0) / px;
+    };
+    for (let px = 5.5; px < 30; px += 0.1) expect(Math.abs(ink(px + 0.1) - ink(px))).toBeLessThan(0.05);
+  });
+
+  test("a loose date stays loose however far you zoom in", () => {
+    const item = span("x", around(on(2009)), "ongoing");
+    const middleOf2009 = fromUnixMs(Date.UTC(2009, 6, 2));
+    for (const zoom of [DAY / 3, 3600, 1, 0.001]) {
+      const mark = one(item, zoom, diffSeconds(NOW, middleOf2009) / zoom);
+      const here = mark.stops.filter((s) => s.x >= -40 && s.x <= WIDTH + 40).map((s) => s.alpha);
+      expect(Math.max(...here)).toBeLessThan(1);
+      expect(Math.min(...here)).toBeGreaterThan(0);
+    }
+  });
+
+  test("an event given only as a year is a dot from afar and a soft stretch up close", () => {
+    const item = event("x", on(2009));
+    expect(one(item, YEAR / 5).dot).toBe(1);
+    const near = one(item, YEAR / 200, 17.5 * 200);
+    expect([near.dot, near.stops[0].alpha]).toEqual([0, 0]);
+    expect(near.right - near.left).toBeCloseTo(200, 0);
+  });
+
+  test("a span a pixel wide can still be seen", () => {
+    const mark = one(span("x", on(2020, 1), on(2020, 2)), YEAR / 6);
+    expect(mark.right - mark.left).toBeGreaterThanOrEqual(6);
+    expect(Math.max(...mark.stops.map((s) => s.alpha))).toBe(1);
+  });
+
+  test("an unknown end fades over the same px at any zoom, and is gone before the dot", () => {
+    for (const zoom of [3 * DAY, 30 * DAY]) {
+      const { stops, right } = one(span("x", on(2020, 1, 1), "unknown"), zoom, (6.98 * YEAR) / zoom);
+      const solid = stops.findLast((s) => s.alpha === 1)!;
+      expect(right - solid.x).toBeCloseTo(70, 0);
+      expect(stops[stops.length - 1].alpha).toBe(0);
+    }
+    const recent = one(span("x", on(2026, 12, 20), "unknown"), DAY / 4, 0);
+    expect(recent.right).toBeLessThanOrEqual(WIDTH / 2);
+    expect(recent.stops[recent.stops.length - 1].alpha).toBe(0);
+    const justBegun = one(span("x", on(2026, 12, 27, 18, 0), "unknown"), 600, 0);
+    expect(justBegun.stops[justBegun.stops.length - 1].alpha).toBe(0);
+  });
+
+  test("a span still going, begun nobody knows when, fades out behind the dot", () => {
+    for (const zoom of zooms(10, 1e-4, YEAR / 5)) {
+      const mark = one(span("x", "unknown", "ongoing"), zoom, 0);
+      expect(mark.right).toBeCloseTo(WIDTH / 2, 6);
+      expect(mark.right - mark.left).toBeCloseTo(70, 6);
+      expect([mark.stops[0].alpha, mark.stops[mark.stops.length - 1].alpha]).toEqual([0, 1]);
+    }
+  });
+
+  test("a stored entry that ends before it starts still shows", () => {
+    expect(one(span("x", on(2020), on(2015)), YEAR / 15)).toBeDefined();
+  });
+
+  test("a date later today, or from a clock that ran fast, stands at the dot", () => {
+    for (const start of [on(2026, 12, 27, 23), on(2026, 12, 29), on(2027)]) {
+      const mark = one(event("x", start), 60);
+      expect(mark.right).toBeLessThanOrEqual(WIDTH / 2 + 150 + 1e-6);
+    }
+  });
+});
+
+describe("the ends of the scale", () => {
+  test("two things ten milliseconds apart stand apart", () => {
+    const ms = (value: number): Item => event(`ms ${value}`, {
+      v: 1, from: { year: 2026, month: 12, day: 27, hour: 18, minute: 30, second: 11, ms: value }, about: false,
+    });
+    const { marks } = layout(make([ms(100), ms(110)]), viewAt(0.001 / 10, 9000), NOW);
+    const [a, b] = marks.map((m) => m.center).sort((x, y) => x - y);
+    expect(b - a).toBeCloseTo(100, 3);
+  });
+
+  test("the Big Bang is on the screen at full zoom-out, name and all", () => {
+    const view = viewAt(diffSeconds(NOW, BIG_BANG) / 167);
+    const bang = layout(everything, view, NOW).marks.find((m) => m.item.id === "big-bang")!;
+    expect(bang.center).toBeCloseTo(28, 0);
+    expect(bang.name!.left).toBeGreaterThan(0);
+    expect(bang.opacity).toBe(1);
+  });
+
+  test("a millisecond view beside the Big Bang is still in order", () => {
+    const view: View = { center: moment(BIG_BANG.day, 1), secPerPx: 0.001 / 40, width: WIDTH };
+    check(layout(everything, view, NOW), view, NOW);
+  });
+});
+
+describe("history", () => {
+  const onlyHistory = make(historyItems);
+
+  test("shows a few things at every zoom from a lifetime out, and never a crowd", () => {
+    for (const zoom of zooms(1.05, (60 * YEAR) / WIDTH, diffSeconds(NOW, BIG_BANG) / 167)) {
+      const shown = layout(onlyHistory, viewAt(zoom, 120), NOW).marks.filter((m) => m.opacity >= 0.5 && m.right > 0);
+      expect(shown.length).toBeGreaterThanOrEqual(2);
+      expect(shown.length).toBeLessThanOrEqual(12);
+      expect(shown.every((m) => m.name !== null)).toBe(true);
+    }
+  });
+
+  test("leaves the present alone up close", () => {
+    for (const zoom of zooms(1.5, 1e-4, 600)) expect(layout(onlyHistory, viewAt(zoom), NOW).marks).toEqual([]);
+  });
+
+  test("a turning point outlasts lesser things around it", () => {
+    const at = (importance: number, name: string, year: number): Item => ({
+      id: name, kind: "history", name, importance, timing: { start: on(year), end: null },
+    });
+    const crowd = [...Array(8)].map((_, i) => at(4, `detail ${i}`, 1500 + i));
+    const { marks } = layout(make([...crowd, at(1, "turning point", 1504)]), viewAt(YEAR, 400), NOW);
+    expect(marks.find((m) => m.item.id === "turning point")?.opacity).toBe(1);
+    expect(marks.length).toBeLessThanOrEqual(4);
+  });
+
+  test("never changes how a person's own is laid out", () => {
+    const alone = make(life);
+    for (const zoom of zooms(2)) {
+      const view = viewAt(zoom, 150);
+      const both = layout(everything, view, NOW);
+      const own = layout(alone, view, NOW);
+      expect(both.marks.filter((m) => m.item.kind === "own")).toEqual([...own.marks]);
+      expect([both.groups, both.more]).toEqual([own.groups, own.more]);
+    }
+  });
+});
+
+describe("a screen of any size", () => {
+  test.each([[568, 100, 80], [667, 110, 90], [932, 150, 100], [390, 70, 50]])("%i px tall", (height, top, bottom) => {
+    const prepared = prepare([...life, ...historyItems], { zones, now: NOW, room: { height, top, bottom }, measure });
+    for (const zoom of zooms(3)) {
+      const view = viewAt(zoom, 300, NOW, 844);
+      check(layout(prepared, view, NOW), view, NOW);
+    }
+  });
+});
+
+test("the order entries arrive in makes no difference", () => {
+  const next = random(9);
+  const shuffled = [...life].sort(() => next() - 0.5);
+  for (const zoom of zooms(4)) {
+    const sorted = (l: Layout) => l.marks.map((m) => `${m.item.id} ${m.lane} ${m.opacity}`).sort();
+    expect(sorted(layout(make(shuffled), viewAt(zoom, 150), NOW))).toEqual(sorted(layout(make(life), viewAt(zoom, 150), NOW)));
+  }
+});
+
+test("no entries at all is an empty line", () => {
+  expect(layout(make([]), viewAt(1), NOW)).toEqual({ marks: [], groups: [], more: null });
+});
+
+test("a long name is cut to fit, and never inside a letter", () => {
+  const { own } = make([event("👩‍👩‍👧‍👦".repeat(80), on(2020)), event("Short", on(2021))]);
+  expect(own[0].text).toMatch(/^(👩‍👩‍👧‍👦)+…$/u);
+  expect(own[0].nameWidth).toBeLessThanOrEqual(170);
+  expect(own[1].text).toBe("Short");
+});
+
+describe("a finger", () => {
+  const l = layout(make([event("Lunch", on(2026, 12, 20, 12)), span("Home", on(2020), "ongoing")]), viewAt(DAY / 20, 150), NOW);
+  const lunch = l.marks.find((m) => m.item.name === "Lunch")!;
+
+  test("finds a dot, a name, and nothing in an empty place", () => {
+    expect(hit(l, lunch.center, lunch.y)).toEqual({ mark: lunch });
+    expect(hit(l, lunch.name!.left + lunch.name!.width, lunch.y - 10)).toEqual({ mark: lunch });
+    expect(hit(l, 200, 300)).toBeNull();
+  });
+
+  test("finds a group, and the group knows what it holds", () => {
+    const view = viewAt(60 * DAY, 100);
+    const crowded = layout(everything, view, NOW);
+    const group = crowded.groups.find((g) => g.opacity === 1 && g.x > 20)!;
+    const found = hit(crowded, group.x, group.y + 15);
+    expect(found).toEqual({ group });
+    expect(membersOf(everything, group, view, NOW)).toHaveLength(group.count);
+  });
+});

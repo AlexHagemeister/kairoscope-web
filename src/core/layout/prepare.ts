@@ -1,0 +1,237 @@
+// The slow half: run it when the entries, the time zone, or the screen's height change.
+
+import { diffSeconds, tickReach, type EntryTiming, type Moment, type Zones } from "../time";
+import { buildTree, type Tree } from "./groups";
+import { assignLanes, stayWhenClose, type Lane, type Place, type Placed, type Request, type Window } from "./lanes";
+import { profileOf, SEEN, type Profile } from "./profile";
+import {
+  EVENT_YIELDS_SCREENS, GROUP_ROW_PX, HISTORY_FROM_DOT_PX, HISTORY_LEAVES_SCREENS, LABEL_ROW_PX, LANE_PX,
+  LEAST_LIFE_YEARS, LIFE_PX, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, PHONE_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS,
+  UNKNOWN_FADE_PX, WHOLE_SCREENS,
+} from "./tuning";
+
+export interface Item {
+  readonly id: string;
+  readonly kind: "own" | "history";
+  readonly timing: EntryTiming;
+  readonly name: string;
+  /** 1 matters most. Without one, an item counts as 3. */
+  readonly importance?: number;
+  readonly hasPhoto?: boolean;
+}
+
+export interface Room {
+  /** The screen's height. The line runs across its middle. */
+  readonly height: number;
+  /** Px taken at the top by the wordmark and caption, and at the bottom by the hint row. */
+  readonly top: number;
+  readonly bottom: number;
+}
+
+/** The width in px of a text as names are drawn. */
+export type Measure = (text: string) => number;
+
+export interface Entry {
+  readonly item: Item;
+  readonly profile: Profile;
+  /** The name as drawn, cut short if it is long. */
+  readonly text: string;
+  readonly nameWidth: number;
+  readonly place: Place | null;
+  /**
+   * Seconds from `Prepared.epoch`. For deciding, never for drawing: too coarse up close in deep time.
+   * What begins after now stands at the dot, and so does a span still going since nobody knows when.
+   */
+  readonly from: number;
+  readonly to: number;
+  /** Where it counts as standing when it is in a group. */
+  readonly anchor: number;
+}
+
+export interface Prepared {
+  /** The `now` this was prepared at. */
+  readonly epoch: Moment;
+  /** In time order of their anchors. */
+  readonly own: readonly Entry[];
+  readonly ownTimes: readonly number[];
+  readonly tree: Tree;
+  /** Only the items that show at some zoom. */
+  readonly history: readonly Entry[];
+  readonly digitWidth: number;
+  readonly rows: Rows;
+}
+
+/** Px from the line to each row, negative above it. A lane's row is where its shape is drawn. */
+export interface Rows {
+  readonly groups: number;
+  /** Above the top lane, for the words that say how much more is here. A baseline. */
+  readonly more: number;
+  readonly own: readonly number[];
+  readonly history: readonly number[];
+}
+
+const YEAR_SECONDS = 31_556_952;
+
+function rowsFor({ height, top, bottom }: Room): Rows {
+  const reach = tickReach(1, height);
+  const count = (room: number, most: number) => Math.max(1, Math.min(most, Math.floor(room / LANE_PX)));
+  const own = count(height / 2 - top - reach - GROUP_ROW_PX, MAX_OWN_LANES);
+  const history = count(height / 2 - bottom - reach - LABEL_ROW_PX, MAX_HISTORY_LANES);
+  const lane = (k: number) => -(reach + GROUP_ROW_PX + 6 + k * LANE_PX);
+  return {
+    groups: -(reach + GROUP_ROW_PX / 2),
+    more: lane(own) - 4,
+    own: Array.from({ length: own }, (_, k) => lane(k)),
+    history: Array.from({ length: history }, (_, k) => reach + LABEL_ROW_PX + (k + 1) * LANE_PX - 4),
+  };
+}
+
+/** Cuts a long name to fit, with "…". */
+function fit(name: string, measure: Measure): { text: string; nameWidth: number } {
+  const whole = measure(name);
+  if (whole <= MAX_NAME_PX) return { text: name, nameWidth: whole };
+  // Letters as a person sees them: an emoji made of several parts stays whole.
+  const letters = Array.from(new Intl.Segmenter().segment(name), ({ segment }) => segment);
+  const cut = (length: number) => `${letters.slice(0, length).join("").trimEnd()}…`;
+  let low = 0;
+  let high = letters.length;
+  while (high - low > 1) {
+    const middle = (low + high) >> 1;
+    if (measure(cut(middle)) <= MAX_NAME_PX) low = middle;
+    else high = middle;
+  }
+  return { text: cut(low), nameWidth: measure(cut(low)) };
+}
+
+export function prepare(
+  items: readonly Item[],
+  { zones, now, room, measure }: { zones: Zones; now: Moment; room: Room; measure: Measure },
+): Prepared {
+  const rows = rowsFor(room);
+  const since = (at: Moment) => diffSeconds(at, now);
+
+  const drafts = items.map((item) => {
+    const profile = profileOf(item.timing, zones);
+    const first = profile.stops[0].at;
+    const last = profile.stops[profile.stops.length - 1].at;
+    // Something dated today may not have begun yet, and stands at the dot.
+    const from = Math.min(0, since(first));
+    const seen = Math.min(0, since(profile.stops.find((s) => s.alpha >= SEEN)!.at));
+    const ongoing = item.timing.end === "ongoing";
+    const to = ongoing ? Infinity : Math.max(from, since(last));
+    return {
+      item, profile, ...fit(item.name, measure), from, to,
+      begins: since(first),
+      seen,
+      anchor: (from + Math.min(0, to)) / 2,
+      length: Math.min(0, to) - from,
+    };
+  });
+  type Draft = (typeof drafts)[number];
+  const byId = (a: Draft, b: Draft) => (a.item.id < b.item.id ? -1 : 1);
+
+  const own = drafts.filter((d) => d.item.kind === "own").sort((a, b) => a.anchor - b.anchor || byId(a, b));
+  const history = drafts.filter((d) => d.item.kind === "history");
+
+  const request = (d: Draft, scale: Window, lanes: number): Request => ({
+    from: d.from,
+    to: d.to,
+    before: d.profile.fadesBefore ? UNKNOWN_FADE_PX : 0,
+    after: d.profile.fadesAfter ? UNKNOWN_FADE_PX : 0,
+    nameWidth: d.nameWidth,
+    nameFrom: d.seen,
+    scale,
+    lanes,
+  });
+  // A person's own. First spans, in the lower half of the lanes, the longest nearest the line. Up close
+  // they hand over to shorter ones, and to ones still being lived before ones that ended. Then events,
+  // in any lane: the named before the unnamed, the loosest first, and among those the ones that stand
+  // most alone. Last, spans that would never be seen whole move to a lane that events left free.
+  const begins = own.reduce((least, d) => Math.min(least, d.from), 0);
+  const widest = Math.max(-begins, LEAST_LIFE_YEARS * YEAR_SECONDS) / LIFE_PX;
+  const alone = new Map(own.map((d, i) => [d, Math.min(
+    d.anchor - (own[i - 1]?.anchor ?? -Infinity),
+    (own[i + 1]?.anchor ?? Infinity) - d.anchor,
+  )]));
+  const ownOrder = [...own].sort((a, b) =>
+    (a.item.importance ?? 3) - (b.item.importance ?? 3)
+    || Number(!a.text) - Number(!b.text)
+    || b.length - a.length
+    || (alone.get(a) === alone.get(b) ? 0 : alone.get(b)! - alone.get(a)!)
+    || byId(a, b));
+  const ownLanes: Lane[] = [];
+  const ownPlaces = new Map<Draft, Placed>();
+  const placeOwn = (order: Draft[], yieldsPerSecond: number, lanes: number, stagger = 1) => {
+    const requests = order.map((d) => request(d, { closest: d.length * yieldsPerSecond, widest }, lanes));
+    assignLanes(requests, { needName: false, stagger }, ownLanes).forEach((found, i) => {
+      if (found) ownPlaces.set(order[i], found);
+    });
+  };
+  const placesOf = (order: Draft[]) => order.flatMap((d) => ownPlaces.get(d) ?? []);
+  const spanYields = 1 / (SPAN_YIELDS_SCREENS * PHONE_PX);
+
+  const spans = ownOrder.filter((d) => d.profile.span);
+  const closeUp = spans.toSorted((a, b) =>
+    Number(b.to === Infinity) - Number(a.to === Infinity) || a.length - b.length || byId(a, b));
+  const lowerHalf = Math.ceil(rows.own.length / 2);
+  const placeSpans = (first: Draft[]) => {
+    ownPlaces.clear();
+    ownLanes.length = 0;
+    placeOwn(first, 0, lowerHalf);
+    placeOwn(spans.filter((d) => !ownPlaces.has(d)), spanYields, lowerHalf, SPAN_STAGGER);
+    placeOwn(closeUp.filter((d) => !ownPlaces.has(d)), 0, lowerHalf);
+    stayWhenClose(placesOf(closeUp), ownLanes);
+  };
+  placeSpans([]);
+  // Rarely, spans that ended hold every lane up close. Something still being lived must show at the present.
+  const ongoing = closeUp.filter((d) => d.to === Infinity);
+  if (ongoing.length > 0 && !placesOf(ongoing).some((p) => p.shape.closest === 0)) placeSpans([ongoing[0]]);
+
+  const events = ownOrder.filter((d) => !d.profile.span);
+  placeOwn(events, 1 / (EVENT_YIELDS_SCREENS * PHONE_PX), rows.own.length);
+  stayWhenClose(placesOf(events.toSorted((a, b) => a.length - b.length || byId(a, b))), ownLanes);
+
+  const wholeAt = (d: Draft) => d.length / (WHOLE_SCREENS * PHONE_PX);
+  for (const d of spans) {
+    const old = ownPlaces.get(d);
+    if (old && old.shape.widest >= wholeAt(d)) continue;
+    if (old) ownLanes[old.lane].remove(old);
+    ownPlaces.delete(d);
+    placeOwn([d], spanYields, rows.own.length);
+    stayWhenClose(placesOf([d]), ownLanes);
+    const moved = ownPlaces.get(d);
+    // One that shows at the present stays there, unless it can have both.
+    const better = moved && moved.shape.widest >= wholeAt(d) && !(old?.shape.closest === 0 && moved.shape.closest > 0 && d.to === Infinity);
+    if (better || !old) continue;
+    if (moved) ownLanes[moved.lane].remove(moved);
+    ownLanes[old.lane].add(old);
+    ownPlaces.set(d, old);
+  }
+  placeOwn(closeUp.filter((d) => !ownPlaces.has(d)), 0, rows.own.length);
+
+  // History: what matters most, and between equals the older, because zoomed far out everything
+  // recent falls on the same few px.
+  const historyOrder = [...history].sort((a, b) =>
+    (a.item.importance ?? 3) - (b.item.importance ?? 3) || a.from - b.from || byId(a, b));
+  const historyPlaces = assignLanes(historyOrder.map((d) => request(
+    d,
+    { closest: d.length / (HISTORY_LEAVES_SCREENS * PHONE_PX), widest: -d.from / HISTORY_FROM_DOT_PX },
+    rows.history.length,
+  )), { needName: true }, []);
+
+  const entry = (d: Draft, place: Place | null): Entry => ({
+    item: d.item, profile: d.profile, text: d.text, nameWidth: d.nameWidth, place, from: d.begins, to: d.to, anchor: d.anchor,
+  });
+  const ownTimes = own.map((d) => d.anchor);
+  return {
+    epoch: now,
+    own: own.map((d) => entry(d, ownPlaces.get(d) ?? null)),
+    ownTimes,
+    tree: buildTree(ownTimes),
+    history: historyOrder
+      .map((d, i) => entry(d, historyPlaces[i]))
+      .filter((e) => e.place !== null),
+    digitWidth: measure("0"),
+    rows,
+  };
+}

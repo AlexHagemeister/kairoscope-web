@@ -311,6 +311,13 @@ describe("what the server may have of a draft", () => {
     expect([unsaved.sent, inStorage()]).toEqual([[rain], [["Rain"]]]);
   });
 
+  test("is nothing once it is deleted", async () => {
+    network = ["answer lost"];
+    const { unsaved } = lost(await client().save(ID, rain));
+    must(await otherPhone().remove(ID));
+    expect(lost(await client().retry(unsaved))).toMatchObject({ error: "deleted", unsaved: { sent: [] } });
+  });
+
   test("a refusal does not bring back what was discarded meanwhile", async () => {
     network = [signedOut()];
     const open = client();

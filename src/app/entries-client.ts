@@ -108,7 +108,8 @@ export function createEntriesClient({
     if (!answer.ok) {
       if (!NO_ANSWER.includes(answer.error)) {
         const wasKept = isKept(trying);
-        trying = { ...trying, sent: unsaved.sent };
+        // What is deleted stays so, whatever was sent.
+        trying = { ...trying, sent: answer.error === "deleted" ? [] : unsaved.sent };
         if (wasKept) keep(trying);
       }
       return { ...answer, unsaved: trying };

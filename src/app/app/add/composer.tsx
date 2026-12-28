@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
-import { MAX_NAME_LENGTH, MAX_WORDS_LENGTH, sameContent, type Entry, type EntryContent } from "@/core/entry";
+import { MAX_NAME_LENGTH, MAX_WORDS_LENGTH, parseText, sameContent, type Entry, type EntryContent } from "@/core/entry";
 import { formatTiming, hasPlace, type EntryTiming, type GivenDate } from "@/core/time";
 import { whenTaken } from "@/core/photo";
 import { intlZones } from "@/core/time/intl-zones";
@@ -31,10 +31,11 @@ const COPY = {
   leavingChange: "This change is not kept yet.",
   leavingChangePhotos: "This change is not kept yet. Photos would have to be chosen again.",
   dropChange: "drop the change",
-  // These three when it was sent and no answer came, or when it shows on the line by now.
+  // When it was sent and no answer came, or when something new shows on the line by now.
   mayBeThere: "This may be on the line already. If it shows up, you can delete it there.",
   isThere: "This is on the line already, and stays there as it is.",
   changeMayBeKept: "This change may be kept already. Letting it go does not undo it.",
+  since: "What you wrote since is not kept yet.",
   photosAgain: "Photos would have to be chosen again.",
   notStored: "This phone would not store what is written here. It is gone when Kairoscope closes.",
   signIn: "sign in",
@@ -121,7 +122,8 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   /** Chosen on an earlier visit, and gone with that page. Said until photos are chosen again. */
   const [gone, setGone] = useState(start.unsaved?.photos ?? 0);
   /** Sent, and no answer came. So it may be on the line, whatever the fields say now. */
-  const [unsure, setUnsure] = useState((start.unsaved?.sent.length ?? 0) > 0);
+  const [sent, setSent] = useState(start.unsaved?.sent ?? []);
+  const unsure = sent.length > 0;
   const [asking, setAsking] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -332,7 +334,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
       return onSaved(answer.entry);
     }
     unsaved.current = answer.unsaved;
-    setUnsure(answer.unsaved.sent.length > 0);
+    setSent(answer.unsaved.sent);
     setLasts(mine.entries.lasts(answer.unsaved));
     setFailure(answer);
     if (/^date|^ends/.test(answer.error)) setAsking(true);
@@ -378,10 +380,14 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     if (document.activeElement === document.body) foot.current?.focus({ preventScroll: true });
   }, [question]);
   const sending = album.sending.filter((one) => one.entryId === id);
-  const isThere = !base && entries.has(id);
+  const there = base ? undefined : entries.get(id);
+  const isThere = there !== undefined;
+  const asSent = parseText(name, words);
+  const isNewer = typed && (giving.unplaced || !asSent.ok || !(there ? [there] : sent).some((one) =>
+    sameContent({ name: one.name, timing: one.timing, ...(one.words && { words: one.words }) }, { ...asSent.value, timing })));
   const sentWords = isThere ? COPY.isThere : !unsure ? null : base ? COPY.changeMayBeKept : COPY.mayBeThere;
   const leavingWords = !keeps ? COPY.onlyPhotos
-    : sentWords ? [sentWords, !lasts ? COPY.notStored : files.length > 0 && COPY.photosAgain].filter(Boolean).join(" ")
+    : sentWords ? [sentWords, isNewer && COPY.since, !lasts ? COPY.notStored : files.length > 0 && COPY.photosAgain].filter(Boolean).join(" ")
     : !lasts ? COPY.leavingNotKept
     : base ? (files.length > 0 ? COPY.leavingChangePhotos : COPY.leavingChange)
     : files.length > 0 ? COPY.leavingPhotos : COPY.leaving;

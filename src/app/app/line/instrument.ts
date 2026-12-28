@@ -214,6 +214,8 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
   function render() {
     const now = present();
     if (lastNow && (!returning || returning.by === "dissolve") && !going) gaze = rest(gaze, lastNow, now);
+    // The clock runs during a flight too, and near the Big Bang its ends are times and not distances from now.
+    if (lastNow && going) going = { ...going, from: rest(going.from, lastNow, now), to: rest(going.to, lastNow, now) };
     lastNow = now;
     gaze = limit(gaze, now, width);
     const view = viewOf(gaze, now, width);

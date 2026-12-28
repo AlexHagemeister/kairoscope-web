@@ -2,6 +2,7 @@
 
 import { LIFE_PX, NAME_RISE_PX, type Group, type Layout, type Mark, type ShapeStop } from "@/core/layout";
 import type { Beginning } from "./beginning";
+import { BIG_BANG_ID } from "./describe";
 import { litFrom } from "./draw";
 
 /** How names are drawn, and so how they must be measured. */
@@ -39,19 +40,17 @@ export function drawMark({ ctx, cy, beginning }: Brush, mark: Mark, opacity: num
   ctx.fillText(text, left, y - NAME_RISE_PX);
 }
 
-/**
- * The Big Bang's own date is uncertain by 20 million years, so its stretch starts before the line does.
- * Nothing is drawn there, and it needs no mark: the light is where it stands.
- */
-const isTheLight = (left: number, beginning: Beginning) => left < beginning.x - 0.01;
-
 const GLOW_PX = [14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3];
 
 /** On the line itself: when the opened thing was. It glows when it is the only one. */
 export function drawTrace(brush: Brush, trace: Mark, opacity: number, glows: boolean) {
   const { ctx, cy, beginning } = brush;
   const { left, right, stops, dot, center } = trace;
-  if (glows && !isTheLight(left, beginning)) {
+  if (glows && trace.item.id !== BIG_BANG_ID) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(beginning.x, 0, 1e5, 2 * cy);
+    ctx.clip();
     // Faint layers, each narrower, so the glow has no edge.
     for (const reach of GLOW_PX) {
       if (dot < 1) {
@@ -69,13 +68,14 @@ export function drawTrace(brush: Brush, trace: Mark, opacity: number, glows: boo
         circle(ctx, center, cy, reach);
       }
     }
+    ctx.restore();
   }
   drawShape(ctx, trace, cy, GOLD_BRIGHT, opacity, 3.5, 3, beginning);
 }
 
 function drawShape(
   ctx: CanvasRenderingContext2D,
-  { left, right, stops, dot, center, span }: Mark,
+  { item, left, right, stops, dot, center, span }: Mark,
   y: number,
   color: string,
   strength: number,
@@ -83,17 +83,20 @@ function drawShape(
   line: number,
   beginning: Beginning,
 ) {
-  if (isTheLight(left, beginning)) return;
+  // The light is its mark.
+  if (item.id === BIG_BANG_ID) return;
+  // A vague date can reach back past the start of time, and nothing is drawn there.
+  const from = Math.max(left, beginning.x);
   if (dot < 1) {
     const height = span ? line : LOOSE_PX;
     ctx.globalAlpha = strength * (1 - dot);
     ctx.fillStyle = fillFor(ctx, left, right, stops, color);
-    ctx.fillRect(left, y - height / 2, right - left, height);
+    ctx.fillRect(from, y - height / 2, Math.max(0, right - from), height);
   }
   if (dot > 0) {
     ctx.globalAlpha = strength * dot;
     ctx.fillStyle = `rgb(${color})`;
-    circle(ctx, center, y, radius);
+    circle(ctx, Math.max(center, beginning.x), y, radius);
   }
 }
 

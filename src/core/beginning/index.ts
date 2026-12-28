@@ -34,6 +34,7 @@ const AGES: readonly { from: number; name: string }[] = [
   { from: 0, name: "hotter than the heart of the Sun" },
   { from: FIRST_DAY, name: "a glowing fog no light can cross" },
   { from: LIGHT_IS_FREE * 0.9, name: "the fog clears, and light breaks free" },
+  { from: 1e6, name: "the first light, fading" },
   { from: GLOW_IS_GONE, name: "the long dark, before any star" },
   { from: FIRST_STARS, name: "the first stars" },
   { from: FIRST_GALAXIES, name: "the first galaxies" },

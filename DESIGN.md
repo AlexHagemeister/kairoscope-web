@@ -102,7 +102,7 @@ Alex on the first version, a haze over the far end (2026-12-27): "It doesn't loo
 | the first seconds | the brightest fog, nearly white |
 | to about 380,000 years | the same fog, billowing and cooling from pale to deep gold. No light could cross it. |
 | about 380,000 years | a bright torn wall where the fog ends. This is the oldest light there is. |
-| to about 5 million years | that light, dim, clear, and even, sinking through amber into the dark |
+| to about 5 million years | that first light, dim, clear, and even, sinking through amber into the dark |
 | to about 100 million years | the long dark: only the ruler |
 | from 100 million years on | the first stars, a few at first, then small galaxies. They thin out by 3 billion years, and the ruler goes on alone. |
 
@@ -130,7 +130,7 @@ How entries and history look and answer a finger in the app. All of it is the cr
 - **Long words scroll up over the line,** and the line makes way for them.
 - **A touched thing glows at once.** It opens a moment later, once it is clear that no second tap is coming. A tap that catches a moving line opens nothing. When a tap could mean two things about equally near, both light up and their names are listed to choose from.
 - **Everything eases.** When entries change, the ones that stay slide to their new lanes and the others fade. Only signing out is sudden: that person's entries are gone at once.
-- **At the beginning** the light is the Big Bang's own mark, so it has a name under it and no dot or stretch. Names over the light go pale, like the ruler's.
+- **At the beginning** the light is the Big Bang's own mark, so it has a name under it, at every zoom, and no dot or stretch. Its date is uncertain by 20 million years, but the line starts there, so the name stays with the light. A vague date that reaches back past the start of time is drawn from the start on. Names over the light go pale, like the ruler's.
 - **History is turned off and on** by a small ringed planet above the "?", drawn like the sound icon and struck through when off. It says "history off" beside itself for a moment, because at the closest zooms there is no history to see leave. It is remembered on the device.
 - **The first hint is "Pinch to see all of time"** until this device has shown some history once. The line opens at one second, where nothing shows that the past is full. After that it is "Pinch to zoom". The first hint is in the muted label gold and not the dim hint tone, so that a newcomer can read it.
 

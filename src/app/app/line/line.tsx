@@ -43,7 +43,6 @@ function Screen({ children }: { children?: ReactNode }) {
   const [historySaid, setHistorySaid] = useState(false);
   const [openIds, setOpenIds] = useState<string[]>([]);
 
-  const header = useRef<HTMLElement>(null);
   const hint = useRef<HTMLParagraphElement>(null);
   const historyChip = useRef<HTMLButtonElement>(null);
   const things = useRef<Things | null>(null);
@@ -69,7 +68,8 @@ function Screen({ children }: { children?: ReactNode }) {
       room() {
         const height = canvas.current!.clientHeight;
         const below = Math.min(hint.current!.getBoundingClientRect().top, historyChip.current!.getBoundingClientRect().top);
-        return { height, top: header.current!.getBoundingClientRect().bottom + CLEAR_PX, bottom: height - below + CLEAR_PX };
+        // Down to the caption. The line under it only shows near the beginning, where entries are few.
+        return { height, top: captionText.current!.parentElement!.getBoundingClientRect().bottom + CLEAR_PX, bottom: height - below + CLEAR_PX };
       },
     });
     things.current = laid;
@@ -80,7 +80,8 @@ function Screen({ children }: { children?: ReactNode }) {
       },
       onAge: (name, strength) => {
         if (!ageText.current) return;
-        if (name && ageText.current.textContent !== name) ageText.current.textContent = name;
+        const text = strength > 0 ? name : "";
+        if (ageText.current.textContent !== text) ageText.current.textContent = text;
         ageText.current.style.opacity = String(strength);
       },
       onAway: setAway,
@@ -131,7 +132,7 @@ function Screen({ children }: { children?: ReactNode }) {
   return (
     <div className={styles.screen}>
       <canvas ref={canvas} className={styles.stage} aria-hidden="true" />
-      <header ref={header} className={styles.header}>
+      <header className={styles.header}>
         <h1 className={styles.wordmark}>Kairoscope</h1>
         <p className={styles.caption}>
           <span ref={captionText} />

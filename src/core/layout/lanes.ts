@@ -24,6 +24,8 @@ export interface Request {
   readonly nameWidth: number;
   /** Where the name starts: the first part of the shape that can be seen. */
   readonly nameFrom: number;
+  /** What rounding lost from each of them, early in time. */
+  readonly rest: { readonly from: number; readonly to: number; readonly nameFrom: number };
   /** The zooms at which it is in scale. */
   readonly scale: Window;
   /** Only lanes below this one. */
@@ -57,15 +59,18 @@ const size = ({ closest, widest }: Window) =>
  * gets pushed left. Later on there is only more room, so an answer from an older `now` stays safe.
  */
 export function touch(a: Request, aNamed: boolean, b: Request, bNamed: boolean, dot: number): number {
-  if (b.from < a.from) return touch(b, bNamed, a, aNamed, dot);
+  if (later(a, b)) return touch(b, bNamed, a, aNamed, dot);
   const left = LEFT + b.before;
   const right = RIGHT + a.after;
-  let zoom = (b.from - a.to) / (left + right);
-  if (aNamed) zoom = Math.min(zoom, (b.from - a.nameFrom) / (a.nameWidth + RIGHT + left));
+  let zoom = (b.from - a.to + (b.rest.from - a.rest.to)) / (left + right);
+  if (aNamed) zoom = Math.min(zoom, (b.from - a.nameFrom + (b.rest.from - a.rest.nameFrom)) / (a.nameWidth + RIGHT + left));
   if (bNamed) zoom = Math.min(zoom, (dot - a.to) / (b.nameWidth + GAP_PX + right));
   if (aNamed && bNamed) zoom = Math.min(zoom, (dot - a.nameFrom) / (a.nameWidth + b.nameWidth + GAP_PX + RIGHT));
   return Math.max(0, zoom);
 }
+
+/** Whether `a` begins after `b`. */
+const later = (a: Request, b: Request) => a.from - b.from + (a.rest.from - b.rest.from) > 0;
 
 /** The parts of `window` that no blocked window covers. */
 function gaps(window: Window, blocked: Window[]): Window[] {
@@ -96,7 +101,7 @@ export class Lane {
     const key = Math.floor(Math.log2(placed.shape.widest));
     const tier = this.tiers.get(key);
     if (!tier) this.tiers.set(key, [placed]);
-    else tier.splice(firstIndex(tier, (p) => p.request.from > placed.request.from), 0, placed);
+    else tier.splice(firstIndex(tier, (p) => later(p.request, placed.request)), 0, placed);
   }
 
   remove(placed: Placed) {
@@ -115,9 +120,9 @@ export class Lane {
     };
     for (const [key, tier] of this.tiers) {
       const reach = FAR_REACH * 2 ** (key + 1);
-      for (let i = firstIndex(tier, (p) => p.request.to >= request.from - reach); i < tier.length; i++) {
+      for (let i = firstIndex(tier, ({ request: r }) => r.to - request.from + (r.rest.to - request.rest.from) >= -reach); i < tier.length; i++) {
         const other = tier[i];
-        if (other.request.from > request.to + reach) break;
+        if (other.request.from - request.to + (other.request.rest.from - request.rest.to) > reach) break;
         if (other === skip) continue;
         block(shape, touch(request, false, other.request, false, this.dot), other.shape);
         block(name, touch(request, true, other.request, false, this.dot), other.shape);

@@ -1,6 +1,7 @@
 // The slow half: run it when the entries, the time zone, or the screen's height change.
 
 import { BIG_BANG, diffSeconds, isSinceDate, tickReach, type LineTiming, type Moment, type Zones } from "../time";
+import { between, isEarly, shift, timeOf, type Time } from "./early";
 import { buildTree, type Tree } from "./groups";
 import { assignLanes, stayWhenClose, type Lane, type Place, type Placed, type Request, type Window } from "./lanes";
 import { profileOf, SEEN, type Profile } from "./profile";
@@ -46,6 +47,8 @@ export interface Entry {
   readonly to: number;
   /** Where it counts as standing when it is in a group. */
   readonly anchor: number;
+  /** What rounding lost from each of them, early in time. 0 everywhere else. */
+  readonly rest: { readonly from: number; readonly to: number; readonly anchor: number };
 }
 
 export interface Prepared {
@@ -53,7 +56,7 @@ export interface Prepared {
   readonly epoch: Moment;
   /** In time order of their anchors. */
   readonly own: readonly Entry[];
-  readonly ownTimes: readonly number[];
+  readonly ownTimes: readonly Time[];
   readonly tree: Tree;
   /** Only the items that show at some zoom. */
   readonly history: readonly Entry[];
@@ -132,7 +135,8 @@ export function prepare(
   const rows = rowsFor(room);
 
   /**
-   * Times here are seconds from `origin`, and `dot` is now among them. A person's own count from now.
+   * Times here are seconds from `origin`, and `dot` is now among them. A person's own count from now,
+   * and near the Big Bang keep in `rest` what that rounds away.
    * History counts from the Big Bang: from now, one number that size steps by 64 seconds, and what
    * happened in the first minute would all fall on one instant.
    */
@@ -147,18 +151,27 @@ export function prepare(
     const seen = Math.min(dot, since(profile.stops.find((s) => s.alpha >= SEEN)!.at));
     const ongoing = item.timing.end === "ongoing";
     const to = ongoing ? Infinity : Math.max(from, since(last));
+    const rest = {
+      from: timeOf(first, origin).rest,
+      to: ongoing ? 0 : timeOf(last, origin).rest,
+      nameFrom: timeOf(profile.stops.find((s) => s.alpha >= SEEN)!.at, origin).rest,
+    };
+    const length = Math.min(dot, to) - from + (rest.to - rest.from);
+    const middle = isEarly(from) ? shift({ seconds: from, rest: rest.from }, length / 2) : { seconds: (from + Math.min(dot, to)) / 2, rest: 0 };
     return {
       item, profile, ...fit(item.name, measure), from, to, dot,
       begins: since(first),
       seen,
-      anchor: (from + Math.min(dot, to)) / 2,
-      length: Math.min(dot, to) - from,
+      anchor: middle.seconds,
+      middle,
+      rest,
+      length,
     };
   };
   type Draft = ReturnType<typeof draft>;
   const byId = (a: Draft, b: Draft) => (a.item.id < b.item.id ? -1 : 1);
 
-  const own = items.filter(({ kind }) => kind === "own").map((item) => draft(item, now)).sort((a, b) => a.anchor - b.anchor || byId(a, b));
+  const own = items.filter(({ kind }) => kind === "own").map((item) => draft(item, now)).sort((a, b) => between(b.middle, a.middle) || byId(a, b));
   const history = items.filter(({ kind }) => kind === "history").map((item) => draft(item, BIG_BANG));
 
   const request = (d: Draft, scale: Window, lanes: number): Request => ({
@@ -168,6 +181,7 @@ export function prepare(
     after: d.profile.fadesAfter ? UNKNOWN_FADE_PX : 0,
     nameWidth: d.nameWidth,
     nameFrom: d.seen,
+    rest: d.rest,
     scale,
     lanes,
   });
@@ -178,8 +192,8 @@ export function prepare(
   const begins = own.reduce((least, d) => Math.min(least, d.from), 0);
   const widest = Math.max(-begins, LEAST_LIFE_YEARS * YEAR_SECONDS) / LIFE_PX;
   const alone = new Map(own.map((d, i) => [d, Math.min(
-    d.anchor - (own[i - 1]?.anchor ?? -Infinity),
-    (own[i + 1]?.anchor ?? Infinity) - d.anchor,
+    i > 0 ? between(own[i - 1].middle, d.middle) : Infinity,
+    i + 1 < own.length ? between(d.middle, own[i + 1].middle) : Infinity,
   )]));
   const ownOrder = [...own].sort((a, b) =>
     (a.item.importance ?? 3) - (b.item.importance ?? 3)
@@ -253,8 +267,9 @@ export function prepare(
   const entry = (d: Draft, place: Place | null): Entry => ({
     item: d.item, profile: d.profile, text: d.text, nameWidth: d.nameWidth, place,
     from: d.begins - d.dot, to: d.to - d.dot, anchor: d.anchor - d.dot,
+    rest: { from: d.rest.from, to: d.rest.to, anchor: d.middle.rest },
   });
-  const ownTimes = own.map((d) => d.anchor);
+  const ownTimes = own.map((d) => d.middle);
   return {
     epoch: now,
     own: own.map((d) => entry(d, ownPlaces.get(d) ?? null)),

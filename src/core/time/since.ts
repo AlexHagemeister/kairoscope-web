@@ -6,7 +6,7 @@
 
 import { daysFromCivil } from "./civil";
 import { bigNumber, bigNumberStep, grouped, MILLION, YEAR_SECONDS } from "./numbers";
-import { DAY_SECONDS, diffSeconds, moment, type Moment } from "./moment";
+import { add, DAY_SECONDS, diffSeconds, moment, type Moment } from "./moment";
 
 /**
  * The Big Bang, 13.787 billion years ago, give or take 20 million (Planck 2018). The line starts
@@ -151,36 +151,56 @@ export function sinceCaption(center: Moment, secPerPx: number): string {
   return `${distance(seconds, secPerPx)} after the Big Bang`;
 }
 
+/** No date is stored finer than this. */
+const FINEST = 0.001;
+
 /**
- * What a finger points at, which covers this many seconds. To the nearest, so it agrees with the tick
- * under the finger, and "about" where the nearest is not under it. The caption rounds down instead,
- * because it follows time as it passes.
+ * What a stretch of time is called, such as the one a finger covers. Its middle, to the nearest tick
+ * of the finest ruler whose ticks stand no closer than the stretch is wide. So the words always name
+ * a time inside it, agree with the tick under the finger, and claim no more than the finger can tell.
+ * The caption rounds down instead, because it follows time as it passes.
  */
-export function sinceWords(at: Moment, finger: number): string {
-  const seconds = secondsSince(at);
-  if (seconds < finger / 50) return "The Big Bang";
-  const [nearest, words] = nearestTo(seconds, finger);
-  return `${Math.abs(nearest - seconds) > finger / 2 ? "about " : ""}${words} after the Big Bang`;
+export function sinceWords({ from, to }: { from: Moment; to: Moment }): string {
+  const wide = Math.max(FINEST, diffSeconds(to, from));
+  // One that the Big Bang cuts short has no middle that anybody meant.
+  const cut = secondsSince(from) <= 0;
+  return `${cut ? "up to " : ""}${nearestTo(cut ? to : add(from, diffSeconds(to, from) / 2), wide)} after the Big Bang`;
 }
 
-function nearestTo(seconds: number, finger: number): [seconds: number, words: string] {
-  if (Math.round((seconds * SEC) / DAY) >= 365) {
-    const step = Math.max(1, 10 ** Math.floor(Math.log10(finger / YEAR_SECONDS / 10)));
-    const years = Math.max(1, Math.round(seconds / YEAR_SECONDS / step)) * step;
-    return [years * YEAR_SECONDS, countYears(years)];
+/** In as few units as come within half of `wide`: "2 years", "1 hour 30 minutes". */
+function nearestTo(at: Moment, wide: number): string {
+  // Whole years and the rest kept apart, because a billion years in seconds has no room for a second.
+  let year = Math.floor(secondsSince(at) / YEAR_SECONDS);
+  if (diffSeconds(at, yearStart(year)) < 0) year--;
+  else if (diffSeconds(at, yearStart(year + 1)) >= 0) year++;
+  const rest = diffSeconds(at, yearStart(year)) * SEC;
+  // A minute between two moments can come out a hair under 60.
+  const tier = SINCE_LADDER.findLast(({ interval }) => interval <= wide * (1 + 1e-6)) ?? SINCE_LADDER[0];
+  const enough = (wide * SEC) / 2;
+
+  const step = tier.kind === "years" ? tier.years : 1;
+  const years = Math.round((year + rest / YEAR_MS) / step) * step;
+  if (years > 0 && (tier.kind === "years" || Math.abs((years - year) * YEAR_MS - rest) <= enough)) return countYears(years);
+
+  const finest = tier.kind === "years" ? YEAR_MS : tier.ms;
+  for (const unit of [...UNITS.map(({ ms }) => ms), 1]) {
+    const by = Math.max(unit, finest);
+    const ms = Math.round(rest / by) * by;
+    if (ms > 0 && (unit <= finest || Math.abs(ms - rest) <= enough)) return inUnits(year, ms);
   }
-  // 59.7 seconds is a minute, so a unit begins where the next one down rounds up to it.
-  const unit = UNITS.find(({ ms }, i) => {
-    const smaller = UNITS[i + 1]?.ms ?? 1;
-    return Math.round((seconds * SEC) / smaller) * smaller >= ms;
-  });
-  if (unit) {
-    const units = Math.round((seconds * SEC) / unit.ms);
-    return [(units * unit.ms) / SEC, count(units, unit.name)];
+  return year > 0 ? countYears(year) : inUnits(0, finest);
+}
+
+/** "1 year 150 days", "1 minute 0.5 seconds". */
+function inUnits(year: number, ms: number): string {
+  const parts = year > 0 ? [countYears(year)] : [];
+  let left = ms;
+  for (const { name, ms: size } of UNITS) {
+    const units = size === SEC ? left / SEC : Math.floor(left / size);
+    left -= units * size;
+    if (units > 0) parts.push(count(units, name));
   }
-  const digits = Math.max(1, Math.ceil(-Math.log10(finger)));
-  const part = Number(seconds.toFixed(digits));
-  return part > 0 ? [part, part === 1 ? "1 second" : `${part.toFixed(digits).replace(/0+$/, "")} seconds`] : [seconds, `less than ${(10 ** -digits).toFixed(digits)} seconds`];
+  return parts.join(" ");
 }
 
 function distance(seconds: number, secPerPx: number): string {

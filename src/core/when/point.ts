@@ -2,7 +2,7 @@
 // day on a screen that shows a century, so the date is only as fine as what a finger can tell apart.
 
 import {
-  add, BIG_BANG, civilFromDays, countsFromBigBang, givenAt, latest, sinceWords, toLocal, UTC, YEAR_SECONDS,
+  add, atTheBigBang, BIG_BANG, civilFromDays, countsFromBigBang, givenAt, latest, sinceWords, toLocal, unclippedExtent, UTC, YEAR_SECONDS,
   type GivenDate, type Moment, type Precision,
 } from "../time";
 import { compare, inYears, isAhead, isDeep, isHere, justNow, range, today, type WhenContext } from "./build";
@@ -31,7 +31,11 @@ export function pointedAt(at: Moment, secPerPx: number, context: WhenContext): G
   if (compare(at, now) > 0 || compare(at, BIG_BANG) < 0) return null;
   const least = FINGER_PX * secPerPx;
   // The ruler counts from the Big Bang there, so this does too: no calendar reaches that far.
-  if (countsFromBigBang(at, secPerPx)) return { ...underFinger(at, least), said: sinceWords(at, least) };
+  if (countsFromBigBang(at, secPerPx)) {
+    const date = underFinger(at, least);
+    // The words are kept for good, so they come from what is kept and not from the finger.
+    return { ...date, said: atTheBigBang(at, secPerPx) ? "The Big Bang" : sinceWords(unclippedExtent(date, { viewer: UTC, named: () => undefined })) };
+  }
   const { day } = toLocal(at, zones.viewer);
   const begins = civilFromDays(BIG_BANG.day).year;
   // West of Greenwich the Big Bang itself is still in the year before.

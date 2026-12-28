@@ -21,8 +21,8 @@ export interface Packed {
   readonly tree: Float64Array<ArrayBuffer>;
 }
 
-const ENTRY = 10; // item, from, to, anchor, name width, lane, shape's closest and widest, name's closest and widest
-const NODE = 6; // first, end, center, joins, and the indexes of its two parts
+const ENTRY = 13; // item, from, to, anchor, what rounding lost from those three, name width, lane, shape's closest and widest, name's closest and widest
+const NODE = 7; // first, end, center and what rounding lost from it, joins, and the indexes of its two parts
 const NONE = -1;
 
 type Node = NonNullable<Tree>;
@@ -31,10 +31,10 @@ export function pack({ epoch, rows, digitWidth, own, tree }: Prepared, items: re
   const indexOf = new Map(items.map((item, i) => [item, i]));
   const entries = new Float64Array(own.length * ENTRY);
   const cut = new Map<number, string>();
-  own.forEach(({ item, from, to, anchor, nameWidth, text, place }, i) => {
+  own.forEach(({ item, from, to, anchor, rest, nameWidth, text, place }, i) => {
     const { shape, name } = place ?? { shape: null, name: null };
     entries.set([
-      indexOf.get(item)!, from, to, anchor, nameWidth, place?.lane ?? NONE,
+      indexOf.get(item)!, from, to, anchor, rest.from, rest.to, rest.anchor, nameWidth, place?.lane ?? NONE,
       shape?.closest ?? NONE, shape?.widest ?? NONE, name?.closest ?? NONE, name?.widest ?? NONE,
     ], i * ENTRY);
     if (text !== item.name) cut.set(i, text);
@@ -49,7 +49,7 @@ export function unpack({ epoch, rows, digitWidth, entries, cut, tree }: Packed, 
   const own = Array.from({ length: entries.length / ENTRY }, (_, i): Entry => {
     const at = i * ENTRY;
     const item = items[entries[at]];
-    const shape = window(at + 6);
+    const shape = window(at + 9);
     let profile: Profile | null = null;
     return {
       item,
@@ -59,12 +59,13 @@ export function unpack({ epoch, rows, digitWidth, entries, cut, tree }: Packed, 
       from: entries[at + 1],
       to: entries[at + 2],
       anchor: entries[at + 3],
-      nameWidth: entries[at + 4],
+      rest: { from: entries[at + 4], to: entries[at + 5], anchor: entries[at + 6] },
+      nameWidth: entries[at + 7],
       text: cut.get(i) ?? item.name,
-      place: shape && { lane: entries[at + 5], shape, name: window(at + 8) },
+      place: shape && { lane: entries[at + 8], shape, name: window(at + 11) },
     };
   });
-  return { epoch, rows, digitWidth, own, ownTimes: own.map((entry) => entry.anchor), tree: unpackTree(tree), history: [] };
+  return { epoch, rows, digitWidth, own, ownTimes: own.map(({ anchor, rest }) => ({ seconds: anchor, rest: rest.anchor })), tree: unpackTree(tree), history: [] };
 }
 
 // Loops and not recursion: a tree of evenly spaced days can be thousands deep.
@@ -77,7 +78,7 @@ function packTree(tree: Tree, leaves: number): Float64Array<ArrayBuffer> {
   const indexOf = new Map(order.map((node, i) => [node, i]));
   const packed = new Float64Array((2 * leaves - 1) * NODE);
   order.forEach(({ first, end, center, joins, parts }, i) => {
-    packed.set([first, end, center, joins, ...(parts ? parts.map((part) => indexOf.get(part)!) : [NONE, NONE])], i * NODE);
+    packed.set([first, end, center.seconds, center.rest, joins, ...(parts ? parts.map((part) => indexOf.get(part)!) : [NONE, NONE])], i * NODE);
   });
   return packed;
 }
@@ -85,10 +86,10 @@ function packTree(tree: Tree, leaves: number): Float64Array<ArrayBuffer> {
 function unpackTree(packed: Float64Array): Tree {
   const nodes: Node[] = [];
   for (let at = 0; at < packed.length; at += NODE) {
-    const left = packed[at + 4];
+    const left = packed[at + 5];
     nodes.push({
-      first: packed[at], end: packed[at + 1], center: packed[at + 2], joins: packed[at + 3],
-      parts: left === NONE ? null : [nodes[left], nodes[packed[at + 5]]],
+      first: packed[at], end: packed[at + 1], center: { seconds: packed[at + 2], rest: packed[at + 3] }, joins: packed[at + 4],
+      parts: left === NONE ? null : [nodes[left], nodes[packed[at + 6]]],
     });
   }
   return nodes.at(-1) ?? null;

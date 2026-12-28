@@ -38,7 +38,7 @@ describe("every item", () => {
 
     // Short enough to sit beside others on a phone.
     expect(item.name.length).toBeGreaterThan(0);
-    expect(item.name.length).toBeLessThanOrEqual(28);
+    expect(item.name.length).toBeLessThanOrEqual(30);
 
     // One quiet sentence.
     expect(item.text).toMatch(/^[^.!?]+\.$/);

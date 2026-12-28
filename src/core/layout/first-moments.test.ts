@@ -4,7 +4,8 @@ import { describe, expect, test } from "bun:test";
 import { history } from "../history";
 import { add, BIG_BANG, civilFromDays, diffSeconds, fromUnixMs, UTC, type Zones } from "../time";
 import { CLOSEST, widest } from "../view";
-import { layout, prepare, type Item, type Prepared } from "./index";
+import { pointedAt } from "../when";
+import { layout, membersOf, moreItems, openGroup, pack, prepare, unpack, type Item, type Prepared } from "./index";
 
 const zones: Zones = { viewer: UTC, named: () => undefined };
 const START = Date.UTC(2026, 11, 27, 20);
@@ -75,6 +76,75 @@ describe("zooming in on the beginning", () => {
       expect(layout(prepared, view, now).marks.find(({ item }) => item.id === "milky-way")?.opacity).toBe(1);
     }
     expect(all.filter((id) => ["hydrogen-nuclei", "helium-nuclei", "hydrogen-atoms", "first-stars"].includes(id))).toEqual([]);
+  });
+});
+
+describe("a crowd of a person's own, held close together near the Big Bang", () => {
+  const now = fromUnixMs(START + 321);
+  const YEAR = 31_557_600;
+  /** Held at each of these seconds past `base`, by a finger this many seconds wide. */
+  const held = (base: number, seconds: readonly number[], finger: number): Item[] => seconds.map((past, i) => ({
+    id: String(i), kind: "own", name: `Moment ${i}`,
+    timing: { start: pointedAt(add(add(BIG_BANG, base), past), finger / 26, { now, zones, tz: "UTC", locale: "en-US" })!, end: null },
+  }));
+
+  /** Every one of them on the screen is shown, or counted by a number near its place, exactly once. */
+  const check = (items: Item[], prepared: Prepared, at: (i: number) => ReturnType<typeof add>, center: ReturnType<typeof add>, secPerPx: number) => {
+    const view = { center, secPerPx, width: WIDTH };
+    const l = layout(prepared, view, now);
+    const where = new Map<string, number[]>();
+    const put = (id: string, x: number) => where.set(id, [...(where.get(id) ?? []), x]);
+    for (const mark of l.marks) if (mark.opacity >= 0.5) put(mark.item.id, mark.center);
+    for (const group of l.groups) for (const { id } of membersOf(prepared, group, view, now)) put(id, group.x);
+    for (const { id } of moreItems(prepared, view, now)) put(id, Number.NaN);
+    items.forEach(({ id }, i) => {
+      const x = WIDTH / 2 + diffSeconds(at(i), center) / secPerPx;
+      const found = where.get(id) ?? [];
+      if (found.length > 1) throw new Error(`${id} is there ${found.length} times at ${secPerPx}`);
+      // A number can stand up to 110 px from what it counts, so near the edge it can be off the screen.
+      if (x < 110 || x > WIDTH - 110) return;
+      if (found.length === 0) throw new Error(`${id} is nowhere at ${secPerPx}, ${x} px`);
+      if (Math.abs(found[0] - x) > 115) throw new Error(`${id} is at ${found[0]} and not ${x}, at ${secPerPx}`);
+    });
+    return l;
+  };
+
+  test("one, two, three, and four seconds in, on a short screen", () => {
+    const items = held(0, [1, 2, 3, 4], 0.2);
+    const prepared = prepare(items, { zones, now, room: { ...room, height: 667 }, measure });
+    const l = check(items, prepared, (i) => add(BIG_BANG, i + 1), add(BIG_BANG, 4), 0.0083);
+    expect(l.marks.length + l.groups.length).toBeGreaterThan(0);
+    const four = l.marks.some(({ item }) => item.id === "3") || l.groups.some(({ x }) => Math.abs(x - WIDTH / 2) < 1);
+    expect(four).toBe(true);
+  });
+
+  test("at any zoom, however many, and as far on as the ruler counts from it", () => {
+    for (const height of [667, 844]) {
+      for (const base of [0, 3600, YEAR, 380_000 * YEAR, 1e8 * YEAR, 1.1e9 * YEAR]) {
+        for (const step of [0.004, 1, 64, 5000]) {
+          const seconds = Array.from({ length: 12 }, (_, i) => (i + 1 + (i % 3) / 4) * step);
+          const items = held(base, seconds, step / 5);
+          const prepared = prepare(items, { zones, now, room: { ...room, height }, measure });
+          const far = unpack(pack(prepared, items), items, zones);
+          const at = (i: number) => add(add(BIG_BANG, base), seconds[i]);
+          for (let secPerPx = Math.max(CLOSEST, step / 400); secPerPx < step * 3; secPerPx *= 1.23) {
+            for (const i of [0, 5, 11]) {
+              const l = check(items, prepared, at, at(i), secPerPx);
+              expect(layout(far, { center: at(i), secPerPx, width: WIDTH }, now)).toEqual(l);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  test("a number there opens to a closer look at what it holds", () => {
+    const items = held(0, Array.from({ length: 12 }, (_, i) => i + 1), 0.2);
+    const prepared = prepare(items, { zones, now, room, measure });
+    const view = { center: add(BIG_BANG, 6), secPerPx: 0.4, width: WIDTH };
+    const [group] = layout(prepared, view, now).groups.filter(({ passing }) => !passing);
+    const opened = openGroup(prepared, group!, view, now);
+    expect("gaze" in opened && opened.gaze.secPerPx).toBeLessThan(0.1);
   });
 });
 

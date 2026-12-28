@@ -50,11 +50,11 @@ export const firstMoments: HistoryItem[] = [
     start: after(0.1e-3, 1e-3, "in the first thousandth of a second after the Big Bang"),
     end: null,
     importance: 3,
-    source: UCLA,
+    source: COOLING,
   },
   {
     id: "next-star-wide",
-    name: "All we see, 4 light-years",
+    name: "All we see, 4 light-years wide",
     text: "The space that holds every galaxy we can see today would still fit between the Sun and the nearest star.",
     start: after(0.04, 0.065, "about a twentieth of a second after the Big Bang"),
     end: null,
@@ -161,7 +161,10 @@ export const firstMoments: HistoryItem[] = [
     start: yearsAfter(50_000, 150_000, "about 100,000 years after the Big Bang"),
     end: null,
     importance: 3,
-    source: CHRONOLOGY,
+    source: {
+      title: "Helium hydride found by SOFIA, NASA",
+      url: "https://irsa.ipac.caltech.edu/data/SOFIA/docs/sites/default/files/Public/HEH.pdf",
+    },
   },
   {
     id: "hydrogen-atoms",

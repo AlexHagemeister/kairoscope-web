@@ -72,11 +72,14 @@ export function startInstrument(canvas: HTMLCanvasElement, events: InstrumentEve
 
   const gestures = createGestures({
     onTouch() {
-      returning = false;
       glide = null;
     },
+    // Not on touch: the second tap on "double-tap to return" would stop the return the first began.
+    onGrab() {
+      returning = false;
+    },
     onDrag(dx) {
-      gaze = travel(gaze, -dx);
+      if (!returning) gaze = travel(gaze, -dx);
     },
     onPinch: zoomBy,
     onRelease(motion) {
@@ -107,7 +110,7 @@ export function startInstrument(canvas: HTMLCanvasElement, events: InstrumentEve
     const view = viewOf(gaze, now, width);
     draw(ctx, { view, now, height, zone: deviceZone, locale, fontFamily });
 
-    const text = caption(view.center, captionZoom(view), deviceZone, locale);
+    const text = caption(view.center, captionZoom(view), deviceZone, locale, now);
     if (text !== shownCaption) events.onCaption((shownCaption = text));
     const isAway = Math.abs(pxFromNow(gaze)) > AWAY_PX;
     if (isAway !== away) events.onAway((away = isAway));
@@ -128,6 +131,7 @@ export function startInstrument(canvas: HTMLCanvasElement, events: InstrumentEve
     cancelAnimationFrame(frameId);
     lastFrame = null;
     if (document.hidden) {
+      gestures.letGo();
       sound.sleep();
     } else {
       sound.wake();
@@ -155,6 +159,8 @@ export function startInstrument(canvas: HTMLCanvasElement, events: InstrumentEve
     } catch {
       // The finger is already gone. The gesture still works, up to the edge of the canvas.
     }
+    // The first finger of a new touch. If the phone never said the last ones lifted, they have.
+    if (e.isPrimary) gestures.letGo();
     gestures.down(e.pointerId, e.clientX, e.clientY, e.timeStamp);
   }, { signal });
   canvas.addEventListener("pointermove", (e) => gestures.move(e.pointerId, e.clientX, e.clientY, e.timeStamp), { signal });
@@ -184,10 +190,7 @@ export function startInstrument(canvas: HTMLCanvasElement, events: InstrumentEve
 
   return {
     returnToNow,
-    setSoundOn(on) {
-      sound.setOn(on);
-      if (on) sound.unlock();
-    },
+    setSoundOn: sound.setOn,
     reveal() {
       revealed = true;
     },

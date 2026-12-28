@@ -30,9 +30,10 @@ export function createSound(): Sound {
   }
 
   function resume() {
-    // Also covers "interrupted", which Safari reports after a call or a locked screen. A phone may
-    // refuse outside a touch, and the next touch tries again.
-    if (audio && audio.state !== "running" && audio.state !== "closed") audio.resume().catch(() => {});
+    // Asked even when it says "running": the suspend from sleep() may still be on its way. Safari says
+    // "interrupted" after a call or a locked screen. A phone may refuse outside a touch, and the next
+    // touch tries again.
+    audio?.resume().catch(() => {});
   }
 
   function tick(audio: AudioContext, volume: number) {
@@ -72,7 +73,6 @@ export function createSound(): Sound {
       lastBeat = beat;
     },
     unlock() {
-      if (!on) return;
       if (!audio) {
         try {
           audio = new AudioContext();
@@ -88,7 +88,7 @@ export function createSound(): Sound {
     },
     sleep() {
       silence();
-      if (audio?.state === "running") audio.suspend().catch(() => {});
+      audio?.suspend().catch(() => {});
     },
     wake: resume,
     close() {

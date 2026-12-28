@@ -71,13 +71,23 @@ describe("travel and zoom", () => {
     }
   });
 
-  test("zooming all the way out and back in does not lose the instant", () => {
+  test("zooming far out and back in does not lose the instant", () => {
     let gaze = lookingBack(66e6, 1000);
     const held = momentAt(120, viewOf(gaze, NOW, W));
-    for (let i = 0; i < 30; i++) gaze = zoom(gaze, 4, 120, 120, NOW, W);
-    expect(gaze.secPerPx).toBe(widest(NOW, W));
+    while (gaze.secPerPx < widest(NOW, W) / 40) gaze = zoom(gaze, 4, 120, 120, NOW, W);
     while (gaze.secPerPx > 1000) gaze = zoom(gaze, Math.max(0.25, 1000 / gaze.secPerPx), 120, 120, NOW, W);
     expect(xOf(held, viewOf(gaze, NOW, W))).toBeCloseTo(120, 0);
+  });
+
+  test("all the way out shows all of time, wherever the fingers are and wherever you were", () => {
+    for (const years of PLACES) {
+      for (const x of [20, 120, 260, 370]) {
+        let gaze = lookingBack(years, 1000);
+        for (let i = 0; i < 400; i++) gaze = zoom(gaze, 1.1, x, x, NOW, W);
+        expect(isHome(gaze)).toBe(true);
+        expect(xOf(BIG_BANG, viewOf(gaze, NOW, W))).toBeCloseTo(28, 6);
+      }
+    }
   });
 });
 

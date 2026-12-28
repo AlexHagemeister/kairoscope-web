@@ -4,14 +4,17 @@ import { createGestures } from "./gestures";
 let seen: string[];
 let speeds: { px: number; zoom: number }[];
 let dragged: number;
+let grabs: number;
 let hand: ReturnType<typeof createGestures>;
 
 beforeEach(() => {
   seen = [];
   speeds = [];
   dragged = 0;
+  grabs = 0;
   hand = createGestures({
     onTouch() {},
+    onGrab() { grabs++; },
     onDrag(dx) { dragged += dx; },
     onPinch(factor, fromX, toX) { seen.push(`pinch ${factor.toFixed(2)} ${fromX}>${toX}`); },
     onRelease({ pxPerMs, zoomPerMs }) { speeds.push({ px: pxPerMs, zoom: zoomPerMs }); },
@@ -107,4 +110,26 @@ test("a touch the system takes away is nothing", async () => {
   await settle();
   expect(seen).toEqual([]);
   expect(speeds).toEqual([]);
+});
+
+test("a tap never takes hold of the line, and a drag or a pinch does once", () => {
+  tap(100, 0);
+  tap(100, 150);
+  expect(grabs).toBe(0);
+  flick(300, 100, 1000);
+  expect(grabs).toBe(1);
+  hand.down(1, 100, 400, 2000);
+  hand.down(2, 200, 400, 2005);
+  hand.move(2, 300, 400, 2020);
+  hand.up(2, 2030);
+  hand.up(1, 2030);
+  expect(grabs).toBe(2);
+});
+
+test("a finger whose lift was never heard does not spoil the next drag", () => {
+  hand.down(1, 100, 400, 0);
+  hand.letGo();
+  flick(300, 200, 1000);
+  expect(dragged).toBe(-100);
+  expect(seen).toEqual([]);
 });

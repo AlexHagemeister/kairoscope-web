@@ -12,7 +12,9 @@ With [Bun](https://bun.sh) and Node 24: `bun install`, then `bun run dev`, and o
 
 ## Deploy
 
-Next.js on Vercel. Merging a pull request to `main` on GitHub deploys production. Never deploy by hand.
+Next.js on Vercel. Merging a pull request to `main` on GitHub deploys production. Never deploy by hand, except to redeploy the live version after changing an environment variable.
+
+The database is Postgres on Neon. Change `src/server/db/schema.ts`, then run `bun run db:generate` to write the migration and `bun run db:migrate` to apply it to the development database. `bun run db:migrate:prod` saves a dump in `~/kairoscope-backups`, then migrates production. `.env.example` lists the variables and the files they go in.
 
 ## Provenance
 

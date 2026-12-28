@@ -5,7 +5,7 @@
 // The veil is a stretch of time, not of screen, so zooming in never finds a sharp edge. Within the
 // 20 million years by which the date of the Big Bang is uncertain, nothing is drawn but the haze.
 
-import { BIG_BANG, BIG_BANG_UNCERTAINTY_YEARS, type View } from "@/core/time";
+import { BIG_BANG, BIG_BANG_UNCERTAINTY_YEARS, YEAR_SECONDS, type View } from "@/core/time";
 import { xOf } from "@/core/view";
 
 /** How much of the line's beginning is veiled. */
@@ -18,8 +18,6 @@ const HAZE_YEARS = 8e9;
 const HAZE_ALPHA = 0.08;
 /** How far the haze reaches above and below the line, as a share of the screen's height. */
 const HAZE_REACH = 0.17;
-
-const YEAR_SECONDS = 31_557_600;
 
 /** Where the line starts to show, and where it is at full strength, in px. */
 export interface Veil {

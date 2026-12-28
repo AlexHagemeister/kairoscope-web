@@ -14,6 +14,7 @@
   font-weight: 300;
   --edge-top: max(4vh, env(safe-area-inset-top, 0px) + 16px);
   --edge-bottom: max(5vh, env(safe-area-inset-bottom, 0px) + 24px);
+  --edge-left: max(20px, env(safe-area-inset-left, 0px) + 14px);
   /* The bottom row keeps clear of a chip in either corner. */
   --clear-left: max(64px, env(safe-area-inset-left, 0px) + 58px);
   --clear-right: max(64px, env(safe-area-inset-right, 0px) + 58px);
@@ -81,8 +82,7 @@
   left: 50%;
   bottom: var(--edge-bottom);
   transform: translateX(-50%) translateY(8px);
-  width: max-content;
-  max-width: calc(100% - 2 * max(var(--clear-left), var(--clear-right)));
+  white-space: nowrap;
   font-family: inherit;
   font-weight: 300;
   font-size: 11px;
@@ -133,9 +133,8 @@
     margin-top: 0.5em;
   }
   /* Two even lines, with the underline no wider than they are. */
-  .return {
-    max-width: 236px;
-    text-wrap: balance;
+  .return span {
+    display: block;
   }
 }
 

@@ -2,8 +2,10 @@
 // line, and takes plain numbers so it can be tested without a browser.
 
 export interface GestureHandlers {
-  /** A finger touched the screen. Anything still gliding should stop. */
+  /** A finger touched the screen. A line still gliding from the last drag should stop. */
   onTouch(): void;
+  /** The touch turned out to be a drag or a pinch, and not a tap. */
+  onGrab(): void;
   onDrag(dx: number): void;
   /** The point between two fingers went from `fromX` to `toX`. A factor above 1 zooms out. */
   onPinch(factor: number, fromX: number, toX: number): void;
@@ -76,6 +78,12 @@ export function createGestures(handlers: GestureHandlers) {
     handlers.onTap?.(x, y);
   }
 
+  function grab() {
+    start = null;
+    settleTap();
+    handlers.onGrab();
+  }
+
   function finishTap(point: Point, t: number) {
     if (lastTap) {
       clearTimeout(lastTap.timer);
@@ -91,8 +99,7 @@ export function createGestures(handlers: GestureHandlers) {
       fingers.set(id, { x, y });
       handlers.onTouch();
       if (fingers.size > 1) {
-        start = null;
-        settleTap();
+        if (start) grab();
         steps = [];
         return;
       }
@@ -109,10 +116,7 @@ export function createGestures(handlers: GestureHandlers) {
     move(id: number, x: number, y: number, t: number) {
       const was = fingers.get(id);
       if (!was) return;
-      if (start && Math.hypot(x - start.x, y - start.y) > TAP_SLOP_PX) {
-        start = null;
-        settleTap();
-      }
+      if (start && Math.hypot(x - start.x, y - start.y) > TAP_SLOP_PX) grab();
       if (fingers.size === 2) {
         const before = pair();
         fingers.set(id, { x, y });
@@ -157,6 +161,12 @@ export function createGestures(handlers: GestureHandlers) {
       start = null;
       settleTap();
       steps = [];
+    },
+
+    /** Every finger is gone, whatever was heard about them. */
+    letGo() {
+      fingers.clear();
+      start = null;
     },
 
     stop() {

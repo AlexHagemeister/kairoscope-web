@@ -57,11 +57,24 @@ export function travel(gaze: Gaze, px: number): Gaze {
   return { ...gaze, offset: add(gaze.offset, px * gaze.secPerPx) };
 }
 
-/** Zooms so that the instant at `fromX` ends up at `toX`. A factor above 1 zooms out. */
+/** Over this last stretch of zooming out, eight times, the present comes to the middle. */
+const GATHER = Math.log(8);
+
+/**
+ * Zooms so that the instant at `fromX` ends up at `toX`. A factor above 1 zooms out.
+ *
+ * Fingers are rarely in the middle, and holding what is under them to the end would leave part of
+ * time off the screen. So near the widest zoom the present is drawn to the middle, and all the way
+ * out always shows all of time.
+ */
 export function zoom(gaze: Gaze, factor: number, fromX: number, toX: number, now: Moment, width: number): Gaze {
   const secPerPx = clampZoom(gaze.secPerPx * factor, now, width);
   const seconds = (fromX - width / 2) * gaze.secPerPx - (toX - width / 2) * secPerPx;
-  return { offset: add(gaze.offset, seconds), secPerPx };
+  const offset = add(gaze.offset, seconds);
+  if (secPerPx <= gaze.secPerPx) return { offset, secPerPx };
+  const room = (zoomed: number) => Math.min(1, Math.log(widest(now, width) / zoomed) / GATHER);
+  const keep = room(secPerPx) / room(gaze.secPerPx);
+  return { offset: keep < 1 ? moment(0, diffSeconds(offset, ZERO) * keep) : offset, secPerPx };
 }
 
 function clampZoom(secPerPx: number, now: Moment, width: number): number {

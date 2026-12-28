@@ -88,6 +88,23 @@ The app (`/app`, `src/app/app/line`) carries over the prototype's drawing, sound
 - **Signing in and out** is small text at the top left, across from the sound, and its messages appear under the caption. The bottom left corner is free for adding something.
 - **Controls look the same and take a touch 44 px wide or more.**
 
+## What is on the line
+
+How entries and history look and answer a finger in the app. All of it is the crew's first answer, *to judge*. Where things go is worked out in `src/core/layout`, whose header explains the rules and whose `tuning.ts` holds the numbers. The colors and strengths are in `draw-things.ts`.
+
+- **Yours above, the world's below.** A person's own entries stand above the ruler: shapes in the dot's gold (#FFD780), names in champagne gold (#E8C56A), 13px Jost. History stands below the ruler's labels in their muted gold (#9C8A5E), smaller and thinner.
+- **An event is a small dot, and a span is a thin line.** A loose date is never an edge: a loose event is a soft stretch, strongest in the middle, and a span's vague end fades out. A span still being lived runs into the dot. Nothing is drawn to the right of the dot.
+- **A number stands for entries there is no room for,** at their place on the line. One alone is a plain dot. Tapping a number goes closer until what it holds comes apart. Where no zoom would part them, it lists them.
+- **"and 3 more"** counts only entries that show at no zoom, which takes about nine or more spans going on at once. Most people never see it. What is merely out of scale leaves without a word, and comes back with the zoom.
+- **Opening something lights its place on the line.** The rest dims, its stretch of time glows on the line itself, and its words come up under the ruler where history was, in the intro's voice: the name in bold gold, then when, then the words in the light face. There is no box and no button. Tapping anywhere closes it, and the guidance row says so. The line still moves under the fingers, and closes it by carrying it off the screen.
+- **When** reads exactly as loosely as it was given, or in the person's own words. A span still going is "since August 2017". An end nobody knows is left out: "from 2007", "until 1999".
+- **Long words scroll up over the line,** and the line makes way for them.
+- **A touched thing glows at once.** It opens a moment later, once it is clear that no second tap is coming. A tap that catches a moving line opens nothing. When a tap could mean two things about equally near, both light up and their names are listed to choose from.
+- **Everything eases.** When entries change, the ones that stay slide to their new lanes and the others fade. Only signing out is sudden: that person's entries are gone at once.
+- **In the veil** shapes fade with the line, and names stay readable, so the Big Bang has a name and no mark.
+- **History is turned off and on** by a small ringed planet above the "?", drawn like the sound icon and struck through when off. It says "history off" beside itself for a moment, because at the closest zooms there is no history to see leave. It is remembered on the device.
+- **The first hint is "Pinch to see all of time"** until this device has shown some history once. The line opens at one second, where nothing shows that the past is full. After that it is "Pinch to zoom".
+
 ## Sound
 
 Added in the 2026-08-29 morning polish session, restoring a feature Alex loved from the original iOS app. Every parameter below was tuned by his ear across five listening rounds that session; change them only with him listening.

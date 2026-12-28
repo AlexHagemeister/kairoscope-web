@@ -1,0 +1,33 @@
+import { expect, test } from "bun:test";
+import type { Group, Layout, Mark } from "@/core/layout";
+import { between, NO_LAYOUT } from "./settle";
+
+const mark = (id: string, y: number, center = 100): Mark => ({
+  item: { id, kind: "own", name: id, timing: { start: "unknown", end: "ongoing" } },
+  span: false, lane: 0, y, left: center - 3, right: center + 3, stops: [], dot: 1, center, opacity: 1,
+  name: { text: id, left: center, width: 40, opacity: 1 },
+});
+const group = (count: number, x: number): Group => ({ count, passing: false, x, y: -90, width: 10, opacity: 1, ranges: [[0, count]] });
+const of = (marks: Mark[], groups: Group[] = []): Layout => ({ marks, groups, more: null });
+const seen = (l: Layout) => Object.fromEntries(l.marks.map((m) => [m.item.id, [m.y, m.opacity]]));
+
+test("what stays slides to its new lane, what is new comes, and what is gone goes", () => {
+  const [from, to] = [of([mark("stays", -100), mark("goes", -128)]), of([mark("stays", -156), mark("comes", -100)])];
+  expect(seen(between(from, to, 0))).toEqual({ stays: [-100, 1], goes: [-128, 1], comes: [-100, 0] });
+  expect(seen(between(from, to, 0.5))).toEqual({ stays: [-128, 1], goes: [-128, 0.5], comes: [-100, 0.5] });
+  expect(between(from, to, 1)).toBe(to);
+});
+
+test("one whose date changed fades out there and in here", () => {
+  const { marks } = between(of([mark("a", -100, 50)]), of([mark("a", -100, 300)]), 0.25);
+  expect(marks.map((m) => [m.center, m.opacity])).toEqual([[50, 0.75], [300, 0.25]]);
+});
+
+test("a number that did not change does not blink", () => {
+  const { groups } = between(of([], [group(4, 50), group(7, 200)]), of([], [group(4, 50), group(8, 200)]), 0.5);
+  expect(groups.map((g) => [g.count, g.opacity])).toEqual([[7, 0.5], [4, 1], [8, 0.5]]);
+});
+
+test("a first look comes in from nothing", () => {
+  expect(seen(between(NO_LAYOUT, of([mark("a", -100)]), 0.5))).toEqual({ a: [-100, 0.5] });
+});

@@ -7,7 +7,7 @@ import { gather, type Range } from "./groups";
 import type { Window } from "./lanes";
 import type { Entry, Item, Prepared } from "./prepare";
 import { SEEN, type Profile } from "./profile";
-import { FADE_ZOOM, GROUP_SPACING_PX, MIN_SHAPE_PX, NAME_INSET_PX, PHONE_PX, UNKNOWN_FADE_PX } from "./tuning";
+import { EVENT_LEAVES_SCREENS, FADE_ZOOM, GROUP_SPACING_PX, MIN_SHAPE_PX, NAME_INSET_PX, PHONE_PX, UNKNOWN_FADE_PX } from "./tuning";
 
 export interface ShapeStop {
   readonly x: number;
@@ -90,11 +90,13 @@ const ACROSS = 2;
 
 /**
  * Whether an entry that is ACROSS has to be counted: a person looking at its time would expect it
- * here. The others are hidden only while you are far inside them, and show from further out.
+ * here. The others are hidden only while you are far inside them, and show from further out. An event
+ * that no lane has room for is counted in a group there.
  */
-function isMissed({ place, from, to, rest }: Entry, zoom: number): boolean {
-  if (!place || zoom > place.shape.closest * FADE_ZOOM) return true;
-  return Math.min(to, 0) - Math.min(from, 0) + (rest.to - rest.from) <= PHONE_PX * zoom;
+function isMissed({ place, profile, from, to, rest }: Entry, zoom: number): boolean {
+  const screens = (Math.min(to, 0) - Math.min(from, 0) + (rest.to - rest.from)) / (PHONE_PX * zoom);
+  if (!place) return profile.span || screens <= EVENT_LEAVES_SCREENS;
+  return zoom > place.shape.closest * FADE_ZOOM || screens <= 1;
 }
 
 interface Whereabouts {

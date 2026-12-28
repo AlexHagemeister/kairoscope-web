@@ -41,10 +41,16 @@ export const LEAST_LIFE_YEARS = 30;
 
 /** The width these are tuned for. A constant, because a turned phone must not reshuffle the lanes. */
 export const PHONE_PX = 390;
+/** With this many years or more across a phone, spans go before events in every lane: a life reads as its chapters. Larger, and moments last further out. */
+export const CHAPTERS_YEARS = 15;
+/** Closer than that, events go first in this many of the top lanes. */
+export const EVENT_LANES = 1;
 /** A loose event wider than this many screens gives its lane to closer things, if they need it. */
-export const EVENT_YIELDS_SCREENS = 1.5;
-/** The same for a span, which is worth keeping as the setting for what happened inside it. */
-export const SPAN_YIELDS_SCREENS = 20;
+export const EVENT_YIELDS_SCREENS = 1;
+/** Wider than this it leaves even a free lane. It would be a bar across the screen that says nothing about when. */
+export const EVENT_LEAVES_SCREENS = 2;
+/** A span wider than this many screens gives up its lane too. Larger, and the longest things in a life stay as you go closer, but hide the shorter ones inside them. */
+export const SPAN_YIELDS_SCREENS = 1.5;
 /** A span is seen whole once it fits in this share of a screen. */
 export const WHOLE_SCREENS = 0.8;
 /** The lanes of spans are given up one after the other, this factor of zoom apart: one fade out and one in. */

@@ -1,0 +1,44 @@
+import { useEffect, useRef, type ComponentProps } from "react";
+
+/** The second tap of a double-tap comes sooner than this, however slow the hand. */
+const QUICK_MS = 600;
+/** Two taps this close together were meant for one place. */
+const SAME_PLACE_PX = 48;
+
+interface Tap {
+  at: number;
+  x: number;
+  y: number;
+}
+let last: Tap | null = null;
+let before: Tap | null = null;
+if (typeof document !== "undefined") {
+  document.addEventListener("click", ({ timeStamp, clientX, clientY }) => {
+    before = last;
+    last = { at: timeStamp, x: clientX, y: clientY };
+  }, true);
+}
+
+/**
+ * A button for what cannot be taken back. It answers only a tap of its own: never the second tap of a
+ * double-tap on whatever stood there before it, nor one from before it could be read. It goes by when
+ * the finger came down on the glass, so a slow phone changes nothing.
+ */
+export function Deliberate({ onClick, ...button }: ComponentProps<"button">) {
+  const since = useRef(Infinity);
+  useEffect(() => {
+    since.current = performance.now();
+  }, []);
+  return (
+    <button
+      type="button"
+      {...button}
+      onClick={(event) => {
+        const { timeStamp, clientX, clientY } = event.nativeEvent;
+        const isRepeat = before !== null && timeStamp - before.at < QUICK_MS && Math.hypot(clientX - before.x, clientY - before.y) < SAME_PLACE_PX;
+        if (isRepeat || timeStamp - since.current < QUICK_MS) return;
+        onClick?.(event);
+      }}
+    />
+  );
+}

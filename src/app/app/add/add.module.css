@@ -435,6 +435,10 @@
   letter-spacing: 0.08em;
   color: var(--label);
 }
+/* They come as slowly as they begin to answer (deliberate.tsx). */
+.asks button {
+  animation: arrive 0.6s ease;
+}
 .holder .main {
   color: var(--gold-bright);
 }

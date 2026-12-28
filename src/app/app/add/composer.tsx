@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
+import { Fragment, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
 import { MAX_NAME_LENGTH, MAX_WORDS_LENGTH, sameContent, type Entry, type EntryContent } from "@/core/entry";
 import { formatTiming, fromUnixMs, type EntryTiming, type GivenDate } from "@/core/time";
 import { intlZones } from "@/core/time/intl-zones";
@@ -7,6 +7,7 @@ import type { SaveAnswer, Unsaved } from "../../entries-client";
 import { takeIn, useAlbum, type Mine } from "../person";
 import { forgetIntent, goSignIn, keepForLater, rememberIntent } from "../sign-in";
 import styles from "./add.module.css";
+import { Deliberate } from "./deliberate";
 import { Picked, Strip, toMinute } from "./photos";
 import { UNPLACED, When } from "./when";
 
@@ -379,9 +380,9 @@ export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, on
             {files.map(({ key, file, problem }, i) => (
               <li key={key}>
                 {problem ? <p>{problem}</p> : <Picked file={file} photos={mine.photos} alt={`photo ${i + 1} to add`} />}
-                <button type="button" aria-label={`leave out photo ${i + 1}`} onClick={() => setFiles(files.filter((one) => one.key !== key))}>
+                <Deliberate aria-label={`leave out photo ${i + 1}`} onClick={() => setFiles(files.filter((one) => one.key !== key))}>
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17" /></svg>
-                </button>
+                </Deliberate>
               </li>
             ))}
           </ul>
@@ -419,24 +420,25 @@ export function Composer({ ref, start, mine, out, entries, onTiming, onSaved, on
             <p className={styles.theirs}><b>{theirs.name}</b> {formatTiming(theirs.timing, locale, intlZones)}{theirs.words && <> · {theirs.words}</>}</p>
           )}
         </div>
-        <div className={styles.actions}>
+        <div className={`${styles.actions} ${leaving || theirs || failure?.error === "deleted" ? styles.asks : ""}`}>
           {leaving ? (
-            <>
-              <button type="button" onClick={throwAway}><span>{base && typed ? COPY.dropChange : COPY.throwAway}</span></button>
-              <button type="button" className={styles.main} onClick={() => (typed ? forLater() : setLeaving(false))}>
+            // What loses nothing stands where "close" was, under the finger. It waits too: photos do not come back.
+            <Fragment key="leaving">
+              <Deliberate className={styles.main} onClick={() => (typed ? forLater() : setLeaving(false))}>
                 <span>{typed ? COPY.forLater : COPY.goBack}</span>
-              </button>
-            </>
+              </Deliberate>
+              <Deliberate onClick={throwAway}><span>{base && typed ? COPY.dropChange : COPY.throwAway}</span></Deliberate>
+            </Fragment>
           ) : theirs ? (
-            <>
-              <button type="button" onClick={() => { takeIn(mine!, { entry: theirs }); throwAway(); }}><span>{COPY.theirs}</span></button>
-              <button type="button" className={styles.main} onClick={() => void save({ content, base: theirs })}><span>{COPY.mine}</span></button>
-            </>
+            <Fragment key="theirs">
+              <Deliberate onClick={() => { takeIn(mine!, { entry: theirs }); throwAway(); }}><span>{COPY.theirs}</span></Deliberate>
+              <Deliberate className={styles.main} onClick={() => void save({ content, base: theirs })}><span>{COPY.mine}</span></Deliberate>
+            </Fragment>
           ) : failure?.error === "deleted" ? (
-            <>
-              <button type="button" onClick={throwAway}><span>{COPY.letGo}</span></button>
+            <Fragment key="deleted">
+              <Deliberate onClick={throwAway}><span>{COPY.letGo}</span></Deliberate>
               <button type="button" className={styles.main} onClick={() => void save({ content, base: null, id: crypto.randomUUID() })}><span>{COPY.anew}</span></button>
-            </>
+            </Fragment>
           ) : (
             <>
               <button type="button" aria-disabled={saving} onClick={close}><span>{COPY.close}</span></button>

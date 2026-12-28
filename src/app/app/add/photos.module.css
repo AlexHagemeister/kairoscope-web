@@ -199,6 +199,14 @@
   display: flex;
   gap: 20px;
 }
+.bottom .sure {
+  flex-direction: column;
+  gap: 0;
+  min-width: 230px;
+}
+.sure button {
+  animation: arrive 0.6s ease;
+}
 .viewer button {
   min-height: 46px;
   margin: 0;

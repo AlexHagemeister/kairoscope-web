@@ -2,7 +2,7 @@
 // copies that have been loaded. person.ts makes one for whoever is signed in, and stops it when they
 // leave. Nothing of a photo stays on the phone after that.
 
-import { learn, NOTHING_KNOWN, type Known } from "@/core/entry";
+import { learn, NOTHING_KNOWN, without, type Known } from "@/core/entry";
 import { placeAfter, type Photo } from "@/core/photo";
 import type { OnProgress, PhotosClient, Unsent } from "../photos-client";
 
@@ -443,11 +443,6 @@ export function createAlbum({
     },
   };
 }
-
-const without = <T>(known: Known<T>, old: Known<T>): Known<T> => ({
-  items: new Map([...known.items].filter(([id, item]) => old.items.get(id) !== item)),
-  gone: new Set([...known.gone].filter((id) => !old.gone.has(id))),
-});
 
 function groupByEntry<T extends { entryId: string }>(all: Iterable<T>): Map<string, T[]> {
   const groups = new Map<string, T[]>();

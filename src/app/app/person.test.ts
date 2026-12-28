@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { Entry } from "@/core/entry";
 import type { Answer } from "../api-client";
 import type { Changes } from "../entries-client";
-import { createPerson, type Who } from "./person";
+import { createPerson, type Mine, type Who } from "./person";
 
 const entry = (id: string, version = 1): Entry =>
   ({ id, version, name: id, timing: { start: "unknown", end: "ongoing" }, changedAt: "2026-01-01T00:00:00.000Z" });
@@ -10,6 +10,8 @@ const page = (entries: Entry[], next = "1", deleted: string[] = []): Answer<Chan
   ({ ok: true, entries, deleted: deleted.map((id) => ({ id, deletedAt: "" })), next });
 const failure = (error: string): Answer<Changes> => ({ ok: false, error, message: error });
 const soon = (ms = 1) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const mine = { album: { refresh: async () => {}, entryGone() {}, stop() {} } } as unknown as Mine;
 
 /** Answers in the order they are asked for. The last one repeats. */
 function setUp(whos: Who[], answers: (Answer<Changes> | Promise<Answer<Changes>>)[], tryAgainMs = [5]) {
@@ -23,6 +25,7 @@ function setUp(whos: Who[], answers: (Answer<Changes> | Promise<Answer<Changes>>
         return answers.length > 1 ? answers.shift()! : answers[0];
       },
     }),
+    mineFor: () => mine,
     tryAgainMs,
     onKnown: (userId) => told.push(userId),
   });
@@ -138,6 +141,19 @@ test("a lost place starts over, and drops what does not come back", async () => 
   await person.refresh();
   await soon(20);
   expect(names()).toEqual(["b"]);
+});
+
+test("while a lost place is read again, a save and a deletion hide nothing else, and both last", async () => {
+  const { person, names } = setUp([ana], [page([entry("a"), entry("b"), entry("c")]), failure("bad_since"), page([entry("b"), entry("c")])]);
+  await person.refresh();
+  await person.refresh();
+  person.takeIn(mine, { entry: entry("d") });
+  expect(names()).toEqual(["a", "b", "c", "d"]);
+  person.takeIn(mine, { deleted: { id: "c", deletedAt: "" } });
+  expect(names()).toEqual(["a", "b", "d"]);
+  // The answer was on its way before either.
+  await soon(20);
+  expect(names()).toEqual(["b", "d"]);
 });
 
 test("the phone is told who is here, and that nobody is, but not that nobody could be asked", async () => {

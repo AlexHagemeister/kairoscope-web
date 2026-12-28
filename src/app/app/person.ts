@@ -4,7 +4,7 @@
 // not saved is the client's to keep (entries-client.ts).
 
 import { useSyncExternalStore } from "react";
-import { learn, NOTHING_KNOWN, type DeletedEntry, type Entry, type Known } from "@/core/entry";
+import { learn, NOTHING_KNOWN, without, type DeletedEntry, type Entry, type Known } from "@/core/entry";
 import { createEntriesClient, type EntriesClient } from "../entries-client";
 import { createPhotosClient, type PhotosClient } from "../photos-client";
 import { createAlbum, type Album, type AlbumStore } from "./album";
@@ -63,6 +63,8 @@ export function createPerson({ ask, clientFor, mineFor, tryAgainMs = TRY_AGAIN_M
   let client: Pick<EntriesClient, "changes"> | null = null;
   let known: Known<Entry> = NOTHING_KNOWN;
   let next: string | undefined;
+  /** What was known when the server lost the place. It is shown until everything has been read again. */
+  let old: Known<Entry> | null = null;
   /** This person's entries have come at least once, even if there were none. */
   let haveRead = false;
   let failures = 0;
@@ -84,6 +86,7 @@ export function createPerson({ ask, clientFor, mineFor, tryAgainMs = TRY_AGAIN_M
     client = null;
     known = NOTHING_KNOWN;
     next = undefined;
+    old = null;
     haveRead = false;
     if (where === "out") onKnown(null);
     set({ ...NOBODY, where, note });
@@ -136,6 +139,9 @@ export function createPerson({ ask, clientFor, mineFor, tryAgainMs = TRY_AGAIN_M
     if (answer.ok) {
       failures = 0;
       haveRead = true;
+      // What came or went since then still counts.
+      if (old) known = without(known, old);
+      old = null;
       known = learn(known, answer.entries, answer.deleted);
       // Photos still on their way to something deleted elsewhere have nowhere to go.
       for (const { id } of answer.deleted) person.mine?.album.entryGone(id);
@@ -146,7 +152,7 @@ export function createPerson({ ask, clientFor, mineFor, tryAgainMs = TRY_AGAIN_M
       forget("out", COPY.signedOut);
     } else if (answer.error === "bad_since") {
       // From the beginning, and what does not come back is gone.
-      known = NOTHING_KNOWN;
+      old = known;
       next = undefined;
     } else if (!haveRead) {
       // Later failures are not worth a word: what was read is still on the line.

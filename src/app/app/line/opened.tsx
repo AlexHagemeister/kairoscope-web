@@ -10,10 +10,12 @@ const SHORT = 160;
  * choose from. The line stays in reach above it. Only words too long for the space take the finger,
  * to scroll, and they scroll up over the line.
  */
-export function Opened({ things, more, onPick, onClose, onCover }: {
+export function Opened({ things, more, foot, onPick, onClose, onCover }: {
   things: readonly Description[];
   /** What else belongs under one of them. */
   more(thing: Description): ReactNode;
+  /** What stays in reach at the bottom, however much there is to read. */
+  foot(thing: Description): ReactNode;
   onPick(id: string): void;
   onClose(): void;
   /** How much of the line the words have scrolled over, from 0 to 1. */
@@ -23,6 +25,9 @@ export function Opened({ things, more, onPick, onClose, onCover }: {
   const [shown, setShown] = useState(things);
   if (things.length > 0 && things !== shown) setShown(things);
   const isOpen = things.length > 0;
+  /** Counts the openings. Each starts afresh: nothing is still being asked, and what needs them scrolls into sight. */
+  const [visit, setVisit] = useState({ isOpen, count: 0 });
+  if (visit.isOpen !== isOpen) setVisit({ isOpen, count: visit.count + Number(isOpen) });
   const page = useRef<HTMLDivElement>(null);
   const [scrolls, setScrolls] = useState(false);
   const which = shown.map(({ id }) => id).join();
@@ -53,39 +58,42 @@ export function Opened({ things, more, onPick, onClose, onCover }: {
   const [thing] = shown;
   return (
     <section className={`${styles.opened} ${isOpen ? styles.open : ""}`} inert={!isOpen} aria-live="polite">
-      <div
-        ref={page}
-        className={`${styles.page} ${scrolls ? styles.scrolls : ""}`}
-        onScroll={({ currentTarget: { scrollTop, clientHeight } }) => isOpen && onCover(Math.min(1, scrollTop / (clientHeight * 0.3)))}
-      >
-        {shown.length === 1 && (
-          <article
-            key={thing.id}
-            className={`${styles.text} ${(thing.words?.length ?? 0) > SHORT ? styles.long : ""}`}
-            onClick={onClose}
-          >
-            <h2>{thing.name}</h2>
-            <p className={styles.when}>{thing.when}</p>
-            {thing.words && <p className={styles.words}>{thing.words}</p>}
-            {thing.source && (
-              <a href={thing.source.url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}>
-                <span>{thing.source.title}</span>
-              </a>
-            )}
-            {more(thing)}
-          </article>
-        )}
-        {shown.length > 1 && (
-          <ul key={which} className={styles.text}>
-            {shown.map(({ id, name, when }) => (
-              <li key={id}>
-                <button type="button" onClick={() => onPick(id)}>
-                  <b>{name}</b> <span>{when}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
+      <div className={styles.frame}>
+        <div
+          ref={page}
+          className={`${styles.page} ${scrolls ? styles.scrolls : ""}`}
+          onScroll={({ currentTarget: { scrollTop, clientHeight } }) => isOpen && onCover(Math.min(1, scrollTop / (clientHeight * 0.3)))}
+        >
+          {shown.length === 1 && (
+            <article
+              key={`${thing.id} ${visit.count}`}
+              className={`${styles.text} ${(thing.words?.length ?? 0) > SHORT ? styles.long : ""}`}
+              onClick={onClose}
+            >
+              <h2>{thing.name}</h2>
+              <p className={styles.when}>{thing.when}</p>
+              {thing.words && <p className={styles.words}>{thing.words}</p>}
+              {thing.source && (
+                <a href={thing.source.url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}>
+                  <span>{thing.source.title}</span>
+                </a>
+              )}
+              {more(thing)}
+            </article>
+          )}
+          {shown.length > 1 && (
+            <ul key={which} className={styles.text}>
+              {shown.map(({ id, name, when }) => (
+                <li key={id}>
+                  <button type="button" onClick={() => onPick(id)}>
+                    <b>{name}</b> <span>{when}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        {shown.length === 1 && <div key={`${thing.id} ${visit.count}`} className={styles.foot}>{foot(thing)}</div>}
       </div>
     </section>
   );

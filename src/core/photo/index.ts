@@ -3,7 +3,8 @@
  * src/app/api/v1/API.md describes how one travels. `file.ts` reads what a photo file says of itself.
  */
 import { parseEntryId } from "../entry";
-import { parseGivenDate, type GivenDate, type Parsed } from "../time";
+import { sameTiming } from "../entry";
+import { parseGivenDate, type EntryTiming, type GivenDate, type Parsed } from "../time";
 
 /** What a device says about a photo when it adds one. None of it but `place` ever changes. */
 export interface PhotoFacts {
@@ -72,6 +73,51 @@ const isCount = (value: unknown, most: number): value is number =>
   Number.isSafeInteger(value) && (value as number) >= 1 && (value as number) <= most;
 
 export const isPhotoType = (type: unknown): type is PhotoType => PHOTO_TYPES.includes(type as PhotoType);
+/** When a photo was taken, as a person would say it: nobody asks about the second. */
+export function toMinute({ from, about }: GivenDate): GivenDate {
+  const rest = { ...from };
+  delete rest.second;
+  delete rest.ms;
+  return { v: 1, from: rest, about };
+}
+
+/** A photo someone picked for an entry. */
+interface PickedPhoto {
+  /** Its file has been read. */
+  looked?: boolean;
+  taken?: GivenDate;
+}
+/**
+ * What the photos someone just picked say about when it was: a date to offer, the first there is, or
+ * "undated" to say that they have none. Null when there is nothing to say. The date is only ever
+ * offered: using it is up to the person.
+ */
+export function whenTaken(photos: readonly PickedPhoto[], { base, timing, chosen, unplaced }: {
+  /** When the entry being changed was, or null for a new one. */
+  base: EntryTiming | null;
+  /** When it is now, as far as they have said. */
+  timing: EntryTiming;
+  /** They said when themselves. For an entry being changed, somebody always has. */
+  chosen: boolean;
+  /** They are saying when in words that have no place on the line yet. */
+  unplaced: boolean;
+}): GivenDate | "undated" | null {
+  // Their own answer comes first.
+  if (base ? unplaced || !sameTiming(base, timing) : chosen) return null;
+  // One moment out of a stretch of time is not when the stretch was.
+  if (base && base.end !== null) return null;
+  const taken = photos.find((one) => one.taken)?.taken;
+  if (taken) {
+    const date = toMinute(taken);
+    return base && sameTiming(base, { start: date, end: null }) ? null : date;
+  }
+  const allRead = photos.length > 0 && photos.every((one) => one.looked);
+  return !base && !unplaced && allRead ? "undated" : null;
+}
+
+/** Where a photo goes that is added after the ones that are there. */
+export const placeAfter = (places: readonly number[]) => places.reduce((most, place) => Math.max(most, Math.floor(place)), 0) + 1;
+
 /**
  * What to move, and where, so that the photo at `index` stands one earlier. `photos` are an entry's,
  * in order. Usually only it moves, to between the two before it. When they share a place, which two

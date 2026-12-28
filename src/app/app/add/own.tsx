@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type { Entry } from "@/core/entry";
 import { takeIn, useAlbum, usePerson } from "../person";
 import { Deliberate } from "./deliberate";
@@ -15,19 +15,31 @@ const COPY = {
   keep: "keep it",
 };
 
-/** What only the person's own things have when they are open: photos, and a way to change or delete them. */
-export function Own({ entry, onChange, onOpenPhoto }: { entry: Entry; onChange(): void; onOpenPhoto(id: string): void }) {
+/** The photos of one of the person's own things, under its words. */
+export function OwnPhotos({ entry, onOpenPhoto }: { entry: Entry; onOpenPhoto(id: string): void }) {
+  const { mine } = usePerson();
+  const album = useAlbum(mine?.album);
+  if (!mine) return null;
+  return (
+    <Strip
+      photos={album.photos.get(entry.id) ?? []}
+      sending={album.sending.filter(({ entryId }) => entryId === entry.id)}
+      album={mine.album}
+      client={mine.photos}
+      onOpen={onOpenPhoto}
+    />
+  );
+}
+
+/** A way to change or delete it, always in reach below whatever there is to read. */
+export function OwnActions({ entry, onChange }: { entry: Entry; onChange(): void }) {
   const { mine } = usePerson();
   const album = useAlbum(mine?.album);
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const actions = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (asking) actions.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, [asking]);
   if (!mine) return null;
-  const photos = album.photos.get(entry.id) ?? [];
+  const hasPhotos = album.photos.has(entry.id);
 
   async function erase() {
     if (!mine || busy) return;
@@ -41,16 +53,9 @@ export function Own({ entry, onChange, onOpenPhoto }: { entry: Entry; onChange()
   }
 
   return (
-    <div className={styles.own} onClick={(event) => event.stopPropagation()}>
-      <Strip
-        photos={photos}
-        sending={album.sending.filter(({ entryId }) => entryId === entry.id)}
-        album={mine.album}
-        client={mine.photos}
-        onOpen={onOpenPhoto}
-      />
-      <p role="status">{problem ?? (asking ? (photos.length > 0 ? COPY.erasesPhotos : COPY.erases) : "")}</p>
-      <div ref={actions} className={`${styles.actions} ${asking ? styles.sure : ""}`}>
+    <div className={styles.own}>
+      <p role="status">{problem ?? (asking ? (hasPhotos ? COPY.erasesPhotos : COPY.erases) : "")}</p>
+      <div className={`${styles.actions} ${asking ? styles.sure : ""}`}>
         {asking ? (
           <>
             <Deliberate key="erase" aria-disabled={busy} onClick={() => void erase()}><span>{busy ? COPY.erasing : COPY.erase}</span></Deliberate>

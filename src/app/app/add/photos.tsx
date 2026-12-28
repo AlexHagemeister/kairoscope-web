@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { earlier, type Photo } from "@/core/photo";
+import { earlier, toMinute, type Photo } from "@/core/photo";
 import { formatTiming, type GivenDate } from "@/core/time";
 import { intlZones } from "@/core/time/intl-zones";
 import type { AlbumStore, Sending } from "../album";
@@ -20,14 +20,6 @@ const locale = () => new Intl.DateTimeFormat().resolvedOptions().locale;
 const takenWords = (taken: GivenDate) => `taken ${formatTiming({ start: toMinute(taken), end: null }, locale(), intlZones)}`;
 const photoWords = (photo: Photo, index: number, count: number) =>
   `photo ${index + 1} of ${count}${photo.taken ? `, ${takenWords(photo.taken)}` : ""}`;
-
-/** When a photo was taken, as a person would say it: nobody asks about the second. */
-export function toMinute({ from, about }: GivenDate): GivenDate {
-  const rest = { ...from };
-  delete rest.second;
-  delete rest.ms;
-  return { v: 1, from: rest, about };
-}
 
 /** An address on this page for something that has to be loaded or made first. `undefined` while it is on its way. */
 function useAddress(make: () => Promise<string>, key: string): string | null | undefined {

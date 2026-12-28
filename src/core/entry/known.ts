@@ -27,3 +27,12 @@ export function learn<T extends Versioned>(known: Known<T>, items: readonly T[],
   for (const { id } of goneNow) next.delete(id);
   return { items: next, gone };
 }
+
+/**
+ * What was learned since `old`. When the server has lost a device's place, everything is read again
+ * while `old` stays on the screen, and then what did not come back goes, but for this.
+ */
+export const without = <T>(known: Known<T>, old: Known<T>): Known<T> => ({
+  items: new Map([...known.items].filter(([id, item]) => old.items.get(id) !== item)),
+  gone: new Set([...known.gone].filter((id) => !old.gone.has(id))),
+});

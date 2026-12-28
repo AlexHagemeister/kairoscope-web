@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { learn, NOTHING_KNOWN, type Entry, type Known } from "./index";
+import { learn, NOTHING_KNOWN, without, type Entry, type Known } from "./index";
 
 const entry = (id: string, version: number, name = `${id} ${version}`): Entry =>
   ({ id, version, name, timing: { start: "unknown", end: "ongoing" }, changedAt: "2026-01-01T00:00:00.000Z" });
@@ -22,4 +22,11 @@ test("what is deleted stays deleted", () => {
 test("nothing new changes nothing", () => {
   const known = learn<Entry>(NOTHING_KNOWN, [entry("a", 1)], [deleted("z")]);
   expect(learn(known, [entry("a", 1)], [deleted("z")])).toBe(known);
+});
+
+test("what was learned since an earlier time is what is new, changed, or deleted since", () => {
+  const old = learn<Entry>(NOTHING_KNOWN, [entry("a", 1), entry("b", 1)], [deleted("y")]);
+  const now = learn(old, [entry("b", 2), entry("c", 1)], [deleted("a"), deleted("z")]);
+  expect(names(without(now, old))).toEqual(["b 2", "c 1"]);
+  expect([...without(now, old).gone]).toEqual(["a", "z"]);
 });

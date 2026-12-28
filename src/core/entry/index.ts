@@ -114,6 +114,22 @@ function timingProblem(problem: TimingProblem): EntryProblem {
 export const sameContent = (a: EntryContent, b: EntryContent) =>
   a.name === b.name && a.words === b.words && sameJson(a.timing, b.timing);
 
+export const sameTiming = (a: EntryTiming, b: EntryTiming) => sameJson(a, b);
+
+/** Enough to recognize our own lost saves, without filling a device's storage. */
+const MOST_SENT = 5;
+/**
+ * What a device remembers sending for one draft, with what it sends now as the last. The answer to a
+ * save can get lost after the save has landed, and then this tells it from someone else's change.
+ */
+export const withSent = (sent: readonly EntryContent[], now: EntryContent): EntryContent[] =>
+  [...sent.filter((other) => !sameContent(other, now)), now].slice(-MOST_SENT);
+/**
+ * The server has something newer than the draft was made from. Whether that is this device's own
+ * lost save: then nobody else changed the entry, and the draft can be saved on top of it.
+ */
+export const isOwnSave = (theirs: EntryContent, sent: readonly EntryContent[]) => sent.some((ours) => sameContent(ours, theirs));
+
 /** Whether two values are the same JSON. The order of keys means nothing: the database changes it. */
 function sameJson(a: unknown, b: unknown): boolean {
   if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return a === b;
@@ -124,4 +140,4 @@ function sameJson(a: unknown, b: unknown): boolean {
   return left.length === right.size && left.every(([key, value]) => right.has(key) && sameJson(value, right.get(key)));
 }
 
-export { learn, NOTHING_KNOWN, type Known } from "./known";
+export { learn, NOTHING_KNOWN, without, type Known } from "./known";

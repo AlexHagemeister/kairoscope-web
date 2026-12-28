@@ -2,8 +2,8 @@
 // copies that have been loaded. person.ts makes one for whoever is signed in, and stops it when they
 // leave. Nothing of a photo stays on the phone after that.
 
-import { learn, NOTHING_KNOWN, type Known } from "@/core/entry";
-import type { Photo } from "@/core/photo";
+import { learn, NOTHING_KNOWN, without, type Known } from "@/core/entry";
+import { placeAfter, type Photo } from "@/core/photo";
 import type { OnProgress, PhotosClient, Unsent } from "../photos-client";
 
 /** A photo on its way to an entry. */
@@ -319,9 +319,9 @@ export function createAlbum({
     add(entryId: string, files: readonly Blob[]) {
       if (stopped) return pending.write([...pending.read(), { entryId, count: files.length }]);
       const there = [...(album.photos.get(entryId) ?? []), ...album.sending.filter((one) => one.entryId === entryId)];
-      const last = there.reduce((most, { place }) => Math.max(most, Math.floor(place)), 0);
+      const first = placeAfter(there.map(({ place }) => place));
       const added = files.map((file, i): Sending =>
-        ({ key: crypto.randomUUID(), entryId, file, place: last + 1 + i, sent: 0, problem: null }));
+        ({ key: crypto.randomUUID(), entryId, file, place: first + i, sent: 0, problem: null }));
       set({ sending: [...album.sending, ...added] });
       remember();
       start(added);
@@ -443,11 +443,6 @@ export function createAlbum({
     },
   };
 }
-
-const without = <T>(known: Known<T>, old: Known<T>): Known<T> => ({
-  items: new Map([...known.items].filter(([id, item]) => old.items.get(id) !== item)),
-  gone: new Set([...known.gone].filter((id) => !old.gone.has(id))),
-});
 
 function groupByEntry<T extends { entryId: string }>(all: Iterable<T>): Map<string, T[]> {
   const groups = new Map<string, T[]>();

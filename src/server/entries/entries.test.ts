@@ -3,11 +3,14 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { eq, sql } from "drizzle-orm";
 import { ENTRY_PROBLEMS, MAX_NAME_LENGTH, MAX_WORDS_LENGTH, type Entry } from "@/core/entry";
+import { PHOTO_PROBLEMS } from "@/core/photo";
 import type { EntryTiming } from "@/core/time";
+import { API_ERRORS } from "@/server/api";
 import type { Db } from "@/server/db/client";
 import { changeCounters, entries, users } from "@/server/db/schema";
 import { emptyDatabase } from "@/server/db/test-database";
-import { API_ERRORS, handleChanges, handleDelete, handleSave } from "./handler";
+import { testBucket } from "@/server/photos/test-files";
+import { handleChanges, handleDelete, handleSave } from "./handler";
 import { PAGE_BYTES, PAGE_ROWS } from "./store";
 
 const ORIGIN = "https://kairoscope.test";
@@ -26,7 +29,7 @@ beforeEach(async () => {
 });
 afterEach(() => errors.mockRestore());
 
-const as = (user: string | null) => ({ who: async () => (user ? { id: user } : null), db: () => db });
+const as = (user: string | null) => ({ who: async () => (user ? { id: user } : null), db: () => db, files: () => testBucket().files });
 
 interface Reply {
   status: number;
@@ -371,7 +374,7 @@ test("API.md lists every error, with its status", () => {
   const listed = [...doc.matchAll(/^\| (\d{3}) \| `(\w+)`/gm)].map(([, status, code]) => `${code} ${status}`);
   const real = [
     ...Object.entries(API_ERRORS).map(([code, [status]]) => `${code} ${status}`),
-    ...Object.keys(ENTRY_PROBLEMS).map((code) => `${code} ${code === "invalid_request" ? 400 : 422}`),
+    ...Object.keys({ ...ENTRY_PROBLEMS, ...PHOTO_PROBLEMS }).map((code) => `${code} ${code === "invalid_request" ? 400 : 422}`),
   ];
   expect(listed.sort()).toEqual(real.sort());
 });

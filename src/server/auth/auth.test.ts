@@ -304,7 +304,7 @@ test(".env.example lists every variable the code reads, with no values", () => {
   const root = path.join(import.meta.dir, "../../..");
   const example = readFileSync(path.join(root, ".env.example"), "utf8");
   const lines = example.split("\n").filter((line) => line && !line.startsWith("#"));
-  expect(lines.filter((line) => !/^[A-Z_]+=$/.test(line))).toEqual([]);
+  expect(lines.filter((line) => !/^[A-Z0-9_]+=$/.test(line))).toEqual([]);
   const read = readdirSync(path.join(root, "src"), { recursive: true, encoding: "utf8" })
     .filter((file) => /\.tsx?$/.test(file) && !file.includes(".test."))
     .flatMap((file) => [

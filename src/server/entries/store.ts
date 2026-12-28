@@ -5,8 +5,10 @@
 import { and, asc, eq, gt, lte, or, sql } from "drizzle-orm";
 import { sameContent, type DeletedEntry, type Entry, type EntryContent } from "@/core/entry";
 import type { Db } from "@/server/db/client";
+import { lastNumber, serverTime, takeNumber } from "@/server/db/counter";
 import { withoutValues } from "@/server/db/errors";
-import { changeCounters, entries } from "@/server/db/schema";
+import { entries } from "@/server/db/schema";
+import { markPhotosDeleted } from "@/server/photos/store";
 
 type Row = typeof entries.$inferSelect;
 
@@ -23,22 +25,8 @@ function toEntry(row: Row): Entry {
 }
 const toDeleted = (row: Row): DeletedEntry => ({ id: row.id, deletedAt: row.changedAt.toISOString() });
 
-/**
- * This person's next number. It goes in the same statement as the write that
- * uses it, which makes other writes of theirs wait until this one commits. A
- * write that changes nothing wastes its number, and that does no harm.
- */
-const nextNumber = (db: Db, ownerId: string) =>
-  db.$with("turn").as(
-    db
-      .insert(changeCounters)
-      .values({ ownerId, last: 1 })
-      .onConflictDoUpdate({ target: changeCounters.ownerId, set: { last: sql`${changeCounters.last} + 1` } })
-      .returning({ last: changeCounters.last }),
-  );
+const nextNumber = (db: Db, ownerId: string) => db.$with("turn").as(takeNumber(db, ownerId));
 
-// Not now(), which is when the statement began and may be before it waited its turn.
-const serverTime = sql<Date>`clock_timestamp()`;
 /** The row an insert tried to add. */
 const given = (column: { name: string }) => sql`excluded.${sql.identifier(column.name)}`;
 
@@ -123,36 +111,37 @@ export async function saveEntry(
 /**
  * Erases an entry's content and leaves the mark that it was deleted. An ID that
  * was never saved gets the mark too: its first save may still be on the way.
+ * Its photos are marked deleted at the same time, and `eraseFiles` does the rest.
  */
 export async function deleteEntry(db: Db, ownerId: string, id: string): Promise<DeletedEntry> {
   const turn = nextNumber(db, ownerId);
   const empty = { name: null, timing: null, words: null, createdAt: null, deleted: true };
-  const [deleted] = await withoutValues(async () =>
-    db
-      .with(turn)
-      .insert(entries)
-      .select(
-        db
-          .select({
-            ownerId: sql<string>`${ownerId}::text`.as("owner_id"),
-            id: sql<string>`${id}::uuid`.as("id"),
-            name: sql<null>`null::text`.as("name"),
-            timing: sql<null>`null::jsonb`.as("timing"),
-            words: sql<null>`null::text`.as("words"),
-            version: sql<number>`${turn.last}`.as("version"),
-            changedAt: serverTime.as("changed_at"),
-            createdAt: sql<null>`null::timestamptz`.as("created_at"),
-            deleted: sql<boolean>`true`.as("deleted"),
-          })
-          .from(turn),
-      )
-      .onConflictDoUpdate({
-        target: [entries.ownerId, entries.id],
-        set: { ...empty, version: given(entries.version), changedAt: given(entries.changedAt) },
-        setWhere: sql`not ${entries.deleted}`,
-      })
-      .returning(),
-  );
+  const mark = db
+    .with(turn)
+    .insert(entries)
+    .select(
+      db
+        .select({
+          ownerId: sql<string>`${ownerId}::text`.as("owner_id"),
+          id: sql<string>`${id}::uuid`.as("id"),
+          name: sql<null>`null::text`.as("name"),
+          timing: sql<null>`null::jsonb`.as("timing"),
+          words: sql<null>`null::text`.as("words"),
+          version: sql<number>`${turn.last}`.as("version"),
+          changedAt: serverTime.as("changed_at"),
+          createdAt: sql<null>`null::timestamptz`.as("created_at"),
+          deleted: sql<boolean>`true`.as("deleted"),
+        })
+        .from(turn),
+    )
+    .onConflictDoUpdate({
+      target: [entries.ownerId, entries.id],
+      set: { ...empty, version: given(entries.version), changedAt: given(entries.changedAt) },
+      setWhere: sql`not ${entries.deleted}`,
+    })
+    .returning();
+  // The first one takes this person's turn, so no photo can be added in between.
+  const [[deleted]] = await withoutValues(async () => db.batch([mark, markPhotosDeleted(db, ownerId, id)]));
   const row = deleted ?? (await find(db, ownerId, id));
   if (!row) throw new Error("An entry was neither deleted nor found");
   return toDeleted(row);
@@ -203,10 +192,7 @@ export async function changesSince(db: Db, ownerId: string, since: number): Prom
   if (rows.length === 0 && since > 0) {
     // A number from the future: a mistake, or the database went back to an older
     // copy. This cannot tell once the numbers catch up. See changeCounters.
-    const [counter] = await withoutValues(async () =>
-      db.select({ last: changeCounters.last }).from(changeCounters).where(eq(changeCounters.ownerId, ownerId)),
-    );
-    if (since > (counter?.last ?? 0)) return null;
+    if (since > (await withoutValues(() => lastNumber(db, ownerId)))) return null;
   }
   return {
     entries: rows.filter((row) => !row.deleted).map(toEntry),

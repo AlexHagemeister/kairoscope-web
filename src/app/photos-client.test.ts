@@ -1,0 +1,197 @@
+import { beforeEach, describe, expect, test } from "bun:test";
+import type { Db } from "@/server/db/client";
+import { users } from "@/server/db/schema";
+import { emptyDatabase } from "@/server/db/test-database";
+import { handleSave } from "@/server/entries/handler";
+import {
+  handleAddPhoto, handleDeletePhoto, handleMovePhoto, handlePhotoChanges, handlePhotoLinks,
+} from "@/server/photos/handler";
+import { testBucket } from "@/server/photos/test-files";
+import { createPhotosClient, type SendFile } from "./photos-client";
+
+const ENTRY = "0b8f4c1e-5a53-4d0c-9d3e-2f6f3a8f1c11";
+/** Enough of a PNG to be one. */
+const picture = (size = 1000) => new Blob(["\x89PNG\r\n\x1a\n", new Uint8Array(size)].map((part) =>
+  typeof part === "string" ? Uint8Array.from(part, (char) => char.charCodeAt(0)) : part));
+
+let db: Db;
+let bucket: ReturnType<typeof testBucket>;
+/** What happens to each request to the API, and to each file sent, in turn. */
+let network: ("ok" | "lost" | "answer lost")[];
+let uploads: ("ok" | "lost" | "answer lost" | "link ran out" | "hangs")[];
+/** Every file that really went out. */
+let sent: string[];
+let shrunk: number;
+let readable: boolean;
+beforeEach(async () => {
+  db = await emptyDatabase();
+  bucket = testBucket();
+  [network, uploads, sent, shrunk, readable] = [[], [], [], 0, true];
+  await db.insert(users).values({ id: "ada", name: "ada", email: "ada@example.com" });
+  const body = JSON.stringify({ name: "Rain", timing: { start: { v: 1, from: { year: 2009 }, about: true }, end: null } });
+  const headers = { "content-type": "application/json" };
+  await handleSave(new Request("https://kairoscope.test/", { method: "PUT", headers, body }), ENTRY, backend());
+}, 60_000);
+
+const backend = () => ({ who: async () => ({ id: "ada" }), db: () => db, files: () => bucket.files });
+
+// The real server and a bucket that behaves like the real one. Only the network is made up.
+async function send(path: string, init: RequestInit): Promise<Response> {
+  const fate = network.shift() ?? "ok";
+  if (fate === "lost") throw new TypeError("Load failed");
+  const request = new Request(`https://kairoscope.test${path}`, init);
+  const id = new URL(request.url).pathname.split("/")[4];
+  const answer = await (
+    init.method === "GET" ? handlePhotoChanges(request, backend())
+    : init.method === "POST" ? handlePhotoLinks(request, backend())
+    : init.method === "PUT" ? handleAddPhoto(request, id, backend())
+    : init.method === "PATCH" ? handleMovePhoto(request, id, backend())
+    : handleDeletePhoto(request, id, backend()));
+  if (fate === "answer lost") throw new TypeError("Load failed");
+  return answer;
+}
+const sendFile: SendFile = async (upload, file, onBytes, signal) => {
+  const fate = uploads.shift() ?? "ok";
+  if (fate === "lost") return "failed";
+  if (fate === "link ran out") return "refused";
+  onBytes(file.size / 2);
+  if (fate === "hangs") {
+    await new Promise((resolve) => signal.addEventListener("abort", resolve));
+    return "failed";
+  }
+  sent.push(upload.copy);
+  const status = bucket.put({ ...upload, method: "PUT" }, file.size);
+  if (fate === "answer lost") return "failed";
+  onBytes(file.size);
+  return status === 200 || status === 412 ? "sent" : "refused";
+};
+const client = () =>
+  createPhotosClient({
+    userId: "ada", fetch: send, sendFile,
+    shrink: async () => {
+      shrunk += 1;
+      return readable ? { small: new Blob(["small"]), width: 40, height: 30 } : null;
+    },
+  });
+const must = <T extends { ok: boolean }>(answer: T) => {
+  if (!answer.ok) throw new Error(JSON.stringify(answer));
+  return answer as Extract<T, { ok: true }>;
+};
+const lost = <T extends { ok: boolean }>(answer: T) => {
+  if (answer.ok) throw new Error("Expected a failure");
+  return answer as Extract<T, { ok: false }>;
+};
+
+describe("adding a photo", () => {
+  test("sends the file as it was picked, and says how far it is", async () => {
+    const photos = client();
+    const steps: number[] = [];
+    const file = picture();
+    const { photo } = must(await photos.add(file, ENTRY, 1, (part) => steps.push(part)));
+    expect(photo).toMatchObject({ entryId: ENTRY, place: 1, type: "image/png", bytes: file.size, width: 40, height: 30 });
+    // The file has no date, and nothing else is passed off as one.
+    expect(photo).not.toHaveProperty("taken");
+    expect(steps[0]).toBe(0);
+    expect(steps.at(-1)).toBe(1);
+    expect(steps).toEqual([...steps].sort((a, b) => a - b));
+    expect(photos.unsent()).toEqual([]);
+    expect(must(await photos.changes()).photos).toEqual([photo]);
+  });
+
+  // Every place the network can fail, one at a time.
+  test.each<[string, typeof network, typeof uploads, string[]]>([
+    ["the first request is lost", ["lost"], [], ["full", "small"]],
+    ["its answer is lost", ["answer lost"], [], ["full", "small"]],
+    ["the photo is cut off", [], ["lost"], ["full", "small"]],
+    ["only storage's answer is lost", [], ["answer lost"], ["full", "small"]],
+    ["the small copy is cut off", [], ["ok", "lost"], ["full", "small"]],
+    ["the last request is lost", ["ok", "lost"], [], ["full", "small"]],
+    ["the last answer is lost", ["ok", "answer lost"], [], ["full", "small"]],
+  ])("when %s, the photo is kept, and a retry sends only what is missing", async (_, requests, files, all) => {
+    const photos = client();
+    [network, uploads] = [requests, files];
+    const { unsent, error } = lost(await photos.add(picture(), ENTRY, 1));
+    expect(error).toBe("unreachable");
+    expect(photos.unsent()).toEqual([unsent]);
+    const { photo } = must(await photos.retry(unsent));
+    expect(photo.id).toBe(unsent.id);
+    expect(sent.sort()).toEqual(all);
+    expect(shrunk).toBe(1);
+    expect(photos.unsent()).toEqual([]);
+    expect(must(await photos.changes()).photos).toHaveLength(1);
+  });
+
+  test("a link that ran out is replaced without asking the person", async () => {
+    uploads = ["link ran out"];
+    must(await client().add(picture(), ENTRY, 1));
+    expect(sent).toEqual(["full", "small"]);
+  });
+
+  test("storage that refuses everything ends in an answer, not a loop", async () => {
+    uploads = Array(20).fill("link ran out");
+    expect(lost(await client().add(picture(), ENTRY, 1)).error).toBe("unavailable");
+  });
+
+  test("something that is not a photo never leaves the phone", async () => {
+    const photos = client();
+    expect(lost(await photos.add(new Blob(["<svg/>"]), ENTRY, 1)).error).toBe("photo_type_unknown");
+    readable = false;
+    expect(lost(await photos.add(picture(), ENTRY, 1)).error).toBe("photo_unreadable");
+    const large = Object.assign(picture(), {});
+    Object.defineProperty(large, "size", { value: 100_000_001 });
+    expect(lost(await photos.add(large, ENTRY, 1)).error).toBe("photo_too_large");
+    expect(must(await photos.changes()).deleted).toEqual([]);
+  });
+
+  test("passes on what the server says", async () => {
+    const failure = lost(await client().add(picture(), crypto.randomUUID(), 1));
+    expect(failure).toMatchObject({ error: "no_entry", message: "That entry is not here." });
+  });
+});
+
+describe("dropping a photo that is not kept", () => {
+  test("stops the upload and erases what had arrived", async () => {
+    const photos = client();
+    uploads = ["ok", "hangs"];
+    const adding = photos.add(picture(), ENTRY, 1);
+    while (sent.length === 0 || uploads.length > 0) await Bun.sleep(1);
+    must(await photos.discard(photos.unsent()[0]));
+    lost(await adding);
+    expect(photos.unsent()).toEqual([]);
+    expect(bucket.stored.size).toBe(0);
+    expect(must(await photos.changes()).photos).toEqual([]);
+  });
+
+  test("when only the last answer was lost, takes back the photo that did arrive", async () => {
+    const photos = client();
+    network = ["ok", "answer lost", "lost"];
+    const { unsent } = lost(await photos.add(picture(), ENTRY, 1));
+    // The server cannot be told yet, so it is not forgotten.
+    expect(lost(await photos.discard(unsent)).error).toBe("unreachable");
+    expect(photos.unsent()).toEqual([unsent]);
+    must(await photos.discard(unsent));
+    expect(must(await photos.changes()).photos).toEqual([]);
+    expect(bucket.stored.size).toBe(0);
+  });
+
+  test("one the server never heard of is just forgotten", async () => {
+    const photos = client();
+    readable = false;
+    const { unsent } = lost(await photos.add(picture(), ENTRY, 1));
+    network = ["lost"];
+    must(await photos.discard(unsent));
+    expect(photos.unsent()).toEqual([]);
+  });
+});
+
+test("moving, linking, deleting, and hearing what changed", async () => {
+  const photos = client();
+  const { photo } = must(await photos.add(picture(), ENTRY, 1));
+  const start = must(await photos.changes());
+  const moved = must(await photos.move(photo, 2)).photo;
+  expect(lost(await photos.move(photo, 3))).toMatchObject({ error: "changed_elsewhere", photo: moved });
+  const many = [photo.id, ...Array.from({ length: 150 }, () => crypto.randomUUID())];
+  expect(Object.keys(must(await photos.links("small", many)).links)).toEqual([photo.id]);
+  must(await photos.remove(photo.id));
+  expect(must(await photos.changes(start.next))).toMatchObject({ photos: [], deleted: [{ id: photo.id }] });
+});

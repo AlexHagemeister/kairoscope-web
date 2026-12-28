@@ -26,6 +26,14 @@
   color: var(--label);
   cursor: pointer;
 }
+.sure button {
+  animation: arrive 0.6s ease;
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+  }
+}
 .actions span {
   padding-bottom: 3px;
   border-bottom: 1px solid var(--dim);

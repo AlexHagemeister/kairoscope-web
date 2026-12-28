@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import styles from "./account.module.css";
+import { Deliberate } from "./add/deliberate";
 import { leave, usePerson } from "./person";
 import { goSignIn, post, SIGN_IN_COPY } from "./sign-in";
 
@@ -95,8 +96,8 @@ export function Account() {
       </p>
       {(where === "in" || where === "out") && (
         // aria-disabled and not disabled, which would drop keyboard focus.
-        <button
-          type="button"
+        // An opened photo's "close" stands right over it, and a double-tap there is not about signing out.
+        <Deliberate
           className={styles.control}
           aria-disabled={busy}
           onClick={() => {
@@ -104,7 +105,7 @@ export function Account() {
           }}
         >
           <span>{where === "in" ? "Sign out" : "Sign in"}</span>
-        </button>
+        </Deliberate>
       )}
     </div>
   );

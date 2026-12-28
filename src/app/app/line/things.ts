@@ -7,9 +7,9 @@ import {
   hits, layout, moreItems, openGroup, prepare, trace,
   type Entry, type Hit, type Item, type Layout, type Prepared, type Room,
 } from "@/core/layout";
-import { diffSeconds, moment, type EntryTiming, type GivenDate, type Moment, type View } from "@/core/time";
+import { diffSeconds, type EntryTiming, type GivenDate, type Moment, type View } from "@/core/time";
 import { intlZones } from "@/core/time/intl-zones";
-import { momentAt, pxFromNow, rest, type Gaze } from "@/core/view";
+import { momentAt, rest, type Gaze } from "@/core/view";
 import { lookAt, lookAtPlaced, lookedAt, pointedAt } from "@/core/when";
 import type { Beginning } from "./beginning";
 import { drawCounts, drawMark, drawTrace, nameFont, type Brush } from "./draw-things";
@@ -43,6 +43,8 @@ export interface ThingsEvents {
   /** Nothing should be open any more. */
   onClose(): void;
   goTo(gaze: Gaze): void;
+  /** Where the line is, or where it will be once it stops moving. */
+  heading(): Gaze | null;
   /** Some history showed on the screen. */
   onHistorySeen(): void;
   /**
@@ -332,11 +334,12 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     setComposing(on: boolean) {
       if (on === composing) return;
       composing = on;
-      if (on) cameFrom = last && { gaze: gazeOf(last.view, last.now), now: last.now };
-      else if (cameFrom && last) {
+      const here = events.heading();
+      if (!last || !here) return;
+      if (on) cameFrom = { gaze: here, now: last.now };
+      else if (cameFrom) {
         // Near the Big Bang they were looking at a time, and elsewhere at so long ago.
         const back = rest(cameFrom.gaze, cameFrom.now, last.now);
-        const here = gazeOf(last.view, last.now);
         const moved = Math.abs(diffSeconds(here.offset, back.offset)) / back.secPerPx;
         if (moved >= 1 || Math.abs(Math.log(here.secPerPx / back.secPerPx)) > 0.001) events.goTo(back);
         cameFrom = null;
@@ -428,9 +431,4 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   };
 }
 
-const gazeOf = ({ center, secPerPx }: View, now: Moment): Gaze => {
-  const gaze = { offset: moment(center.day - now.day, center.sec - now.sec), secPerPx };
-  // Less than a pixel from the present is the present, and stays on it.
-  return Math.abs(pxFromNow(gaze)) < 1 ? { offset: moment(0, 0), secPerPx } : gaze;
-};
 const zoneName = () => Intl.DateTimeFormat().resolvedOptions().timeZone;

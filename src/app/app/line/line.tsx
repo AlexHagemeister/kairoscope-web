@@ -77,6 +77,7 @@ function Screen({ children }: { children?: ReactNode }) {
       onOpen: setOpenIds,
       onClose: () => setOpenIds((ids) => (ids.length > 0 ? [] : ids)),
       goTo: (gaze) => instrument.current?.goTo(gaze),
+      heading: () => instrument.current?.heading() ?? null,
       onPoint(date, lifted) {
         setPointed(lifted ? null : date);
         if (!date || !lifted) return;

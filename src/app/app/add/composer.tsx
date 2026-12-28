@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
 import { MAX_NAME_LENGTH, MAX_WORDS_LENGTH, sameContent, type Entry, type EntryContent } from "@/core/entry";
 import { formatTiming, hasPlace, type EntryTiming, type GivenDate } from "@/core/time";
+import { whenTaken } from "@/core/photo";
 import { intlZones } from "@/core/time/intl-zones";
 import { given, place, say, type Giving } from "@/core/when";
 import type { EntriesClient, SaveAnswer, Unsaved } from "../../entries-client";
@@ -10,7 +11,7 @@ import { forgetIntent, forgetNote, keepNote, rememberIntent, type Typed } from "
 import styles from "./add.module.css";
 import { contextAt, locale, zoneNow } from "./context";
 import { Deliberate } from "./deliberate";
-import { Picked, Strip, toMinute } from "./photos";
+import { Picked, Strip } from "./photos";
 import { UNPLACED, When } from "./when";
 
 const COPY = {
@@ -269,10 +270,9 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     if (mine) lookAt(mine, added);
   }
   // The date a photo carries is offered and never used without a word.
-  const taken = giving.chosen || base ? undefined : files.find((one) => one.taken)?.taken;
-  const offered = taken && toMinute(taken);
   const readable = files.filter((one) => !one.problem);
-  const notDated = !base && !giving.chosen && !giving.unplaced && !offered && readable.length > 0 && readable.every((one) => one.looked);
+  const taken = whenTaken(readable, { base: base?.timing ?? null, timing, chosen: giving.chosen, unplaced: giving.unplaced });
+  const offered = taken === "undated" ? null : taken;
 
   // --- saving ---
 
@@ -322,6 +322,8 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     setLasts(mine.entries.lasts(answer.unsaved));
     setFailure(answer);
     if (/^date|^ends/.test(answer.error)) setAsking(true);
+    // So it leaves the line now, whatever they do with what they wrote.
+    if (answer.error === "deleted") takeIn(mine, { deleted: { id: answer.unsaved.id, deletedAt: "" } });
   }
   useEffect(() => {
     // After the fields are free again.
@@ -386,7 +388,11 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
           enterKeyHint="done"
           aria-label={COPY.name}
           placeholder={COPY.name}
-          onChange={(event) => setName(event.target.value.replace(/\n/g, " "))}
+          onChange={(event) => {
+            setName(event.target.value.replace(/\n/g, " "));
+            // It asked for what they are now writing.
+            setFailure((failure) => (failure && /^name/.test(failure.error) ? null : failure));
+          }}
           onKeyDown={(event) => {
             if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
             event.preventDefault();
@@ -409,7 +415,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
         {/* Always there, so that a voice says what comes into it. */}
         <div role="status" className={`${styles.offer} ${asking ? styles.small : ""}`}>
           {offered && <p>{COPY.taken(files.length === 1)} <b>{formatTiming({ start: offered, end: null }, locale, intlZones)}</b></p>}
-          {notDated && <p>{COPY.notDated(readable.length === 1, start.now)}</p>}
+          {taken === "undated" && <p>{COPY.notDated(readable.length === 1, start.now)}</p>}
         </div>
         {offered && (
           <button type="button" className={styles.putThere} onClick={() => setGiving(place(giving, offered))}><span>{COPY.putThere}</span></button>

@@ -1,5 +1,16 @@
+.own {
+  padding: 0 28px;
+  text-align: center;
+  font-family: var(--font-cormorant), Georgia, serif;
+  font-weight: 300;
+  font-size: 19px;
+  line-height: 1.45;
+  letter-spacing: 0.02em;
+  color: var(--label);
+}
 .own > p {
-  margin: 0.6em auto 0;
+  /* Clear of the photos that fade out above it. */
+  margin: 14px auto 0;
   max-width: 22em;
   text-wrap: balance;
 }
@@ -10,8 +21,6 @@
   display: flex;
   justify-content: center;
   gap: 20px;
-  margin-top: 4px;
-  scroll-margin-bottom: 30px;
 }
 .actions button {
   min-width: 64px;
@@ -41,4 +50,11 @@
 .actions button:focus-visible {
   outline: 1px solid var(--gold-bright);
   outline-offset: -2px;
+}
+/* On a small phone the name of what would be erased stays in sight above the question. */
+@media (max-width: 360px) {
+  .own > p {
+    font-size: 16px;
+    line-height: 1.3;
+  }
 }

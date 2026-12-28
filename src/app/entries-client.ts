@@ -2,7 +2,7 @@
 // keeps what the person typed until the server has it.
 
 import {
-  ENTRY_PROBLEMS, parseText, parseWhen, sameContent,
+  ENTRY_PROBLEMS, isOwnSave, parseText, parseWhen, withSent,
   type DeletedEntry, type Entry, type EntryContent, type EntryProblem,
 } from "@/core/entry";
 import { fromUnixMs } from "@/core/time";
@@ -51,9 +51,6 @@ export interface EntriesClientOptions {
   fetch?: Send;
 }
 
-/** Enough to recognize our own lost saves, without filling the phone's storage. */
-const MOST_SENT = 5;
-
 /** One for the page, so that what storage refuses is not lost between two clients of the same person. */
 let phone: ReturnType<typeof createKeeper> | undefined;
 
@@ -90,7 +87,7 @@ export function createEntriesClient({
     if (!when.ok) return { ...refused(when.problem), unsaved };
     const clean: EntryContent = { ...text.value, timing: when.value };
 
-    const sent = [...unsaved.sent.filter((other) => !sameContent(other, clean)), clean].slice(-MOST_SENT);
+    const sent = withSent(unsaved.sent, clean);
     let trying: Unsaved = { ...unsaved, sent };
     const put = () => {
       keep(trying);
@@ -99,7 +96,7 @@ export function createEntriesClient({
     let answer = await put();
     if (!answer.ok && answer.error === "changed_elsewhere" && answer.entry) {
       const { entry } = answer;
-      if (isKept(trying) && sent.some((ours) => sameContent(ours, entry))) {
+      if (isKept(trying) && isOwnSave(entry, sent)) {
         // An earlier try of this draft did land. Nobody else changed it, so save on top of that.
         trying = { ...trying, base: entry };
         answer = await put();

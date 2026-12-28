@@ -5,7 +5,7 @@ import type { Entry } from "@/core/entry";
 import type { Item } from "@/core/layout";
 import { formatGiven, type EntryTiming, type GivenDate } from "@/core/time";
 import { Adding, type AddingHandle } from "../add/adding";
-import { Own } from "../add/own";
+import { OwnActions, OwnPhotos } from "../add/own";
 import { Viewer } from "../add/photos";
 import { useAlbum, usePerson } from "../person";
 import { describeEntry, describeHistory, HISTORY_ITEMS, type Description } from "./describe";
@@ -194,14 +194,16 @@ function Screen({ children }: { children?: ReactNode }) {
           key={userId}
           things={open}
           more={({ id, entry }) => entry && (
-            <Own
+            <OwnPhotos key={id} entry={entry} onOpenPhoto={(photoId) => setPhoto({ entryId: id, id: photoId })} />
+          )}
+          foot={({ id, entry }) => entry && (
+            <OwnActions
               key={id}
               entry={entry}
               onChange={() => {
                 close();
                 adding.current?.edit(entry);
               }}
-              onOpenPhoto={(photoId) => setPhoto({ entryId: id, id: photoId })}
             />
           )}
           onPick={(id) => setOpenIds([id])} onClose={close}

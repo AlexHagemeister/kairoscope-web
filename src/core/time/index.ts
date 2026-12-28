@@ -55,7 +55,7 @@ export { add, compare, diffSeconds, earliest, fromUnixMs, latest, moment, toUnix
 export { civilFromDays, daysFromCivil, daysInMonth, type CivilDate, type LocalTime } from "./civil";
 export { fixedZone, toLocal, toMoment, UTC, type Zone, type Zones } from "./zone";
 export {
-  givenAt, MAX_SAID_LENGTH, MAX_YEAR, parseGivenDate, precisionOf,
+  givenAt, MAX_OFFSET_MIN, MAX_SAID_LENGTH, MAX_YEAR, parseGivenDate, precisionOf,
   type DateProblem, type GivenDate, type Parsed, type PartialDate, type Precision,
 } from "./given-date";
 export { AROUND_SECONDS, extent, middle, spanExtent, type Extent, type SpanExtent, type Stretch } from "./extent";

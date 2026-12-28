@@ -70,7 +70,7 @@ export {
 } from "./entry-timing";
 export { caption, formatGiven, yearLabel } from "./labels";
 export { YEAR_SECONDS } from "./numbers";
-export { atTheBigBang, BIG_BANG, BIG_BANG_YEARS_AGO, countsFromBigBang, secondsSince } from "./since";
+export { atTheBigBang, BIG_BANG, BIG_BANG_YEARS_AGO, countsFromBigBang, secondsSince, sinceWords } from "./since";
 export { isSinceDate, type HistoryDate, type LineTiming, type SinceDate } from "./since-date";
 export { tickReach, ticks, type Ruler, type Tick, type View } from "./ticks";
 export { formatTiming } from "./timing-words";

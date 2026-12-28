@@ -148,7 +148,8 @@ describe("the six dates that are our own sums", () => {
   test("the widths", () => {
     holds("milky-way-wide", when(87_400 / TODAY_LIGHT_YEARS));
     holds("milky-way-wide", when(100_000 / TODAY_LIGHT_YEARS));
-    holds("andromeda-wide", when(2.5e6 / TODAY_LIGHT_YEARS));
+    // As far as Andromeda each way, so twice that across.
+    holds("andromeda-away", when(5e6 / TODAY_LIGHT_YEARS));
     // Before electrons met their antiparticles and heated the light, it was cooler for its size, by
     // the cube root of 3.91 / 10.75. Then t = 2.4 / sqrt(10.75) / T^2, with T in MeV.
     const mev = ((2.7255 * TODAY_LIGHT_YEARS) / 4.25 / KELVIN_PER_MEV) * (3.91 / 10.75) ** (1 / 3);

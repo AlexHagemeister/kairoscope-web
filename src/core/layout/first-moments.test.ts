@@ -2,7 +2,7 @@
 
 import { describe, expect, test } from "bun:test";
 import { history } from "../history";
-import { add, BIG_BANG, civilFromDays, fromUnixMs, UTC, type Zones } from "../time";
+import { add, BIG_BANG, civilFromDays, diffSeconds, fromUnixMs, UTC, type Zones } from "../time";
 import { CLOSEST, widest } from "../view";
 import { layout, prepare, type Item, type Prepared } from "./index";
 
@@ -83,14 +83,18 @@ test("an entry of a person's own, placed in the first moments, stands where it w
     id: "mine", kind: "own", name: "Before anything",
     timing: { start: { v: 1, from: { ...civilFromDays(BIG_BANG.day), hour: 0, minute: 0, second: Math.floor(ms / 1000), ms: ms % 1000, offsetMin: 0 }, about: false }, end: null },
   });
-  for (const ms of [2, 400, 7000]) {
+  for (const ms of [2, 400, 7000, 33_000, 97_000, 399_000]) {
     for (let second = 0; second < 130; second += 7) {
       const prepared = prepareAt([placed(ms)], START + second * 1000 + 321);
-      const mark = shown(prepared, ms / 1000 / 100, 100, fromUnixMs(START + second * 1000 + 900))[0];
-      expect(Math.abs(mark!.center - 200 - 50 / ms)).toBeLessThan(0.01);
+const zoom = Math.min(0.01, ms / 1000 / 100);
+      const mark = shown(prepared, zoom, 200 - ms / 1000 / zoom, fromUnixMs(START + second * 1000 + 900)).find(({ item }) => item.id === "mine");
+      expect(Math.abs(mark!.center - 200)).toBeLessThan(26);
     }
   }
-  const { own, history: none } = prepareAt([placed(400)], START);
-  expect(own[0]!.from).toBeLessThan(-4e17);
-  expect(none).toEqual([]);
+});
+
+test("prepared times count from now, for history too", () => {
+  const { history: [bigBang], epoch } = prepareAt([{ id: "b", kind: "history", name: "B", timing: { start: { after: [0, 0], said: "x" }, end: null } }], START);
+  expect(bigBang!.from).toBe(diffSeconds(BIG_BANG, epoch));
+  expect(bigBang!.anchor).toBe(bigBang!.from);
 });

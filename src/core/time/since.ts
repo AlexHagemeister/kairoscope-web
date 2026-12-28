@@ -151,6 +151,38 @@ export function sinceCaption(center: Moment, secPerPx: number): string {
   return `${distance(seconds, secPerPx)} after the Big Bang`;
 }
 
+/**
+ * What a finger points at, which covers this many seconds. To the nearest, so it agrees with the tick
+ * under the finger, and "about" where the nearest is not under it. The caption rounds down instead,
+ * because it follows time as it passes.
+ */
+export function sinceWords(at: Moment, finger: number): string {
+  const seconds = secondsSince(at);
+  if (seconds < finger / 50) return "The Big Bang";
+  const [nearest, words] = nearestTo(seconds, finger);
+  return `${Math.abs(nearest - seconds) > finger / 2 ? "about " : ""}${words} after the Big Bang`;
+}
+
+function nearestTo(seconds: number, finger: number): [seconds: number, words: string] {
+  if (Math.round((seconds * SEC) / DAY) >= 365) {
+    const step = Math.max(1, 10 ** Math.floor(Math.log10(finger / YEAR_SECONDS / 10)));
+    const years = Math.max(1, Math.round(seconds / YEAR_SECONDS / step)) * step;
+    return [years * YEAR_SECONDS, countYears(years)];
+  }
+  // 59.7 seconds is a minute, so a unit begins where the next one down rounds up to it.
+  const unit = UNITS.find(({ ms }, i) => {
+    const smaller = UNITS[i + 1]?.ms ?? 1;
+    return Math.round((seconds * SEC) / smaller) * smaller >= ms;
+  });
+  if (unit) {
+    const units = Math.round((seconds * SEC) / unit.ms);
+    return [(units * unit.ms) / SEC, count(units, unit.name)];
+  }
+  const digits = Math.max(1, Math.ceil(-Math.log10(finger)));
+  const part = Number(seconds.toFixed(digits));
+  return part > 0 ? [part, `${part.toFixed(digits).replace(/0+$/, "")} seconds`] : [seconds, `less than ${(10 ** -digits).toFixed(digits)} seconds`];
+}
+
 function distance(seconds: number, secPerPx: number): string {
   if (seconds < YEAR_SECONDS) {
     const unit = UNITS.find(({ ms }) => seconds * 1000 >= ms);

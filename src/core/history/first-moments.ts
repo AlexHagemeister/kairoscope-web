@@ -5,6 +5,7 @@ import type { HistoryItem } from "./types";
 
 const OBSERVABLE = { title: "Observable universe, Wikipedia", url: "https://en.wikipedia.org/wiki/Observable_universe" };
 const CHRONOLOGY = { title: "Chronology of the universe, Wikipedia", url: "https://en.wikipedia.org/wiki/Chronology_of_the_universe" };
+const UCLA = { title: "Brief history of the universe, UCLA", url: "https://www.astro.ucla.edu/~wright/BBhistory.html" };
 const COOLING = {
   title: "Big-Bang cosmology, Particle Data Group",
   url: "https://pdg.lbl.gov/2024/reviews/rpp2024-rev-bbang-cosmology.pdf",
@@ -20,7 +21,7 @@ const COOLING = {
  * guess, or closer to the Big Bang than any zoom can show, so it is only in the Big Bang's own words.
  *
  * Six dates are our own sums from the figures in their sources, and history.test.ts does them again:
- * the three widths, the air, the Sun's heart, and the X-rays.
+ * the three sizes, the air, the Sun's heart, and the X-rays.
  */
 export const firstMoments: HistoryItem[] = [
   {
@@ -49,11 +50,11 @@ export const firstMoments: HistoryItem[] = [
     start: after(0.1e-3, 1e-3, "in the first thousandth of a second after the Big Bang"),
     end: null,
     importance: 3,
-    source: { title: "Brief history of the universe, UCLA", url: "https://www.astro.ucla.edu/~wright/BBhistory.html" },
+    source: UCLA,
   },
   {
     id: "next-star-wide",
-    name: "All we see, to the next star",
+    name: "All we see, 4 light-years",
     text: "The space that holds every galaxy we can see today would still fit between the Sun and the nearest star.",
     start: after(0.04, 0.065, "about a twentieth of a second after the Big Bang"),
     end: null,
@@ -111,7 +112,7 @@ export const firstMoments: HistoryItem[] = [
   {
     id: "milky-way-wide",
     name: "All we see, one galaxy wide",
-    text: "The space that holds every galaxy we can see today would now fit across this one.",
+    text: "The space that holds every galaxy we can see today would then have fit across our own.",
     start: yearsAfter(0.6, 1.4, "about a year after the Big Bang"),
     end: null,
     importance: 3,
@@ -127,10 +128,10 @@ export const firstMoments: HistoryItem[] = [
     source: COOLING,
   },
   {
-    id: "andromeda-wide",
-    name: "All we see, to Andromeda",
-    text: "The space that holds every galaxy we can see today would fit between here and Andromeda, our nearest large neighbor.",
-    start: yearsAfter(450, 650, "about 550 years after the Big Bang"),
+    id: "andromeda-away",
+    name: "All we see, out to Andromeda",
+    text: "The space that holds every galaxy we can see today reaches only as far as Andromeda, in every direction from here.",
+    start: yearsAfter(1_600, 2_400, "about 2,000 years after the Big Bang"),
     end: null,
     importance: 4,
     source: OBSERVABLE,
@@ -156,8 +157,8 @@ export const firstMoments: HistoryItem[] = [
   {
     id: "first-molecule",
     name: "The first molecule",
-    text: "Helium and bare hydrogen should have made the first bond, a pairing since found around a dying star.",
-    start: yearsAfter(100_000, 300_000, "between 100,000 and 300,000 years after the Big Bang"),
+    text: "Helium and bare hydrogen probably made the first bond, a pairing since found around a dying star.",
+    start: yearsAfter(50_000, 150_000, "about 100,000 years after the Big Bang"),
     end: null,
     importance: 3,
     source: CHRONOLOGY,
@@ -186,14 +187,11 @@ export const firstMoments: HistoryItem[] = [
   {
     id: "first-stars",
     name: "The first stars",
-    text: "Gas gathers until it shines, and inside those stars the first carbon, oxygen, and iron should have been made.",
-    start: yearsAfter(FIRST_STARS, 250e6, "between 100 and 250 million years after the Big Bang"),
+    text: "Gas gathers until it shines, and inside those stars the first carbon, oxygen, and iron were probably made.",
+    start: yearsAfter(FIRST_STARS, 200e6, "between 100 and 200 million years after the Big Bang"),
     end: null,
     importance: 2,
-    source: {
-      title: "What were the first stars like, NASA",
-      url: "https://science.nasa.gov/mission/webb/science-overview/science-explainers/what-were-the-first-stars-like",
-    },
+    source: UCLA,
   },
   {
     // The record as of 2026-12-27. When it falls, change the date, the words, and the source.

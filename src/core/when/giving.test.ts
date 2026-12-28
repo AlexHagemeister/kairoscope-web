@@ -94,6 +94,8 @@ describe("saying when", () => {
     expect(type(before, "by the lake").at).toBeNull();
     // A year they rule out is not in those words.
     expect(says(tap(before, "1997"))).toBe("1997");
+    expect(says(back(tap(before, "1993"), context))).toBe("before 1995");
+    expect(says(tap(place(before, before.at!), "1997"))).toBe("1997");
     expect(says(toggleAround(before))).toBe("before 1995");
     expect(toggleAround(before).timing.start).toMatchObject({ from: { year: 1990 }, to: { year: 1999 }, about: true });
     const end = turnTo(reshape(say(begin(), "2009", context), true, context), "end");

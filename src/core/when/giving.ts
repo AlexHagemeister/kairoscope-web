@@ -95,7 +95,7 @@ export function place(state: Giving, date: GivenDate): Giving {
   const answer: Answer = { timing: put(state.timing, state.side, date), side: state.side, at: date, chosen: true };
   // "Tomorrow" says nothing about a day that has been, nor "before 1995" about one in 2009.
   if (!unread || unread === "ahead" || !isPossible(date, years)) return { ...answer, ...NO_WORDS };
-  return { ...answer, timing: put(state.timing, state.side, inTheirWords(date, words)), words, unread, unplaced: false, before: answer, turned: null };
+  return { ...answer, timing: put(state.timing, state.side, inTheirWords(date, words)), words, unread, years, unplaced: false, before: answer, turned: null };
 }
 
 /** One step back toward the beginning. The answer gets looser with it, until there is nothing looser. */

@@ -108,9 +108,9 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
   // Back from signing in, to what they were about to do.
   useEffect(() => {
     if (!mine) return;
-    for (const { name = "", timing, words, when } of notesForLater()) {
+    for (const { name = "", timing, words, when, chosen } of notesForLater()) {
       const content = { name: name.slice(0, MAX_NAME_LENGTH), timing, ...(words?.trim() && { words }) };
-      mine.entries.keep({ id: crypto.randomUUID(), content, base: null, when });
+      mine.entries.keep({ id: crypto.randomUUID(), content, base: null, when, chosen });
     }
     forgetLater();
     // Its owner may sign out, and it is not to be shown after that.

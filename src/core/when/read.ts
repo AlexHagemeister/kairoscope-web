@@ -38,7 +38,8 @@ const MONTH = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?
 const SEASON = "(spring|summer|autumn|fall|winter)";
 const PART = "(morning|afternoon|evening|night)";
 /** "98" is a year. "12" could be a day or an hour, so from 0 to 31 it takes an apostrophe. */
-const YEAR = "(\\d{4}|['’]\\d{2}|3[2-9]|[4-9]\\d)";
+const BARE_YEAR = "3[2-9]|[4-9]\\d";
+const YEAR = `(\\d{4}|['’]\\d{2}|${BARE_YEAR})`;
 const DAY = "(\\d{1,2})(?:st|nd|rd|th)?";
 const CLOCK = "(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm|a\\.m\\.|p\\.m\\.)?";
 const COUNT = `(\\d{1,3}|${Object.keys(FEW).sort((a, b) => b.length - a.length).join("|")}|${NUMBERS.slice(1).join("|")})`;
@@ -81,10 +82,11 @@ export function readWhen(input: string, context: WhenContext): Reading {
 /** Only the bare words: "the next summer after college" was long ago. */
 const AHEAD = `(?:sometime |some time |maybe |probably |early |late )*(?:the )?(?:(?:day after )?tomorrow(?: ${PART})?|next (?:week|weekend|month|year|decade|${MONTH}|${SEASON}|${WEEKDAYS.join("|")}|${Object.keys(HOLIDAYS).join("|")})|in (?:the future|${COUNT} (?:minute|hour|day|week|month|year|decade)s?(?:'? time)?)|later(?: today| tonight)?|soon|some ?day)`;
 
-/** Doubt right before the year is about the year. */
+/** Doubt right before the year is about the year, and so is doubt before all of it. */
+const DOUBTS = /^(?:maybe|perhaps|probably|possibly|i think|i guess|(?:it )?(?:might|could|may|must) (?:be|have been))\b/i;
 const DOUBT = /(?:^|[ ,])(about|around|roughly|approximately|circa|ca\.?|c\.|~|maybe|probably|perhaps|i think|i guess)$/i;
 /** Right beside the year, these put it on one side of it, or leave it open. */
-const BESIDE = "before|after|since|until|till?|by|prior|than|from|to|through|past|beyond|over|under|almost|nearly|pre|post|or|and|between";
+const BESIDE = "before|after|since|until|till?|by|prior|than|from|to|through|past|beyond|over|under|almost|nearly|towards?|end|start|beginning|pre|post|or|and|between";
 const LEANS = new RegExp(`(?:^|\\b)(?:${BESIDE})$`, "i");
 const LEANS_ON = new RegExp(`^(?:${BESIDE}|bce?|ad|ce)\\b`, "i");
 /** Anywhere, these say it was not then, or count from it, or that nobody knows. */
@@ -102,8 +104,8 @@ function readNamed(text: string, context: WhenContext): GivenDate | null {
   if (!name || !when || NOT_THEN.test(name) || (last ? LEANS : LEANS_ON).test(name)) return null;
   // "2008 June" says it the other way round.
   const turned = first && readDate(`${name} ${when}`, context);
-  if (turned && turned !== "birth") return turned;
-  const doubt = last && DOUBT.exec(name)?.[1];
+  if (turned && turned !== "birth") return isAhead(turned, context) ? null : turned;
+  const doubt = DOUBTS.test(name) ? "maybe" : last && DOUBT.exec(name)?.[1];
   const date = readDate(doubt ? `${doubt} ${when}` : when, context);
   const now = today(context).year;
   // "Class of 2027" may well have happened already, and only they know when.
@@ -203,12 +205,15 @@ const SAYS_A_YEAR = /\b\d{4}\b|'\d{2}\b|\b(?:ago|last|this|today|tonight|yesterd
 const HAS_A_SEASON = new RegExp(`\\b(?:${MONTH}|${SEASON}|${Object.keys(HOLIDAYS).join("|")})(?:\\b|$)`, "i");
 
 /** "June to August 2009", "June 3 to 9", "2003 to 07": each side takes from the other what it left out. */
-function pair(first: string, second: string, one: (words: string) => GivenDate | null, now: number): [GivenDate, GivenDate] | null {
+function pair(first: string, second: string, read: (words: string) => GivenDate | null, now: number): [GivenDate, GivenDate] | null {
   // "98" and "'98" in full, so that each side finds the year of the other.
   const inFull = (words: string) => words
     .replace(/'\d{2}\b/g, (year) => String(yearOf(year, now)))
-    .replace(new RegExp(`^((?:about |around )?(?:${MONTH}(?: (?:the )?${DAY})?,? |${SEASON} (?:of )?)?)(3[2-9]|[4-9]\\d)$`, "i"), (all, lead: string) => lead + yearOf(all.slice(lead.length), now));
+    .replace(new RegExp(`^((?:about |around )?(?:${MONTH}(?: (?:the )?${DAY})?,? |${SEASON} (?:of )?)?)(${BARE_YEAR})$`, "i"), (all, lead: string) => lead + yearOf(all.slice(lead.length), now));
   let [a, b] = [inFull(first), inFull(second)];
+  // What was not completed below is read as they put it, since their words stay with it.
+  const asSaid = new Map([[a, first], [b, second]]);
+  const one = (words: string) => read(asSaid.get(words) ?? words);
   const era = / ?\b(bc|bce)$/i.exec(b)?.[1];
   if (era && /^(?:about |around )?\d[\d,]*$/i.test(a)) a = `${a} ${era}`;
   const begins = /^(?:about |around )?(\d{4})$/i.exec(a)?.[1] ?? (HAS_A_SEASON.test(a) ? /\b(\d{4})$/.exec(a)?.[1] : undefined);

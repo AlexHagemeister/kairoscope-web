@@ -50,14 +50,16 @@ describe("what cannot be placed", () => {
     expect(`${near.from.year}..${near.to!.year}`).toBe(decade);
   });
   test.each(["the year after 1995", "a while before the move of 1995", "not 1995", "the week after graduation 1995", "graduation 1995 or 1996",
-    "wasn't 2009", "I don't know 2009", "past 1995", "almost 2000", "when I turned 40", "my dad turned 60", "at 45", "Highway 61", "super bowl 50",
+    "wasn't 2009", "I don't know 2009", "past 1995", "towards 2009", "by the end of 2009", "2027 June", "almost 2000", "when I turned 40", "my dad turned 60", "at 45", "Highway 61", "super bowl 50",
     "flight 1549", "1500 people", "class of 2027", "the next summer after college"])(
     "no year is taken from: %s", (text) => expect(covers(text)).toBe("unclear"));
   test.each([
     ["trip to Paris 2008", "2008"], ["moved to Oregon in 2011", "2011"], ["mom and dad's wedding 1985", "1985"], ["2015 move to Portland", "2015"],
     ["end of college 2012", "2012"], ["2008 June", "2008-6"], ["wedding around 2009", "~2009"], ["road trip, maybe 2009", "~2009"], ["our trip, June 98", "1998-6"],
+    ["maybe the wedding 2009", "~2009"], ["might be 2009", "~2009"], ["it could have been 2009", "~2009"],
   ])("a year is taken from: %s", (text, expected) => expect(covers(text)).toBe(expected));
   test("tonight, at noon, is still to come", () => expect(covers("tonight")).toBe("ahead"));
+  test("each end of a stretch keeps its own words", () => expect(says("summer '98 to 2002")).toBe("summer '98, until 2002"));
   test("their words stay with the year", () => expect(says("spring break 2008")).toBe("spring break 2008"));
   test("tonight, in the evening, goes on until morning", () =>
     expect(covers("tonight", { now: fromUnixMs(Date.parse("2026-12-28T02:00:00Z")) })).toBe("2026-12-27-17..2026-12-28-4"));

@@ -4,17 +4,11 @@
 // purpose is listed in DESIGN.md, under "The tick system".
 
 import { civilFromDays, daysFromCivil, type LocalTime } from "./civil";
-import { clockTickLabel, deepTickLabel, monthTickLabel, yearLabel, YEAR_SECONDS } from "./labels";
+import { clockTickLabel, deepTickLabel, monthTickLabel, yearLabel } from "./labels";
 import { add, compare, DAY_SECONDS, diffSeconds, latest, moment, type Moment } from "./moment";
+import { YEAR_SECONDS } from "./numbers";
+import { BIG_BANG, SINCE_LADDER, sinceLabel, sinceMarks, sinceWeight, type SinceMark, type SinceTier } from "./since";
 import { toLocal, toMoment, type Zone } from "./zone";
-
-/**
- * The Big Bang, 13.787 billion years ago, give or take 20 million (Planck 2018). The line starts
- * here, so travel stops here and no tick comes before it.
- */
-export const BIG_BANG_YEARS_AGO = 13_787_000_000;
-export const BIG_BANG_UNCERTAINTY_YEARS = 20_000_000;
-export const BIG_BANG: Moment = moment(daysFromCivil(1 - BIG_BANG_YEARS_AGO, 1, 1), 0);
 
 export interface View {
   /** The instant at the middle of the screen. */
@@ -37,6 +31,8 @@ export interface Tick {
   /** In the one tier that carries labels. These draw brighter. */
   readonly labelTier: boolean;
   readonly label: string | null;
+  /** How strongly the label shows, apart from its tick. Below 1 on its way off the screen. */
+  readonly labelOpacity: number;
 }
 
 export interface Ruler {
@@ -229,18 +225,95 @@ function labelStride(labels: readonly string[], spacing: number): number {
 
 // --- the ruler ---
 
-/** Every tick in a view, ready to draw. Pure: the same view, zone, and locale always give the same ruler. */
+interface Ladder<T extends { readonly interval: number }, M extends { at: Moment; index: number }> {
+  readonly tiers: readonly T[];
+  marks(tier: T, range: Range): Iterable<M>;
+  label(tier: T, mark: M): string;
+  /** The label tier is the densest whose ticks are at least this far apart, in px. */
+  labelSpacing: number;
+  /** Long labels keep only every second, fifth, or tenth. */
+  thins(tier: T): boolean;
+  /** A label that stays when its neighbors thin out. */
+  keeps(tier: T, mark: M): boolean;
+}
+
+/**
+ * Every tick in a view, ready to draw. Pure: the same view, zone, and locale always give the same
+ * ruler. Near the Big Bang it counts forward from there (since.ts), and where the two ways of
+ * counting meet, one ruler fades into the other.
+ */
 export function ticks(view: View, zone: Zone, locale: string): Ruler {
+  const since = sinceWeight(view.center, view.secPerPx);
+  if (since === 0) return ruler(view, calendar(zone, locale));
+  if (since === 1) return ruler(view, SINCE);
+  // The labels take turns, so two rows of words never lie on each other.
+  const parts = [
+    { ...ruler(view, calendar(zone, locale)), strength: 1 - since, words: Math.max(0, 1 - 2 * since) },
+    { ...ruler(view, SINCE), strength: since, words: Math.max(0, 2 * since - 1) },
+  ];
+  return {
+    topRank: 1,
+    ticks: parts.flatMap(({ ticks, strength, words }) =>
+      ticks.map((tick) => ({
+        ...tick,
+        opacity: tick.opacity * strength,
+        labelOpacity: tick.labelOpacity * words,
+      })),
+    ),
+  };
+}
+
+const SINCE: Ladder<SinceTier, SinceMark> = {
+  tiers: SINCE_LADDER,
+  marks: sinceMarks,
+  label: sinceLabel,
+  // Half the usual room, and thinned out to fit. Each tier here is as much as five times the last,
+  // and at the usual spacing some views would have no label at all.
+  labelSpacing: LABEL_SPACING_PX / 2,
+  thins: () => true,
+  keeps: () => false,
+};
+
+function calendar(zone: Zone, locale: string): Ladder<Tier, Mark> {
+  let segments: Segment[] | undefined;
+  return {
+    tiers: LADDER,
+    marks(tier, range) {
+      if (tier.kind === "clock") return clockMarks(tier.ms, (segments ??= offsetSegments(range, zone)), zone);
+      if (tier.kind === "days") return dayMarks(tier.days, range, zone);
+      if (tier.kind === "month") return monthMarks(range, zone);
+      return yearMarks(tier.years, range, zone);
+    },
+    label: (tier, mark) => labelOf(tier, mark, toLocal(mark.at, zone), locale),
+    labelSpacing: LABEL_SPACING_PX,
+    thins: (tier) => tier.kind === "years",
+    // Nothing stands before 10 billion years ago on its tier, and "now" beside it is short, so it
+    // always has room. It is the one label that gives the widest view its scale.
+    keeps: (tier, mark) => tier.kind === "years" && tier.years === 1e10 && mark.index === -1,
+  };
+}
+
+/** A label whose tick has left the screen fades as it slides off, so no stray piece of a word is left. */
+function onScreen(x: number, width: number, label: string): number {
+  const past = Math.max(-x, x - width, 0);
+  return Math.max(0, 1 - past / ((label.length * CHARACTER_PX) / 2) / GONE_BY);
+}
+/** The share of half a label that has slid off when the last of it fades out. */
+const GONE_BY = 0.65;
+
+function ruler<T extends { readonly interval: number }, M extends { at: Moment; index: number }>(
+  view: View,
+  ladder: Ladder<T, M>,
+): Ruler {
   const { center, secPerPx, width } = view;
   const half = (width / 2 + EDGE_PX) * secPerPx;
   const range: Range = { from: latest(add(center, -half), BIG_BANG), to: add(center, half) };
-  const live = LADDER.filter(({ interval }) => {
+  const live = ladder.tiers.filter(({ interval }) => {
     const spacing = interval / secPerPx;
     return spacing > CULL_PX && spacing < MAX_SPACING_PX;
   });
-  const labelTier = live.find(({ interval }) => interval / secPerPx >= LABEL_SPACING_PX);
+  const labelTier = live.find(({ interval }) => interval / secPerPx >= ladder.labelSpacing);
   const steps = Math.max(1, live.length - 1);
-  let segments: Segment[] | undefined;
 
   const out: Tick[] = [];
   const occupied = new Set<number>();
@@ -250,15 +323,9 @@ export function ticks(view: View, zone: Zone, locale: string): Ruler {
     const rank = i / steps;
     const opacity = Math.min(1, (spacing - CULL_PX) / (FULL_PX - CULL_PX)) * (0.35 + 0.65 * rank);
 
-    let marks: Iterable<Mark>;
-    if (tier.kind === "clock") marks = clockMarks(tier.ms, (segments ??= offsetSegments(range, zone)), zone);
-    else if (tier.kind === "days") marks = dayMarks(tier.days, range, zone);
-    else if (tier.kind === "month") marks = monthMarks(range, zone);
-    else marks = yearMarks(tier.years, range, zone);
-
-    const row: { mark: Mark; x: number; label: string | null }[] = [];
+    const row: { mark: M; x: number; label: string | null }[] = [];
     let last: Moment | undefined;
-    for (const mark of marks) {
+    for (const mark of ladder.marks(tier, range)) {
       if (compare(mark.at, range.from) < 0) continue;
       // A day the zone skipped starts at the same instant as the next one.
       if (last && compare(mark.at, last) === 0) continue;
@@ -266,15 +333,22 @@ export function ticks(view: View, zone: Zone, locale: string): Ruler {
       row.push({
         mark,
         x: width / 2 + diffSeconds(mark.at, center) / secPerPx,
-        label: tier === labelTier ? labelOf(tier, mark, toLocal(mark.at, zone), locale) : null,
+        label: tier === labelTier ? ladder.label(tier, mark) : null,
       });
     }
-    if (tier === labelTier && tier.kind === "years") {
+    if (tier === labelTier && ladder.thins(tier)) {
       const stride = labelStride(row.map(({ label }) => label ?? ""), spacing);
-      // Nothing stands before 10 billion years ago on its tier, and "now" beside it is short, so it
-      // always has room. It is the one label that gives the widest view its scale.
-      const oldest = (mark: Mark) => tier.years === 1e10 && mark.index === -1;
-      for (const entry of row) if (entry.mark.index % stride !== 0 && !oldest(entry.mark)) entry.label = null;
+      for (const entry of row) {
+        if (entry.mark.index % stride !== 0 && !ladder.keeps(tier, entry.mark)) entry.label = null;
+      }
+      // Where the count starts again, at a new year, the last label before it can be too close.
+      const said = row.filter(({ label }) => label !== null);
+      said.forEach((entry, i) => {
+        const next = said[i + 1];
+        if (next?.mark.index !== 0) return;
+        const need = ((entry.label!.length + next.label!.length) / 2) * CHARACTER_PX + LABEL_GAP_PX;
+        if (next.x - entry.x < need) entry.label = null;
+      });
     }
 
     const own: number[] = [];
@@ -283,7 +357,8 @@ export function ticks(view: View, zone: Zone, locale: string): Ruler {
       const drawn = !(occupied.has(bucket) || occupied.has(bucket - 1) || occupied.has(bucket + 1));
       if (drawn) own.push(bucket);
       if (drawn || label !== null) {
-        out.push({ at: mark.at, x, rank, opacity, drawn, labelTier: tier === labelTier, label });
+        const labelOpacity = label === null ? 0 : onScreen(x, width, label);
+        out.push({ at: mark.at, x, rank, opacity, drawn, labelTier: tier === labelTier, label, labelOpacity });
       }
     }
     // Only now, so ticks of one tier never hide each other.

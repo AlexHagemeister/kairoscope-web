@@ -2,8 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { civilFromDays, daysFromCivil } from "./civil";
 import { namedZone } from "./intl-zones";
 import { caption } from "./labels";
-import { compare, diffSeconds, fromUnixMs, moment, type Moment } from "./moment";
-import { BIG_BANG, tickReach, ticks, type Tick } from "./ticks";
+import { add, compare, diffSeconds, fromUnixMs, moment, type Moment } from "./moment";
+import { BIG_BANG } from "./since";
+import { tickReach, ticks, type Tick } from "./ticks";
 import { toLocal, UTC, type Zone } from "./zone";
 
 const YEAR = 31_557_600;
@@ -218,7 +219,7 @@ describe("the caption", () => {
     expect(say(year(-5230), 60 * YEAR, UTC)).toBe("5230 BC");
     expect(say(year(-65_999_999), 20 * YEAR, UTC)).toBe("66,000,000 BC");
     expect(say(year(-66_234_567), 2e5 * YEAR, UTC)).toBe("66.2 million years ago");
-    expect(say(BIG_BANG, 3.5e7 * YEAR, UTC)).toBe("13.79 billion years ago");
+    expect(say(add(BIG_BANG, 4e7 * YEAR), 3.5e7 * YEAR, UTC)).toBe("13.75 billion years ago");
     expect(say(year(-3), 1e6 * YEAR, UTC)).toBe("1 million years ago");
   });
 
@@ -242,4 +243,15 @@ test("tick height follows rank, and gives way on a short screen", () => {
   expect(tickReach(0, 844)).toBe(7);
   expect(tickReach(1, 844)).toBe(72);
   expect(tickReach(1, 500)).toBeCloseTo(50.5, 9);
+});
+
+test("the widest view ends in no stray piece of a word, and a label still slides off", () => {
+  const strengths = (width: number, shift = 0) => {
+    const spp = (13.787e9 * YEAR) / (width / 2 - 28);
+    return rule(add(NOW, shift * spp), spp, LA, width).filter((t) => t.label?.startsWith("in ")).map((t) => t.labelOpacity);
+  };
+  // "in 20 billion years", its tick 47 px past the edge at 390.
+  for (const width of [320, 390]) for (const opacity of strengths(width)) expect(opacity).toBe(0);
+  expect(strengths(390, 25)[0]).toBeGreaterThan(0.3);
+  expect(strengths(390, 60)[0]).toBe(1);
 });

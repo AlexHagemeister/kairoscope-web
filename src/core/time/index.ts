@@ -49,7 +49,8 @@
  * zoom in. The middle is only for placing and sorting. No extent passes now, because only the
  * past is drawn.
  *
- * THE RULER (`ticks`) is a pure function of a view, a zone, and a locale.
+ * THE RULER (`ticks`) is a pure function of a view, a zone, and a locale. Near the Big Bang it and
+ * the caption count forward from there instead of back from now (`since.ts` says why and where).
  */
 export { add, compare, diffSeconds, earliest, fromUnixMs, latest, moment, toUnixMs, type Moment } from "./moment";
 export { civilFromDays, daysFromCivil, daysInMonth, type CivilDate, type LocalTime } from "./civil";
@@ -63,8 +64,7 @@ export {
   checkNewEntry, isSpan, parseTiming, SERVER_SLACK_SECONDS,
   type EntryTiming, type NewEntryProblem, type TimingProblem,
 } from "./entry-timing";
-export { caption, formatGiven, yearLabel, YEAR_SECONDS } from "./labels";
-export {
-  BIG_BANG, BIG_BANG_UNCERTAINTY_YEARS, BIG_BANG_YEARS_AGO, tickReach, ticks,
-  type Ruler, type Tick, type View,
-} from "./ticks";
+export { caption, formatGiven, yearLabel } from "./labels";
+export { YEAR_SECONDS } from "./numbers";
+export { atTheBigBang, BIG_BANG, BIG_BANG_UNCERTAINTY_YEARS, BIG_BANG_YEARS_AGO, secondsSince } from "./since";
+export { tickReach, ticks, type Ruler, type Tick, type View } from "./ticks";

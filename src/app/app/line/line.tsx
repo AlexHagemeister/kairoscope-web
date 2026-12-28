@@ -23,6 +23,7 @@ export function Line({ children }: { children?: ReactNode }) {
 function Screen({ children }: { children?: ReactNode }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const captionText = useRef<HTMLSpanElement>(null);
+  const ageText = useRef<HTMLParagraphElement>(null);
   const instrument = useRef<Instrument | null>(null);
   const [introGone, setIntroGone] = useState(false);
   const [away, setAway] = useState(false);
@@ -35,6 +36,11 @@ function Screen({ children }: { children?: ReactNode }) {
       // Straight to the page: it changes as often as every frame while you travel.
       onCaption: (text) => {
         if (captionText.current) captionText.current.textContent = text;
+      },
+      onAge: (name, strength) => {
+        if (!ageText.current) return;
+        if (name && ageText.current.textContent !== name) ageText.current.textContent = name;
+        ageText.current.style.opacity = String(strength);
       },
       onAway: setAway,
     });
@@ -66,6 +72,7 @@ function Screen({ children }: { children?: ReactNode }) {
         <p className={styles.caption}>
           <span ref={captionText} />
         </p>
+        <p ref={ageText} className={styles.age} />
       </header>
 
       {/* Out of reach behind the intro, for a keyboard or VoiceOver too. */}

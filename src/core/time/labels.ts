@@ -8,19 +8,13 @@
 // read differently on two devices ("Sun 27", "27 Sun"): each carries its own language data.
 
 import { civilFromDays, dayInDateRange, type LocalTime } from "./civil";
+import { bigNumber, bigNumberStep, grouped, MILLION, YEAR_SECONDS } from "./numbers";
+import { atTheBigBang, sinceCaption, sinceWeight } from "./since";
 import { FIELDS, localBounds, precisionOf, type GivenDate, type PartialDate, type Precision } from "./given-date";
 import { wholeMs, type Moment } from "./moment";
 import { toLocal, type Zone } from "./zone";
 
-/** Mean year of the prototype's ruler (365.25 days). It sets tick spacing, never a tick's place. */
-export const YEAR_SECONDS = 31_557_600;
-
-const MILLION = 1e6;
-const BILLION = 1e9;
-
 // --- years ---
-
-const grouped = new Intl.NumberFormat("en-US", { maximumFractionDigits: 3 });
 
 /** An astronomical year as people write it: 2009, 1000 BC, 10,000 BC. */
 export function yearLabel(year: number): string {
@@ -28,14 +22,6 @@ export function yearLabel(year: number): string {
   const digits = count < 10_000 ? String(count) : grouped.format(count);
   return year > 0 ? digits : `${digits} BC`;
 }
-
-/** "66 million", "13.8 billion". */
-function bigNumber(count: number): string {
-  return count >= BILLION ? `${grouped.format(count / BILLION)} billion` : `${grouped.format(count / MILLION)} million`;
-}
-
-/** The finest step, in years, that bigNumber can write for a count this size. */
-const bigNumberStep = (count: number) => (count >= BILLION ? BILLION : MILLION) / 1000;
 
 const yearsAgo = (count: number) => `${bigNumber(count)} years ago`;
 const inYears = (count: number) => `in ${bigNumber(count)} years`;
@@ -106,8 +92,11 @@ const YEARS_WIDE_PIXEL = 5 * YEAR_SECONDS;
  *
  * Zoomed in, the prototype's forms leave the year out, and any past reads as this year. Given `now`,
  * a moment in another year names it.
+ *
+ * Near the Big Bang it counts forward from there, as the ruler does.
  */
 export function caption(center: Moment, secPerPx: number, zone: Zone, locale: string, now?: Moment): string {
+  if (atTheBigBang(center, secPerPx) || sinceWeight(center, secPerPx) > 0.5) return sinceCaption(center, secPerPx);
   const local = toLocal(center, zone);
   const ms = wholeMs(local.sec);
   const { year } = civilFromDays(local.day);

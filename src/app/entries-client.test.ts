@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import type { Entry, EntryContent } from "@/core/entry";
+import { isNewDraft, type Entry, type EntryContent } from "@/core/entry";
 import type { Db } from "@/server/db/client";
 import { users } from "@/server/db/schema";
 import { emptyDatabase } from "@/server/db/test-database";
 import { handleChanges, handleDelete, handleSave } from "@/server/entries/handler";
 import { testBucket } from "@/server/photos/test-files";
-import { createEntriesClient, isNew } from "./entries-client";
+import { createEntriesClient } from "./entries-client";
 
 const ID = "0b8f4c1e-5a53-4d0c-9d3e-2f6f3a8f1c11";
 const rain: EntryContent = {
@@ -402,6 +402,32 @@ describe("thrown away", () => {
       expect(client().unsaved()).toMatchObject([{ content: { name: "Hail" } }]);
     });
 
+    test("when the person was told so for a change of it, and an old draft with the same words is still around", async () => {
+      const first = await unanswered();
+      network = ["lost"];
+      const old = lost(await client().retry(first, named("Hail"))).unsaved;
+      // It shows up on the line, and they put it right there.
+      must(await client().save(ID, named("Hail"), (await stored())[0]));
+      expect(client().takesAlong(old, (await stored())[0])).toBe(false);
+      client().throwAway(old);
+      expect(await settle()).toMatchObject({ ok: true, deleted: [] });
+    });
+
+    test("when the person was told so on another page, and this one still has the draft", async () => {
+      const unsaved = await unanswered();
+      must(await client().retry(unsaved));
+      client().throwAway(client().keep({ id: ID, content: rain, base: null }, unsaved));
+      expect(await settle()).toMatchObject({ ok: true, deleted: [] });
+    });
+
+    test("when it is thrown away here while another page is keeping it", async () => {
+      const unsaved = await unanswered();
+      const keeping = client().retry(unsaved);
+      client().throwAway(unsaved);
+      must(await keeping);
+      expect(await settle()).toMatchObject({ ok: true, deleted: [] });
+    });
+
     test("when it is kept after all, from another page", async () => {
       const unsaved = await unanswered("lost");
       client().throwAway(unsaved);
@@ -449,7 +475,7 @@ describe("thrown away", () => {
     network = ["ok", "answer lost"];
     await client().retry(unsaved, named("Hail"));
     const [again] = client().unsaved();
-    expect([again.base !== null, isNew(again)]).toEqual([true, true]);
+    expect([again.base !== null, isNewDraft(again)]).toEqual([true, true]);
     client().throwAway(again);
     expect(await settle()).toMatchObject({ ok: true, deleted: [{ id: ID }] });
     expect(await stored()).toEqual([]);
@@ -465,6 +491,15 @@ describe("thrown away", () => {
     }
     expect(await client().settleThrown(there, nothing)).toMatchObject({ ok: true, deleted: [{ id: ID }] });
     expect(client().thrown()).toEqual([]);
+  });
+
+  test("several go one at a time, each after a read of its own", async () => {
+    const OTHER = "7f0c1d8e-93f7-4a7b-8f41-1c4a5b6d7e8f";
+    network = ["answer lost", "answer lost"];
+    for (const id of [ID, OTHER]) client().throwAway(lost(await client().save(id, rain)).unsaved);
+    expect(await settle()).toMatchObject({ ok: false, deleted: [{ id: ID }] });
+    expect(await settle()).toMatchObject({ ok: true, deleted: [{ id: OTHER }] });
+    expect([await stored(), storage.length]).toEqual([[], 0]);
   });
 
   test("nobody else deletes it, and it waits for the one who threw it away", async () => {

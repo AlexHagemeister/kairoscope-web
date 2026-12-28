@@ -5,7 +5,7 @@
 
 import { useSyncExternalStore } from "react";
 import { learn, NOTHING_KNOWN, without, type DeletedEntry, type Entry, type Known } from "@/core/entry";
-import { createEntriesClient, isUnanswered, type EntriesClient, type Unsaved } from "../entries-client";
+import { createEntriesClient, type EntriesClient, type Unsaved } from "../entries-client";
 import { createPhotosClient, type PhotosClient } from "../photos-client";
 import { createAlbum, type Album, type AlbumStore } from "./album";
 import { rememberPerson } from "./typed-early";
@@ -139,12 +139,12 @@ export function createPerson({ ask, clientFor, mineFor, tryAgainMs = TRY_AGAIN_M
 
   /** Has the server delete what was thrown away. Only right after a read, which says whether it was kept since. */
   async function settle(from: Client): Promise<boolean> {
-    if (from.thrown().length === 0) return true;
     const album = person.mine?.album;
-    // Without its photos it is not known whether it has any.
-    if (!album || !(await album.refresh()) || client !== from) return false;
+    if (!album) return false;
     const { ok, deleted } = await from.settleThrown(known.items, album.has);
     if (client !== from) return false;
+    // The server can be reached, so the next one need not wait long.
+    if (deleted.length > 0) failures = 0;
     known = learn(known, [], deleted);
     for (const { id } of deleted) album.entryGone(id);
     set({ entries: onTheLine() });
@@ -156,6 +156,10 @@ export function createPerson({ ask, clientFor, mineFor, tryAgainMs = TRY_AGAIN_M
     const slow = setTimeout(() => {
       if (mine === question && !haveRead && !person.note) set({ note: COPY.finding });
     }, SLOW_MS);
+    // Whether something thrown away was kept since is read last, so that it is as new as can be when
+    // the deletion goes out. Without its photos it is not known whether it has any.
+    const isThrown = from.thrown().length > 0;
+    const canSettle = isThrown && (await person.mine?.album.refresh()) === true;
     const answer = await from.changes(next);
     clearTimeout(slow);
     if (mine !== question) return;
@@ -169,10 +173,11 @@ export function createPerson({ ask, clientFor, mineFor, tryAgainMs = TRY_AGAIN_M
       for (const { id } of answer.deleted) person.mine?.album.entryGone(id);
       next = answer.next;
       set({ entries: onTheLine(), note: null });
-      const isSettled = await settle(from);
+      // Thrown away while this was read: that asks again by itself.
+      const isSettled = !isThrown || (canSettle && (await settle(from)));
       if (mine !== question) return;
-      if (!isSettled) return tryLater();
-      failures = 0;
+      if (isSettled) failures = 0;
+      else tryLater();
       return;
     }
     if (answer.error === "signed_out" || answer.error === "another_person") {
@@ -206,7 +211,7 @@ export function createPerson({ ask, clientFor, mineFor, tryAgainMs = TRY_AGAIN_M
     /** The person threw away what they typed. If the server may have it, the line finds out what is so. */
     throwAway(mine: Mine, unsaved: Unsaved) {
       mine.entries.throwAway(unsaved);
-      if (person.mine !== mine || !isUnanswered(unsaved)) return;
+      if (person.mine !== mine || unsaved.sent.length === 0) return;
       set({ entries: onTheLine() });
       void refresh();
     },

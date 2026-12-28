@@ -2,8 +2,8 @@
 // keeps what the person typed until the server has it.
 
 import {
-  ENTRY_PROBLEMS, isOwnSave, parseText, parseWhen, withSent,
-  type DeletedEntry, type Entry, type EntryContent, type EntryProblem,
+  ENTRY_PROBLEMS, goesWithDraft, isNewDraft, isOwnSave, parseText, parseWhen, withSent,
+  type DeletedEntry, type Draft, type Entry, type EntryContent, type EntryProblem,
 } from "@/core/entry";
 import { fromUnixMs } from "@/core/time";
 import { intlZones } from "@/core/time/intl-zones";
@@ -13,21 +13,9 @@ import { createAsk, refusal, type Answer, type Failure, type Send } from "./api-
 export type SaveAnswer = { ok: true; entry: Entry } | (Failure & { unsaved: Unsaved });
 
 /** Something the person typed that the server does not have yet. An entry can have several. */
-export interface Unsaved {
+export interface Unsaved extends Draft {
   id: string;
   content: EntryContent;
-  /** The entry it is an edit of, or null for a new one. */
-  base: Entry | null;
-  /**
-   * What was sent for this draft. An answer can get lost after the save has landed, and this tells
-   * the person's own save from someone else's.
-   */
-  sent: EntryContent[];
-  /**
-   * For something new whose own save turned out to be on the server: the version of that save, which
-   * is then its `base`. The person never heard that it was kept, so it is still new to them.
-   */
-  own?: number;
   /** Names the draft. It stays the same through retries. */
   draft: string;
   /** Names this one try. */
@@ -43,14 +31,9 @@ export interface Unsaved {
 /** Something new that was sent and thrown away before any answer came. It may be on the server, or still arrive there. */
 interface Thrown {
   id: string;
-  /** What was sent. Anything else under this ID is not what was thrown away. */
-  sent: EntryContent[];
+  /** Anything else under this ID is not what was thrown away. */
+  sent: Draft["sent"];
 }
-
-/** Whether a draft is something new to the person, and not a change of something they have. */
-export const isNew = ({ base, own }: Pick<Unsaved, "base" | "own">) => base === null || base.version === own;
-/** Whether the server may have some of a draft: it was sent, and no answer came. */
-export const isUnanswered = ({ sent }: Pick<Unsaved, "sent">) => sent.length > 0;
 
 export interface Changes {
   entries: Entry[];
@@ -94,6 +77,11 @@ export function createEntriesClient({
   }
 
   const thrown = `kairoscope.thrown.${userId}.`;
+  /**
+   * IDs the person was told are kept, after a try that got no answer. An older draft of one may still
+   * be around, here or on another page, and throwing that away must not take the entry along.
+   */
+  const told = `kairoscope.told.${userId}.`;
 
   const pathOf = (id: string) => `/api/v1/entries/${id}`;
 
@@ -113,6 +101,7 @@ export function createEntriesClient({
 
     const sent = withSent(unsaved.sent, clean);
     let trying: Unsaved = { ...unsaved, sent };
+    const wasUnsure = drafts().some((draft) => draft.id === id && draft.sent.length > 0);
     const put = () => {
       keep(trying);
       return ask<{ entry: Entry }>("PUT", pathOf(id), "entry", { ...clean, version: trying.base?.version ?? null });
@@ -122,7 +111,7 @@ export function createEntriesClient({
       const { entry } = answer;
       if (isKept(trying) && isOwnSave(entry, sent)) {
         // An earlier try of this draft did land. Nobody else changed it, so save on top of that.
-        trying = { ...trying, base: entry, ...(isNew(trying) && { own: entry.version }) };
+        trying = { ...trying, base: entry, ...(isNewDraft(trying) && { own: entry.version }) };
         answer = await put();
       }
     }
@@ -136,18 +125,26 @@ export function createEntriesClient({
       return { ...answer, unsaved: trying };
     }
     forget(trying);
+    if (wasUnsure) kept.write(told + id, { id });
     return answer;
   }
 
   /** Deletes an entry for good, along with anything typed for it until now that was not saved. */
   async function remove(id: string): Promise<Answer<{ deleted: DeletedEntry }>> {
-    const drafts = unsaved().filter((draft) => draft.id === id);
+    const typed = drafts().filter((draft) => draft.id === id);
     const answer = await ask<{ deleted: DeletedEntry }>("DELETE", pathOf(id), "deleted");
-    if (answer.ok) drafts.forEach(forget);
+    if (answer.ok) {
+      typed.forEach(forget);
+      kept.remove(thrown + id);
+      kept.remove(told + id);
+    }
     return answer;
   }
-  const unsaved = () => kept.all<Unsaved>(mine);
+  const drafts = () => kept.all<Unsaved>(mine);
   const discard = (unsaved: Unsaved) => kept.remove(keyOf(unsaved));
+  /** Whether throwing a draft away deletes the entry too. `there` is what the line has under its ID. */
+  const takesAlong = ({ id, ...draft }: Draft & { id: string }, there?: Entry) =>
+    goesWithDraft(draft, there) && kept.read(told + id) === null;
 
   return {
     /**
@@ -205,7 +202,8 @@ export function createEntriesClient({
     },
 
     /** What this person typed that is not saved, from this visit or an earlier one. */
-    unsaved,
+    unsaved: drafts,
+    takesAlong,
 
     /** Forgets something unsaved, and leaves what the server may have of it alone. */
     discard,
@@ -218,7 +216,7 @@ export function createEntriesClient({
     throwAway(unsaved: Unsaved) {
       discard(unsaved);
       const { id, sent } = unsaved;
-      if (isNew(unsaved) && isUnanswered(unsaved)) kept.write(thrown + id, { id, sent } satisfies Thrown);
+      if (takesAlong(unsaved)) kept.write(thrown + id, { id, sent } satisfies Thrown);
     },
 
     /** The IDs of what was thrown away and may still be on the server. Do not show them. */
@@ -227,20 +225,18 @@ export function createEntriesClient({
     /**
      * Deletes what was thrown away, so that a save that arrives late is refused too. `there` is what
      * the server has, from a read that has just been made. What was changed, given photos (`isUsed`),
-     * or typed for since then was kept by someone, and stays. Not ok when it has to be tried again.
+     * typed for, or kept after all since then stays. One at a time, because each needs a read of its
+     * own right before it: not `ok` means to read again and call again.
      */
     async settleThrown(there: ReadonlyMap<string, Entry>, isUsed: (id: string) => boolean): Promise<{ ok: boolean; deleted: DeletedEntry[] }> {
-      const deleted: DeletedEntry[] = [];
-      let ok = true;
       for (const { id, sent } of kept.all<Thrown>(thrown)) {
-        const entry = there.get(id);
-        const isKeptNow = (entry && !isOwnSave(entry, sent)) || isUsed(id) || unsaved().some((draft) => draft.id === id);
-        const answer = isKeptNow ? null : await remove(id);
-        if (answer?.ok) deleted.push(answer.deleted);
-        if (answer && !answer.ok) ok = false;
-        else kept.remove(thrown + id);
+        if (takesAlong({ id, base: null, sent }, there.get(id)) && !isUsed(id) && !drafts().some((draft) => draft.id === id)) {
+          const answer = await remove(id);
+          return { ok: answer.ok && kept.all(thrown).length === 0, deleted: answer.ok ? [answer.deleted] : [] };
+        }
+        kept.remove(thrown + id);
       }
-      return { ok, deleted };
+      return { ok: true, deleted: [] };
     },
   };
 }

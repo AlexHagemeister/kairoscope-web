@@ -1,10 +1,10 @@
 import { Fragment, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
-import { MAX_NAME_LENGTH, MAX_WORDS_LENGTH, sameContent, type Entry, type EntryContent } from "@/core/entry";
+import { MAX_NAME_LENGTH, MAX_WORDS_LENGTH, isNewDraft, sameContent, type Entry, type EntryContent } from "@/core/entry";
 import { formatTiming, hasPlace, type EntryTiming, type GivenDate } from "@/core/time";
 import { whenTaken } from "@/core/photo";
 import { intlZones } from "@/core/time/intl-zones";
 import { given, place, say, type Giving } from "@/core/when";
-import { isNew, isUnanswered, type EntriesClient, type SaveAnswer, type Unsaved } from "../../entries-client";
+import type { EntriesClient, SaveAnswer, Unsaved } from "../../entries-client";
 import { useErasing } from "../erasing";
 import { takeIn, throwAway, useAlbum, type Mine } from "../person";
 import { goSignIn } from "../sign-in";
@@ -33,9 +33,10 @@ const COPY = {
   dropChange: "drop the change",
   // It was sent, and no answer came.
   leavingUnsure: "This may not be on the line yet.",
-  leavingUnsurePhotos: "This may not be on the line yet. Photos would have to be chosen again.",
+  leavingShown: "This is on the line already. Throwing it away erases it there too.",
   leavingChangeUnsure: "This change may be kept already. Letting it go here does not undo it.",
-  leavingChangeUnsurePhotos: "This change may be kept already. Letting it go here does not undo it. Photos would have to be chosen again.",
+  photosAgain: "Photos would have to be chosen again.",
+  notStored: "This phone would not store what is written here. It is gone when Kairoscope closes.",
   signIn: "sign in",
   signedOut: "You are signed out. What you wrote is kept on this phone, and is here when you sign in again.",
   signInFirst: "You are signed out. What you wrote waits here while you sign in.",
@@ -107,7 +108,7 @@ const KEEP_MS = 300;
 /** Adding something, or changing it: what it is, when, and anything else that matters to them. */
 export function Composer({ ref, start, mine, note, early, out, entries, onTiming, onSaved, onOpenPhoto, onClose }: Props) {
   /** Both change when something deleted elsewhere is put back: it is then a new entry. */
-  const [base, setBase] = useState(!start.unsaved ? start.base : isNew(start.unsaved) ? null : start.unsaved.base);
+  const [base, setBase] = useState(!start.unsaved ? start.base : isNewDraft(start.unsaved) ? null : start.unsaved.base);
   const [id, setId] = useState(() => start.unsaved?.id ?? base?.id ?? crypto.randomUUID());
   const [name, setName] = useState(start.unsaved?.content.name ?? base?.name ?? "");
   const [words, setWords] = useState((start.unsaved ? start.unsaved.content.words : base?.words) ?? "");
@@ -120,9 +121,11 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   /** Chosen on an earlier visit, and gone with that page. Said until photos are chosen again. */
   const [gone, setGone] = useState(start.unsaved?.photos ?? 0);
   /** Sent, and no answer came. So it may be on the line, whatever the fields say now. */
-  const [unsure, setUnsure] = useState(() => start.unsaved !== undefined && isUnanswered(start.unsaved));
+  const [unsure, setUnsure] = useState(() => (start.unsaved?.sent.length ?? 0) > 0);
   const [asking, setAsking] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  /** What may be on the line of this, asked when it is closed. Null when nothing was sent, or all of it refused. */
+  const [sentWords, setSentWords] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<Extract<SaveAnswer, { ok: false }> | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -239,11 +242,16 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     if (saving) return;
     if (changed) {
       latest.current();
+      const draft = unsaved.current;
+      const there = entries.get(id);
+      setSentWords(!mine || !draft || draft.sent.length === 0 ? null
+        : !mine.entries.takesAlong(draft, there) ? COPY.leavingChangeUnsure
+        : there ? COPY.leavingShown : COPY.leavingUnsure);
       setMessage(null);
       (document.activeElement as HTMLElement | null)?.blur?.();
       setLeaving(true);
     } else onClose();
-  }, [saving, changed, onClose]);
+  }, [saving, changed, onClose, mine, entries, id]);
 
   useImperativeHandle(ref, () => ({
     point(date) {
@@ -331,7 +339,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
       return onSaved(answer.entry);
     }
     unsaved.current = answer.unsaved;
-    setUnsure(isUnanswered(answer.unsaved));
+    setUnsure(answer.unsaved.sent.length > 0);
     setLasts(mine.entries.lasts(answer.unsaved));
     setFailure(answer);
     if (/^date|^ends/.test(answer.error)) setAsking(true);
@@ -383,9 +391,8 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   }, [question]);
   const sending = album.sending.filter((one) => one.entryId === id);
   const leavingWords = !keeps ? COPY.onlyPhotos
+    : sentWords ? [sentWords, !lasts ? COPY.notStored : files.length > 0 && COPY.photosAgain].filter(Boolean).join(" ")
     : !lasts ? COPY.leavingNotKept
-    : unsure && base ? (files.length > 0 ? COPY.leavingChangeUnsurePhotos : COPY.leavingChangeUnsure)
-    : unsure ? (files.length > 0 ? COPY.leavingUnsurePhotos : COPY.leavingUnsure)
     : base ? (files.length > 0 ? COPY.leavingChangePhotos : COPY.leavingChange)
     : files.length > 0 ? COPY.leavingPhotos : COPY.leaving;
   const signedOutWords = typed && !lasts ? COPY.signedOutNotKept
@@ -520,7 +527,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
               <Deliberate className={styles.main} onClick={() => (keeps ? forLater() : setLeaving(false))}>
                 <span>{keeps ? COPY.forLater : COPY.goBack}</span>
               </Deliberate>
-              <Deliberate onClick={throwAll}><span>{!base || !keeps ? COPY.throwAway : unsure ? COPY.letGo : COPY.dropChange}</span></Deliberate>
+              <Deliberate onClick={throwAll}><span>{sentWords === COPY.leavingChangeUnsure ? COPY.letGo : base && keeps ? COPY.dropChange : COPY.throwAway}</span></Deliberate>
             </Fragment>
           ) : theirs ? (
             <Fragment key="theirs">

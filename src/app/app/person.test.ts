@@ -190,10 +190,11 @@ describe("something new that was thrown away, though its save had landed", () =>
         return items.size;
       },
     };
-    const server = { has: ["a", "b"], who: ana as Who, offline: false, refuses: false, noPhotos: false, asked: [] as string[] };
+    const server = { has: ["a", "b"], who: ana as Who, offline: false, refuses: false, noPhotos: false, asked: [] as string[], beforeDelete: undefined as string | undefined };
     const fetch = async (path: string, init: RequestInit) => {
       const userId = new Headers(init.headers).get("Kairoscope-User");
       server.asked.push(`${userId} ${init.method}`);
+      if (init.method === "DELETE") server.beforeDelete = server.asked.at(-2);
       if (server.offline) throw new TypeError("Load failed");
       if (init.method === "GET") return Response.json({ entries: userId === "ana" ? server.has.map((id) => entry(id)) : [], deleted: [], next: "1", more: false });
       if (server.refuses) return Response.json({ error: "unavailable", message: "Later." }, { status: 503 });
@@ -201,12 +202,12 @@ describe("something new that was thrown away, though its save had landed", () =>
       server.has = server.has.filter((other) => other !== id);
       return Response.json({ deleted: { id, deletedAt: "" } });
     };
-    const open = (used: string[] = []) => {
+    const open = (used: string[] = [], tryAgainMs = [5]) => {
       const person = createPerson({
         ask: async () => (server.offline ? null : server.who),
         clientFor: (userId) => createEntriesClient({ userId, storage, fetch }),
-        mineFor: (_, entries) => ({ ...mine, entries, album: { ...mine.album, refresh: async () => !server.noPhotos, has: (id: string) => used.includes(id) } }) as unknown as Mine,
-        tryAgainMs: [5],
+        mineFor: (_, entries) => ({ ...mine, entries, album: { ...mine.album, refresh: async () => (server.asked.push("photos"), !server.noPhotos), has: (id: string) => used.includes(id) } }) as unknown as Mine,
+        tryAgainMs,
       });
       return { person, names: () => [...person.get().entries.keys()].sort() };
     };
@@ -221,6 +222,8 @@ describe("something new that was thrown away, though its save had landed", () =>
     expect(names()).toEqual(["b"]);
     await soon(20);
     expect([server.has, names()]).toEqual([["b"], ["b"]]);
+    // Its photos first, so that what decides is as new as it can be.
+    expect(server.beforeDelete).toBe("ana GET");
     person.stop();
   });
 
@@ -274,6 +277,22 @@ describe("something new that was thrown away, though its save had landed", () =>
     server.noPhotos = false;
     await soon(20);
     expect([deletions(), names()]).toEqual([[], ["a", "b"]]);
+    person.stop();
+  });
+
+  test("the second of two does not wait long because the first had failed", async () => {
+    const { server, open } = phone();
+    const { person } = open([], [5, 5, 60_000]);
+    await person.refresh();
+    server.refuses = true;
+    person.throwAway(person.get().mine!, draft("a"));
+    person.throwAway(person.get().mine!, draft("b"));
+    await soon(30);
+    server.refuses = false;
+    await person.refresh();
+    expect(server.has).toEqual(["b"]);
+    await soon(30);
+    expect(server.has).toEqual([]);
     person.stop();
   });
 

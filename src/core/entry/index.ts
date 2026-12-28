@@ -122,13 +122,38 @@ const MOST_SENT = 5;
  * What a device remembers sending for one draft, with what it sends now as the last. The answer to a
  * save can get lost after the save has landed, and then this tells it from someone else's change.
  */
-export const withSent = (sent: readonly EntryContent[], now: EntryContent): EntryContent[] =>
-  [...sent.filter((other) => !sameContent(other, now)), now].slice(-MOST_SENT);
+export function withSent(sent: readonly EntryContent[], now: EntryContent): EntryContent[] {
+  const all = [...sent.filter((other) => !sameContent(other, now)), now];
+  // The first is the likeliest to have landed: once it has, the server refuses the others.
+  return all.length > MOST_SENT ? [all[0], ...all.slice(1 - MOST_SENT)] : all;
+}
 /**
  * The server has something newer than the draft was made from. Whether that is this device's own
  * lost save: then nobody else changed the entry, and the draft can be saved on top of it.
  */
 export const isOwnSave = (theirs: EntryContent, sent: readonly EntryContent[]) => sent.some((ours) => sameContent(ours, theirs));
+
+/** What a device knows of something typed and not kept, for the rules about throwing it away. */
+export interface Draft {
+  /** The entry it is a change of, or null for something new. */
+  readonly base: Entry | null;
+  /**
+   * For something new whose own lost save turned out to be on the server: the version of that save,
+   * which is then its `base`. The person never heard that it was kept, so it is still new to them.
+   */
+  readonly own?: number;
+  /** What was sent and got no answer, so the server may have it. */
+  readonly sent: readonly EntryContent[];
+}
+export const isNewDraft = ({ base, own }: Pick<Draft, "base" | "own">) => base === null || base.version === own;
+/**
+ * Whether the entry goes when its draft is thrown away. Only something new that was sent does, and
+ * only while the server has nothing else under its ID. `there` is what the server has, if anything.
+ * A change never takes its entry along: that was there before it. Nor may anything the person was
+ * told is kept, or has given photos, which a device has to remember for itself.
+ */
+export const goesWithDraft = (draft: Draft, there?: EntryContent) =>
+  isNewDraft(draft) && draft.sent.length > 0 && (!there || isOwnSave(there, draft.sent));
 
 /** Whether two values are the same JSON. The order of keys means nothing: the database changes it. */
 function sameJson(a: unknown, b: unknown): boolean {

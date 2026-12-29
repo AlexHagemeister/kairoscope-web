@@ -5,8 +5,9 @@ import { buildTree, type Tree } from "./groups";
 import { placePictures, type Picture, type Pictures } from "./pictures";
 import { assignLanes, stayWhenClose, stayWhenFar, type Lane, type Place, type Placed, type Request, type Window } from "./lanes";
 import { profileOf, SEEN, type Profile } from "./profile";
+import { grownAt } from "./size";
 import {
-  CHAPTERS_YEARS, EARLIEST_SEC_PER_PX, EVENT_LANES, EVENT_LEAVES_SCREENS, EVENT_YIELDS_SCREENS, FADE_ZOOM, FINGER_PX, GROUP_GAP_PX, GROUP_ROW_PX, GROUP_SPACING_PX, HISTORY_GAP_PX, HISTORY_FROM_BIG_BANG_PX, HISTORY_FROM_DOT_PX, HISTORY_LEAVES_SCREENS, LANE_PX,
+  type Growth, GROWTH, CHAPTERS_YEARS, EARLIEST_SEC_PER_PX, EVENT_LANES, EVENT_LEAVES_SCREENS, EVENT_YIELDS_SCREENS, FADE_ZOOM, FINGER_PX, GROUP_GAP_PX, GROUP_ROW_PX, GROUP_SPACING_PX, HISTORY_GAP_PX, HISTORY_FROM_BIG_BANG_PX, HISTORY_FROM_DOT_PX, HISTORY_LEAVES_SCREENS, LANE_PX,
   LEAST_LIFE_YEARS, LEAST_PICTURE_PX, LIFE_PX, LOOSE_SECONDS, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MAX_PICTURE_NAME_PX, MIN_SHAPE_PX, MORE_ROW_PX, MOST_GROUP_GAP_PX, MOST_HISTORY_GAP_PX, MOST_PICTURE_PX, NAME_INSET_PX, NAME_RISE_PX, NAME_TALL_PX, PICTURE_NAME_PX, SIDEWAYS_GAP_PX, SIDEWAYS_HISTORY_GAP_PX, SIDEWAYS_PX, PICTURE_ROW_PX, OVER_YIELDS_SCREENS, PHONE_PX, RING_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS,
   UNKNOWN_FADE_PX,
 } from "./tuning";
@@ -42,6 +43,7 @@ export interface Entry {
   readonly profile: Profile;
   /** The name as drawn, cut short if it is long. */
   readonly text: string;
+  /** At a size of 1. */
   readonly nameWidth: number;
   readonly place: Place | null;
   /** What begins after now stands at the dot, and so does a span still going since nobody knows when. */
@@ -70,6 +72,7 @@ export interface Prepared {
   readonly pictures: Pictures | null;
   readonly digitWidth: number;
   readonly rows: Rows;
+  readonly growth: Growth;
 }
 
 /** How far in from the screen's sides a row begins and ends. 0 for one that runs from edge to edge, and more for one that is as low as the buttons in the corners. */
@@ -193,10 +196,12 @@ const apartFromBigBang = ({ start }: LineTiming, seconds: number) =>
 
 export function prepare(
   items: readonly Item[],
-  { zones, now, room, measure, photos = [] }: {
+  { zones, now, room, measure, photos = [], growth = GROWTH }: {
     zones: Zones; now: Moment; room: Room; measure: Measure;
     /** Of the person's own entries. */
     photos?: readonly Picture[];
+    /** How names and shapes grow with the zoom. */
+    growth?: Growth;
   },
 ): Prepared {
   const owners = new Set(items.map(({ id }) => id));
@@ -241,6 +246,7 @@ export function prepare(
     after: d.profile.fadesAfter ? UNKNOWN_FADE_PX : 0,
     nameWidth: d.nameWidth,
     nameFrom: d.seen,
+    grown: grownAt(d.item, d.length),
     scale,
     lanes,
   });
@@ -268,7 +274,7 @@ export function prepare(
   const ownPlaces = new Map<Draft, Placed>();
   const placeOwn = (order: Draft[], scale: (d: Draft) => Window, lanes: number, options?: { scaleIn: (scale: Window, lane: number) => Window; needName: boolean }) => {
     const requests = order.map((d) => request(d, scale(d), lanes));
-    assignLanes(requests, { needName: false, dot: now, ...options }, ownLanes).forEach((found, i) => {
+    assignLanes(requests, { needName: false, dot: now, growth, ...options }, ownLanes).forEach((found, i) => {
       if (found) ownPlaces.set(order[i], found);
     });
   };
@@ -348,7 +354,7 @@ export function prepare(
       widest: Math.min(diffSeconds(now, d.from) / HISTORY_FROM_DOT_PX, apartFromBigBang(d.item.timing, diffSeconds(d.anchor, BIG_BANG))),
     },
     rows.history.length,
-  )), { needName: true, dot: now }, []);
+  )), { needName: true, dot: now, growth }, []);
 
   const entries = own.map((d) => entry(d, ownPlaces.get(d) ?? null));
   const counted = entries.filter(canBeCounted);
@@ -362,5 +368,6 @@ export function prepare(
       .filter((e) => e.place !== null),
     digitWidth: measure("0"),
     rows,
+    growth,
   };
 }

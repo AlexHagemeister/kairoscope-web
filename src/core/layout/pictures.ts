@@ -10,9 +10,10 @@ import {
 import { buildTree, type Node, type Range, type Tree } from "./groups";
 import { shareInside } from "./inside";
 import type { Entry, Inset, Rows } from "./prepare";
+import { grownAt, sizeAt } from "./size";
 import {
-  EVENT_LEAVES_SCREENS, FADE_ZOOM, LEAST_LIFE_YEARS, LOOSE_SECONDS, NAME_INSET_PX, NAME_TO_PICTURE_PX, NAMED_AGAIN_PX, NARROWEST_PICTURE, PHONE_PX, PICTURE_GAP_PX, PICTURE_LEAVES_SCREENS,
-  PICTURE_NAME_FADE_PX, PICTURE_NAME_GAP_PX, SHEETS, WIDEST_PICTURE,
+  EVENT_LEAVES_SCREENS, FADE_ZOOM, GROWTH, LEAST_LIFE_YEARS, LIFE_PX, LOOSE_SECONDS, NAME_INSET_PX, NAME_TO_PICTURE_PX, NAMED_AGAIN_PX, NARROWEST_PICTURE, PHONE_PX, PICTURE_GAP_PX, PICTURE_LEAVES_SCREENS,
+  PICTURE_NAME_FADE_PX, PICTURE_NAME_GAP_PX, NAME_TALL_PX, RISES_TO, SHEETS, WIDEST_PICTURE, type Growth,
 } from "./tuning";
 
 /** A photo of one of the person's entries. */
@@ -38,7 +39,10 @@ export interface PlacedPicture {
 
 export interface Caption {
   readonly text: string;
+  /** At a size of 1. */
   readonly nameWidth: number;
+  /** The zoom at which it is largest. */
+  readonly grown: number;
   /** Shows only at zooms past this, whatever its photos know: they are from one minute, and it is from sometime in there. */
   readonly closest: number;
 }
@@ -51,6 +55,8 @@ export interface Pictures {
   readonly order: readonly number[];
   /** By their entries, which name goes first where two would meet: the one that stands apart from further out. So one that shows never gives way to one that comes later. */
   readonly ranks: ReadonlyMap<string, number>;
+  /** By their entries, the zoom from which on some stack is all of that one: its name grows from there. */
+  readonly apart: ReadonlyMap<string, number>;
 }
 
 /** One picture of a stack, as it is drawn. */
@@ -78,7 +84,7 @@ export interface Stack {
   /** How strongly to show the number: 0 for one photo alone. */
   readonly counted: number;
   /** Under it, when all it shows is of one moment. Its middle is the picture's, but at the edge of the screen. */
-  readonly name: { readonly text: string; readonly left: number; readonly width: number; readonly y: number; readonly opacity: number } | null;
+  readonly name: { readonly text: string; readonly left: number; readonly width: number; readonly y: number; readonly opacity: number; readonly size: number } | null;
   /** For `picturesIn`: ranges of `Pictures.placed`. Empty when passing. */
   readonly ranges: readonly Range[];
 }
@@ -120,7 +126,7 @@ export function placePictures(photos: readonly Picture[], own: readonly Entry[],
 
 /** What a photo's entry is called under its picture. The name leaves where the entry without photos would have left its lane. */
 export const momentOf = ({ item, profile, text, nameWidth, length }: Entry): Caption | null =>
-  (profile.span ? null : { text: item.unnamed ? "" : text, nameWidth: item.unnamed ? 0 : nameWidth, closest: length > LOOSE_SECONDS ? length / (EVENT_LEAVES_SCREENS * PHONE_PX) : 0 });
+  (profile.span ? null : { text: item.unnamed ? "" : text, nameWidth: item.unnamed ? 0 : nameWidth, grown: grownAt(item, length), closest: length > LOOSE_SECONDS ? length / (EVENT_LEAVES_SCREENS * PHONE_PX) : 0 });
 
 const sizeOf = ({ first, end }: Node) => end - first;
 
@@ -152,10 +158,10 @@ export function inOrder(placed: readonly PlacedPicture[], tree: Tree): Pictures 
     const [first, end] = "joins" in next ? [next.first, next.end] : next;
     for (let i = first; i < end; i++) order.push(i);
   }
-  return { placed, tree, order, ranks: ranksOf(placed, tree, order) };
+  return { placed, tree, order, ...ranksOf(placed, tree, order) };
 }
 
-function ranksOf(placed: readonly PlacedPicture[], tree: Tree, order: readonly number[]): ReadonlyMap<string, number> {
+function ranksOf(placed: readonly PlacedPicture[], tree: Tree, order: readonly number[]): Pick<Pictures, "ranks" | "apart"> {
   const entryAt = (i: number) => placed[i].picture.entryId;
   /** Where the run of photos of one entry ends that each is in. */
   const runEnds = new Uint32Array(placed.length);
@@ -170,7 +176,8 @@ function ranksOf(placed: readonly PlacedPicture[], tree: Tree, order: readonly n
   const ranks = new Map<string, number>();
   for (const i of order) if (!ranks.has(entryAt(i))) ranks.set(entryAt(i), ranks.size);
   // Between two that part from each other, the one that lay on top.
-  return new Map([...ranks.keys()].sort((a, b) => (apartFrom.get(b) ?? 0) - (apartFrom.get(a) ?? 0) || ranks.get(a)! - ranks.get(b)!).map((id, rank) => [id, rank]));
+  const sorted = [...ranks.keys()].sort((a, b) => (apartFrom.get(b) ?? 0) - (apartFrom.get(a) ?? 0) || ranks.get(a)! - ranks.get(b)!);
+  return { ranks: new Map(sorted.map((id, rank) => [id, rank])), apart: apartFrom };
 }
 
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
@@ -182,6 +189,9 @@ const FAINT = 0.004;
 
 /** Further off than this, how far makes no difference, and a sum with a photo from near the Big Bang in it would lose the px of the rest. */
 const OUT_OF_SIGHT_PX = 1e6;
+
+/** The name of a moment whose photos never lie with others is smallest where a life is one number. */
+const LONE = (LEAST_LIFE_YEARS * YEAR_SECONDS) / LIFE_PX;
 
 /** How strongly a photo shows at a zoom. */
 export const strengthAt = (zoom: number, { closest }: { readonly closest: number }) =>
@@ -215,7 +225,7 @@ interface Pile {
  * the smaller one's go under the larger one's. A stack stands at the middle of the photos that show, at
  * every zoom: beside the dot it reaches past it, since half a picture is wider than the time since it was taken.
  */
-export function stacksAt({ placed, tree, order, ranks }: Pictures, { center, secPerPx: zoom, width }: View, { y, size, name: nameY }: NonNullable<Rows["pictures"]>, numbers: readonly Taken[] = [], inset: Inset = { left: 0, right: 0 }): Stack[] {
+export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { center, secPerPx: zoom, width }: View, { y, size, name: nameY }: NonNullable<Rows["pictures"]>, numbers: readonly Taken[] = [], inset: Inset = { left: 0, right: 0 }, growth: Growth = GROWTH): Stack[] {
   if (!tree) return [];
   const n = placed.length;
   const shown = new Float64Array(n);
@@ -311,12 +321,14 @@ export function stacksAt({ placed, tree, order, ranks }: Pictures, { center, sec
     const { picture } = sheets[0] ?? placed[order[start]];
     const wide = widthOf(picture, size);
     const { moment, strength } = onlyMoment(placed, shown, range!, picture.entryId);
-    const { text, nameWidth, closest } = moment ?? { text: "", nameWidth: 0, closest: 0 };
+    const { text, nameWidth: whole, closest, grown } = moment ?? { text: "", nameWidth: 0, closest: 0, grown: 0 };
+    const nameSize = sizeAt(zoom, { from: Math.min(LONE, apart.get(picture.entryId) ?? 0), grown, gone: closest }, growth);
+    const nameWidth = whole * nameSize;
     // At the edge of the screen it moves in, as far as its picture reaches, and goes as that leaves.
     const [low, high] = [Math.min(Math.max(NAME_INSET_PX, inset.left), x - wide / 2), Math.max(width - Math.max(NAME_INSET_PX, inset.right), x + wide / 2) - nameWidth];
     const left = clamp(x - nameWidth / 2, Math.min(low, high), Math.max(low, high));
     const seen = clamp((Math.min(width, x + wide / 2) - Math.max(0, x - wide / 2)) / (wide / 2), 0, 1) * shareInside(inset, width, left, left + nameWidth);
-    return { x, entryId: picture.entryId, rank: ranks.get(picture.entryId)!, text, left, width: nameWidth, right: left + nameWidth, seen, strength: strength * strengthAt(zoom, { closest }), picture: { left: x - wide / 2, right: x + wide / 2, opacity: Math.min(1, weights[range![1]] - weights[range![0]]) } };
+    return { x, entryId: picture.entryId, rank: ranks.get(picture.entryId)!, text, left, width: nameWidth, right: left + nameWidth, size: nameSize, seen, strength: strength * strengthAt(zoom, { closest }), picture: { left: x - wide / 2, right: x + wide / 2, opacity: Math.min(1, weights[range![1]] - weights[range![0]]) } };
   });
   const opacities: number[] = [];
   named.forEach((mine, i) => {
@@ -340,10 +352,10 @@ export function stacksAt({ placed, tree, order, ranks }: Pictures, { center, sec
   });
   // Turned around, so that the ones that lie under others come first.
   return standing.flatMap(({ x, sheets, cover, ranges, count, sure, slid }, i): Stack[] => {
-    const { text, left, width: nameWidth, right } = named[i];
+    const { text, left, width: nameWidth, right, size: nameSize } = named[i];
     if (sheets.length === 0 || Math.max(x + size, right) < 0 || Math.min(x - size, left) > width) return [];
     return [{
-      count, passing: count === 0, x, y, size, sheets, cover, ranges, name: opacities[i] < FAINT ? null : { text, left, width: nameWidth, y: nameY, opacity: opacities[i] },
+      count, passing: count === 0, x, y, size, sheets, cover, ranges, name: opacities[i] < FAINT ? null : { text, left, width: nameWidth, y: nameY + NAME_TALL_PX * (Math.min(nameSize, RISES_TO) - 1), opacity: opacities[i], size: nameSize },
       // Gone before the larger one is over it.
       counted: clamp(sure - 1, 0, 1) * clamp(1 - 4 * slid, 0, 1),
     }];

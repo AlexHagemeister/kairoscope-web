@@ -1,6 +1,6 @@
 // Draws what is on the line. Where everything goes is worked out in core/layout.
 
-import { NAME_RISE_PX, type Group, type Layout, type Mark, type ShapeStop, type Stack } from "@/core/layout";
+import { nameRise, type Group, type Layout, type Mark, type ShapeStop, type Stack } from "@/core/layout";
 import type { Beginning } from "./beginning";
 import { BIG_BANG_ID } from "./describe";
 import { litFrom } from "./draw";
@@ -35,14 +35,23 @@ export function drawMark({ ctx, cy, beginning }: Brush, mark: Mark, opacity: num
   const look = LOOKS[mark.item.kind];
   const strength = opacity * (look.strength + (1 - look.strength) * lit);
   const y = cy + mark.y;
-  drawShape(ctx, mark, y, look.shape, strength, look.dot + lit * 0.5, look.line + lit * 0.5, beginning);
+  drawShape(ctx, mark, y, look.shape, strength, look.dot * mark.size + lit * 0.5, look.line * mark.size + lit * 0.5, beginning);
   if (!mark.name) return;
-  const { text, left, width } = mark.name;
+  const { text, left, width, size } = mark.name;
   ctx.globalAlpha = strength * mark.name.opacity;
   // Over the light at the beginning, words go pale like the ruler's.
   ctx.fillStyle = litFrom(lit > 0.5 && mark.item.kind === "own" ? GOLD_BRIGHT : look.name, beginning.litAt(left + width / 2));
   ctx.textAlign = "left";
-  ctx.fillText(text, left, y - NAME_RISE_PX);
+  write(ctx, text, left, y - nameRise(size), size);
+}
+
+/** Letters at a share of their size. They are drawn as shapes at that size, and so stay sharp, and are exactly that much wider. */
+function write(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, size: number) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(size, size);
+  ctx.fillText(text, 0, 0);
+  ctx.restore();
 }
 
 const GLOW_PX = [14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3];
@@ -96,7 +105,7 @@ export function drawMarks({ ctx, cy }: Brush, places: readonly { x: number; coun
 
 function drawShape(
   ctx: CanvasRenderingContext2D,
-  { item, left, right, stops, dot, center, span }: Mark,
+  { item, left, right, stops, dot, center, span, size }: Mark,
   y: number,
   color: string,
   strength: number,
@@ -109,7 +118,7 @@ function drawShape(
   // A vague date can reach back past the start of time, and nothing is drawn there.
   const from = Math.max(left, beginning.x);
   if (dot < 1) {
-    const height = span ? line : LOOSE_PX;
+    const height = span ? line : LOOSE_PX * size;
     ctx.globalAlpha = strength * (1 - dot);
     ctx.fillStyle = fillFor(ctx, left, right, stops, color);
     ctx.fillRect(from, y - height / 2, Math.max(0, right - from), height);
@@ -133,14 +142,14 @@ function fillFor(ctx: CanvasRenderingContext2D, left: number, right: number, sto
 
 export function drawCounts({ ctx, cy }: Brush, groups: readonly Group[], more: Layout["more"], total: number, underPhotos: boolean, opacity: number) {
   ctx.textAlign = "center";
-  for (const { count, x, y, width, height, left, right, opacity: strength } of groups) {
+  for (const { count, x, y, width, height, left, right, size, opacity: strength } of groups) {
     ctx.fillStyle = `rgb(${GOLD})`;
     ctx.globalAlpha = opacity * strength * 0.85;
     if (count === 1) {
-      circle(ctx, x, cy + y, 2.5);
+      circle(ctx, x, cy + y, 2.5 * size);
       continue;
     }
-    ctx.fillText(String(count), x, cy + y + 4.5);
+    write(ctx, String(count), x, cy + y + 4.5 * size, size);
     ctx.globalAlpha = opacity * strength;
     ctx.strokeStyle = `rgb(${DIM})`;
     ctx.lineWidth = 1;
@@ -233,7 +242,7 @@ export function drawPhotoName({ ctx, cy, beginning }: Brush, { name }: Stack, op
   ctx.textAlign = "left";
   ctx.globalAlpha = opacity * name.opacity * (LOOKS.own.strength + (1 - LOOKS.own.strength) * lit);
   ctx.fillStyle = litFrom(lit > 0.5 ? GOLD_BRIGHT : LOOKS.own.name, beginning.litAt(name.left + name.width / 2));
-  ctx.fillText(name.text, name.left, cy + name.y);
+  write(ctx, name.text, name.left, cy + name.y, name.size);
 }
 
 /** How many photos lie there. Without the ring that a number of entries has. */

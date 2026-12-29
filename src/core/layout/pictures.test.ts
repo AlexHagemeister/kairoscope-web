@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { add, diffSeconds, fromUnixMs, tickReach, type GivenDate, type Moment, type View } from "../time";
 import { hits, layout, membersOf, moreItems, pack, picturesIn, prepare, unpack, type Item, type Layout, type Picture, type Prepared, type Stack } from "./index";
 import { around, event, inventedLife, measure, NOW, on, random, ROOM, ROOMS, span, withInsets, zones } from "./invented-life.fixture";
-import { FADE_ZOOM, MOST_PICTURE_PX, NAME_RISE_PX, NAME_TALL_PX, LEAST_PICTURE_PX, NAMED_AGAIN_PX, RING_PX, SHEETS } from "./tuning";
+import { ARRIVE_ZOOM, FADE_ZOOM, MOST_PICTURE_PX, NAME_RISE_PX, NAME_TALL_PX, LEAST_PICTURE_PX, NAMED_AGAIN_PX, RING_PX, SHEETS } from "./tuning";
 
 const WIDTH = 390;
 const YEAR = 31_556_952;
@@ -138,7 +138,7 @@ describe("the row", () => {
             if (!span) continue;
             // As strong as in the middle of the screen, where nothing is near.
             const { shape } = prepared.own.find((entry) => entry.item === item)!.place!;
-            const whole = Math.min(1, Math.log(zoom / shape.closest) / Math.log(FADE_ZOOM), Math.log(shape.widest / zoom) / Math.log(FADE_ZOOM));
+            const whole = Math.min(1, Math.log(zoom / shape.closest) / Math.log(FADE_ZOOM), Math.log(shape.widest / zoom) / Math.log(ARRIVE_ZOOM));
             expect(opacity).toBeCloseTo(whole, 6);
             expect(touch).toEqual([Math.max(left, room.corner), Math.min(right, wide - room.corner)]);
             if (name && name.opacity < 0.1) nameless++;
@@ -432,7 +432,8 @@ describe("a moment and its picture", () => {
     const some = [photo(long, at), photo(walk, new Date(Date.UTC(2026, 11, 14, 20)))];
     const later = add(NOW, 200 * DAY);
     const apart = (px: number) => layout(prepareAt(ROOM, [long, walk], some, later), viewAt((6 * DAY) / px, 0, later, 20_000), later).stacks.map(({ name }) => name?.opacity ?? 0).sort();
-    expect(apart(140)).toEqual([0, 1]);
+    const [goes, stays] = apart(126);
+    expect([goes < 0.25, stays]).toEqual([true, 1]);
     expect(apart(220)).toEqual([1, 1]);
   });
   test("things of different names in one stack have none", () => {
@@ -454,7 +455,10 @@ describe("a moment and its picture", () => {
     const { anchor } = prepared.own[0];
     for (const zoom of zooms(1.05, 1, 3000)) {
       const { marks, stacks, groups, more } = layout(prepared, viewAt(zoom, diffSeconds(NOW, anchor) / zoom), NOW);
-      expect((marks[0]?.opacity ?? 0) + (stacks[0]?.sheets[0].opacity ?? 0)).toBeCloseTo(1, 1);
+      const [day, picture] = [marks[0]?.opacity ?? 0, stacks[0]?.sheets[0].opacity ?? 0];
+      // It comes in small, and so sooner than the picture goes.
+      expect(day + picture).toBeGreaterThan(0.99);
+      if (day > 0) expect(picture).toBeLessThan(1);
       expect([groups, more]).toEqual([[], null]);
     }
   });

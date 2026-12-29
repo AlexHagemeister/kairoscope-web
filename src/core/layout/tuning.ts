@@ -5,7 +5,10 @@
 export const LANE_PX = 28;
 /** A name's baseline sits this far above its shape. */
 export const NAME_RISE_PX = 7;
-/** The letters of a name stand this tall on its baseline. */
+/** At a size of 1, and more up to this size. Then it stays, so that a name that grows past one keeps out of the lane above. */
+export const RISES_TO = 1.25;
+export const nameRise = (size: number) => NAME_RISE_PX * Math.min(size, RISES_TO);
+/** The letters of a name stand this tall on its baseline, at a size of 1. */
 export const NAME_TALL_PX = 11;
 /** Most lanes on each side of the line, however tall the screen. Fewer is calmer. */
 export const MAX_OWN_LANES = 6;
@@ -80,8 +83,32 @@ export const NAME_INSET_PX = 16;
 /** How far a span fades out past an end that nobody knows. The same at every zoom, so it claims no length. */
 export const UNKNOWN_FADE_PX = 70;
 
-/** Things fade in or out while the zoom changes by this factor. */
+/** Things thin out, as one goes too close, while the zoom changes by this factor. Numbers and stacks join and part over the same. */
 export const FADE_ZOOM = 1.5;
+/** At the far end they come in, at their smallest, over this one. Small already, they need little fading, and more of it is a dissolve again. */
+export const ARRIVE_ZOOM = 1.2;
+
+/** How things grow as one goes closer. Sizes are shares of what things are drawn at elsewhere: a name of 1 is 13 px. */
+export interface Growth {
+  /** Where it comes in. Smaller, and it cannot be read when the zoom rests there. */
+  readonly smallest: number;
+  /** Once one is as close as it is in scale. Larger, and names meet sooner, and the furthest ones reach what is over them. */
+  readonly largest: number;
+  /** What leaves because one has gone too close grows by this much more as it thins out. */
+  readonly passing: number;
+  /** How much more of it comes early on, 0 for the same all the way, below 1. More, and it hardly moves later. */
+  readonly early: number;
+  /** It takes at least this much zooming, as a natural log. Less, and two names could meet again as one goes closer (the test in size.test.ts says so). */
+  readonly least: number;
+  /** And at most this much. More, and what is there for long hardly moves. */
+  readonly most: number;
+}
+export const GROWTH: Growth = { smallest: 0.76, largest: 1.4, passing: 1.2, early: 0.5, least: 4, most: 9 };
+/** For Alex to compare on his phone, at /app?grows=more and less. Once he has picked, both go, and with them `growthFrom` in things.ts. */
+export const GROWS_MORE: Growth = { ...GROWTH, smallest: 0.64, largest: 1.65, passing: 1.25 };
+export const GROWS_LESS: Growth = { ...GROWTH, smallest: 0.86, largest: 1.15, passing: 1.1 };
+/** The numbers in rings, whose row holds no larger ones: from where one parts from its neighbor. */
+export const LARGEST_NUMBER = 1;
 /** An item that would show for less than this factor of zoom does not show at all. It would only flicker. */
 export const LEAST_WINDOW = 3;
 

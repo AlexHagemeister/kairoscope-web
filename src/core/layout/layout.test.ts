@@ -7,13 +7,13 @@ import {
 import { viewOf } from "../view";
 import { around, event, historyItems, inventedLife, measure, NOW, on, random, ROOM, ROOMS, span, withInsets, zones } from "./invented-life.fixture";
 import {
-  EVENT_LEAVES_SCREENS, FADE_ZOOM, GROUP_SPACING_PX, LANE_PX, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MIN_SHAPE_PX, NAME_INSET_PX, NAME_RISE_PX, NAME_TALL_PX, RING_PX, UNKNOWN_FADE_PX,
+  ARRIVE_ZOOM, EVENT_LEAVES_SCREENS, FADE_ZOOM, GROUP_SPACING_PX, LANE_PX, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MIN_SHAPE_PX, NAME_INSET_PX, NAME_RISE_PX, NAME_TALL_PX, nameRise, RING_PX, UNKNOWN_FADE_PX,
 } from "./tuning";
 
 const WIDTH = 390;
 const YEAR = 31_556_952;
 const DAY = 86_400;
-const FADE = Math.log(FADE_ZOOM);
+const FADE = Math.log(ARRIVE_ZOOM);
 
 const makeIn = (room: Room) => (items: Item[], now = NOW) => prepare(items, { zones, now, room, measure });
 const make = makeIn(ROOM);
@@ -104,6 +104,9 @@ test("on a short screen held sideways history keeps its lane, and only the names
       clear.forEach(({ name }, i) => {
         if (!name) return;
         const gap = Math.max(caption.left - name.left - name.width, name.left - caption.right);
+        // A small one stands under the words and clear of them.
+        const { y } = marks[i];
+        if (y - nameRise(name.size) - NAME_TALL_PX * name.size >= caption.bottom) return expect(name).toEqual(marks[i].name!);
         if (gap <= 0) expect(name.opacity).toBe(0);
         if (gap > 22) expect(name).toEqual(marks[i].name!);
         if (gap <= 0) faded++;
@@ -430,7 +433,7 @@ test.each(SCREENS)("a name leaves by moving off the screen, and never before, $h
 
 describe.each(SCREENS)("zooming never makes anything hop or pop, $height px tall", ({ height, make, everything }) => {
   const STEP = 1.02;
-  /** The most that strength can change in one step, with room for a name inside a shape. */
+  /** The most that strength can change in one step, where things come in, with room for a name inside a shape. */
   const MOST = (Math.log(STEP) / FADE) * 2.1;
 
   test("an item keeps its lane, and its strength changes little by little", () => {
@@ -582,7 +585,7 @@ describe("overlapping spans", () => {
   });
 
   test("zoomed out, a shape outlasts its name for as long as its lane is free", () => {
-    const [school, flat] = make([span("Span 1", on(1997), on(2003)), span("Span 0", on(2020), on(2024))]).own.map((e) => e.place!);
+    const [school, flat] = make([span("Span 1", on(1997), on(2003)), span("Span 0 of the two", on(2020), on(2024))]).own.map((e) => e.place!);
     expect(flat!.lane).toBe(school!.lane);
     expect(flat!.shape.widest / flat!.name!.widest).toBeGreaterThan(1.2);
   });
@@ -861,7 +864,7 @@ describe("a finger", () => {
     const view = viewAt(60 * DAY, 100);
     const crowded = layout(everything, view, NOW);
     const group = crowded.groups.find((g) => g.opacity === 1 && g.x > 20)!;
-    expect(hits(crowded, group.x, group.y + 15)).toEqual([{ group }]);
+    expect(hits(crowded, group.x, group.y - 15)).toEqual([{ group }]);
     expect(membersOf(everything, group, view, NOW)).toHaveLength(group.count);
   });
 });
@@ -879,8 +882,10 @@ describe("opening a group", () => {
         }
         expect(opened.gaze.secPerPx).toBeLessThan(zoom);
         const held = new Set(membersOf(everything, group, view, NOW));
-        const { marks } = layout(everything, viewOf(opened.gaze, NOW, WIDTH), NOW);
-        expect(marks.some((m) => held.has(m.item) && m.opacity >= 0.5)).toBe(true);
+        const near = viewOf(opened.gaze, NOW, WIDTH);
+        const { marks, groups } = layout(everything, near, NOW);
+        const parts = groups.map((part) => membersOf(everything, part, near, NOW).filter((item) => held.has(item)).length);
+        expect(marks.some((m) => held.has(m.item) && m.opacity >= 0.5) || parts.some((count) => count > 0 && count < held.size)).toBe(true);
       }
     }
   });

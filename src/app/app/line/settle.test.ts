@@ -4,10 +4,10 @@ import { between, NO_LAYOUT } from "./settle";
 
 const mark = (id: string, y: number, center = 100): Mark => ({
   item: { id, kind: "own", name: id, timing: { start: "unknown", end: "ongoing" } },
-  span: false, lane: 0, y, left: center - 3, right: center + 3, stops: [], dot: 1, center, opacity: 1,
-  name: { text: id, left: center, width: 40, opacity: 1 },
+  span: false, lane: 0, y, left: center - 3, right: center + 3, stops: [], dot: 1, center, size: 1, opacity: 1,
+  name: { text: id, left: center, width: 40, opacity: 1, size: 1 },
 });
-const group = (count: number, x: number): Group => ({ count, passing: false, x, y: -90, width: 22, height: 22, left: x, right: x, opacity: 1, ranges: [[0, count]] });
+const group = (count: number, x: number): Group => ({ count, passing: false, x, y: -90, width: 22, height: 22, size: 1, left: x, right: x, opacity: 1, ranges: [[0, count]] });
 const of = (marks: Mark[], groups: Group[] = []): Layout => ({ marks, groups, stacks: [], more: null });
 const seen = (l: Layout) => Object.fromEntries(l.marks.map((m) => [m.item.id, [m.y, m.opacity]]));
 
@@ -36,7 +36,7 @@ test("a moment that was just placed with its photo sinks from the line, name and
   const picture = { id: "p", entryId: "lunch", place: 1, ratio: 1 };
   const stack: Stack = {
     count: 1, passing: false, x: 100, y: 130, size: 80, sheets: [{ picture, width: 80, depth: 0, opacity: 1 }], cover: 80, counted: 0, ranges: [[0, 1]],
-    name: { text: "lunch", left: 80, width: 40, y: 190, opacity: 1 },
+    name: { text: "lunch", left: 80, width: 40, y: 190, opacity: 1, size: 1 },
   };
   const { stacks: [half] } = between(NO_LAYOUT, { ...NO_LAYOUT, stacks: [stack] }, 0.5, "lunch");
   expect([half.y, half.sheets[0].opacity, half.name!.opacity]).toEqual([65, 0.5, 0]);

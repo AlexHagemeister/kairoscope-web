@@ -16,6 +16,8 @@ export interface Item {
   readonly kind: "own" | "history";
   readonly timing: LineTiming;
   readonly name: string;
+  /** The person gave none, and `name` only says what it is. Its own picture says that better, so it is not shown under one. */
+  readonly unnamed?: true;
   /** For history: 1 matters most. Without one, an item counts as 3. */
   readonly importance?: number;
 }
@@ -222,8 +224,9 @@ export function prepare(
     i > 0 ? diffSeconds(d.anchor, own[i - 1].anchor) : Infinity,
     i + 1 < own.length ? diffSeconds(own[i + 1].anchor, d.anchor) : Infinity,
   )]));
+  const isUnnamed = ({ text, item }: Draft) => !text || item.unnamed === true;
   const ownOrder = [...own].sort((a, b) =>
-    Number(!a.text) - Number(!b.text)
+    Number(isUnnamed(a)) - Number(isUnnamed(b))
     || b.length - a.length
     || (alone.get(a) === alone.get(b) ? 0 : alone.get(b)! - alone.get(a)!)
     || byId(a, b));

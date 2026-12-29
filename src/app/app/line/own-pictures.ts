@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { isBare, lineName, sameTiming, type Entry } from "@/core/entry";
+import { isBare, sameTiming, spokenName, type Entry } from "@/core/entry";
 import type { Item, Picture } from "@/core/layout";
 import type { Photo } from "@/core/photo";
 import type { Album, Sending } from "../album";
@@ -18,14 +18,19 @@ export function useOwnEntries(entries: ReadonlyMap<string, Entry>, { photos, bar
 }
 
 /** The same for the layout. A new list only when it says something else, since every one is laid out again. */
-export function useOwnItems(entries: ReadonlyMap<string, Entry>): readonly Item[] {
+export function useOwnItems(entries: ReadonlyMap<string, Entry>, pictures: ReadonlyMap<string, OwnPicture> | null): readonly Item[] {
   const [items, setItems] = useState<readonly Item[]>([]);
-  const next = useMemo(() => Array.from(entries.values(), (entry) => ({ id: entry.id, kind: "own" as const, name: lineName(entry), timing: entry.timing })), [entries]);
+  const next = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const { entryId } of pictures?.values() ?? []) counts.set(entryId, (counts.get(entryId) ?? 0) + 1);
+    return Array.from(entries.values(), (entry): Item & Pick<Entry, "timing"> =>
+      ({ id: entry.id, kind: "own", name: spokenName(entry, counts.get(entry.id)), ...(isBare(entry) && { unnamed: true }), timing: entry.timing }));
+  }, [entries, pictures]);
   const was = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
   if (next === items) return items;
-  const isSame = next.length === items.length && next.every(({ id, name, timing }) => {
+  const isSame = next.length === items.length && next.every(({ id, name, unnamed, timing }) => {
     const old = was.get(id);
-    return old !== undefined && old.name === name && sameTiming(old.timing as typeof timing, timing);
+    return old !== undefined && old.name === name && old.unnamed === unnamed && sameTiming(old.timing as typeof timing, timing);
   });
   if (isSame) return items;
   setItems(next);

@@ -162,8 +162,8 @@ export function Strip({ photos, sending, album, client, chosen, large = false, o
           </li>
         ))}
       </ul>
-      {/* Three that fill the row look like all there are. */}
-      {(past.left || past.right) && <p className={styles.count}>{count} photos</p>}
+      {/* Three that fill the row look like all there are. Large ones never do, and when they were stands in its place. */}
+      {!large && (past.left || past.right) && <p className={styles.count}>{count} photos</p>}
       {about && (
         <p ref={trouble} className={styles.trouble} role="status">
           {about.problem ?? COPY.moving}{" "}

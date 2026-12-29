@@ -80,8 +80,8 @@ function Screen({ children }: { children?: ReactNode }) {
   const { userId, entries: saved, mine } = usePerson();
   const album = useAlbum(mine?.album);
   const entries = useOwnEntries(saved, album);
-  const own = useOwnItems(entries);
   const pictures = useOwnPictures(album);
+  const own = useOwnItems(entries, pictures);
   const onLine = usePlaces(pictures);
   const coming = album.sending.some((one) => !("facts" in one));
   // A stack belongs to whoever was here, also when it is the same person who comes back.

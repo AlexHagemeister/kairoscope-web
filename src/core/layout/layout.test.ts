@@ -418,20 +418,22 @@ describe.each(SCREENS)("zooming never makes anything hop or pop, $height px tall
     expect(lanes.size).toBeGreaterThan(height === ROOM.height ? 150 : height > 600 ? 80 : height === 568 ? 60 : 50);
   });
 
-  test("one without a name that no lane has room for is counted, and never leaves a bare \"and\"", () => {
-    const nameless = { ...span("", on(2009), on(2020)), id: "nameless" };
-    // As many longer stretches as there are lanes.
-    const longer = everything.rows.own.map((_, i) => span(`Since ${2008 - i}`, on(2008 - i), "ongoing"));
-    const prepared = make([...longer, nameless]);
-    let alone = 0;
-    for (const zoom of zooms(1.05, YEAR / 100, YEAR)) {
-      const view = viewAt(zoom, 0);
-      const { more } = layout(prepared, view, NOW);
-      if (more?.count !== 1 || moreItems(prepared, view, NOW)[0].id !== "nameless") continue;
-      alone++;
-      expect(more.name).toBeNull();
+  test("one the person gave no name is called what it is in a lane and in the words for more, and gives way to the named", () => {
+    const photo = { ...span("a photo", on(2009), on(2020)), id: "unnamed", unnamed: true as const };
+    const seen = new Set<string>();
+    // As many longer stretches as there are lanes, and none.
+    for (const longer of [everything.rows.own.map((_, i) => span(`Since ${2008 - i}`, on(2008 - i), "ongoing")), []]) {
+      const prepared = make([...longer, photo]);
+      for (const zoom of zooms(1.05, YEAR / 100, YEAR)) {
+        const { more, marks } = layout(prepared, viewAt(zoom, 0), NOW);
+        if (more?.name === "a photo") seen.add("more");
+        if (marks.some(({ item, name }) => item.id === "unnamed" && name?.text === "a photo")) seen.add("lane");
+      }
     }
-    expect(alone).toBeGreaterThan(0);
+    expect(seen).toEqual(new Set(["more", "lane"]));
+    const same = [on(2009), on(2009), on(2009), on(2009), on(2009), on(2009), on(2009)].map((date, i) => event(`Named ${i}`, date));
+    const crowd = make([{ ...event("a photo", on(2009)), id: "a", unnamed: true as const }, ...same]);
+    expect(crowd.own.find(({ item }) => item.id === "a")!.place).toBeNull();
   });
 
   test("the words for how many more fade too", () => {

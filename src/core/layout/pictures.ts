@@ -103,8 +103,19 @@ export function placePictures(photos: readonly Picture[], own: readonly Entry[],
 }
 
 const sizeOf = ({ first, end }: Node) => end - first;
-/** The larger first, and between equals the earlier. */
-const largerFirst = ([a, b]: readonly [Node, Node]): readonly [Node, Node] => (sizeOf(b) > sizeOf(a) ? [b, a] : [a, b]);
+
+/**
+ * The larger first, as they are seen when they join, and between equals the earlier. So what only fades in then
+ * comes in underneath, however much of it there is.
+ */
+function largerFirst(placed: readonly PlacedPicture[], [a, b]: readonly [Node, Node], joins: number): readonly [Node, Node] {
+  const seen = ({ first, end }: Node) => {
+    let sum = 0;
+    for (let i = first; i < end; i++) sum += strengthAt(joins, placed[i]);
+    return sum;
+  };
+  return seen(b) > seen(a) ? [b, a] : [a, b];
+}
 
 export function inOrder(placed: readonly PlacedPicture[], tree: Tree): Pictures {
   const order: number[] = [];
@@ -113,7 +124,7 @@ export function inOrder(placed: readonly PlacedPicture[], tree: Tree): Pictures 
   while (todo.length > 0) {
     const next = todo.pop()!;
     if ("joins" in next && next.parts) {
-      const [large, small] = largerFirst(next.parts);
+      const [large, small] = largerFirst(placed, next.parts, next.joins);
       // What stands between the two came when they had joined, and so lies under both.
       todo.push([next.parts[0].end, next.parts[1].first], small, large);
       continue;
@@ -130,6 +141,9 @@ const smooth = (t: number) => t * t * (3 - 2 * t);
 const NOTHING = 1e-6;
 /** Weaker than this cannot be seen. */
 const FAINT = 0.004;
+
+/** Further off than this, how far makes no difference, and a sum with a photo from near the Big Bang in it would lose the px of the rest. */
+const OUT_OF_SIGHT_PX = 1e6;
 
 /** How strongly a photo shows at a zoom. */
 const strengthAt = (zoom: number, { closest }: PlacedPicture) =>
@@ -176,7 +190,7 @@ export function stacksAt({ placed, tree, order }: Pictures, { center, secPerPx: 
     shown[i] = strengthAt(zoom, placed[i]);
     weights[i + 1] = weights[i] + shown[i];
     lifts[i + 1] = lifts[i] + liftOf(shown[i]);
-    moments[i + 1] = moments[i] + (shown[i] > 0 ? (shown[i] * diffSeconds(placed[i].anchor, center)) / zoom : 0);
+    moments[i + 1] = moments[i] + (shown[i] > 0 ? shown[i] * clamp(diffSeconds(placed[i].anchor, center) / zoom, -OUT_OF_SIGHT_PX, OUT_OF_SIGHT_PX) : 0);
     counts[i + 1] = counts[i] + Number(shown[i] >= 0.5);
     sures[i + 1] = sures[i] + Math.max(0, 2 * shown[i] - 1);
   }
@@ -198,7 +212,9 @@ export function stacksAt({ placed, tree, order }: Pictures, { center, secPerPx: 
       Object.assign(own, { x, start, under, range, ranges: [range], count: counts[node.end] - counts[node.first], sure: sures[node.end] - sures[node.first] } satisfies Partial<Pile>);
       continue;
     }
-    const [large, small] = largerFirst(node.parts);
+    // The larger is the one that the order begins with.
+    const [a, b] = node.parts;
+    const [large, small] = order[start] >= b.first ? [b, a] : [a, b];
     const smallStart = start + sizeOf(large);
     // When all of one part has faded, the other one is all there is.
     if (weigh(small) < NOTHING) {

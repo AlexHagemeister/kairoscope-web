@@ -306,7 +306,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     const shown: Layout = {
       marks: [...fade(world.marks, historyOpacity).map((mark) => (messageShown > 0 && isUnderMessage(mark) ? { ...mark, opacity: mark.opacity * (1 - messageShown) } : mark)), ...fade(mine.marks, ownOpacity)],
       groups: fade(mine.groups, ownOpacity),
-      stacks: photosAway === 0 ? mine.stacks : photosAway === 1 ? [] : mine.stacks.map((stack) => ({ ...stack, counted: stack.counted * (1 - photosAway), sheets: fade(stack.sheets, 1 - photosAway) })),
+      stacks: photosAway === 0 ? mine.stacks : photosAway === 1 ? [] : mine.stacks.map((stack) => ({ ...stack, passing: stack.passing || photosAway > 0.7, counted: stack.counted * (1 - photosAway), sheets: fade(stack.sheets, 1 - photosAway) })),
       more: mine.more && { ...mine.more, opacity: mine.more.opacity * ownOpacity * (1 - moreAway) },
     };
     last = { view, now, time, height, layout: shown };
@@ -494,7 +494,6 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
         if (inside.length === 0) return;
         const { x, y, size } = first.stack;
         const height = last?.height ?? 0;
-        if (last) spread = { ids: new Set(inside.map(({ id }) => id)), view: last.view, now: last.now };
         events.onSpread(inside.map(({ id }) => id), { x, y: height / 2 + y, size });
       } else if ("more" in first) {
         events.onOpen(moreItems(own, view, now).map((item) => item.id));
@@ -514,7 +513,6 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
       if (person !== owner) {
         preparer.drop();
         pictures.clear();
-        spread = null;
         clearTimeout(photosDue);
         // Entries and photos are read apart, and usually come within a moment of each other.
         photosDue = setTimeout(() => {
@@ -547,9 +545,9 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     setOpen(ids: readonly string[]) {
       open = ids;
     },
-    /** Whether the photos of a stack are still spread out. */
-    setSpread(on: boolean) {
-      if (!on) spread = null;
+    /** The photos of the stack that is spread out, or null when none is. */
+    setSpread(ids: readonly string[] | null) {
+      spread = ids && last && { ids: new Set(ids), view: last.view, now: last.now };
     },
     stop() {
       clearTimeout(patience);

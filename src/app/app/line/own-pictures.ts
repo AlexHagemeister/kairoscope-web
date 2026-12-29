@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import type { Picture } from "@/core/layout";
 import type { Photo } from "@/core/photo";
 import type { Album, Sending } from "../album";
@@ -32,6 +32,23 @@ export function useOwnPictures(album: Album): ReadonlyMap<string, OwnPicture> | 
     }
     return pictures;
   }, [photos, sending, arrived, isRead]);
+}
+
+const same = (a: Picture, b: Picture) =>
+  a.entryId === b.entryId && a.place === b.place && a.ratio === b.ratio && (a.taken === b.taken || JSON.stringify(a.taken) === JSON.stringify(b.taken));
+
+/** The same photos for the layout. A new list only when one comes, goes, or belongs elsewhere, and not for every bit that is sent. */
+export function usePlaces(pictures: ReadonlyMap<string, OwnPicture> | null): readonly Picture[] | null {
+  const [places, setPlaces] = useState<readonly Picture[] | null>(null);
+  const isSame = places === null || pictures === null ? places === pictures
+    : places.length === pictures.size && places.every((was) => {
+      const is = pictures.get(was.id);
+      return is !== undefined && same(was, is);
+    });
+  if (isSame) return places;
+  const next = pictures && Array.from(pictures.values(), ({ id, entryId, taken, place, ratio }): Picture => ({ id, entryId, taken, place, ratio }));
+  setPlaces(next);
+  return next;
 }
 
 /** Loads a photo's small copy for the line. One on its way was made small here. */

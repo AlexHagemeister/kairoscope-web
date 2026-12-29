@@ -145,7 +145,13 @@ export function createAlbum({
       letGo(id);
       letGoFull(id);
     }
-    set({ photos: byEntry });
+    // One can be read here before its own answer comes.
+    const arrived = new Map(album.arrived);
+    for (const one of album.sending) {
+      const id = unsentOf(one)?.id;
+      if (id && known.items.has(id)) arrived.set(id, one.key);
+    }
+    set({ photos: byEntry, arrived: arrived.size > album.arrived.size ? arrived : album.arrived });
   }
 
   function change(key: string, to: Partial<Sending>) {

@@ -15,7 +15,7 @@ import { Intro } from "./intro";
 import styles from "./line.module.css";
 import { recall, remember } from "./memory";
 import { Opened } from "./opened";
-import { idInRow, loaderFor, useOwnPictures } from "./own-pictures";
+import { idInRow, loaderFor, useOwnPictures, usePlaces } from "./own-pictures";
 import openedStyles from "./opened.module.css";
 import { useSeenScreen } from "./seen-screen";
 import { Spread } from "./spread";
@@ -78,7 +78,13 @@ function Screen({ children }: { children?: ReactNode }) {
   const own = useMemo((): Item[] =>
     [...entries.values()].map(({ id, name, timing }) => ({ id, kind: "own", name, timing })), [entries]);
   const pictures = useOwnPictures(album);
-  const onLine = useMemo(() => pictures && [...pictures.values()], [pictures]);
+  const onLine = usePlaces(pictures);
+  // A stack belongs to whoever was here, also when it is the same person who comes back.
+  const [whose, setWhose] = useState(userId);
+  if (whose !== userId) {
+    setWhose(userId);
+    setSpread(null);
+  }
   /** For the loader, which asks later. */
   const latest = useRef(pictures);
   useEffect(() => {
@@ -185,7 +191,7 @@ function Screen({ children }: { children?: ReactNode }) {
   useEffect(() => things.current?.setHistoryOn(historyOn), [historyOn]);
   useSeenScreen(screen, composing);
   useEffect(() => things.current?.setOpen(open.map(({ id }) => id)), [open]);
-  useEffect(() => things.current?.setSpread(spreading), [spreading]);
+  useEffect(() => things.current?.setSpread(spreading && spread ? spread.ids : null), [spread, spreading]);
   useEffect(() => {
     if (!historySaid) return;
     const timer = setTimeout(() => setHistorySaid(false), SAID_MS);

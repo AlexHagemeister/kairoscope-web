@@ -39,8 +39,9 @@ export function hits({ marks, groups, stacks, more }: Layout, x: number, y: numb
   }
   // Backwards, because the one that lies over another comes after it.
   for (const stack of stacks.toReversed()) {
-    const [{ width, opacity }] = stack.sheets;
-    if (stack.passing || opacity < TOUCHABLE) continue;
+    // What holds a photo can be touched, also while a faint one lies on it, or it has slid under one.
+    if (stack.passing) continue;
+    const { width } = stack.sheets.reduce((most, sheet) => (sheet.opacity > most.opacity ? sheet : most));
     consider({ stack }, awayFrom(stack.x - width / 2, stack.x + width / 2, stack.y - stack.size / 2, stack.y + stack.size / 2));
   }
   if (more && more.opacity >= TOUCHABLE) consider({ more: true }, awayFrom(more.left, more.left + more.width, more.y - LANE_PX / 2, more.y));

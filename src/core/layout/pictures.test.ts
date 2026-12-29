@@ -249,6 +249,47 @@ describe("where a photo stands", () => {
   });
 });
 
+test("undated photos come in under what already shows, and a finger finds the stack all the while", () => {
+  const cases: [Item, Date, number, number, number, joinsUnseen: boolean][] = [
+    [event("Snow", on(2024, 1, 5)), new Date(Date.UTC(2024, 0, 5, 12, 30)), 5, 60, 300, true],
+    [event("Snow", on(2024, 1, 5)), new Date(Date.UTC(2024, 0, 5, 14)), 5, 60, 300, false],
+    [event("That month", on(2024, 4)), new Date(Date.UTC(2024, 3, 17)), 1, 2000, 6000, true],
+  ];
+  for (const [item, at, undated, from, to, joinsUnseen] of cases) {
+    const timed = photo(item, at);
+    const prepared = prepareAt(ROOM, [item], [timed, ...Array.from({ length: undated }, () => photo(item))]);
+    for (const zoom of zooms(1.005, from, to)) {
+      const l = layout(prepared, viewAt(zoom, diffSeconds(NOW, fromUnixMs(at.getTime())) / zoom), NOW);
+      const stack = l.stacks.find(({ sheets }) => sheets.some(({ picture }) => picture === timed));
+      // Under a stack of others that was there to be seen, it can be too deep to show.
+      if (!stack && !joinsUnseen) continue;
+      if (joinsUnseen && topOf(stack!) !== timed.id) throw new Error(`covered at zoom ${zoom}`);
+      expect(hits(l, stack!.x, stack!.y).map((hit) => "stack" in hit)).toEqual([true]);
+    }
+  }
+});
+
+test("a solid picture answers a finger while a faint one lies on it", () => {
+  const walk = event("A long walk", on(2024, 6, 1));
+  const at = new Date(Date.UTC(2024, 5, 1, 9));
+  const l = layout(prepareAt(ROOM, [walk], [photo(walk, at), photo(walk, at, 0.5)]), viewAt(300, diffSeconds(NOW, fromUnixMs(at.getTime())) / 300), NOW);
+  const [stack] = l.stacks;
+  const [top, under] = stack.sheets;
+  const faint = { ...l, stacks: [{ ...stack, sheets: [{ ...top, opacity: 0.1 }, under] }] };
+  expect(hits(faint, stack.x, stack.y)).toEqual([{ stack: faint.stacks[0] }]);
+});
+
+test("a photo from near the Big Bang does not move the others", () => {
+  const walk = event("A long walk", on(2024, 6, 1));
+  const early = event("Long before", on(-13_700_000_000, 1, 1, 12, 30));
+  const some = [9, 12, 18].map((hour) => photo(walk, new Date(Date.UTC(2024, 5, 1, hour))));
+  const zoom = DAY / 300;
+  const view = viewAt(zoom, diffSeconds(NOW, fromUnixMs(Date.UTC(2024, 5, 1, 12))) / zoom);
+  const places = (photos: Picture[]) => layout(prepareAt(ROOM, [walk, early], photos), view, NOW).stacks.map((stack) => [topOf(stack), Math.round(stack.x * 1000)]).sort();
+  expect(prepareAt(ROOM, [early], [photo(early)]).pictures!.placed[0].closest).toBeLessThan(1);
+  expect(places([photo(early), ...some])).toEqual(places(some));
+});
+
 test("photos of the same second lie in one stack at every zoom, in their entry's order", () => {
   const party = event("Party", on(2024, 6, 1));
   const at = new Date(Date.UTC(2024, 5, 1, 20));

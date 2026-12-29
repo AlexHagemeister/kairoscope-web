@@ -10,7 +10,7 @@ import {
 import { buildTree, type Node, type Range, type Tree } from "./groups";
 import { shareInside } from "./inside";
 import type { Entry, Inset, Rows } from "./prepare";
-import { grownAt, sizeAt } from "./size";
+import { fittedAt, ofMoment, statureOf, swelling } from "./size";
 import {
   EVENT_LEAVES_SCREENS, FADE_ZOOM, LARGEST_PICTURE_NAME, GROWTH, LEAST_LIFE_YEARS, LIFE_PX, LOOSE_SECONDS, NAME_INSET_PX, NAME_TO_PICTURE_PX, NAMED_AGAIN_PX, NARROWEST_PICTURE, PHONE_PX, PICTURE_GAP_PX, PICTURE_LEAVES_SCREENS,
   PICTURE_NAME_FADE_PX, PICTURE_NAME_GAP_PX, NAME_TALL_PX, RISES_TO, SHEETS, WIDEST_PICTURE, type Growth,
@@ -126,7 +126,7 @@ export function placePictures(photos: readonly Picture[], own: readonly Entry[],
 
 /** What a photo's entry is called under its picture. The name leaves where the entry without photos would have left its lane. */
 export const momentOf = ({ item, profile, text, nameWidth, length }: Entry): Caption | null =>
-  (profile.span ? null : { text: item.unnamed ? "" : text, nameWidth: item.unnamed ? 0 : nameWidth, grown: grownAt(item, length), closest: length > LOOSE_SECONDS ? length / (EVENT_LEAVES_SCREENS * PHONE_PX) : 0 });
+  (profile.span ? null : { text: item.unnamed ? "" : text, nameWidth: item.unnamed ? 0 : nameWidth, grown: statureOf(item, length).grown, closest: length > LOOSE_SECONDS ? length / (EVENT_LEAVES_SCREENS * PHONE_PX) : 0 });
 
 const sizeOf = ({ first, end }: Node) => end - first;
 
@@ -323,56 +323,81 @@ export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { cent
     const wide = widthOf(picture, size);
     const { moment, strength } = onlyMoment(placed, shown, range!, picture.entryId);
     const { text, nameWidth: whole, closest, grown } = moment ?? { text: "", nameWidth: 0, closest: 0, grown: 0 };
-    const nameSize = sizeAt(zoom, { from: Math.min(LONE, apart.get(picture.entryId) ?? 0), grown, gone: closest }, captions);
-    const nameWidth = whole * nameSize;
-    // At the edge of the screen it moves in, as far as its picture reaches, and goes as that leaves.
-    const [low, high] = [Math.min(Math.max(NAME_INSET_PX, inset.left), x - wide / 2), Math.max(width - Math.max(NAME_INSET_PX, inset.right), x + wide / 2) - nameWidth];
-    const left = clamp(x - nameWidth / 2, Math.min(low, high), Math.max(low, high));
-    const seen = clamp((Math.min(width, x + wide / 2) - Math.max(0, x - wide / 2)) / (wide / 2), 0, 1) * shareInside(inset, width, left, left + nameWidth);
-    return { x, entryId: picture.entryId, rank: ranks.get(picture.entryId)!, text, left, width: nameWidth, right: left + nameWidth, size: nameSize, seen, strength: strength * strengthAt(zoom, { closest }), picture: { left: x - wide / 2, right: x + wide / 2, opacity: Math.min(1, weights[range![1]] - weights[range![0]]) } };
+    const nameSize = fittedAt(zoom, { from: Math.min(LONE, apart.get(picture.entryId) ?? 0), gone: closest }, ofMoment(grown), captions);
+    return {
+      x, wide, entryId: picture.entryId, rank: ranks.get(picture.entryId)!, text, size: nameSize, width: whole * nameSize, strength: strength * strengthAt(zoom, { closest }),
+      picture: { left: x - wide / 2, right: x + wide / 2, opacity: Math.min(1, weights[range![1]] - weights[range![0]]) },
+    };
   });
-  const opacities: number[] = [];
-  named.forEach((mine, i) => {
-    let opacity = mine.text ? mine.strength : 0;
+  /** How much of a name can show at `mine` beside all the others. It comes in over that many px of clear space. */
+  const roomFor = (i: number, mine: Edges, places: readonly Edges[], over: number, before: readonly number[]) => {
+    const { x, entryId, rank } = named[i];
+    let room = 1;
     named.forEach((other, k) => {
       if (k === i) return;
-      const beside = besides(mine, other.picture, NAME_TO_PICTURE_PX);
-      if (other.strength > 0 && other.entryId === mine.entryId) {
+      room = Math.min(room, besides(mine, other.picture, over, NAME_TO_PICTURE_PX));
+      if (other.strength > 0 && other.entryId === entryId) {
         // One moment, seen twice. The one that the other goes under keeps the name.
-        if (k > i) return;
-        const apart = clamp((Math.abs(other.x - mine.x) - NAMED_AGAIN_PX) / PICTURE_NAME_FADE_PX, 0, 1);
-        opacity = Math.min(opacity, beside, 1 - opacities[k] * (1 - apart));
+        const apart = clamp((Math.abs(other.x - x) - NAMED_AGAIN_PX) / over, 0, 1);
+        if (k < i) room = Math.min(room, 1 - before[k] * (1 - apart));
         return;
       }
       // One of the two keeps its name, and always the same one.
-      const givesWay = other.text !== "" && other.rank < mine.rank;
-      opacity = Math.min(opacity, beside, givesWay ? besides(mine, { ...other, opacity: other.strength }) : 1);
+      if (other.text !== "" && other.rank < rank) room = Math.min(room, besides(mine, { ...places[k], opacity: other.strength }, over));
     });
-    for (const number of numbers) opacity = Math.min(opacity, besides(mine, number));
-    opacities.push(opacity * mine.seen);
+    return numbers.reduce((least, number) => Math.min(least, besides(mine, number, over)), room);
+  };
+  const around = (x: number, wide: number): Edges => ({ left: x - wide / 2, right: x + wide / 2 });
+  // First how far each has swelled, all in the middle under their pictures: by the zoom, and not by where one looks from.
+  const homes = named.map(({ x, width: whole }) => around(x, whole));
+  const shares: number[] = [];
+  named.forEach(({ x, width: whole }, i) => {
+    const least = whole * swelling(0, captions);
+    shares.push(roomFor(i, around(x, least), homes, PICTURE_NAME_FADE_PX + (whole - least) / 2, shares));
+  });
+  // Then where it is. At the edge of the screen it moves in, as far as its picture reaches, and goes as that leaves or as it meets another there.
+  const placeIn = ({ x, wide }: (typeof named)[number], nameWidth: number): Edges => {
+    const [low, high] = [Math.min(Math.max(NAME_INSET_PX, inset.left), x - wide / 2), Math.max(width - Math.max(NAME_INSET_PX, inset.right), x + wide / 2) - nameWidth];
+    const left = clamp(x - nameWidth / 2, Math.min(low, high), Math.max(low, high));
+    return { left, right: left + nameWidth };
+  };
+  const whole = named.map((one) => placeIn(one, one.width));
+  const names: { left: number; right: number; size: number; opacity: number }[] = [];
+  const opacities: number[] = [];
+  named.forEach((one, i) => {
+    const share = swelling(shares[i], captions);
+    const at = placeIn(one, one.width * share);
+    const { x, wide } = one;
+    const seen = clamp((Math.min(width, x + wide / 2) - Math.max(0, x - wide / 2)) / (wide / 2), 0, 1) * shareInside(inset, width, at.left, at.right);
+    opacities.push(one.text ? Math.min(one.strength, shares[i], roomFor(i, at, whole, PICTURE_NAME_FADE_PX, opacities)) * seen : 0);
+    names.push({ ...at, size: one.size * share, opacity: opacities[i] });
   });
   // Turned around, so that the ones that lie under others come first.
   return standing.flatMap(({ x, sheets, cover, ranges, count, sure, slid }, i): Stack[] => {
-    const { text, left, width: nameWidth, right, size: nameSize } = named[i];
+    const { text } = named[i];
+    const { left, right, size: nameSize, opacity } = names[i];
     if (sheets.length === 0 || Math.max(x + size, right) < 0 || Math.min(x - size, left) > width) return [];
     return [{
-      count, passing: count === 0, x, y, size, sheets, cover, ranges, name: opacities[i] < FAINT ? null : { text, left, width: nameWidth, y: nameY + NAME_TALL_PX * (Math.min(nameSize, RISES_TO) - 1), opacity: opacities[i], size: nameSize },
+      count, passing: count === 0, x, y, size, sheets, cover, ranges, name: opacity < FAINT ? null : { text, left, width: right - left, y: nameY + NAME_TALL_PX * (Math.min(nameSize, RISES_TO) - 1), opacity, size: nameSize },
       // Gone before the larger one is over it.
       counted: clamp(sure - 1, 0, 1) * clamp(1 - 4 * slid, 0, 1),
     }];
   }).reverse();
 }
 
-/** Something else in the row of the names. */
-export interface Taken {
+interface Edges {
   readonly left: number;
   readonly right: number;
+}
+
+/** Something else in the row of the names. */
+export interface Taken extends Edges {
   readonly opacity: number;
 }
 
-/** How strongly a name can show beside something: when they are too near, only as far as that has faded, and all of it a little further off. */
-function besides(name: { readonly left: number; readonly right: number }, { left, right, opacity }: Taken, gap = PICTURE_NAME_GAP_PX): number {
-  const clear = clamp((Math.max(name.left - right, left - name.right) - gap) / PICTURE_NAME_FADE_PX, 0, 1);
+/** How strongly a name can show beside something: when they are too near, only as far as that has faded, and all of it `over` px further off. */
+function besides(name: Edges, { left, right, opacity }: Taken, over: number, gap = PICTURE_NAME_GAP_PX): number {
+  const clear = clamp((Math.max(name.left - right, left - name.right) - gap) / over, 0, 1);
   return 1 - opacity * (1 - clear);
 }
 

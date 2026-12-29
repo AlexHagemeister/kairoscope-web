@@ -45,11 +45,15 @@ export function drawMark({ ctx, cy, beginning }: Brush, mark: Mark, opacity: num
   write(ctx, text, left, y - nameRise(size), size);
 }
 
+/** Safari puts the foot of level letters on a whole pixel, and in a slow zoom they would hop from one to the next. Turned by a hundredth of a px over a name, they do not. */
+const NOT_QUITE_LEVEL = 1e-4;
+
 /** Letters at a share of their size. They are drawn as shapes at that size, and so stay sharp, and are exactly that much wider. */
 function write(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, size: number) {
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(size, size);
+  ctx.rotate(NOT_QUITE_LEVEL);
   ctx.fillText(text, 0, 0);
   ctx.restore();
 }

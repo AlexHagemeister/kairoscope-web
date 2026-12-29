@@ -5,7 +5,7 @@ import { buildTree, type Tree } from "./groups";
 import { placePictures, type Picture, type Pictures } from "./pictures";
 import { assignLanes, stayWhenClose, stayWhenFar, type Lane, type Place, type Placed, type Request, type Window } from "./lanes";
 import { profileOf, SEEN, type Profile } from "./profile";
-import { grownAt } from "./size";
+import { statureOf } from "./size";
 import {
   type Growth, GROWTH, CHAPTERS_YEARS, EARLIEST_SEC_PER_PX, EVENT_LANES, EVENT_LEAVES_SCREENS, EVENT_YIELDS_SCREENS, FADE_ZOOM, FINGER_PX, GROUP_GAP_PX, GROUP_ROW_PX, GROUP_SPACING_PX, HISTORY_GAP_PX, HISTORY_FROM_BIG_BANG_PX, HISTORY_FROM_DOT_PX, HISTORY_LEAVES_SCREENS, LANE_PX,
   LEAST_LIFE_YEARS, LEAST_PICTURE_PX, LIFE_PX, LOOSE_SECONDS, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MAX_PICTURE_NAME_PX, MIN_SHAPE_PX, MORE_ROW_PX, MOST_GROUP_GAP_PX, MOST_HISTORY_GAP_PX, MOST_PICTURE_PX, NAME_INSET_PX, NAME_RISE_PX, NAME_TALL_PX, PICTURE_NAME_PX, SIDEWAYS_GAP_PX, SIDEWAYS_HISTORY_GAP_PX, SIDEWAYS_PX, PICTURE_ROW_PX, OVER_YIELDS_SCREENS, PHONE_PX, RING_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS,
@@ -246,7 +246,7 @@ export function prepare(
     after: d.profile.fadesAfter ? UNKNOWN_FADE_PX : 0,
     nameWidth: d.nameWidth,
     nameFrom: d.seen,
-    grown: grownAt(d.item, d.length),
+    stature: statureOf(d.item, d.length),
     scale,
     lanes,
   });

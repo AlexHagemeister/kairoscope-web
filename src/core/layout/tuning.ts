@@ -38,10 +38,10 @@ export const PICTURE_ROW_PX = 3;
 export const PICTURE_NAME_PX = 17;
 /** A longer one is cut short. Then nearly every name fits as soon as its picture stands apart from the next. */
 export const MAX_PICTURE_NAME_PX = 130;
-/** Clear space around such a name, to other names and numbers, and to the pictures beside its own. It comes in over the next px of it. */
+/** Clear space around such a name, to other names and numbers, and to the pictures beside its own. It swells over the next px of it, and what its letters grow by. */
 export const PICTURE_NAME_GAP_PX = 14;
 export const NAME_TO_PICTURE_PX = 4;
-export const PICTURE_NAME_FADE_PX = 16;
+export const PICTURE_NAME_FADE_PX = 32;
 /** Two pictures of one moment that stand apart both have its name only when they are this far from each other. */
 export const NAMED_AGAIN_PX = 240;
 /** A picture's width over its height is kept to these, and what is past them is cut off. */
@@ -83,18 +83,22 @@ export const NAME_INSET_PX = 16;
 /** How far a span fades out past an end that nobody knows. The same at every zoom, so it claims no length. */
 export const UNKNOWN_FADE_PX = 70;
 
-/** Things thin out, as one goes too close, while the zoom changes by this factor. Numbers and stacks join and part over the same. */
+/** Things swell out of the line, and thin out as one goes too close, while the zoom changes by this factor. Numbers and stacks join and part over the same. Less, and names switch on. */
 export const FADE_ZOOM = 1.5;
-/** At the far end they come in, at their smallest, over this one. Small already, they need little fading, and more of it is a dissolve again. */
-export const ARRIVE_ZOOM = 1.2;
+/** How early in that what swells gets its strength: 1 for evenly. Larger, and it switches on small. */
+export const ARRIVES_EARLY = 1.5;
 
 /** How things grow as one goes closer. Sizes are shares of what things are drawn at elsewhere: a name of 1 is 13 px. */
 export interface Growth {
-  /** Where it comes in. Smaller, and it cannot be read when the zoom rests there. */
+  /** Once it has come in. Smaller, and it cannot be read when the zoom rests there. */
   readonly smallest: number;
+  /** The share of that at which it begins to swell out of the line. Larger, and it fades in more than it grows. */
+  readonly swells: number;
   /** Once one is as close as it is in scale. Larger, and names meet sooner, and the furthest ones reach what is over them. */
   readonly largest: number;
-  /** What leaves because one has gone too close grows by this much more as it thins out. */
+  /** The same for a person's own spans, which are held at the edge of the screen up close. Larger, and they are the loudest thing at home. */
+  readonly largestSpan: number;
+  /** What leaves because one has gone too close grows by this much more as it thins out. What is wider than the screen does not. */
   readonly passing: number;
   /** How much more of it comes early on, 0 for the same all the way, below 1. More, and it hardly moves later. */
   readonly early: number;
@@ -103,10 +107,10 @@ export interface Growth {
   /** And at most this much. More, and what is there for long hardly moves. */
   readonly most: number;
 }
-export const GROWTH: Growth = { smallest: 0.75, largest: 1.3, passing: 1.2, early: 0.5, least: 4, most: 9 };
+export const GROWTH: Growth = { smallest: 0.75, swells: 0.6, largest: 1.3, largestSpan: 1.2, passing: 1.2, early: 0.5, least: 4, most: 9 };
 /** For Alex to compare on his phone, at /app?grows=more and less. Once he has picked, both go, and with them `growthFrom` in things.ts. */
-export const GROWS_MORE: Growth = { ...GROWTH, smallest: 0.62, largest: 1.5, passing: 1.25 };
-export const GROWS_LESS: Growth = { ...GROWTH, smallest: 0.86, largest: 1.12, passing: 1.1 };
+export const GROWS_MORE: Growth = { ...GROWTH, smallest: 0.62, largest: 1.5, largestSpan: 1.35, passing: 1.25 };
+export const GROWS_LESS: Growth = { ...GROWTH, smallest: 0.86, largest: 1.12, largestSpan: 1.08, passing: 1.1 };
 /** The numbers in rings, whose row holds no larger ones: from where one parts from its neighbor. */
 export const LARGEST_NUMBER = 1;
 /** The names under pictures, close over the first lane. Larger, and the two names read as one text. */

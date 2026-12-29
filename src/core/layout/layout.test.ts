@@ -7,13 +7,13 @@ import {
 import { viewOf } from "../view";
 import { around, event, historyItems, inventedLife, measure, NOW, on, random, ROOM, ROOMS, span, withInsets, zones } from "./invented-life.fixture";
 import {
-  ARRIVE_ZOOM, EVENT_LEAVES_SCREENS, FADE_ZOOM, GROUP_SPACING_PX, LANE_PX, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MIN_SHAPE_PX, NAME_INSET_PX, NAME_RISE_PX, NAME_TALL_PX, nameRise, RING_PX, UNKNOWN_FADE_PX,
+  ARRIVES_EARLY, EVENT_LEAVES_SCREENS, FADE_ZOOM, GROUP_SPACING_PX, LANE_PX, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MIN_SHAPE_PX, NAME_INSET_PX, NAME_RISE_PX, NAME_TALL_PX, nameRise, RING_PX, UNKNOWN_FADE_PX,
 } from "./tuning";
 
 const WIDTH = 390;
 const YEAR = 31_556_952;
 const DAY = 86_400;
-const FADE = Math.log(ARRIVE_ZOOM);
+const FADE = Math.log(FADE_ZOOM);
 
 const makeIn = (room: Room) => (items: Item[], now = NOW) => prepare(items, { zones, now, room, measure });
 const make = makeIn(ROOM);
@@ -433,11 +433,16 @@ test.each(SCREENS)("a name leaves by moving off the screen, and never before, $h
 
 describe.each(SCREENS)("zooming never makes anything hop or pop, $height px tall", ({ height, make, everything }) => {
   const STEP = 1.02;
-  /** The most that strength can change in one step, where things come in, with room for a name inside a shape. */
-  const MOST = (Math.log(STEP) / FADE) * 2.1;
+  /** The most that strength can change in one step where one has come too close, with a little room for rounding. */
+  const MOST_NEAR = (Math.log(STEP) / FADE) * 1.1;
+  /** And where things come in, most of it early. */
+  const MOST_FAR = MOST_NEAR * ARRIVES_EARLY;
+  /** The two ends of a window are further apart than both fades take. */
+  const mostAt = (window: { closest: number }, zoom: number) => (zoom <= window.closest * FADE_ZOOM * STEP ? MOST_NEAR : MOST_FAR);
 
   test("an item keeps its lane, and its strength changes little by little", () => {
     const lanes = new Map<string, number>();
+    const windows = new Map([...everything.own, ...everything.history].flatMap(({ item: { id }, place }) => (place ? [[id, place.shape] as const, [`${id} name`, place.name ?? place.shape] as const] : [])));
     for (const back of [0, 120]) {
       let before = new Map<string, number>();
       for (const zoom of zooms(STEP)) {
@@ -449,13 +454,14 @@ describe.each(SCREENS)("zooming never makes anything hop or pop, $height px tall
           // Near the edge a mark can leave by moving off, which is not a pop.
           if (m.left < 12 || m.right > WIDTH - 12) continue;
           after.set(id, m.opacity);
-          if (m.name) after.set(`${id} name`, m.name.opacity);
+          if (m.name) after.set(`${id} name`, m.opacity * m.name.opacity);
         }
         const marks = new Set(layout(everything, viewAt(zoom, back), NOW).marks.map((m) => m.item.id));
         for (const [id, strength] of before) {
           const now = after.get(id) ?? (marks.has(id.replace(" name", "")) ? null : 0);
-          if (now !== null && !after.has(id) && strength > MOST) throw new Error(`${id} popped out at ${zoom}`);
-          if (after.has(id) && Math.abs(after.get(id)! - strength) > MOST) throw new Error(`${id} jumped at ${zoom}`);
+          const most = mostAt(windows.get(id)!, zoom);
+          if (now !== null && !after.has(id) && strength > most) throw new Error(`${id} popped out at ${zoom}`);
+          if (after.has(id) && Math.abs(after.get(id)! - strength) > most) throw new Error(`${id} jumped at ${zoom}`);
         }
         before = after;
       }

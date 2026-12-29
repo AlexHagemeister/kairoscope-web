@@ -54,7 +54,7 @@ export const peoples: HistoryItem[] = [
     text: "Close relatives of ours live through ice and thaw across Europe and western Asia, and some of them are among our ancestors.",
     start: ago(450_000, 350_000, "about 400,000 years ago"),
     end: ago(45_000, 35_000, "about 40,000 years ago"),
-    importance: 3,
+    importance: 2,
     source: { title: "Homo neanderthalensis, Smithsonian", url: "https://humanorigins.si.edu/evidence/human-fossils/species/homo-neanderthalensis" },
   },
   {

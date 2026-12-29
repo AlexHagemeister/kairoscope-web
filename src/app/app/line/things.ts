@@ -326,7 +326,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     worldAway = ease(worldAway, composing ? 1 : 0);
     moreAway = ease(moreAway, noted ? 1 : 0);
     messageShown = ease(messageShown, message.on ? 1 : 0);
-    const isUnderMessage = ({ y }: Mark) => height / 2 + y - topOf(growth.largest) < message.bottom;
+    const isUnderMessage = ({ y }: Mark) => height / 2 + y - topOf(largestOf(growth)) < message.bottom;
     const historyOpacity = historyShown * (1 - worldAway);
     const ownOpacity = 1 - ownAway;
     let world = past && historyOpacity > 0 ? layout(past, view, now) : NO_LAYOUT;

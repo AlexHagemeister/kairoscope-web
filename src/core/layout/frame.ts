@@ -8,8 +8,8 @@ import { stacksAt, strengthAt, type Stack, type Taken } from "./pictures";
 import { shareInside } from "./inside";
 import { canBeCounted, MORE_DIGITS, type Entry, type Inset, type Item, type Prepared } from "./prepare";
 import { SEEN, type Profile } from "./profile";
-import { grownAt, sizeAt } from "./size";
-import { ARRIVE_ZOOM, CORNER_FADE_PX, EVENT_LEAVES_SCREENS, FADE_ZOOM, GAP_PX, GROUP_SPACING_PX, LOOSE_SECONDS, MIN_SHAPE_PX, MORE_GAP_PX, NAME_INSET_PX, OVER_YIELDS_SCREENS, PHONE_PX, RING_PAD_PX, RING_PX, SPAN_YIELDS_SCREENS, UNKNOWN_FADE_PX } from "./tuning";
+import { sizeAt, statureOf } from "./size";
+import { ARRIVES_EARLY, CORNER_FADE_PX, EVENT_LEAVES_SCREENS, FADE_ZOOM, GAP_PX, GROUP_SPACING_PX, LOOSE_SECONDS, MIN_SHAPE_PX, MORE_GAP_PX, NAME_INSET_PX, OVER_YIELDS_SCREENS, PHONE_PX, RING_PAD_PX, RING_PX, SPAN_YIELDS_SCREENS, UNKNOWN_FADE_PX } from "./tuning";
 
 export interface ShapeStop {
   readonly x: number;
@@ -99,11 +99,17 @@ const OPEN_PX = 3 * MIN_SHAPE_PX;
 
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 /** Runs for every entry in every frame, and nearly all are past one end of the fade or the other. */
-const ramp = (ratio: number, over = FADE_ZOOM) => (ratio <= 1 ? 0 : ratio >= over ? 1 : Math.log(ratio) / Math.log(over));
+const ramp = (ratio: number) => (ratio <= 1 ? 0 : ratio >= FADE_ZOOM ? 1 : Math.log(ratio) / Math.log(FADE_ZOOM));
 
-/** Fades in and out inside the window, so nothing is ever drawn where it would not fit. */
-const strength = (window: Window | null, zoom: number) =>
-  window ? Math.min(ramp(zoom / window.closest), ramp(window.widest / zoom, ARRIVE_ZOOM)) : 0;
+/** Most of its strength comes early, while it is small, so that one sees it swell and not fade in. */
+const arriving = (share: number) => (share === 0 || share === 1 ? share : 1 - (1 - share) ** ARRIVES_EARLY);
+
+/** Fades in and out inside the window, so nothing is ever drawn where it would not fit. What comes `evenly` does so as something else goes. */
+const strength = (window: Window | null, zoom: number, evenly = false) => {
+  if (!window) return 0;
+  const come = ramp(window.widest / zoom);
+  return Math.min(ramp(zoom / window.closest), evenly ? come : arriving(come));
+};
 
 /** Where each own item is at a zoom. 0 when it shows, and otherwise one of these. */
 const IN_GROUP = 1;
@@ -139,7 +145,7 @@ function whereabouts(own: readonly Entry[], zoom: number, now: Moment): Whereabo
   // A plain loop, here and in `layout`: with thousands of entries in every frame it is worth it.
   for (let i = 0; i < own.length; i++) {
     const { place, from, to, anchor, pictured } = own[i];
-    shown[i] = strength(place && place.shape, zoom);
+    shown[i] = strength(place && place.shape, zoom, pictured !== null);
     const hidden = 2 * (1 - shown[i] - (pictured === null ? 0 : strengthAt(zoom, { closest: pictured }))) - 1;
     if (hidden <= 0) continue;
     // What stands at the dot leaves its group behind as now moves on.
@@ -170,13 +176,15 @@ export function layout(prepared: Prepared, view: View, now: Moment): Layout {
   const show = (entry: Entry, laneRows: readonly number[], opacity: number, nameInset = NAME_INSET_PX) => {
     const { place } = entry;
     if (!place || opacity < FAINT) return;
-    const grown = grownAt(entry.item, entry.length);
-    const sizeIn = ({ widest, closest }: Window) => sizeAt(zoom, { from: widest, grown, gone: closest }, growth);
+    const stature = statureOf(entry.item, entry.length);
+    const sizeIn = ({ widest, closest }: Window) => sizeAt(zoom, { from: widest, gone: closest }, stature, growth);
     const nameSize = place.name ? sizeIn(place.name) : 1;
     // `markOf` drops what is off the screen, by its exact place. Thousands are worth a quick look first.
     const past = reach + entry.nameWidth * nameSize * zoom;
     if (diffSeconds(center, entry.to) > past || diffSeconds(earliest(entry.from, now), center) > past) return;
-    const mark = markOf(entry, xOf, dotX, width, opacity, place.lane, laneRows[place.lane], strength(place.name, zoom), nameInset, sizeIn(place.shape), nameSize);
+    // The mark's own strength is on it too. Both at once, and it would come in twice as fast.
+    const nameOpacity = Math.min(1, strength(place.name, zoom, entry.pictured !== null) / opacity);
+    const mark = markOf(entry, xOf, dotX, width, opacity, place.lane, laneRows[place.lane], nameOpacity, nameInset, sizeIn(place.shape), nameSize);
     if (mark) marks.push(mark);
   };
   for (const entry of history) show(entry, rows.history, strength(entry.place && entry.place.shape, zoom));

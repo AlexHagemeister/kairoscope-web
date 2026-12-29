@@ -40,13 +40,21 @@ export interface Tick {
 export interface Ruler {
   /** Largest tier first. */
   readonly ticks: readonly Tick[];
-  /** The highest rank among the live tiers. The label row hangs below a tick this tall. */
+  /** The highest rank among the live tiers. The label row stands above a tick this tall. */
   readonly topRank: number;
 }
 
 /** Half a tick's height in px: it reaches this far above and below the line. */
 export function tickReach(rank: number, screenHeight: number): number {
   return 7 + rank * Math.min(65, screenHeight * 0.087);
+}
+
+/** From the tallest tick to the labels' baseline. Digits stand on it, so this much is clear. */
+const LABEL_RISE_PX = 13;
+
+/** The one baseline of every label, in px from the line and negative, since it is above: clear of the tallest tick, so no tick crosses a word. */
+export function labelBaseline(topRank: number, screenHeight: number): number {
+  return -(tickReach(topRank, screenHeight) + LABEL_RISE_PX);
 }
 
 // --- the ladder ---

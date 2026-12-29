@@ -4,8 +4,8 @@
   position: absolute;
   inset: 0;
   container-type: size;
-  /* Below the ruler's labels, however tall the ticks (tickReach in core/time). */
-  --under-ruler: calc(50cqh + 7px + min(65px, 8.7cqh) + 44px);
+  /* Below the ticks, however tall (tickReach in core/time). */
+  --under-ruler: calc(50cqh + 7px + min(65px, 8.7cqh) + 20px);
   --top: calc(var(--edge-top) + 96px);
   pointer-events: none;
   opacity: 0;

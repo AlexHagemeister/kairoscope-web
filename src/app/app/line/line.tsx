@@ -214,10 +214,10 @@ function Screen({ children }: { children?: ReactNode }) {
   }, []);
   const closeHelp = useCallback(() => setHelpOpen(false), []);
   const close = useCallback(() => setOpenIds([]), [setOpenIds]);
-  const onCover = useCallback((share: number, words: number) => {
+  const onCover = useCallback((share: number) => {
     // Long words scroll up over the line, and it makes way for them.
     if (canvas.current) canvas.current.style.opacity = String(1 - 0.92 * share);
-    things.current?.setCovered(share, words);
+    things.current?.setCovered(share);
   }, []);
   const onTiming = useCallback((timing: EntryTiming | null) => things.current?.setDraft(timing), []);
   const onNoted = useCallback((on: boolean) => things.current?.setNoted(on), []);

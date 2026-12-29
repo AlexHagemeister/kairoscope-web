@@ -7,7 +7,7 @@ import {
   hits, layout, moreItems, NAME_RISE_PX, openGroup, picturesIn, prepare, SHEETS, trace, widthOf,
   type Entry, type Hit, type Item, type Layout, type Mark, type Picture, type Prepared, type Room, type Stack,
 } from "@/core/layout";
-import { diffSeconds, earliest, hasPlace, type EntryTiming, type GivenDate, type Moment, type View } from "@/core/time";
+import { diffSeconds, earliest, hasPlace, labelBaseline, type EntryTiming, type GivenDate, type Moment, type View } from "@/core/time";
 import { intlZones } from "@/core/time/intl-zones";
 import { momentAt, rest, viewOf, type Gaze } from "@/core/view";
 import { lookAt, lookAtPlaced, lookedAt, pointedAt } from "@/core/when";
@@ -49,6 +49,8 @@ export const FIRST_SEEN = 20;
 export const ACROSS = 4;
 /** Where a stack begins when it is spread out: at its top picture, or at its first photo when both stand in one row. */
 export const beginsAt = (top: number) => (top < ACROSS ? 0 : top);
+/** How tall the ruler's words are. */
+const LABEL_PX = 15;
 /** Longest to wait for the font before measuring names without it. */
 const FONT_MS = 3000;
 
@@ -145,7 +147,6 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   let messageShown = 0;
   /** How much of the line long words have scrolled over, 0 to 1. */
   let covered = 0;
-  let wordsCovered = 0;
   let pressed: { ids: readonly string[]; until: number } | null = null;
   /** What the finger was on, and what was open, when it tapped. By the time the tap is sure, both may have changed. */
   let tapped: { found: Hit[]; view: View; now: Moment; open: string; own: Prepared | null } | null = null;
@@ -405,7 +406,8 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
 
   return {
     draw,
-    rulerWords: () => 1 - wordsCovered,
+    /** On the smallest phones a sentence of two lines reaches down to them, and they make way like history. */
+    rulerWords: (height: number) => (height / 2 + labelBaseline(1, height) - LABEL_PX < message.bottom ? 1 - messageShown : 1),
 
     hold(x: number, y: number) {
       const date = pointed(x);
@@ -560,12 +562,11 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     setNoted(on: boolean) {
       noted = on;
     },
-    /** How much of the line words have scrolled over, and how much of the ruler's own words, 0 to 1. */
-    setCovered(share: number, words: number) {
+    /** How much of the line words have scrolled over, 0 to 1. */
+    setCovered(share: number) {
       covered = share;
-      wordsCovered = words;
     },
-    /** Where a sentence under the caption ends, or null when there is none. The history it covers makes way. */
+    /** Where a sentence under the caption ends, or null when there is none. What it covers makes way. */
     setMessage(bottom: number | null) {
       message = { on: bottom !== null, bottom: bottom ?? message.bottom };
     },

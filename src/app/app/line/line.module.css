@@ -19,8 +19,11 @@
   --clear-left: max(64px, env(safe-area-inset-left, 0px) + 58px);
   --clear-right: max(64px, env(safe-area-inset-right, 0px) + 58px);
   /* While something is being added: what the keyboard leaves of the screen (seen-screen.ts), how much
-     of that the line keeps, and what stays under the last row. */
-  --line-room: calc(max(24px, env(safe-area-inset-top, 0px)) + 184px);
+     of that the line keeps, and what stays under the last row. The line keeps room above it for its
+     tallest tick (tickReach in core/time) and the ruler's labels, and below it for the tick. */
+  --tick-reach: calc(7px + min(65px, 8.7dvh));
+  --line-foot: calc(var(--tick-reach) + 14px);
+  --line-room: calc(max(24px, env(safe-area-inset-top, 0px)) + var(--tick-reach) + 30px + var(--line-foot));
   --foot-gap: calc(env(safe-area-inset-bottom, 0px) + 10px);
 }
 
@@ -35,15 +38,15 @@
 
 /* The instrument glides up, still running, and what is being added stands under it. */
 .composing .stage {
-  /* The line itself stands this far above the end of its room: ticks, and the ruler's labels. */
-  transform: translateY(calc(var(--seen-top, 0px) + var(--line-room) - 112px - 50%));
+  transform: translateY(calc(var(--seen-top, 0px) + var(--line-room) - var(--line-foot) - 50%));
 }
 /* No room for both. */
 .composing[data-short] .stage {
   opacity: 0;
 }
+/* The labels stay, and the foot of the taller ticks goes. */
 .screen[data-low] {
-  --line-room: 148px;
+  --line-foot: 36px;
 }
 .screen[data-short] {
   --line-room: 0px;
@@ -127,6 +130,16 @@
   .age {
     margin-top: 30px;
     font-size: 16px;
+  }
+}
+
+/* Held sideways there is no room for it between the caption and history, so it stands beside the caption. */
+@media (max-height: 440px) {
+  .age {
+    position: absolute;
+    bottom: -3px;
+    left: var(--edge-left);
+    margin: 0;
   }
 }
 

@@ -9,11 +9,13 @@ export const NAME_RISE_PX = 7;
 export const MAX_OWN_LANES = 6;
 export const MAX_HISTORY_LANES = 4;
 
-/** From the tallest tick up to history's first shape. */
-export const HISTORY_GAP_PX = 12;
-/** From the tallest tick down past the ruler's labels, with clear space under them. */
-export const LABEL_ROW_PX = 38;
-/** The row for groups, between the ruler's labels and a person's first lane. */
+/** From the baseline of the ruler's labels up to history's first shape, and up to MOST where that costs no lane. More than from lane to lane, so that names and dates are never one list. */
+export const HISTORY_GAP_PX = 30;
+export const MOST_HISTORY_GAP_PX = 40;
+/** From the tallest tick down to the numbers' rings, and up to MOST where that costs no lane. */
+export const GROUP_GAP_PX = 10;
+export const MOST_GROUP_GAP_PX = 22;
+/** The row for groups, between the ticks and a person's first lane. */
 export const GROUP_ROW_PX = 24;
 /** A number stands in a ring this tall, wider when it needs to be. The ring says that it holds something, and is not the ruler's. */
 export const RING_PX = 22;

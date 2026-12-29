@@ -169,6 +169,14 @@ function Screen({ children }: { children?: ReactNode }) {
         const cornerRise = height - Math.min(plus ? plus.top - PLUS_REACH_PX : Infinity, help.top - HELP_REACH_PX);
         return { height, top: Math.max(said, account), bottom, corner, cornerRise };
       },
+      header() {
+        const boxOf = (element: Element) => element.getBoundingClientRect();
+        // The hint and the return text take turns, and what is beside them on the right is theirs too.
+        const [hinted, returns] = [hint.current!, returnText.current!].map(boxOf);
+        const side = { left: Math.min(hinted.left, returns.left), right: Infinity, top: hinted.top, bottom: Math.max(hinted.bottom, returns.bottom) };
+        const age = ageText.current!;
+        return [side, ...[...captionText.current!.parentElement!.children].map(boxOf), ...(Number(age.style.opacity) > 0 ? [boxOf(age)] : [])];
+      },
     });
     things.current = laid;
     const started = startInstrument(canvas.current, returnText.current, laid, {

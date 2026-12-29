@@ -126,6 +126,28 @@ describe("the row", () => {
       }
     }
   });
+  test("held sideways, whatever of a stretch of time is in clear view shows, with or without room for its name", () => {
+    for (const [room, wide] of [[ROOMS[375], 667], [ROOMS[402], 874], [withInsets(ROOMS[390]), 844]] as const) {
+      const some = inventedLife(150);
+      const prepared = prepareAt(room, some, some.filter(({ id }) => id.startsWith("m")).slice(0, 60).map((item) => photo(item)));
+      let nameless = 0;
+      for (const zoom of zooms(1.15, DAY / 40, YEAR)) {
+        for (let back = 0; back * zoom < 30 * YEAR && back < 9000; back += 25) {
+          const { marks } = layout(prepared, viewAt(zoom, back, NOW, wide), NOW);
+          for (const { item, span, left, right, opacity, name, touch } of marks) {
+            if (!span) continue;
+            // As strong as in the middle of the screen, where nothing is near.
+            const { shape } = prepared.own.find((entry) => entry.item === item)!.place!;
+            const whole = Math.min(1, Math.log(zoom / shape.closest) / Math.log(FADE_ZOOM), Math.log(shape.widest / zoom) / Math.log(FADE_ZOOM));
+            expect(opacity).toBeCloseTo(whole, 6);
+            expect(touch).toEqual([Math.max(left, room.corner), Math.min(right, wide - room.corner)]);
+            if (name && name.opacity < 0.1) nameless++;
+          }
+        }
+      }
+      expect(nameless).toBeGreaterThan(0);
+    }
+  });
   test("keeps clear of the ticks above it, and what is under it of the first lane", () => {
     for (const room of [...PHONES, ROOMS[568]]) {
       const { rows: { groups, own, more, pictures } } = prepareAt(room, life, photos);

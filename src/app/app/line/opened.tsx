@@ -54,7 +54,7 @@ export function Opened({ things, spread, more, foot, onPick, onClose, onCover }:
       const before = inView.current;
       if (before && element.clientWidth !== before.width) {
         // The phone was turned. A photo that was in sight may be below the fold now, and the words are broken into other lines.
-        if (before.photo) before.photo.scrollIntoView({ block: "nearest", inline: "nearest" });
+        if (before.photo) before.photo.scrollIntoView({ block: "nearest", inline: "center" });
         else if (before.words) element.scrollTop = scrolledTo(before.words, wordsIn(element)!);
       }
       inView.current = look(element);
@@ -62,7 +62,15 @@ export function Opened({ things, spread, more, foot, onPick, onClose, onCover }:
     fit();
     const sizes = new ResizeObserver(fit);
     sizes.observe(element);
-    return () => sizes.disconnect();
+    // Its own scrolling and that of the row of photos in it. A turn can scroll them too, before it is put right.
+    const onScroll = () => {
+      if (element.clientWidth === inView.current?.width) inView.current = look(element);
+    };
+    element.addEventListener("scroll", onScroll, true);
+    return () => {
+      sizes.disconnect();
+      element.removeEventListener("scroll", onScroll, true);
+    };
   }, [shown, spreadShown]);
   useLayoutEffect(() => {
     // Photos do it themselves, before they fly.
@@ -88,10 +96,7 @@ export function Opened({ things, spread, more, foot, onPick, onClose, onCover }:
           ref={page}
           data-page
           className={`${styles.page} ${scrolls ? styles.scrolls : ""} ${goesOn ? styles.goesOn : ""}`}
-          onScroll={({ currentTarget }) => {
-            const { scrollTop, clientWidth, clientHeight } = currentTarget;
-            // A turn can scroll it too, before it is put right.
-            if (clientWidth === inView.current?.width) inView.current = look(currentTarget);
+          onScroll={({ currentTarget: { scrollTop, clientHeight } }) => {
             if (!isOpen) return;
             onCover(Math.min(1, scrollTop / (clientHeight * COVERS)));
           }}

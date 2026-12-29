@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { add, BIG_BANG, diffSeconds, fromUnixMs, labelBaseline, moment, tickReach, ticks, UTC, type Moment, type View } from "../time";
 import {
-  hits, layout, membersOf, moreItems, openGroup, pack, prepare, trace, unpack, widthsOf,
+  clearOf, hits, layout, membersOf, moreItems, openGroup, pack, prepare, trace, unpack, widthsOf,
   type Item, type Layout, type Prepared, type Room,
 } from "./index";
 import { viewOf } from "../view";
@@ -33,7 +33,7 @@ const life = inventedLife(300);
 const everything = make([...life, ...historyItems]);
 
 /** Screens with room for six lanes of a person's own, for four, for three, for one, which is no phone's. What must always hold, holds on each. */
-const UPRIGHT = [...[844, 667, 664, 568].map((height) => ROOMS[height as keyof typeof ROOMS]), { ...ROOMS[568], height: 441, top: 94 }];
+const UPRIGHT = [...[844, 667, 664, 568].map((height) => ROOMS[height as keyof typeof ROOMS]), { ...ROOMS[568], height: 441 }];
 /** And phones held sideways, where the lowest rows end beside the buttons in the corners and not at the edge of the screen. pictures.test.ts has more on those. */
 const ALL = [...UPRIGHT, withInsets(ROOMS[402]), ROOMS[375]].map((room) => {
   const makeHere = makeIn(room);
@@ -91,16 +91,27 @@ test("the screens differ in how many lanes they have", () => {
   expect(ALL.map(({ everything: { rows } }) => rows.history.length)).toEqual([MAX_HISTORY_LANES, 3, 3, 1, 1, 1, 1]);
 });
 
-test("history has a lane only where its name fits under what is at the top, and on a short screen held sideways it has none", () => {
-  const rooms = [...Object.values(ROOMS), withInsets(ROOMS[402]), withInsets(ROOMS[340])];
-  const lanes = rooms.map((room) => {
-    const { rows: { history } } = makeIn(room)(historyItems);
-    for (const y of history) expect(room.height / 2 + y - NAME_RISE_PX - NAME_TALL_PX).toBeGreaterThanOrEqual(room.top);
-    return [room.height, history.length];
-  });
-  expect(lanes.filter(([height]) => height < 441)).toEqual([[310, 0], [340, 0], [375, 1], [390, 1], [402, 1], [402, 1], [340, 0]]);
-  expect(lanes.filter(([height, count]) => height > 440 && count === 0)).toEqual([]);
-  expect(layout(makeIn(ROOMS[310])(historyItems), viewAt(100 * YEAR, 0, NOW, 667), NOW).marks).toEqual([]);
+test("on a short screen held sideways history keeps its lane, and only the names that would touch what is at the top fade", () => {
+  for (const [height, wide] of [[340, 844], [310, 667]] as const) {
+    const prepared = makeIn(ROOMS[height])(historyItems);
+    expect(prepared.rows.history).toHaveLength(1);
+    const caption = { left: wide / 2 - 80, right: wide / 2 + 80, top: 64 - height / 2, bottom: 82 - height / 2 };
+    let [named, faded] = [0, 0];
+    for (const zoom of zooms(1.1, YEAR / 10)) {
+      const { marks } = layout(prepared, viewAt(zoom, 0, NOW, wide), NOW);
+      const clear = clearOf(marks, [caption]);
+      expect(clear.map((mark) => ({ ...mark, name: null }))).toEqual(marks.map((mark) => ({ ...mark, name: null })));
+      clear.forEach(({ name }, i) => {
+        if (!name) return;
+        const gap = Math.max(caption.left - name.left - name.width, name.left - caption.right);
+        if (gap <= 0) expect(name.opacity).toBe(0);
+        if (gap > 22) expect(name).toEqual(marks[i].name!);
+        if (gap <= 0) faded++;
+        else if (name.opacity > 0.5) named++;
+      });
+    }
+    expect(Math.min(named, faded)).toBeGreaterThan(20);
+  }
 });
 
 /** What must hold in every frame, whatever is in it. */

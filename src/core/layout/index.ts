@@ -69,6 +69,7 @@
  * HELD SIDEWAYS (`SIDEWAYS_PX`) there is little height and much width. Photos go before lanes there: one lane stays beside
  * them, and "and 3 more" stands level with it, by the button on the right. In the rows that are as low as the buttons in the corners
  * (`Rows.insets`), names, numbers, and dots keep clear of those, and fade near one as they would at the edge of the screen.
+ * On the shortest screens the one lane of history reaches up beside the caption, and `clearOf` fades the names that would touch it.
  * A line runs on to that edge: an end that fades would say that nobody knows when.
  *
  * SHAPES are strengths along a length. A loose date is a slope as long as the date is loose, at every
@@ -81,6 +82,7 @@
  */
 export { prepare, widthsOf, type Entry, type Item, type Measure, type Prepared, type Room, type Rows } from "./prepare";
 export { layout, membersOf, moreItems, trace, type Group, type Layout, type Mark, type ShapeStop } from "./frame";
+export { clearOf, type Box } from "./clear";
 export { hits, type Hit } from "./hit";
 export { openGroup } from "./open-group";
 export { buffersOf, pack, unpack, type Packed } from "./pack";

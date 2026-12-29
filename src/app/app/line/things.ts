@@ -4,8 +4,8 @@
 // The two are laid out apart, so history waits for nobody and leaves without moving an entry.
 
 import {
-  hits, layout, moreItems, NAME_RISE_PX, openGroup, picturesIn, prepare, SHEETS, SIDEWAYS_PX, trace, widthOf,
-  type Entry, type Hit, type Item, type Layout, type Mark, type Picture, type Prepared, type Room, type Stack,
+  clearOf, hits, layout, moreItems, NAME_RISE_PX, openGroup, picturesIn, prepare, SHEETS, SIDEWAYS_PX, trace, widthOf,
+  type Box, type Entry, type Hit, type Item, type Layout, type Mark, type Picture, type Prepared, type Room, type Stack,
 } from "@/core/layout";
 import { diffSeconds, earliest, hasPlace, labelBaseline, type EntryTiming, type GivenDate, type Moment, type View } from "@/core/time";
 import { intlZones } from "@/core/time/intl-zones";
@@ -79,6 +79,8 @@ export interface ThingsEvents {
   onUnseen(id: string): void;
   /** The space there is for things, now that the screen has this height. */
   room(): Room;
+  /** What stands at the top right now, in px from the top left of the screen. Asked in every frame where history reaches up to it. */
+  header(): readonly Box[];
 }
 
 /** The middle of a stack, in px from the top left of the screen, and how tall its pictures are. */
@@ -122,6 +124,8 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   /** Came while the last change was still settling. */
   let ownNext: Prepared | null = null;
   let past: Prepared | null = null;
+  /** Its names reach up to the words at the top. */
+  let pastIsHigh = false;
 
   let ready = false;
   let size = "";
@@ -199,7 +203,9 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     if (!ready) return;
     askedAt = now;
     zone = zoneName();
-    past = prepare(history, { zones: intlZones, now, room: events.room(), measure });
+    const room = events.room();
+    past = prepare(history, { zones: intlZones, now, room, measure });
+    pastIsHigh = room.height / 2 + Math.min(...past.rows.history) - NAME_RISE_PX - NAME_PX < room.top;
     prepareOwn(now);
   }
 
@@ -322,7 +328,10 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     const isUnderMessage = ({ y }: Mark) => height / 2 + y - NAME_RISE_PX - NAME_PX < message.bottom;
     const historyOpacity = historyShown * (1 - worldAway);
     const ownOpacity = 1 - ownAway;
-    const world = past && historyOpacity > 0 ? layout(past, view, now) : NO_LAYOUT;
+    let world = past && historyOpacity > 0 ? layout(past, view, now) : NO_LAYOUT;
+    if (pastIsHigh && world.marks.length > 0) {
+      world = { ...world, marks: clearOf(world.marks, events.header().map(({ left, right, top, bottom }) => ({ left, right, top: top - height / 2, bottom: bottom - height / 2 }))) };
+    }
     const mine = ownLayout(view, now, elapsed);
     lying = mine.stacks;
     followPlaced(time, mine, view, now);

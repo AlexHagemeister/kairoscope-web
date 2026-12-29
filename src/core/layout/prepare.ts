@@ -80,7 +80,7 @@ export interface Inset {
 
 /** Px from the line to each row, negative above it. A lane's row is where its shape is drawn. */
 export interface Rows {
-  /** The first is nearest the line, here and in `own`. Empty where there is no room for a name under what is at the top. */
+  /** The first is nearest the line, here and in `own`. On a short screen the only lane of history can reach up to what is at the top, and its names make way there (`clearOf`). */
   readonly history: readonly number[];
   readonly groups: number;
   /** The middle of the photos' row, how tall a picture is, and the baseline of the names under them. Null when there is no such row. */
@@ -109,7 +109,7 @@ function rowsFor({ height, top, bottom, corner, cornerRise }: Room, hasPhotos: b
   const above = height / 2 - top + labelBaseline(1, height) - leastGap;
   // The furthest lane needs room for its name, and not for a whole lane.
   const furthest = NAME_RISE_PX + NAME_TALL_PX;
-  const history = above < furthest ? 0 : 1 + count(above - furthest, MAX_HISTORY_LANES - 1, 0);
+  const history = 1 + count(above - furthest, MAX_HISTORY_LANES - 1, 0);
   const historyGap = Math.min(MOST_HISTORY_GAP_PX, leastGap + Math.max(0, Math.floor(above - furthest - (history - 1) * LANE_PX)));
   const historyFrom = historyGap - labelBaseline(1, height);
   const gap = isSideways ? SIDEWAYS_GAP_PX : GROUP_GAP_PX;

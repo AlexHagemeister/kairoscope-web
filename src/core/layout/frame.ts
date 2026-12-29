@@ -8,7 +8,7 @@ import { stacksAt, strengthAt, type Stack, type Taken } from "./pictures";
 import { shareInside } from "./inside";
 import { canBeCounted, MORE_DIGITS, type Entry, type Inset, type Item, type Prepared } from "./prepare";
 import { SEEN, type Profile } from "./profile";
-import { CORNER_FADE_PX, EVENT_LEAVES_SCREENS, FADE_ZOOM, GAP_PX, GROUP_SPACING_PX, LOOSE_SECONDS, MIN_SHAPE_PX, NAME_INSET_PX, OVER_YIELDS_SCREENS, PHONE_PX, RING_PAD_PX, RING_PX, SPAN_YIELDS_SCREENS, UNKNOWN_FADE_PX } from "./tuning";
+import { CORNER_FADE_PX, EVENT_LEAVES_SCREENS, FADE_ZOOM, GAP_PX, GROUP_SPACING_PX, LOOSE_SECONDS, MIN_SHAPE_PX, MORE_GAP_PX, NAME_INSET_PX, OVER_YIELDS_SCREENS, PHONE_PX, RING_PAD_PX, RING_PX, SPAN_YIELDS_SCREENS, UNKNOWN_FADE_PX } from "./tuning";
 
 export interface ShapeStop {
   readonly x: number;
@@ -217,8 +217,8 @@ export function layout(prepared: Prepared, view: View, now: Moment): Layout {
   const more = across && moreAt(prepared, across, acrossCount, Math.min(1, acrossWeight), width);
   rows.insets.own.forEach((inset, lane) => {
     if (inset.left === 0 && inset.right === 0) return;
-    const taken = more && rows.moreFromRight !== null && lane === rows.own.length - 1 ? more.opacity * (more.width + GAP_PX) : 0;
-    besideButtons(marks, ownFrom, lane, { left: inset.left, right: inset.right + taken }, width, dotX);
+    const taken = more && rows.moreFromRight !== null && lane === rows.own.length - 1 ? more.opacity * (more.width + MORE_GAP_PX) : 0;
+    besideButtons(marks, ownFrom, lane, inset, taken, width, dotX);
   });
 
   return {
@@ -237,34 +237,33 @@ function moreAt({ rows, digitWidth }: Prepared, { text, nameWidth }: Entry, coun
 }
 
 /**
- * The marks of a lane that is as low as the buttons in the corners. A line runs on to the edge of the screen, since an end
- * there would say when. Its name moves in, clear of the buttons and past the end of a line that is too short for
- * it. A dot, and what has no room left for its name, fades before it is under one, as it would at the edge.
+ * The marks of a lane that is as low as the buttons in the corners, with `taken` px more on the right for the words beside
+ * the "?". A line runs on to the edge of the screen, since an end there would say when. Its name moves in, clear of the
+ * buttons, those words, and its neighbors, and where it has no room it fades and the line stays. A dot fades before it is
+ * under a button, as it would at the edge.
  */
-function besideButtons(marks: Mark[], first: number, lane: number, inset: Inset, width: number, dotX: number) {
+function besideButtons(marks: Mark[], first: number, lane: number, button: Inset, taken: number, width: number, dotX: number) {
   const row = marks.map((mark, i) => ({ mark, i })).filter(({ mark, i }) => i >= first && mark.lane === lane).sort((a, b) => a.mark.center - b.mark.center);
+  const inset = { left: button.left, right: button.right + taken };
   const [low, high] = [inset.left, width - inset.right];
-  const startOf = ({ left, name }: Mark) => (name ? Math.min(left, name.left) : left);
-  const endOf = ({ right, name }: Mark) => (name ? Math.max(right, name.left + name.width) : right);
+  const near = (gap: number, opacity: number) => 1 - opacity * clamp(1 - gap / GAP_PX, 0, 1);
   row.forEach(({ mark, i }, k) => {
-    const { left, right, dot, name } = mark;
-    // Of the shape: how much of it is not under a button.
-    const seen = clamp(Math.min(right - low, high - left) / CORNER_FADE_PX + 1, 0, 1) * (1 - dot * (1 - shareInside(inset, width, mark.center - MIN_SHAPE_PX / 2, mark.center + MIN_SHAPE_PX / 2)));
-    if (!name) {
-      marks[i] = { ...mark, opacity: mark.opacity * seen, touch: [Math.max(left, low), Math.min(right, high)] };
-      return;
-    }
-    // A name never passes the dot, and not what stands next to it.
+    const { left, right, dot, center, name } = mark;
+    const opacity = mark.opacity * (1 - dot * (1 - shareInside(inset, width, center - MIN_SHAPE_PX / 2, center + MIN_SHAPE_PX / 2)));
+    marks[i] = { ...mark, opacity, touch: [Math.max(left, button.left), Math.min(right, width - button.right)] };
+    if (!name) return;
+    // A name never passes the dot, and goes as its line leaves the part of the lane that names have.
     const at = Math.min(clamp(name.left, low, Math.max(low, high - name.width)), dotX - name.width);
-    const near = (gap: number, opacity: number) => 1 - opacity * clamp(1 - gap / GAP_PX, 0, 1);
-    let free = shareInside(inset, width, at, at + name.width);
-    // Those before it have moved already.
+    let free = Math.min(shareInside(inset, width, at, at + name.width), clamp(Math.min(right - low, high - left) / CORNER_FADE_PX + 1, 0, 1));
     row.forEach((other, n) => {
-      const { opacity } = other.mark;
-      if (n < k) free = Math.min(free, near(at - endOf(marks[other.i]), marks[other.i].opacity));
-      else if (n > k && at > name.left) free = Math.min(free, near(startOf(other.mark) - at - name.width, opacity));
+      if (n === k || (n > k && at <= name.left)) return;
+      // Those before it have moved already.
+      const it = marks[other.i];
+      const gapTo = (from: number, to: number) => (n < k ? at - to : from - at - name.width);
+      free = Math.min(free, near(gapTo(it.left, it.right), it.opacity));
+      if (it.name) free = Math.min(free, near(gapTo(it.name.left, it.name.left + it.name.width), it.opacity * it.name.opacity));
     });
-    marks[i] = { ...mark, opacity: mark.opacity * seen * (1 - name.opacity * (1 - free)), name: { ...name, left: at, opacity: name.opacity * free }, touch: [Math.max(left, low), Math.min(right, high)] };
+    marks[i] = { ...marks[i], name: { ...name, left: at, opacity: name.opacity * free } };
   });
 }
 

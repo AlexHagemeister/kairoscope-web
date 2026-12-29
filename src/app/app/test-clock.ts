@@ -10,6 +10,10 @@ export function createTestClock() {
   let now = 0;
   let count = 0;
   const timers = new Map<number, { at: number; run: () => void }>();
+  /** Those of 0 ms that have not run yet. */
+  const turns = new Set<number>();
+  /** What the first of those to fail threw. The test fails with it. */
+  let thrown: { error: unknown } | null = null;
   /** How much is at work right now. */
   let busy = 0;
 
@@ -28,21 +32,29 @@ export function createTestClock() {
       if (performance.now() - since > NEVER_ENDS_MS) throw new Error("Something is still at work. What waits for the test has to be `held`.");
       await new Promise<void>((turn) => setImmediate(turn));
     }
+    if (thrown) throw thrown.error;
   }
 
   return {
     /** From here on the page's timers and its time are this clock's. */
     start() {
-      [now, busy] = [real.now(), 0];
+      [now, busy, thrown] = [real.now(), 0, null];
       timers.clear();
+      turns.clear();
       Date.now = () => now;
       globalThis.setTimeout = ((run: () => void, ms = 0) => {
+        const id = ++count;
+        if (ms > 0) {
+          timers.set(id, { at: now + ms, run });
+          return id;
+        }
         // Not a wait, only a turn. It comes by itself, and counts as work.
-        if (ms <= 0) return void during(new Promise<void>((done) => real.setTimeout(done, 0)).then(run));
-        timers.set(++count, { at: now + ms, run });
-        return count;
+        turns.add(id);
+        const turn = new Promise<void>((done) => real.setTimeout(done, 0)).then(() => (turns.delete(id) ? run() : undefined));
+        during(turn).catch((error: unknown) => (thrown ??= { error }));
+        return id;
       }) as unknown as typeof setTimeout;
-      globalThis.clearTimeout = ((id?: number) => void timers.delete(id!)) as typeof clearTimeout;
+      globalThis.clearTimeout = ((id?: number) => void (timers.delete(id!) || turns.delete(id!))) as typeof clearTimeout;
     },
     /** Ends what is at work, so that nothing of one test reaches the next, and gives the computer its time back. */
     async stop() {

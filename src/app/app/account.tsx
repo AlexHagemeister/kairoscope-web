@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import styles from "./account.module.css";
 import { Deliberate } from "./add/deliberate";
-import { leave, usePerson } from "./person";
+import { leave, SIGNED_OUT, usePerson } from "./person";
 import { goSignIn, post, SIGN_IN_COPY } from "./sign-in";
 
 const COPY = {
@@ -14,6 +14,9 @@ const COPY = {
   signedOut: "Signed out.",
   stillSignedIn: "Signing out did not work. You can try again.",
 };
+
+/** What happened, and is over. It leaves by itself, and what is still true stays. */
+const OVER = [COPY.notInvited, COPY.notFinished, COPY.signedOut, COPY.stillSignedIn, SIGNED_OUT];
 
 /** What to say about the error code sign-in came back with. Only our own words are ever shown. */
 function sentenceFor(code: string | null): string | null {
@@ -85,11 +88,18 @@ export function Account() {
   }
 
   const said = message ?? note;
+  /** The sentence that has left. Said again, it shows again. */
+  const [left, setLeft] = useState<string | null>(null);
+  if (left !== null && left !== said) setLeft(null);
   return (
     <div className={styles.account}>
-      <p className={styles.message} role="status">
-        {said && (
-          <span key={said} className={said === COPY.openingGoogle ? styles.atOnce : undefined}>
+      <p data-message className={styles.message} role="status">
+        {said && said !== left && (
+          <span
+            key={said}
+            className={said === COPY.openingGoogle ? styles.atOnce : OVER.includes(said) ? styles.leaves : undefined}
+            onAnimationEnd={({ animationName }) => animationName.includes("leave") && setLeft(said)}
+          >
             {said}
           </span>
         )}

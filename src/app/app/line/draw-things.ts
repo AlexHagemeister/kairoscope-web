@@ -1,16 +1,18 @@
 // Draws what is on the line. Where everything goes is worked out in core/layout.
 
-import { LIFE_PX, NAME_RISE_PX, type Group, type Layout, type Mark, type ShapeStop } from "@/core/layout";
+import { NAME_RISE_PX, type Group, type Layout, type Mark, type ShapeStop } from "@/core/layout";
 import type { Beginning } from "./beginning";
 import { BIG_BANG_ID } from "./describe";
 import { litFrom } from "./draw";
 
 /** How names are drawn, and so how they must be measured. */
-export const nameFont = (family: string) => `300 13px ${family}`;
+export const NAME_PX = 13;
+export const nameFont = (family: string) => `300 ${NAME_PX}px ${family}`;
 
 const GOLD = "232,197,106";
 const GOLD_BRIGHT = "255,215,128";
 const LABEL = "156,138,94";
+const DIM = "58,48,32";
 
 /** A person's own is the warm gold of the dot. History is the gold of the ruler's words, and smaller. */
 const LOOKS = {
@@ -19,6 +21,8 @@ const LOOKS = {
 } as const;
 /** A loose event is a soft stretch, thicker than a span, since it is one thing somewhere in there. */
 const LOOSE_PX = 5;
+/** A whole life gets its stretch once that is this short. By then the names under it are gone. */
+const WHOLE_LIFE_PX = 50;
 export interface Brush {
   ctx: CanvasRenderingContext2D;
   /** The line's place, in px from the top. */
@@ -114,28 +118,34 @@ function fillFor(ctx: CanvasRenderingContext2D, left: number, right: number, sto
 
 export function drawCounts({ ctx, cy }: Brush, groups: readonly Group[], more: Layout["more"], total: number, opacity: number) {
   ctx.textAlign = "center";
-  for (const { count, x, y, left, right, opacity: strength } of groups) {
+  for (const { count, x, y, width, height, left, right, opacity: strength } of groups) {
     ctx.fillStyle = `rgb(${GOLD})`;
     ctx.globalAlpha = opacity * strength * 0.85;
     if (count === 1) {
       circle(ctx, x, cy + y, 2.5);
       continue;
     }
-    ctx.fillText(String(count), x, cy + y + 2.5);
+    ctx.fillText(String(count), x, cy + y + 4.5);
+    ctx.globalAlpha = opacity * strength;
+    ctx.strokeStyle = `rgb(${DIM})`;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(x - width / 2, cy + y - height / 2, width, height, height / 2);
+    ctx.stroke();
     if (count < total) continue;
     // A whole life against the ages: how much of the line it is.
     const from = Math.min(left, right - 5);
-    ctx.globalAlpha = opacity * strength * Math.min(1, Math.max(0, (LIFE_PX - (right - left)) / 15));
+    ctx.globalAlpha = opacity * strength * Math.min(1, Math.max(0, (WHOLE_LIFE_PX - (right - left)) / 15));
     ctx.fillStyle = `rgb(${GOLD_BRIGHT})`;
     ctx.beginPath();
-    ctx.roundRect(from, cy + y + 7, right - from, 3, 1.5);
+    ctx.roundRect(from, cy + y + height / 2 + 4, right - from, 3, 1.5);
     ctx.fill();
   }
   if (more) {
     ctx.textAlign = "left";
     ctx.fillStyle = `rgb(${LABEL})`;
     ctx.globalAlpha = opacity * more.opacity;
-    ctx.fillText(more.name === null ? `and ${more.count} more` : `and ${more.name}`, 16, cy + more.y);
+    ctx.fillText(more.name === null ? `and ${more.count} more` : `and ${more.name}`, more.left, cy + more.y);
   }
 }
 

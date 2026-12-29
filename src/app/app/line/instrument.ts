@@ -61,7 +61,8 @@ export interface Things {
   draw(ctx: CanvasRenderingContext2D, view: View, now: Moment, height: number, beginning: Beginning): void;
   /** Touched, and it may yet be a double-tap. */
   press(x: number, y: number): void;
-  tap(x: number, y: number): void;
+  /** After `press`, once no second tap is coming. It means what the finger was on then. */
+  tap(x: number): void;
   /** A finger rests there. True when it means something. */
   hold(x: number, y: number): boolean;
   holdMove(x: number, y: number): void;
@@ -243,8 +244,8 @@ export function startInstrument(canvas: HTMLCanvasElement, returnText: HTMLEleme
       tapCaught = caught;
       if (!tapCaught) things.press(x, y);
     },
-    onTap(x, y) {
-      if (!tapCaught) things.tap(x, y);
+    onTap(x) {
+      if (!tapCaught) things.tap(x);
     },
     onDoubleTap: returnToNow,
     // A finger that came down to stop the line is not pointing at anything.

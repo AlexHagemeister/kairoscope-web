@@ -5,8 +5,8 @@ import { buildTree, type Tree } from "./groups";
 import { assignLanes, stayWhenClose, stayWhenFar, type Lane, type Place, type Placed, type Request, type Window } from "./lanes";
 import { profileOf, SEEN, type Profile } from "./profile";
 import {
-  CHAPTERS_YEARS, EARLIEST_SEC_PER_PX, EVENT_LANES, EVENT_LEAVES_SCREENS, EVENT_YIELDS_SCREENS, FADE_ZOOM, GROUP_ROW_PX, GROUP_SPACING_PX, HISTORY_FROM_BIG_BANG_PX, HISTORY_FROM_DOT_PX, HISTORY_LEAVES_SCREENS, LABEL_ROW_PX, LANE_PX,
-  LEAST_LIFE_YEARS, LIFE_PX, LOOSE_SECONDS, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MIN_SHAPE_PX, MORE_ROW_PX, OVER_YIELDS_SCREENS, PHONE_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS,
+  CHAPTERS_YEARS, EARLIEST_SEC_PER_PX, EVENT_LANES, EVENT_LEAVES_SCREENS, EVENT_YIELDS_SCREENS, FADE_ZOOM, GROUP_ROW_PX, GROUP_SPACING_PX, HISTORY_GAP_PX, HISTORY_FROM_BIG_BANG_PX, HISTORY_FROM_DOT_PX, HISTORY_LEAVES_SCREENS, LABEL_ROW_PX, LANE_PX,
+  LEAST_LIFE_YEARS, LIFE_PX, LOOSE_SECONDS, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MIN_SHAPE_PX, MORE_ROW_PX, NAME_INSET_PX, OVER_YIELDS_SCREENS, PHONE_PX, RING_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS,
   UNKNOWN_FADE_PX,
 } from "./tuning";
 
@@ -22,9 +22,11 @@ export interface Item {
 export interface Room {
   /** The screen's height. The line runs across its middle. */
   readonly height: number;
-  /** Px taken at the top by the wordmark and caption, and at the bottom by the hint row. */
+  /** Px taken at the top by the wordmark, the caption, and what is said under it, and at the bottom by the hint row and the buttons beside it. */
   readonly top: number;
   readonly bottom: number;
+  /** How far in from the left edge the button in the bottom corner reaches. */
+  readonly corner: number;
 }
 
 /** The width in px of a text as names are drawn. */
@@ -58,24 +60,32 @@ export interface Prepared {
 
 /** Px from the line to each row, negative above it. A lane's row is where its shape is drawn. */
 export interface Rows {
-  readonly groups: number;
-  /** Above the top lane, for the words that say how much more is here. A baseline. */
-  readonly more: number;
-  readonly own: readonly number[];
+  /** The first is nearest the line, here and in `own`. */
   readonly history: readonly number[];
+  readonly groups: number;
+  readonly own: readonly number[];
+  /** Below the last lane, for the words that say how much more is here. A baseline. */
+  readonly more: number;
+  /** Where those words begin. On a screen too short for a row of their own, clear of the button in the corner. */
+  readonly moreLeft: number;
 }
 
-function rowsFor({ height, top, bottom }: Room): Rows {
+function rowsFor({ height, top, bottom, corner }: Room): Rows {
   const reach = tickReach(1, height);
   const count = (room: number, most: number) => Math.max(1, Math.min(most, Math.floor(room / LANE_PX)));
-  const own = count(height / 2 - top - reach - GROUP_ROW_PX - MORE_ROW_PX, MAX_OWN_LANES);
-  const history = count(height / 2 - bottom - reach - LABEL_ROW_PX, MAX_HISTORY_LANES);
-  const lane = (k: number) => -(reach + GROUP_ROW_PX + 6 + k * LANE_PX);
+  // Upward: the ticks, then history. Downward: the ticks, the ruler's labels, the numbers, a person's lanes, `more`.
+  const historyFrom = reach + HISTORY_GAP_PX;
+  const groupsFrom = reach + LABEL_ROW_PX;
+  const ownFrom = groupsFrom + GROUP_ROW_PX;
+  const history = count(height / 2 - top - historyFrom, MAX_HISTORY_LANES);
+  const ownRoom = height / 2 - bottom - ownFrom - MORE_ROW_PX;
+  const own = count(ownRoom, MAX_OWN_LANES);
   return {
-    groups: -(reach + GROUP_ROW_PX / 2),
-    more: lane(own) - 4,
-    own: Array.from({ length: own }, (_, k) => lane(k)),
-    history: Array.from({ length: history }, (_, k) => reach + LABEL_ROW_PX + (k + 1) * LANE_PX - 4),
+    history: Array.from({ length: history }, (_, k) => -(historyFrom + k * LANE_PX)),
+    groups: groupsFrom + RING_PX / 2,
+    own: Array.from({ length: own }, (_, k) => ownFrom + (k + 1) * LANE_PX - 4),
+    more: ownFrom + own * LANE_PX + 16,
+    moreLeft: ownRoom < LANE_PX ? Math.max(corner, NAME_INSET_PX) : NAME_INSET_PX,
   };
 }
 
@@ -155,9 +165,9 @@ export function prepare(
     lanes,
   });
   // A person's own. First spans, the longest first, at the zooms where they are seen whole and their
-  // name fits. Zoomed out they may take any lane. Closer in, the upper half is for what is over in a
+  // name fits. Zoomed out they may take any lane. Closer in, the half further from the line is for what is over in a
   // while, so that something still going does not take it from everything that happens meanwhile, and
-  // the top is for events. Then spans that found nothing, up close. Then events, in any lane: the named
+  // the last lane is for events. Then spans that found nothing, up close. Then events, in any lane: the named
   // before the unnamed, the loosest first, and among those the ones that stand most alone. Last, spans
   // move to where events left more room, and each stays on as far as it can.
   const life = own.reduce((most, d) => Math.max(most, diffSeconds(now, d.from)), LEAST_LIFE_YEARS * YEAR_SECONDS);
@@ -189,24 +199,24 @@ export function prepare(
   const spans = ownOrder.filter((d) => d.profile.span);
   const closeUp = spans.toSorted((a, b) =>
     Number(b.ongoing) - Number(a.ongoing) || a.length - b.length || byId(a, b));
-  const lowerHalf = Math.ceil(rows.own.length / 2);
+  const nearHalf = Math.ceil(rows.own.length / 2);
   const chapters = (CHAPTERS_YEARS * YEAR_SECONDS) / PHONE_PX;
   const seenWhole = (d: Draft) => ({ closest: d.length / PHONE_PX, widest: wholeLife });
   /** Where a span may show in each lane. It wins a lane by `seenWhole`, and holds it a little closer in. */
   const spanIn = (d: Draft) => ({ closest }: Window, lane: number): Window => {
-    if (lane < lowerHalf) return { closest: closest / (SPAN_YIELDS_SCREENS * SPAN_STAGGER ** lane), widest };
+    if (lane < nearHalf) return { closest: closest / (SPAN_YIELDS_SCREENS * SPAN_STAGGER ** lane), widest };
     if (!d.ongoing && lane < rows.own.length - EVENT_LANES) return { closest: closest / OVER_YIELDS_SCREENS, widest };
-    return { closest: Math.max(chapters * FADE_ZOOM ** (lane - middleOfUpper), closest), widest };
+    return { closest: Math.max(chapters * FADE_ZOOM ** (lane - middleOfFar), closest), widest };
   };
-  /** Events hand the upper lanes over one after the other, so that they are never all between the two. */
-  const middleOfUpper = (lowerHalf + rows.own.length - 1) / 2;
+  /** Events hand the further lanes over one after the other, so that they are never all between the two. */
+  const middleOfFar = (nearHalf + rows.own.length - 1) / 2;
   const placeSpans = (first: Draft[]) => {
     ownPlaces.clear();
     ownLanes.length = 0;
-    placeOwn(first, anyZoom, lowerHalf);
+    placeOwn(first, anyZoom, nearHalf);
     for (const d of spans) if (!ownPlaces.has(d)) placeOwn([d], seenWhole, rows.own.length, { scaleIn: spanIn(d), needName: true });
-    placeOwn(closeUp.filter((d) => !ownPlaces.has(d)), anyZoom, lowerHalf);
-    stayWhenClose(placesOf(closeUp).filter((p) => p.lane < lowerHalf), ownLanes);
+    placeOwn(closeUp.filter((d) => !ownPlaces.has(d)), anyZoom, nearHalf);
+    stayWhenClose(placesOf(closeUp).filter((p) => p.lane < nearHalf), ownLanes);
   };
   placeSpans([]);
   // Rarely, spans that ended hold every lane up close. Something still being lived must show at the present.

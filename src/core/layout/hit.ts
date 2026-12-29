@@ -1,5 +1,5 @@
 import type { Group, Layout, Mark } from "./frame";
-import { LANE_PX, NAME_INSET_PX } from "./tuning";
+import { LANE_PX } from "./tuning";
 
 export type Hit = { readonly mark: Mark } | { readonly group: Group } | { readonly more: true };
 
@@ -34,9 +34,9 @@ export function hits({ marks, groups, more }: Layout, x: number, y: number): Hit
   }
   for (const group of groups) {
     if (group.passing || group.opacity < TOUCHABLE) continue;
-    consider({ group }, awayFrom(group.x - group.width / 2, group.x + group.width / 2, group.y, group.y));
+    consider({ group }, awayFrom(group.x - group.width / 2, group.x + group.width / 2, group.y - group.height / 2, group.y + group.height / 2));
   }
-  if (more && more.opacity >= TOUCHABLE) consider({ more: true }, awayFrom(0, NAME_INSET_PX + more.width, more.y - LANE_PX / 2, more.y));
+  if (more && more.opacity >= TOUCHABLE) consider({ more: true }, awayFrom(more.left, more.left + more.width, more.y - LANE_PX / 2, more.y));
 
   near.sort((a, b) => a.away - b.away);
   if (near.length === 0) return [];

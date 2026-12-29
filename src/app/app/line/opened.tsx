@@ -6,7 +6,7 @@ import styles from "./opened.module.css";
 const SHORT = 160;
 
 /**
- * What a tap on the line opened, under the ruler where history was: one thing to read, or several to
+ * What a tap on the line opened, under the ruler, where the person's own things were: one thing to read, or several to
  * choose from. The line stays in reach above it. Only words too long for the space take the finger,
  * to scroll, and they scroll up over the line.
  */

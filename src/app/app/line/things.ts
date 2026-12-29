@@ -4,15 +4,15 @@
 // The two are laid out apart, so history waits for nobody and leaves without moving an entry.
 
 import {
-  hits, layout, moreItems, openGroup, prepare, trace,
-  type Entry, type Hit, type Item, type Layout, type Prepared, type Room,
+  hits, layout, moreItems, NAME_RISE_PX, openGroup, prepare, trace,
+  type Entry, type Hit, type Item, type Layout, type Mark, type Prepared, type Room,
 } from "@/core/layout";
 import { diffSeconds, hasPlace, type EntryTiming, type GivenDate, type Moment, type View } from "@/core/time";
 import { intlZones } from "@/core/time/intl-zones";
 import { momentAt, rest, viewOf, type Gaze } from "@/core/view";
 import { lookAt, lookAtPlaced, lookedAt, pointedAt } from "@/core/when";
 import type { Beginning } from "./beginning";
-import { drawCounts, drawMark, drawTrace, nameFont, type Brush } from "./draw-things";
+import { drawCounts, drawMark, drawTrace, NAME_PX, nameFont, type Brush } from "./draw-things";
 import { createPreparer } from "./preparer";
 import { between, NO_LAYOUT } from "./settle";
 
@@ -20,6 +20,8 @@ import { between, NO_LAYOUT } from "./settle";
 const SETTLE_MS = 700;
 /** Lights, dimming, and history come and go at about this pace. */
 const EASE_MS = 160;
+/** A person's own things are gone before the words that take their place can be read. */
+const CLEAR_MS = 50;
 /** A touched thing glows at once, before the wait that tells a tap from a double-tap is over. */
 const PRESS_MS = 450;
 /** Everything else, while something is open. */
@@ -34,6 +36,8 @@ const ARRIVING_MS = 2500;
 const PLACING_MS = 3000;
 /** A finger that slides this far up or down from where it held has changed its mind. */
 const SLID_AWAY_PX = 130;
+/** Once words have scrolled over this much of the line, what is under them cannot be made out, and is not there for a finger. */
+const COVERED = 0.5;
 /** Longest to wait for the font before measuring names without it. */
 const FONT_MS = 3000;
 
@@ -92,8 +96,21 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   let historyOn = true;
   let historyShown = 0;
   let open: readonly string[] = [];
+  /** 0 to 1, each easing on its own: everything else dims, a person's own things make room, and history does. */
   let opened = 0;
+  let ownAway = 0;
+  let worldAway = 0;
+  /** The corner says something, right where `more` stands. */
+  let noted = false;
+  let moreAway = 0;
+  /** A sentence under the caption reaches down to here, from the top of the screen. */
+  let message = { on: false, bottom: 0 };
+  let messageShown = 0;
+  /** How much of the line long words have scrolled over, 0 to 1. */
+  let covered = 0;
   let pressed: { id: string; until: number } | null = null;
+  /** What the finger was on, and what was open, when it tapped. By the time the tap is sure, both may have changed. */
+  let tapped: { found: Hit[]; view: View; now: Moment; open: readonly string[]; own: Prepared | null } | null = null;
   const lights = new Map<string, number>();
 
   /** What is being added or changed, shown on the line itself while it has no lane. */
@@ -215,8 +232,8 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   function draw(ctx: CanvasRenderingContext2D, view: View, now: Moment, height: number, beginning: Beginning) {
     const time = performance.now();
     const elapsed = last ? Math.min(100, time - last.time) : 0;
-    const ease = (from: number, to: number) => {
-      const eased = to + (from - to) * Math.exp(-elapsed / EASE_MS);
+    const ease = (from: number, to: number, pace = EASE_MS) => {
+      const eased = to + (from - to) * Math.exp(-elapsed / pace);
       return Math.abs(eased - to) < 0.004 ? to : eased;
     };
     // A clock set back would leave things standing after now.
@@ -229,15 +246,23 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     opened = ease(opened, open.length > 0 || composing || pointing ? 1 : 0);
     draftShown = ease(draftShown, (draft && (composing || pointing)) || (draft && isPlacing() && settling === 1) ? 1 : 0);
     historyShown = past ? ease(historyShown, historyOn ? 1 : 0) : 0;
-    // Its words take the place of history while something is open.
-    const historyOpacity = historyShown * (1 - opened);
+    // Words, and what is being added, come up under the ruler, where a person's own things are. Those
+    // leave altogether, for a finger too. While adding, the line stands too near the top for history.
+    const makesRoom = open.length > 0 || composing;
+    ownAway = ease(ownAway, makesRoom ? 1 : 0, makesRoom ? CLEAR_MS : EASE_MS);
+    worldAway = ease(worldAway, composing ? 1 : 0);
+    moreAway = ease(moreAway, noted ? 1 : 0);
+    messageShown = ease(messageShown, message.on ? 1 : 0);
+    const isUnderMessage = ({ y }: Mark) => height / 2 + y - NAME_RISE_PX - NAME_PX < message.bottom;
+    const historyOpacity = historyShown * (1 - worldAway);
+    const ownOpacity = 1 - ownAway;
     const world = past && historyOpacity > 0 ? layout(past, view, now) : NO_LAYOUT;
     const mine = ownLayout(view, now, elapsed);
     followPlaced(time, mine, view, now);
     const shown: Layout = {
-      marks: [...world.marks.map((mark) => ({ ...mark, opacity: mark.opacity * historyOpacity })), ...mine.marks],
-      groups: mine.groups,
-      more: mine.more,
+      marks: [...fade(world.marks, historyOpacity).map((mark) => (messageShown > 0 && isUnderMessage(mark) ? { ...mark, opacity: mark.opacity * (1 - messageShown) } : mark)), ...fade(mine.marks, ownOpacity)],
+      groups: fade(mine.groups, ownOpacity),
+      more: mine.more && { ...mine.more, opacity: mine.more.opacity * ownOpacity * (1 - moreAway) },
     };
     last = { view, now, time, height, layout: shown };
 
@@ -282,7 +307,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   }
 
   /** `y` from the top of the screen. */
-  const at = (x: number, y: number): Hit[] => (last ? hits(last.layout, x, y - last.height / 2) : []);
+  const at = (x: number, y: number): Hit[] => (last && covered < COVERED ? hits(last.layout, x, y - last.height / 2) : []);
 
   function onReturn() {
     // A trip can change the zone, and with it where "today" is.
@@ -376,27 +401,34 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     },
 
     press(x: number, y: number) {
-      if (composing) return;
-      const [first, ...others] = at(x, y);
+      tapped = null;
+      if (composing || !last) return;
+      const found = at(x, y);
+      tapped = { found, view: last.view, now: last.now, open, own };
+      const [first, ...others] = found;
       if (first && "mark" in first && others.length === 0) {
         pressed = { id: first.mark.item.id, until: performance.now() + PRESS_MS };
       }
     },
 
-    tap(x: number, y: number) {
+    tap(x: number) {
       if (composing) {
         const date = pointed(x);
         if (date) events.onSay(date);
         return;
       }
-      const found = at(x, y);
-      if (!last || found.length === 0) return events.onClose();
-      const { view, now } = last;
+      if (!tapped) return;
+      const { found, view, now, open: wasOpen, own } = tapped;
+      if (found.length === 0) {
+        // It meant to close what was open. A phone may have given the same touch to the words beside it, and they did.
+        if (wasOpen.join() === open.join()) events.onClose();
+        return;
+      }
       const [first] = found;
       if ("mark" in first) {
         const ids = found.flatMap((hit) => ("mark" in hit ? hit.mark.item.id : []));
         // The one that is open already: the second tap puts it away.
-        if (ids.length === 1 && open.length === 1 && ids[0] === open[0]) events.onClose();
+        if (ids.length === 1 && wasOpen.length === 1 && ids[0] === wasOpen[0]) events.onClose();
         else events.onOpen(ids);
       } else if (!own) {
         events.onClose();
@@ -424,6 +456,17 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
       items = person === null ? null : next;
       prepareOwn(last?.now ?? askedAt!);
     },
+    /** The corner says something, or no longer does. */
+    setNoted(on: boolean) {
+      noted = on;
+    },
+    setCovered(share: number) {
+      covered = share;
+    },
+    /** Where a sentence under the caption ends, or null when there is none. The history it covers makes way. */
+    setMessage(bottom: number | null) {
+      message = { on: bottom !== null, bottom: bottom ?? message.bottom };
+    },
     setHistoryOn(on: boolean) {
       historyOn = on;
     },
@@ -439,4 +482,6 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   };
 }
 
+const fade = <T extends { readonly opacity: number }>(things: readonly T[], share: number): readonly T[] =>
+  share === 1 ? things : share === 0 ? [] : things.map((thing) => ({ ...thing, opacity: thing.opacity * share }));
 const zoneName = () => Intl.DateTimeFormat().resolvedOptions().timeZone;

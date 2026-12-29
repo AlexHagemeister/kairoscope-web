@@ -33,6 +33,10 @@
   animation: none;
 }
 
+.message .leaves {
+  animation: arrive 0.9s ease, leave 0.9s ease 8s forwards;
+}
+
 .control {
   /* 44 px tall, with its words level with the sound icon, which is 31 px tall. */
   position: absolute;
@@ -79,6 +83,11 @@
   outline-offset: 3px;
 }
 
+@keyframes leave {
+  to {
+    opacity: 0;
+  }
+}
 @keyframes arrive {
   from {
     opacity: 0;

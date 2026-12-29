@@ -110,7 +110,7 @@ export function Spread({ pictures, entries, from, isOpen, mine, held, onPick }: 
       <p className={styles.names}>
         {/* A name can hold a comma. */}
         {covered ? formatTiming(covered, locale, intlZones)
-          : [...theirs.slice(0, NAMED).map(({ called }) => called), ...(others > 0 ? [`and ${others} more`] : []), ...(alone > 0 ? [`${alone} by ${alone === 1 ? "itself" : "themselves"}`] : [])].join(" · ")}
+          : [...theirs.slice(0, NAMED).map(({ called }) => called), ...(others > 0 ? [`and ${others} more`] : []), ...(alone > 0 ? [alone === 1 ? "a photo" : `${alone} photos`] : [])].join(" · ")}
         {theirs.length === 1 && alone === 0 && <span>{first.when}</span>}
       </p>
       <ul

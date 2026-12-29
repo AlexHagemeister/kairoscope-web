@@ -13,7 +13,7 @@ import { forgetIntent, forgetNote, keepNote, rememberIntent, type Typed } from "
 import { SHORT } from "../line/opened";
 import styles from "./add.module.css";
 import { contextAt, locale, zoneNow } from "./context";
-import { Deliberate } from "./deliberate";
+import { Deliberate, DOUBLE_TAP_MS, isRepeat } from "./deliberate";
 import { isTooLong, settle } from "./few-words";
 import { countOf, kindsOf } from "./counts";
 import { arrive, asChange, onlyPhotos, part, standHere, wait, ways, type Chosen, type Way } from "./on-its-way";
@@ -857,14 +857,16 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
           }}
         />
         {canPutUp && (
-          // Counted anew wherever it comes to stand: a double-tap on the words must not hit it.
-          <div key={putsUpBy} className={styles.put} data-by={putsUpBy}>
+          <div className={styles.put} data-by={putsUpBy}>
             {isOut ? (
               <button type="button" className={styles.main} onClick={() => void signIn()}><span>{COPY.signIn}</span></button>
             ) : (
-              <Deliberate aria-label={base ? (saving ? COPY.keeping : COPY.keep) : saving ? COPY.puttingUp : COPY.putUp} aria-disabled={saving} onClick={() => void save()}>
+              <button type="button" aria-label={base ? (saving ? COPY.keeping : COPY.keep) : saving ? COPY.puttingUp : COPY.putUp} aria-disabled={saving}
+                // It can come to stand where a double-tap on the words began.
+                onClick={({ nativeEvent }) => !isRepeat(nativeEvent, DOUBLE_TAP_MS) && void save()}
+              >
                 {base ? <KeepsIcon /> : <PutsUpIcon />}
-              </Deliberate>
+              </button>
             )}
           </div>
         )}

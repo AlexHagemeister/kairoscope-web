@@ -21,8 +21,11 @@ const STILL_PX = 6;
 const TURN_PX = 24;
 const TURNED = 3;
 
-/** A slow slide zooms by a factor of e in this many px, and a sweep in this many. */
-const SLOW_PX = 120;
+/**
+ * A slow slide zooms by a factor of e in this many px, and a sweep in this many. The slow one also tells
+ * how fast a finger a zoom is worth, so that a slide stops and glides where a drag would.
+ */
+export const SLOW_PX = 120;
 const SWEEP_PX = 50;
 /** Up and down, in px a ms: slow is below the first, a sweep is above the second. */
 const SLOW = 0.2;
@@ -93,7 +96,10 @@ function speedAt({ speed, at }: Thumb, { y, t }: Moved): number {
   return speed * keep + (ms > 0 ? (px / ms) * (1 - keep) : px / SPEED_MS);
 }
 
-/** How far that move zoomed, as a natural log. Up is above 0. */
+/**
+ * How far that move zoomed, as a natural log. Up zooms out, above 0: it pushes the line away, and down
+ * draws it close.
+ */
 export function slid(before: Thumb, after: Thumb): number {
   return after.means === "zoom" ? (before.at.y - after.at.y) / pxPerE(after.speed) : 0;
 }

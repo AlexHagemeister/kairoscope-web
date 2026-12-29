@@ -73,7 +73,7 @@ One number, the seconds in a px, is the zoom. The gaze is how far the middle of 
 
 - **Drag to travel, pinch to zoom, double-tap anywhere to return.** *Settled (Alex, 2026-08-29).*
 - **One finger sliding up or down zooms too,** beside the pinch, which stays as it is. Alex's direction, 2026-12-28: "That way you can hold your phone with one [hand] and use your thumb to scroll in and out and navigate around the timeline. You might actually feel better than pinch and zoom too." How it does so is `thumb.ts` in `src/core/view`, and is marked one by one:
-  - **Up is out, and down is in,** like pushing the line away and drawing it close *(to judge; the other answer is at `/app?up=in`)*. A scroll wheel and a trackpad go the same way.
+  - **Up is out, and down is in,** like pushing the line away and drawing it close *(to judge; the other answer is at `/app?up=in`)*.
   - **The first 10 px decide.** Clearly more up and down than sideways is a zoom, and all else is travel, for as long as the finger is down. A thumb moves in arcs, so neither one ever adds a little of the other. The line follows a drag from the first px, and gives those few px back when it turns out to be a slide *(to judge; the other answer: both at once, so that a finger moving at a slant does some of each)*.
   - **To go on the other way without lifting,** the thumb stops for a moment and sets out clearly that way *(to judge; the other answers: only lifting changes it, or any sharp turn does, but the end of a long sweep is one)*.
   - **The middle of the screen holds still,** since the caption tells its time and a thumb rests at one side. While the present is within 30 px of the middle, the dot holds still instead, so home stays home *(to judge; the other answer: what is under the thumb holds still, as in a pinch)*. The light holds still when it stands at the middle or up to 44 px left of it, and comes to the middle.
@@ -349,7 +349,7 @@ The icons are drawn in a 24 by 24 box and scaled with it, lines 1.3 of its units
 | slide or drag | decided once past 10 px. A slide when it went up or down more than 1.2 times as far as sideways. | to judge |
 | turning without lifting | 150 ms within 6 px, then past 24 px, 3 times as far the other way | to judge |
 | slide: zoom | a factor of e every 120 px up to 0.2 px a ms, and every 50 px from 1.2, by equal factors and smooth between. The speed is up and down only, an average that forgets by a factor of e every 40 ms. | to judge |
-| slide: glide | the pinch's, from the zoom's average speed over the last 80 ms | to judge |
+| slide: glide | the pinch's, but 1 in the zoom's natural log counts as 120 px, so it stops where a drag as fast would | to judge |
 | slide: the fog goes smooth | from 0.01 e a ms | to judge |
 | pinch all the way out | gathers from 0.15 of natural log outward in one touch | to judge |
 | widest zoom | the Big Bang 28 px from the left edge | to judge |

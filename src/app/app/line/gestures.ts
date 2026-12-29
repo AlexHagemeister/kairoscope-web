@@ -15,7 +15,7 @@ export interface GestureHandlers {
    * few px it seemed to drag until this was clear were not meant.
    */
   onSlideStart(turned: boolean): void;
-  /** As a natural log of the zoom. Up is above 0, and which way that zooms is not decided here. */
+  /** By this much, as a natural log of the zoom. Above 0 zooms out. */
   onSlide(by: number): void;
   /** Two fingers are down, with their middle at `x`. A pinch may follow. */
   onPinchStart(x: number): void;
@@ -44,7 +44,7 @@ export interface GestureHandlers {
 /** How fast the fingers were going when they left, per ms. */
 export interface Motion {
   pxPerMs: number;
-  /** Of the natural log of the zoom. After a slide, up is above 0. */
+  /** Of the natural log of the zoom. */
   zoomPerMs: number;
   /** Where the pinch was. Null after a slide, which zooms around no finger. */
   x: number | null;

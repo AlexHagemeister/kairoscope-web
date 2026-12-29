@@ -5,13 +5,13 @@ import { ageAt } from "@/core/beginning";
 import { caption, fromUnixMs, type Moment, type View } from "@/core/time";
 import { deviceZone } from "@/core/time/intl-zones";
 import {
-  AT_PRESENT_PX, endOf, flight, HOME, isWidest, limit, pxFromNow, rest, startReturn, stepReturn, strengthOf, thumbHolds, travel,
-  viewOf, zoom, zoomFrom,
+  AT_PRESENT_PX, endOf, flight, HOME, isWidest, limit, pxFromNow, rest, SLOW_SLIDE_PX, startReturn, stepReturn, strengthOf,
+  thumbHolds, travel, viewOf, zoom, zoomFrom,
   type Gaze, type Return, type Zoom,
 } from "@/core/view";
 import type { Beginning } from "./beginning";
 import { draw } from "./draw";
-import { createGestures, type Motion } from "./gestures";
+import { createGestures } from "./gestures";
 import { createSound } from "./sound";
 
 /**
@@ -19,9 +19,12 @@ import { createSound } from "./sound";
  * speed. The prototype stopped dead: 0 brings that back.
  */
 const GLIDE_MS = 250;
-/** Slower than this at the lift, in px or in 1/300ths of a zoom step per ms, is a stop. */
+/** Slower than this at the lift, in px per ms, is a stop. */
 const GLIDE_FROM = 0.05;
-const ZOOM_PX = 300;
+/** And a glide this slow has ended. */
+const GLIDE_TO = 0.005;
+/** A pinch by a factor of e counts as this many px. A slide has its own (SLOW_SLIDE_PX). */
+const PINCH_PX = 300;
 /** How long it takes to go to something that was tapped. */
 const FLIGHT_MS = 900;
 /** How long the fog's clouds take to go while the line rushes through them, and to come back. */
@@ -87,7 +90,7 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
   const shape = new URLSearchParams(location.search).get("beginning") === "edge" ? "edge" : "opening";
 
   // The other answer for which way a slide zooms (DESIGN.md). To remove it, delete this and its two uses.
-  const up = new URLSearchParams(location.search).get("up") === "in" ? -1 : 1;
+  const way = new URLSearchParams(location.search).get("up") === "in" ? -1 : 1;
 
   let gaze = HOME;
   let width = 0;
@@ -103,7 +106,8 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
   let found: { gaze: Gaze; now: Moment } | null = null;
   /** How much the fog billows, 0 to 1. */
   let clouds = 1;
-  let glide: (Motion & { x: number }) | null = null;
+  /** `perE` is how many px zooming by a factor of e counts as. */
+  let glide: { pxPerMs: number; zoomPerMs: number; x: number; perE: number } | null = null;
   let going: { from: Gaze; to: Gaze; t: number } | null = null;
   /** The finger came down on a moving line, to stop it and not to touch what was passing. */
   let caught = false;
@@ -123,6 +127,8 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
   let lastZoom = gaze.secPerPx;
 
   const present = (): Moment => fromUnixMs(Date.now());
+  /** In px per ms, whether it travels or zooms. */
+  const speedOf = ({ pxPerMs, zoomPerMs, perE }: NonNullable<typeof glide>) => Math.max(Math.abs(pxPerMs), Math.abs(zoomPerMs) * perE);
 
   function returnToNow() {
     glide = going = found = null;
@@ -178,8 +184,8 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
       slid = true;
     },
     onSlide(by) {
-      zoomBy(Math.exp(by * up), slideX, slideX);
-      zoomedOut += by * up;
+      zoomBy(Math.exp(by * way), slideX, slideX);
+      zoomedOut += by * way;
       draggedSincePinch = 0;
     },
     onPinchStart(x) {
@@ -190,11 +196,11 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
       zoomedOut += Math.log(factor);
       draggedSincePinch = 0;
     },
-    onRelease(motion) {
-      const speed = Math.max(Math.abs(motion.pxPerMs), Math.abs(motion.zoomPerMs) * ZOOM_PX);
-      if (GLIDE_MS > 0 && speed > GLIDE_FROM && !calm.matches) {
-        glide = motion.x === null ? { ...motion, zoomPerMs: motion.zoomPerMs * up, x: slideX } : { ...motion, x: motion.x };
-      }
+    onRelease({ pxPerMs, zoomPerMs, x }) {
+      const next = x === null
+        ? { pxPerMs, zoomPerMs: zoomPerMs * way, x: slideX, perE: SLOW_SLIDE_PX }
+        : { pxPerMs, zoomPerMs, x, perE: PINCH_PX };
+      if (GLIDE_MS > 0 && speedOf(next) > GLIDE_FROM && !calm.matches) glide = next;
       gatherIfAllTheWayOut();
     },
     onTaken() {
@@ -230,13 +236,13 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
       gaze = flight(going.from, going.to, going.t * going.t * (3 - 2 * going.t));
       if (going.t === 1) going = null;
     } else if (glide) {
-      const { pxPerMs, zoomPerMs, x } = glide;
+      const { pxPerMs, zoomPerMs, x, perE } = glide;
       const keep = Math.exp(-elapsed / GLIDE_MS);
       const ms = GLIDE_MS * (1 - keep); // the speed's integral over this frame
       if (pxPerMs) gaze = travel(gaze, -pxPerMs * ms);
       if (zoomPerMs) zoomBy(Math.exp(zoomPerMs * ms), x, x);
-      glide = { x, pxPerMs: pxPerMs * keep, zoomPerMs: zoomPerMs * keep };
-      if (Math.max(Math.abs(glide.pxPerMs), Math.abs(glide.zoomPerMs) * ZOOM_PX) < 0.005) glide = null;
+      glide = { x, perE, pxPerMs: pxPerMs * keep, zoomPerMs: zoomPerMs * keep };
+      if (speedOf(glide) < GLIDE_TO) glide = null;
       if (zoomPerMs) gatherIfAllTheWayOut();
     }
   }

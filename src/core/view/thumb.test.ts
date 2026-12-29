@@ -79,6 +79,11 @@ describe("what a thumb means", () => {
 });
 
 describe("how far a slide zooms", () => {
+  test("up is out, and down is in", () => {
+    expect(follow(up(100), 300).zoomed).toBeGreaterThan(0);
+    expect(follow(line([300, 400], [300, 500]), 300).zoomed).toBeLessThan(0);
+  });
+
   test("the same at 60 and at 120 moves a second", () => {
     for (const ms of [250, 400, 1500]) {
       const slow = follow(up(300), ms, 60).zoomed;
@@ -91,7 +96,7 @@ describe("how far a slide zooms", () => {
     expect(Math.exp(follow(up(44), 800).zoomed)).toBeLessThan(1.5);
     const swept = follow(up(300), 300).zoomed;
     expect(swept).toBeGreaterThan(2 * follow(up(300), 3000).zoomed);
-    // Up is out: above 0. Down the same way undoes it.
+    // Down the same way undoes it.
     expect(follow(line([300, 400], [300, 700]), 300).zoomed).toBeCloseTo(-swept, 6);
   });
 });

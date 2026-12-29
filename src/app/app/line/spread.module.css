@@ -24,6 +24,15 @@
   padding: 0;
   list-style: none;
 }
+/* Held sideways a row is as tall as the room under the ruler, and longer. */
+@media (max-height: 440px) {
+  .names {
+    padding-bottom: 8px;
+  }
+  .grid {
+    grid-template-columns: repeat(var(--across), minmax(0, 74px));
+  }
+}
 .grid li {
   aspect-ratio: 1;
 }

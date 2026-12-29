@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { add, BIG_BANG, diffSeconds, fromUnixMs, labelBaseline, moment, tickReach, ticks, UTC, type Moment, type View } from "../time";
 import {
-  hits, layout, membersOf, moreItems, openGroup, pack, prepare, trace, unpack, widthsOf,
+  clearOf, hits, layout, membersOf, moreItems, openGroup, pack, prepare, trace, unpack, widthsOf,
   type Item, type Layout, type Prepared, type Room,
 } from "./index";
 import { viewOf } from "../view";
-import { around, event, historyItems, inventedLife, measure, NOW, on, random, ROOM, ROOMS, span, zones } from "./invented-life.fixture";
+import { around, event, historyItems, inventedLife, measure, NOW, on, random, ROOM, ROOMS, span, withInsets, zones } from "./invented-life.fixture";
 import {
   EVENT_LEAVES_SCREENS, FADE_ZOOM, GROUP_SPACING_PX, LANE_PX, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MIN_SHAPE_PX, NAME_INSET_PX, NAME_RISE_PX, NAME_TALL_PX, RING_PX, UNKNOWN_FADE_PX,
 } from "./tuning";
@@ -32,25 +32,32 @@ function* zooms(step: number, from = 0.001 / 40, to = 2.7e15) {
 const life = inventedLife(300);
 const everything = make([...life, ...historyItems]);
 
-/** Screens with room for six lanes of a person's own, for four, for three, and for one, which is no phone's. What must always hold, holds on each. */
-const SCREENS = [...[844, 667, 664, 568].map((height) => ROOMS[height as keyof typeof ROOMS]), { ...ROOMS[568], height: 440 }].map((room) => {
+/** Screens with room for six lanes of a person's own, for four, for three, for one, which is no phone's. What must always hold, holds on each. */
+const UPRIGHT = [...[844, 667, 664, 568].map((height) => ROOMS[height as keyof typeof ROOMS]), { ...ROOMS[568], height: 441 }];
+/** And phones held sideways, where the lowest rows end beside the buttons in the corners and not at the edge of the screen. pictures.test.ts has more on those. */
+const ALL = [...UPRIGHT, withInsets(ROOMS[402]), ROOMS[375]].map((room) => {
   const makeHere = makeIn(room);
-  return { room, height: room.height, make: makeHere, everything: makeHere([...life, ...historyItems]) };
+  return { room, height: room.height, width: room.height === 402 ? 874 : room.height === 375 ? 667 : WIDTH, make: makeHere, everything: makeHere([...life, ...historyItems]) };
 });
+/** What is about the edge of the screen, or looks for things all the way to it, runs on these only: held sideways the lowest rows end sooner, and fade there. */
+const SCREENS = ALL.slice(0, UPRIGHT.length);
 test("each side begins at the line: history upward over the ruler's labels, and a person's own downward", () => {
-  for (const { height, room, everything: { rows: { history, groups, own, more } } } of SCREENS) {
+  for (const { height, room, everything: { rows: { history, groups, own, more } } } of ALL) {
     const reach = tickReach(1, height);
-    const down = [reach, groups - RING_PX / 2, groups + RING_PX / 2, ...own, more];
+    const isSideways = room.height < 441;
+    // Held sideways "and 3 more" stands beside the last lane, level with its names.
+    const down = [reach, groups - RING_PX / 2, groups + RING_PX / 2, ...own, ...(isSideways ? [] : [more])];
     const up = [-reach, labelBaseline(1, height), ...history];
     expect(down).toEqual(down.toSorted((a, b) => a - b));
     expect(up).toEqual(up.toSorted((a, b) => b - a));
     // The name of the lowest lane, and what stands under it, clear the row at the foot of the screen.
-    if (own.length > 1) expect(more).toBeLessThanOrEqual(height / 2 - room.bottom - 4);
+    if (isSideways) expect([more, own.at(-1)! + 4 <= height / 2 - room.bottom + 1e-6]).toEqual([own.at(-1)! - NAME_RISE_PX, true]);
+    else if (own.length > 1) expect(more).toBeLessThanOrEqual(height / 2 - room.bottom - 4);
     if (history.length > 1) expect(history.at(-1)! - NAME_RISE_PX - NAME_TALL_PX).toBeGreaterThanOrEqual(room.top - height / 2);
   }
 });
 test("nothing overlaps the ruler's labels or a tick at any zoom, and names stand further from dates than from each other", () => {
-  for (const { height, everything } of SCREENS) {
+  for (const { height, everything } of ALL) {
     const reach = tickReach(1, height);
     for (const zoom of zooms(1.3)) {
       for (const back of [0, 900, diffSeconds(NOW, BIG_BANG) / zoom - 100]) {
@@ -73,25 +80,50 @@ test("nothing overlaps the ruler's labels or a tick at any zoom, and names stand
 });
 test("on a screen too short for it, 'and 3 more' keeps clear of the corner, and a finger finds it there", () => {
   const many = Array.from({ length: 24 }, (_, i) => span(`Span ${i}`, on(2026 - i), "ongoing"));
-  for (const [room, left] of [[ROOM, NAME_INSET_PX], [ROOMS[390], ROOM.corner]] as const) {
+  for (const [room, left] of [[ROOM, NAME_INSET_PX], [ROOMS[390], WIDTH - ROOM.corner - 11 * measure("0")]] as const) {
     const l = layout(makeIn(room)(many), viewAt(1), NOW);
     expect(l.more!.left).toBe(left);
     expect(hits(l, left + 20, l.more!.y + 4)).toEqual([{ more: true }]);
   }
 });
 test("the screens differ in how many lanes they have", () => {
-  expect(SCREENS.map(({ everything: { rows } }) => rows.own.length)).toEqual([MAX_OWN_LANES, 4, 4, 3, 1]);
-  expect(SCREENS.map(({ everything: { rows } }) => rows.history.length)).toEqual([MAX_HISTORY_LANES, 3, 3, 1, 1]);
+  expect(ALL.map(({ everything: { rows } }) => rows.own.length)).toEqual([MAX_OWN_LANES, 4, 4, 3, 1, 3, 3]);
+  expect(ALL.map(({ everything: { rows } }) => rows.history.length)).toEqual([MAX_HISTORY_LANES, 3, 3, 1, 1, 1, 1]);
+});
+
+test("on a short screen held sideways history keeps its lane, and only the names that would touch what is at the top fade", () => {
+  for (const [height, wide] of [[340, 844], [310, 667]] as const) {
+    const prepared = makeIn(ROOMS[height])(historyItems);
+    expect(prepared.rows.history).toHaveLength(1);
+    const caption = { left: wide / 2 - 80, right: wide / 2 + 80, top: 64 - height / 2, bottom: 82 - height / 2 };
+    let [named, faded] = [0, 0];
+    for (const zoom of zooms(1.1, YEAR / 10)) {
+      const { marks } = layout(prepared, viewAt(zoom, 0, NOW, wide), NOW);
+      const clear = clearOf(marks, [caption]);
+      expect(clear.map((mark) => ({ ...mark, name: null }))).toEqual(marks.map((mark) => ({ ...mark, name: null })));
+      clear.forEach(({ name }, i) => {
+        if (!name) return;
+        const gap = Math.max(caption.left - name.left - name.width, name.left - caption.right);
+        if (gap <= 0) expect(name.opacity).toBe(0);
+        if (gap > 22) expect(name).toEqual(marks[i].name!);
+        if (gap <= 0) faded++;
+        else if (name.opacity > 0.5) named++;
+      });
+    }
+    expect(Math.min(named, faded)).toBeGreaterThan(20);
+  }
 });
 
 /** What must hold in every frame, whatever is in it. */
 function check(l: Layout, view: View, now: Moment) {
   const dot = xOf(now, view);
-  const rows = new Map<number, [number, number][]>();
-  const put = (y: number, left: number, right: number) => rows.set(y, [...(rows.get(y) ?? []), [left, right]]);
+  const rows = new Map<number, { from: number; to: number; opacity: number; id: string }[]>();
+  const put = (id: string, y: number, from: number, to: number, opacity: number) => {
+    if (to > 0 && from < view.width) rows.set(y, [...(rows.get(y) ?? []), { id, from: Math.max(from, 0), to: Math.min(to, view.width), opacity }]);
+  };
   for (const { item, y } of l.marks) if (item.kind === "own" ? y <= 0 : y >= 0) throw new Error(`${item.name} is on the wrong side`);
   if (l.groups.some(({ y }) => y <= 0) || (l.more && l.more.y <= 0)) throw new Error("a count is on the wrong side");
-  for (const { left, right, y, stops, name, opacity, center } of l.marks) {
+  for (const { left, right, y, stops, name, opacity, center, dot: isDot, item, touch } of l.marks) {
     for (const x of [left, right, center, ...stops.map((s) => s.x)]) {
       if (!Number.isFinite(x) || x < -41 || x > view.width + 41) throw new Error(`x is ${x}`);
     }
@@ -103,27 +135,38 @@ function check(l: Layout, view: View, now: Moment) {
     // Shapes past the edge are cut, so only the part on the screen is compared.
     const from = Math.min(left, name?.left ?? left);
     const to = Math.max(right, name ? name.left + name.width : right);
-    if (Math.max(right, to) > dot + 1e-6 && left < view.width) throw new Error(`past the dot by ${to - dot}`);
-    if (to > 0 && from < view.width) put(y, Math.max(from, 0), Math.min(to, view.width));
+    // The middle of a dot is its time, and half of it can be past now.
+    if (Math.max(right, to) > dot + (isDot === 1 && item.kind === "own" ? MIN_SHAPE_PX / 2 : 0) + 1e-6 && left < view.width) throw new Error(`past the dot by ${to - dot}`);
+    // Beside a button names move, and as they do they fade, and what they would run into with them. Elsewhere nothing meets, however faint.
+    if (!touch) put(item.id, y, from, to, 1);
+    else {
+      put(item.id, y, left, right, opacity);
+      if (name) put(item.id, y, name.left, name.left + name.width, opacity * name.opacity);
+    }
   }
   for (const g of l.groups) {
-    if (g.x + g.width / 2 > dot + 1e-6 || g.right > dot || g.right < g.left) throw new Error("group past the dot");
-    if (g.opacity > 0.05) put(g.y, g.x - g.width / 2, g.x + g.width / 2);
+    // The ring is around its time, and only its middle has to be past.
+    if (g.x > dot + 1e-6 || g.right > dot || g.right < g.left) throw new Error("group past the dot");
+    if (g.opacity > 0.05) put(`number ${g.x}`, g.y, g.x - g.width / 2, g.x + g.width / 2, 1);
   }
   for (const [y, row] of rows) {
-    row.sort((a, b) => a[0] - b[0]);
-    for (let i = 1; i < row.length; i++) {
-      if (row[i][0] < row[i - 1][1] - 1e-6) throw new Error(`overlap at y ${y}, zoom ${view.secPerPx}: ${row[i - 1]} and ${row[i]}`);
-    }
+    row.sort((a, b) => a.from - b.from);
+    row.forEach((one, i) => {
+      for (const other of row.slice(i + 1)) {
+        if (other.from >= one.to - 1e-6) break;
+        // One fades out where the other fades in.
+        if (other.id !== one.id && one.opacity + other.opacity > 1.05) throw new Error(`overlap at y ${y}, zoom ${view.secPerPx}: ${JSON.stringify([one, other])}`);
+      }
+    });
   }
 }
 
-describe.each(SCREENS)("at every zoom and place, $height px tall", ({ make, everything }) => {
+describe.each(ALL)("at every zoom and place, $height px tall", ({ width, make, everything }) => {
   test("no names or shapes overlap, and nothing is right of the dot", () => {
     const next = random(3);
     for (const zoom of zooms(1.13)) {
       for (const back of [0, 150, 900, next() * (40 * YEAR) / zoom, next() * (diffSeconds(NOW, BIG_BANG) / zoom)]) {
-        const view = viewAt(zoom, back);
+        const view = viewAt(zoom, back, NOW, width);
         check(layout(everything, view, NOW), view, NOW);
       }
     }
@@ -134,7 +177,7 @@ describe.each(SCREENS)("at every zoom and place, $height px tall", ({ make, ever
       const now = add(NOW, later);
       for (const zoom of zooms(1.4)) {
         for (const back of [0, 150, later / zoom]) {
-          const view = viewAt(zoom, back, now);
+          const view = viewAt(zoom, back, now, width);
           check(layout(everything, view, now), view, now);
         }
       }
@@ -146,7 +189,7 @@ describe.each(SCREENS)("at every zoom and place, $height px tall", ({ make, ever
       const prepared = make([...inventedLife(size, seed), ...historyItems]);
       for (const zoom of zooms(1.6)) {
         for (const back of [0, 150, (seed * 5 * YEAR) / zoom]) {
-          const view = viewAt(zoom, back);
+          const view = viewAt(zoom, back, NOW, width);
           check(layout(prepared, view, NOW), view, NOW);
         }
       }
@@ -696,7 +739,7 @@ describe("shapes", () => {
   test("a date later today, or from a clock that ran fast, stands at the dot", () => {
     for (const start of [on(2026, 12, 27, 23), on(2026, 12, 29), on(2027)]) {
       const mark = one(event("x", start), 60);
-      expect(mark.right).toBeLessThanOrEqual(WIDTH / 2 + 150 + 1e-6);
+      expect(mark.center).toBeLessThanOrEqual(WIDTH / 2 + 150 + 1e-6);
     }
   });
 });
@@ -839,6 +882,29 @@ describe("opening a group", () => {
         const { marks } = layout(everything, viewOf(opened.gaze, NOW, WIDTH), NOW);
         expect(marks.some((m) => held.has(m.item) && m.opacity >= 0.5)).toBe(true);
       }
+    }
+  });
+
+  test("goes closer when that only parts it into smaller numbers", () => {
+    // Crowds a month apart, on a screen with one lane, which something longer has.
+    const crowds = Array.from({ length: 4 }, (_, k) => Array.from({ length: 9 }, (_, i) => event(`${k} ${i}`, on(2024, 3 + k, 11, 10, 30)))).flat();
+    const house = span("The house", on(2024, 3), on(2024, 6, 20));
+    const photo = { id: "photo", entryId: house.id, place: 0, ratio: 1 };
+    const prepared = prepare([...crowds, house], { zones, now: NOW, room: ROOMS[375], measure, photos: [photo] });
+    const view = viewAt(20 * DAY, 45, NOW, 667);
+    const [group] = layout(prepared, view, NOW).groups.toSorted((a, b) => b.count - a.count);
+    expect(group.count).toBeGreaterThan(27);
+    const opened = openGroup(prepared, group, view, NOW);
+    if (!("gaze" in opened)) throw new Error("it is a list");
+    const closer = viewOf(opened.gaze, NOW, view.width);
+    const { groups, marks } = layout(prepared, closer, NOW);
+    expect(marks.filter(({ item, opacity }) => item !== house && opacity >= 0.5)).toEqual([]);
+    const parts = groups.filter(({ passing }) => !passing);
+    expect(parts.length).toBeGreaterThan(1);
+    // And each of those is of one minute, so nothing would part it.
+    for (const part of parts) {
+      const inside = openGroup(prepared, part, closer, NOW);
+      expect("items" in inside && inside.items.length).toBe(part.count);
     }
   });
 

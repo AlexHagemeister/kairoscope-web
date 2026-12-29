@@ -4,8 +4,8 @@
 // The two are laid out apart, so history waits for nobody and leaves without moving an entry.
 
 import {
-  hits, layout, moreItems, NAME_RISE_PX, openGroup, picturesIn, prepare, SHEETS, trace, widthOf,
-  type Entry, type Hit, type Item, type Layout, type Mark, type Picture, type Prepared, type Room, type Stack,
+  clearOf, hits, layout, moreItems, NAME_RISE_PX, openGroup, picturesIn, prepare, SHEETS, SIDEWAYS_PX, trace, widthOf,
+  type Box, type Entry, type Hit, type Item, type Layout, type Mark, type Picture, type Prepared, type Room, type Stack,
 } from "@/core/layout";
 import { diffSeconds, earliest, hasPlace, labelBaseline, type EntryTiming, type GivenDate, type Moment, type View } from "@/core/time";
 import { intlZones } from "@/core/time/intl-zones";
@@ -47,8 +47,10 @@ const PUT_BACK_PX = 24;
 export const FIRST_SEEN = 20;
 /** The photos of a stack that stand side by side when it is spread out. */
 export const ACROSS = 4;
+/** And held sideways. */
+export const ACROSS_SIDEWAYS = 6;
 /** Where a stack begins when it is spread out: at its top picture, or at its first photo when both stand in one row. */
-export const beginsAt = (top: number) => (top < ACROSS ? 0 : top);
+export const beginsAt = (top: number, across: number) => (top < across ? 0 : top);
 /** How tall the ruler's words are. */
 const LABEL_PX = 15;
 /** Longest to wait for the font before measuring names without it. */
@@ -77,6 +79,8 @@ export interface ThingsEvents {
   onUnseen(id: string): void;
   /** The space there is for things, now that the screen has this height. */
   room(): Room;
+  /** What stands at the top right now, in px from the top left of the screen. Asked in every frame where history reaches up to it. */
+  header(): readonly Box[];
 }
 
 /** The middle of a stack, in px from the top left of the screen, and how tall its pictures are. */
@@ -116,12 +120,12 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   const pictures = createPictures();
   let own: Prepared | null = null;
   let ownBefore: Prepared | null = null;
-  /** How many of them the numbers can count: all but the moments that are their pictures. */
-  let counted = 0;
   let settling = 1;
   /** Came while the last change was still settling. */
   let ownNext: Prepared | null = null;
   let past: Prepared | null = null;
+  /** Its names reach up to the words at the top. */
+  let pastIsHigh = false;
 
   let ready = false;
   let size = "";
@@ -168,6 +172,8 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   let held: { y: number; date: GivenDate | null } | null = null;
 
   let last: { view: View; now: Moment; time: number; height: number; layout: Layout } | null = null;
+  /** Where the stacks lie, also while they are away. */
+  let lying: readonly Stack[] = [];
 
   const preparer = createPreparer((prepared) => {
     if (!items) return;
@@ -178,7 +184,6 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   function settleTo(prepared: Prepared | null) {
     ownBefore = own;
     own = prepared;
-    counted = prepared?.own.filter(({ pictured }) => pictured === null).length ?? 0;
     ownNext = null;
     settling = 0;
   }
@@ -198,7 +203,9 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     if (!ready) return;
     askedAt = now;
     zone = zoneName();
-    past = prepare(history, { zones: intlZones, now, room: events.room(), measure });
+    const room = events.room();
+    past = prepare(history, { zones: intlZones, now, room, measure });
+    pastIsHigh = room.height / 2 + Math.min(...past.rows.history) - NAME_RISE_PX - NAME_PX < room.top;
     prepareOwn(now);
   }
 
@@ -321,8 +328,12 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     const isUnderMessage = ({ y }: Mark) => height / 2 + y - NAME_RISE_PX - NAME_PX < message.bottom;
     const historyOpacity = historyShown * (1 - worldAway);
     const ownOpacity = 1 - ownAway;
-    const world = past && historyOpacity > 0 ? layout(past, view, now) : NO_LAYOUT;
+    let world = past && historyOpacity > 0 ? layout(past, view, now) : NO_LAYOUT;
+    if (pastIsHigh && world.marks.length > 0) {
+      world = { ...world, marks: clearOf(world.marks, events.header().map(({ left, right, top, bottom }) => ({ left, right, top: top - height / 2, bottom: bottom - height / 2 }))) };
+    }
     const mine = ownLayout(view, now, elapsed);
+    lying = mine.stacks;
     followPlaced(time, mine, view, now);
     const shown: Layout = {
       marks: [...fade(world.marks, historyOpacity).map((mark) => (messageShown > 0 && isUnderMessage(mark) ? { ...mark, opacity: mark.opacity * (1 - messageShown) } : mark)), ...fade(mine.marks, ownOpacity)],
@@ -359,7 +370,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
       const light = lights.get(stack.sheets[0].picture.entryId) ?? 0;
       drawPhotoName(brush, stack, dimmed + (1 - dimmed) * light, light);
     }
-    drawCounts(brush, shown.groups, shown.more, counted, own?.rows.pictures != null, dimmed);
+    drawCounts(brush, shown.groups, shown.more, own?.counted.length ?? 0, own?.rows.pictures != null, dimmed);
     const traced = entriesOpen();
     for (const entry of traced) {
       const on = trace(entry, view, now);
@@ -517,7 +528,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
         pressed = { ids: litBy(first.stack, own, last.view), until: performance.now() + PRESS_MS };
         // It is known only a little later that this is a tap. What it would show is on its way by then.
         const inside = own?.pictures ? picturesIn(own.pictures, first.stack, last.view) : [];
-        const begin = beginsAt(inside.findIndex(({ id }) => id === first.stack.sheets[0].picture.id));
+        const begin = beginsAt(inside.findIndex(({ id }) => id === first.stack.sheets[0].picture.id), last.height <= SIDEWAYS_PX ? ACROSS_SIDEWAYS : ACROSS);
         pictures.hurry(inside.slice(begin, begin + FIRST_SEEN)
           .map((picture) => ({ id: picture.id, ratio: widthOf(picture, 1) })));
       }
@@ -611,6 +622,13 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     },
     /** What the line holds of a photo, to begin with elsewhere. */
     held: (id: string) => pictures.get(id)?.image,
+    /** Where the stack with this photo on top lies now. The phone may have been turned since it was spread out. Null when it is not on the screen. */
+    lies(id: string): Spot | null {
+      const stack = lying.find(({ sheets: [top] }) => top.picture.id === id);
+      if (!stack || !last) return null;
+      const { x, y, size, sheets: [{ width }] } = stack;
+      return x + width / 2 > 0 && x - width / 2 < last.view.width ? { x, y: last.height / 2 + y, size } : null;
+    },
     /** The photos of the stack that is spread out, or null when none is. */
     setSpread(ids: readonly string[] | null) {
       spread = ids && last && { ids: new Set(ids), view: last.view, now: last.now };

@@ -7,7 +7,7 @@ import { assignLanes, stayWhenClose, stayWhenFar, type Lane, type Place, type Pl
 import { profileOf, SEEN, type Profile } from "./profile";
 import {
   CHAPTERS_YEARS, EARLIEST_SEC_PER_PX, EVENT_LANES, EVENT_LEAVES_SCREENS, EVENT_YIELDS_SCREENS, FADE_ZOOM, FINGER_PX, GROUP_GAP_PX, GROUP_ROW_PX, GROUP_SPACING_PX, HISTORY_GAP_PX, HISTORY_FROM_BIG_BANG_PX, HISTORY_FROM_DOT_PX, HISTORY_LEAVES_SCREENS, LANE_PX,
-  LEAST_LIFE_YEARS, LEAST_PICTURE_PX, LIFE_PX, LOOSE_SECONDS, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MAX_PICTURE_NAME_PX, MIN_SHAPE_PX, MORE_ROW_PX, MOST_GROUP_GAP_PX, MOST_HISTORY_GAP_PX, MOST_PICTURE_PX, NAME_INSET_PX, NAME_RISE_PX, NAME_TALL_PX, PICTURE_NAME_PX, PICTURE_ROW_PX, OVER_YIELDS_SCREENS, PHONE_PX, RING_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS,
+  LEAST_LIFE_YEARS, LEAST_PICTURE_PX, LIFE_PX, LOOSE_SECONDS, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MAX_PICTURE_NAME_PX, MIN_SHAPE_PX, MORE_ROW_PX, MOST_GROUP_GAP_PX, MOST_HISTORY_GAP_PX, MOST_PICTURE_PX, NAME_INSET_PX, NAME_RISE_PX, NAME_TALL_PX, PICTURE_NAME_PX, SIDEWAYS_GAP_PX, SIDEWAYS_HISTORY_GAP_PX, SIDEWAYS_PX, PICTURE_ROW_PX, OVER_YIELDS_SCREENS, PHONE_PX, RING_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS,
   UNKNOWN_FADE_PX,
 } from "./tuning";
 
@@ -25,12 +25,12 @@ export interface Item {
 export interface Room {
   /** The screen's height. The line runs across its middle. */
   readonly height: number;
-  /** Px taken at the top by the wordmark, the caption, and what is said under it, and at the bottom by the hint row and the buttons beside it. */
+  /** Px taken at the top by the wordmark, the caption, and what is said under it, and at the bottom by the hint row and the buttons beside it. Held sideways that row is at the top, and only the phone's own edge counts. */
   readonly top: number;
   readonly bottom: number;
-  /** How far in from the left edge the button in the bottom corner reaches. */
+  /** How far in from either edge the buttons in the bottom corners reach. */
   readonly corner: number;
-  /** How far up from the bottom edge a finger finds that button. */
+  /** How far up from the bottom edge a finger finds them. */
   readonly cornerRise: number;
 }
 
@@ -55,9 +55,14 @@ export interface Entry {
   readonly pictured: number | null;
 }
 
+/** A moment that is its picture is not in any number: where that has faded it is too wide to be, and so in a lane or in `more`. */
+export const canBeCounted = ({ pictured }: Entry) => pictured === null;
+
 export interface Prepared {
   /** In time order of their anchors. */
   readonly own: readonly Entry[];
+  /** Those of them that a number can count, and how those gather. A number stands in the middle of these, so what is never in one must not be among them. */
+  readonly counted: readonly Entry[];
   readonly tree: Tree;
   /** Only the items that show at some zoom. */
   readonly history: readonly Entry[];
@@ -67,9 +72,15 @@ export interface Prepared {
   readonly rows: Rows;
 }
 
+/** How far in from the screen's sides a row begins and ends. 0 for one that runs from edge to edge, and more for one that is as low as the buttons in the corners. */
+export interface Inset {
+  readonly left: number;
+  readonly right: number;
+}
+
 /** Px from the line to each row, negative above it. A lane's row is where its shape is drawn. */
 export interface Rows {
-  /** The first is nearest the line, here and in `own`. */
+  /** The first is nearest the line, here and in `own`. On a short screen the only lane of history can reach up to what is at the top, and its names make way there (`clearOf`). */
   readonly history: readonly number[];
   readonly groups: number;
   /** The middle of the photos' row, how tall a picture is, and the baseline of the names under them. Null when there is no such row. */
@@ -79,41 +90,64 @@ export interface Rows {
   readonly more: number;
   /** Where those words begin. Clear of the button in the corner, where a finger meant for them could find that. */
   readonly moreLeft: number;
+  /** Held sideways they stand by the button in the other corner, this far in from the right edge, and give no name: over a line that runs to the edge they would read as its name on the left. Null when they do not. */
+  readonly moreFromRight: number | null;
+  /** Of the row with the numbers and the names of moments, and of each of a person's lanes. */
+  readonly insets: { readonly groups: Inset; readonly own: readonly Inset[] };
 }
+
+/** The "+" can be touched this far outside its ring. */
+const INTO_REACH_PX = 8;
+const EDGE_TO_EDGE: Inset = { left: 0, right: 0 };
 
 function rowsFor({ height, top, bottom, corner, cornerRise }: Room, hasPhotos: boolean): Rows {
   const reach = tickReach(1, height);
   const count = (room: number, most: number, fewest = 1) => Math.max(fewest, Math.min(most, Math.floor(room / LANE_PX)));
+  const isSideways = height <= SIDEWAYS_PX;
+  const leastGap = isSideways ? SIDEWAYS_HISTORY_GAP_PX : HISTORY_GAP_PX;
   // Upward: the ticks, the ruler's labels, then history. Downward: the ticks, photos, the numbers and the names of moments, a person's lanes, `more`.
-  const above = height / 2 - top + labelBaseline(1, height) - HISTORY_GAP_PX;
+  const above = height / 2 - top + labelBaseline(1, height) - leastGap;
   // The furthest lane needs room for its name, and not for a whole lane.
   const furthest = NAME_RISE_PX + NAME_TALL_PX;
   const history = 1 + count(above - furthest, MAX_HISTORY_LANES - 1, 0);
-  const historyGap = Math.min(MOST_HISTORY_GAP_PX, HISTORY_GAP_PX + Math.max(0, Math.floor(above - furthest - (history - 1) * LANE_PX)));
+  const historyGap = Math.min(MOST_HISTORY_GAP_PX, leastGap + Math.max(0, Math.floor(above - furthest - (history - 1) * LANE_PX)));
   const historyFrom = historyGap - labelBaseline(1, height);
-  const below = height / 2 - bottom - MORE_ROW_PX - reach - GROUP_GAP_PX - GROUP_ROW_PX;
-  // Held sideways there is no room for both, and the entries go before their photos.
-  const pictured = hasPhotos && below >= LEAST_PICTURE_PX + PICTURE_ROW_PX + LANE_PX;
-  const own = count(pictured ? Math.max(below / 2, below - MOST_PICTURE_PX - PICTURE_ROW_PX) : below, MAX_OWN_LANES);
+  const gap = isSideways ? SIDEWAYS_GAP_PX : GROUP_GAP_PX;
+  const below = height / 2 - bottom - (isSideways ? 0 : MORE_ROW_PX) - reach - gap - GROUP_ROW_PX;
+  // A picture is no row to end beside a button, so all of it stands over them. The least one may reach a little into the space around a button that a finger finds it by.
+  const overCorners = isSideways ? height / 2 - cornerRise - reach - gap : Infinity;
+  const pictured = hasPhotos && below >= LEAST_PICTURE_PX + PICTURE_ROW_PX + LANE_PX && overCorners >= LEAST_PICTURE_PX - INTO_REACH_PX;
+  const own = pictured && isSideways ? 1 : count(pictured ? Math.max(below / 2, below - MOST_PICTURE_PX - PICTURE_ROW_PX) : below, MAX_OWN_LANES);
   // What is too little for a lane goes to the pictures, and then to the gap under the ticks.
   const spare = Math.max(0, Math.floor(below - own * LANE_PX));
-  const size = pictured ? Math.min(MOST_PICTURE_PX, spare - PICTURE_ROW_PX) : 0;
+  const size = pictured ? Math.max(LEAST_PICTURE_PX, Math.min(MOST_PICTURE_PX, spare - PICTURE_ROW_PX, Math.floor(overCorners))) : 0;
   const picturesRow = pictured ? size + PICTURE_ROW_PX : 0;
-  const picturesFrom = reach + Math.min(MOST_GROUP_GAP_PX, GROUP_GAP_PX + spare - picturesRow);
+  const picturesFrom = reach + Math.min(MOST_GROUP_GAP_PX, gap + spare - picturesRow, pictured ? gap + Math.max(0, overCorners - size) : Infinity);
   const groupsFrom = picturesFrom + picturesRow;
   const ownFrom = groupsFrom + GROUP_ROW_PX;
-  const more = ownFrom + own * LANE_PX + 16;
+  const lanes = Array.from({ length: own }, (_, k) => ownFrom + (k + 1) * LANE_PX - 4);
+  const more = isSideways ? lanes[own - 1] - NAME_RISE_PX : ownFrom + own * LANE_PX + 16;
   // Counted from the foot of its letters.
   const isByCorner = height / 2 - (more + 4) - FINGER_PX < cornerRise;
+  /** Of a row whose lowest px is this far below the line. */
+  const insetOf = (foot: number): Inset => (isSideways && height / 2 - foot < cornerRise ? { left: corner, right: corner } : EDGE_TO_EDGE);
   return {
     history: Array.from({ length: history }, (_, k) => -(historyFrom + k * LANE_PX)),
     groups: groupsFrom + RING_PX / 2,
     pictures: pictured ? { y: picturesFrom + size / 2, size, name: picturesFrom + size + PICTURE_NAME_PX } : null,
-    own: Array.from({ length: own }, (_, k) => ownFrom + (k + 1) * LANE_PX - 4),
+    own: lanes,
     more,
     moreLeft: isByCorner ? Math.max(corner, NAME_INSET_PX) : NAME_INSET_PX,
+    moreFromRight: isSideways ? corner : null,
+    insets: {
+      groups: insetOf(groupsFrom + GROUP_ROW_PX),
+      own: lanes.map((lane) => insetOf(lane + 4)),
+    },
   };
 }
+
+/** The words for how many more there are are about this many digits wide. */
+export const MORE_DIGITS = 11;
 
 /** Cuts a long name to fit, with "…". */
 function fit(name: string, measure: Measure, most: number): { text: string; nameWidth: number } {
@@ -317,9 +351,11 @@ export function prepare(
   )), { needName: true, dot: now }, []);
 
   const entries = own.map((d) => entry(d, ownPlaces.get(d) ?? null));
+  const counted = entries.filter(canBeCounted);
   return {
     own: entries,
-    tree: buildTree(own, GROUP_SPACING_PX),
+    counted,
+    tree: buildTree(counted, GROUP_SPACING_PX),
     pictures,
     history: historyOrder
       .map((d, i) => entry(d, historyPlaces[i]))

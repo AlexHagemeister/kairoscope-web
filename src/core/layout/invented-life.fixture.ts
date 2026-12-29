@@ -2,7 +2,7 @@
 
 import { history } from "../history";
 import { fromUnixMs, UTC, type GivenDate, type Moment, type Zones } from "../time";
-import type { Item } from "./prepare";
+import type { Item, Room } from "./prepare";
 
 export const NOW: Moment = fromUnixMs(Date.UTC(2026, 11, 27, 18, 30, 12));
 export const zones: Zones = { viewer: UTC, named: () => undefined };
@@ -100,7 +100,17 @@ export function inventedLife(count: number, seed = 7): Item[] {
 export const historyItems: Item[] = history.map(({ id, name, start, end, importance }) =>
   ({ id, kind: "history", name, timing: { start, end }, importance }));
 
-/** An iPhone, 390 by 844, with the header, the name of the time in view, and the hint row left clear. */
-export const ROOM = { height: 844, top: 150, bottom: 91, corner: 65 };
+/**
+ * The room `room()` in line.tsx measures in the app, by the screen's height: 390 by 844, 375 by 667, 390 by 664, 320 by 568,
+ * and 844 by 390. Measure again when the header or the hint row changes.
+ */
+export const ROOMS = {
+  844: { height: 844, top: 149.83, bottom: 91.19, corner: 65 },
+  667: { height: 667, top: 142.75, bottom: 82.34, corner: 65 },
+  664: { height: 664, top: 142.63, bottom: 82.19, corner: 65 },
+  568: { height: 568, top: 155.5, bottom: 77.39, corner: 65 },
+  390: { height: 390, top: 99.39, bottom: 53, corner: 65 },
+} as const;
+export const ROOM: Room = ROOMS[844];
 /** Close to Jost at 13 px. */
 export const measure = (text: string) => text.length * 6.3;

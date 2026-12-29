@@ -7,7 +7,7 @@ import { assignLanes, stayWhenClose, stayWhenFar, type Lane, type Place, type Pl
 import { profileOf, SEEN, type Profile } from "./profile";
 import {
   CHAPTERS_YEARS, EARLIEST_SEC_PER_PX, EVENT_LANES, EVENT_LEAVES_SCREENS, EVENT_YIELDS_SCREENS, FADE_ZOOM, GROUP_GAP_PX, GROUP_ROW_PX, GROUP_SPACING_PX, HISTORY_GAP_PX, HISTORY_FROM_BIG_BANG_PX, HISTORY_FROM_DOT_PX, HISTORY_LEAVES_SCREENS, LANE_PX,
-  LEAST_LIFE_YEARS, LIFE_PX, LOOSE_SECONDS, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MIN_SHAPE_PX, MORE_ROW_PX, MOST_GROUP_GAP_PX, MOST_HISTORY_GAP_PX, MOST_PICTURE_PX, NAME_INSET_PX, PICTURE_PX, PICTURE_ROW_PX, OVER_YIELDS_SCREENS, PHONE_PX, RING_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS,
+  LEAST_LIFE_YEARS, LIFE_PX, LOOSE_SECONDS, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MIN_SHAPE_PX, MORE_ROW_PX, MOST_GROUP_GAP_PX, MOST_HISTORY_GAP_PX, MOST_PICTURE_PX, NAME_INSET_PX, NAME_RISE_PX, NAME_TALL_PX, PICTURE_PX, PICTURE_ROW_PX, OVER_YIELDS_SCREENS, PHONE_PX, RING_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS,
   UNKNOWN_FADE_PX,
 } from "./tuning";
 
@@ -77,11 +77,13 @@ export interface Rows {
 
 function rowsFor({ height, top, bottom, corner }: Room, hasPhotos: boolean): Rows {
   const reach = tickReach(1, height);
-  const count = (room: number, most: number) => Math.max(1, Math.min(most, Math.floor(room / LANE_PX)));
+  const count = (room: number, most: number, fewest = 1) => Math.max(fewest, Math.min(most, Math.floor(room / LANE_PX)));
   // Upward: the ticks, the ruler's labels, then history. Downward: the ticks, the numbers, photos, a person's lanes, `more`.
   const above = height / 2 - top + labelBaseline(1, height) - HISTORY_GAP_PX;
-  const history = count(above, MAX_HISTORY_LANES);
-  const historyGap = Math.min(MOST_HISTORY_GAP_PX, HISTORY_GAP_PX + Math.max(0, Math.floor(above - history * LANE_PX)));
+  // The furthest lane needs room for its name, and not for a whole lane.
+  const furthest = NAME_RISE_PX + NAME_TALL_PX;
+  const history = 1 + count(above - furthest, MAX_HISTORY_LANES - 1, 0);
+  const historyGap = Math.min(MOST_HISTORY_GAP_PX, HISTORY_GAP_PX + Math.max(0, Math.floor(above - furthest - (history - 1) * LANE_PX)));
   const historyFrom = historyGap - labelBaseline(1, height);
   const below = height / 2 - bottom - MORE_ROW_PX - reach - GROUP_GAP_PX - GROUP_ROW_PX;
   const least = PICTURE_PX + PICTURE_ROW_PX;

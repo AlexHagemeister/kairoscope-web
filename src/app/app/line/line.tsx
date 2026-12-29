@@ -60,6 +60,7 @@ function Screen({ children }: { children?: ReactNode }) {
   const adding = useRef<AddingHandle>(null);
 
   const hint = useRef<HTMLParagraphElement>(null);
+  const returnText = useRef<HTMLButtonElement>(null);
   const historyChip = useRef<HTMLButtonElement>(null);
   const things = useRef<Things | null>(null);
   const { userId, entries, mine } = usePerson();
@@ -73,7 +74,7 @@ function Screen({ children }: { children?: ReactNode }) {
   }), [openIds, entries]);
 
   useEffect(() => {
-    if (!canvas.current) return;
+    if (!canvas.current || !returnText.current) return;
     // Asked once, since what is seen is told in every frame.
     let noted = recall("history-seen");
     const laid = createThings(canvas.current, HISTORY_ITEMS, {
@@ -108,7 +109,7 @@ function Screen({ children }: { children?: ReactNode }) {
       },
     });
     things.current = laid;
-    const started = startInstrument(canvas.current, laid, {
+    const started = startInstrument(canvas.current, returnText.current, laid, {
       // Straight to the page: it changes as often as every frame while you travel.
       onCaption: (text) => {
         if (captionText.current) captionText.current.textContent = text;
@@ -217,6 +218,7 @@ function Screen({ children }: { children?: ReactNode }) {
         />
         {/* One row, one thing to do next: how to move at the present, how to return away from it. */}
         <button
+          ref={returnText}
           type="button"
           className={`${styles.chip} ${styles.return} ${away && !isOpen ? styles.visible : ""}`}
           inert={!away || isOpen}
@@ -237,7 +239,7 @@ function Screen({ children }: { children?: ReactNode }) {
           <span>{historySeen || !historyOn ? "Slide up or down to zoom" : "Pinch to see all of time"}</span>
           <span className={styles.separator}> · </span>
           {/* Nothing on the screen shows that a finger can rest on the line, so this does, until one has. */}
-          <span>{mine && historySeen && !held ? "hold the line to add there" : "drag to travel"}</span>
+          <span>{mine && historySeen && !held ? "hold the line to add there" : "drag sideways to travel"}</span>
         </p>
 
         <button

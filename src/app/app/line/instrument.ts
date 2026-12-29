@@ -5,7 +5,7 @@ import { ageAt } from "@/core/beginning";
 import { caption, fromUnixMs, type Moment, type View } from "@/core/time";
 import { deviceZone } from "@/core/time/intl-zones";
 import {
-  AT_PRESENT_PX, endOf, flight, HOME, isWidest, limit, pxFromNow, rest, SLOW_SLIDE_PX, startReturn, stepReturn, strengthOf,
+  AT_PRESENT_PX, endOf, flight, HOME, isWidest, limit, pxFromNow, rest, SLIDE_GLIDE_MS, SLOW_SLIDE_PX, startReturn, stepReturn, strengthOf,
   thumbHolds, travel, viewOf, zoom, zoomFrom,
   type Gaze, type Return, type Zoom,
 } from "@/core/view";
@@ -78,7 +78,8 @@ export interface Instrument {
   stop(): void;
 }
 
-export function startInstrument(canvas: HTMLCanvasElement, things: Things, events: InstrumentEvents): Instrument | null {
+/** `returnText` is over the canvas, and keeps its own taps. */
+export function startInstrument(canvas: HTMLCanvasElement, returnText: HTMLElement, things: Things, events: InstrumentEvents): Instrument | null {
   const context = canvas.getContext("2d");
   if (!context) return null;
   const ctx = context;
@@ -102,12 +103,15 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
   let slideX = 0;
   /** This touch has zoomed by sliding, or the last one did. */
   let slid = false;
+  /** The return text stands where a thumb rests, so a drag that begins on it is the line's too. */
+  let textDown = false;
+  let textMoved = false;
   /** What the finger found, to go back to when the touch was not meant for the line. */
   let found: { gaze: Gaze; now: Moment } | null = null;
   /** How much the fog billows, 0 to 1. */
   let clouds = 1;
-  /** `perE` is how many px zooming by a factor of e counts as. */
-  let glide: { pxPerMs: number; zoomPerMs: number; x: number; perE: number } | null = null;
+  /** `perE` is how many px zooming by a factor of e counts as, and `ms` how long it takes to slow. */
+  let glide: { pxPerMs: number; zoomPerMs: number; x: number; perE: number; ms: number } | null = null;
   let going: { from: Gaze; to: Gaze; t: number } | null = null;
   /** The finger came down on a moving line, to stop it and not to touch what was passing. */
   let caught = false;
@@ -172,6 +176,8 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
       returning = null;
       going = null;
       zoomedOut = 0;
+      if (lastNow) found ??= { gaze, now: lastNow };
+      if (textDown) textMoved = true;
     },
     onDrag(dx) {
       if (!returning) gaze = travel(gaze, -dx);
@@ -182,6 +188,11 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
       if (!turned) goBack();
       ({ x: slideX, zoom: pinchZoom } = thumbHolds(gaze, present(), width));
       slid = true;
+    },
+    onSlideUndone(dx) {
+      goBack();
+      gaze = travel(gaze, -dx);
+      zoomedOut = 0;
     },
     onSlide(by) {
       zoomBy(Math.exp(by * way), slideX, slideX);
@@ -198,8 +209,8 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
     },
     onRelease({ pxPerMs, zoomPerMs, x }) {
       const next = x === null
-        ? { pxPerMs, zoomPerMs: zoomPerMs * way, x: slideX, perE: SLOW_SLIDE_PX }
-        : { pxPerMs, zoomPerMs, x, perE: PINCH_PX };
+        ? { pxPerMs, zoomPerMs: zoomPerMs * way, x: slideX, perE: SLOW_SLIDE_PX, ms: SLIDE_GLIDE_MS }
+        : { pxPerMs, zoomPerMs, x, perE: PINCH_PX, ms: GLIDE_MS };
       if (GLIDE_MS > 0 && speedOf(next) > GLIDE_FROM && !calm.matches) glide = next;
       gatherIfAllTheWayOut();
     },
@@ -236,12 +247,12 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
       gaze = flight(going.from, going.to, going.t * going.t * (3 - 2 * going.t));
       if (going.t === 1) going = null;
     } else if (glide) {
-      const { pxPerMs, zoomPerMs, x, perE } = glide;
-      const keep = Math.exp(-elapsed / GLIDE_MS);
-      const ms = GLIDE_MS * (1 - keep); // the speed's integral over this frame
+      const { pxPerMs, zoomPerMs, x } = glide;
+      const keep = Math.exp(-elapsed / glide.ms);
+      const ms = glide.ms * (1 - keep); // the speed's integral over this frame
       if (pxPerMs) gaze = travel(gaze, -pxPerMs * ms);
       if (zoomPerMs) zoomBy(Math.exp(zoomPerMs * ms), x, x);
-      glide = { x, perE, pxPerMs: pxPerMs * keep, zoomPerMs: zoomPerMs * keep };
+      glide = { ...glide, pxPerMs: pxPerMs * keep, zoomPerMs: zoomPerMs * keep };
       if (speedOf(glide) < GLIDE_TO) glide = null;
       if (zoomPerMs) gatherIfAllTheWayOut();
     }
@@ -314,9 +325,9 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
   const listening = new AbortController();
   const { signal } = listening;
 
-  canvas.addEventListener("pointerdown", (e) => {
+  function onDown(this: HTMLElement, e: PointerEvent) {
     try {
-      canvas.setPointerCapture(e.pointerId);
+      this.setPointerCapture(e.pointerId);
     } catch {
       // The finger is already gone. The gesture still works, up to the edge of the canvas.
     }
@@ -324,11 +335,20 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
     if (e.isPrimary) gestures.letGo();
     const phones = e.clientY < PHONES_PX || e.clientY > window.innerHeight - PHONES_PX;
     const mayZoom = !phones && !events.scrolls(e.clientY);
-    gestures.down(e.pointerId, e.clientX, e.clientY, e.timeStamp, mayZoom);
+    textDown = this === returnText;
+    textMoved = false;
+    gestures.down(e.pointerId, e.clientX, e.clientY, e.timeStamp, mayZoom, textDown);
+  }
+  for (const surface of [canvas, returnText]) {
+    surface.addEventListener("pointerdown", onDown, { signal });
+    surface.addEventListener("pointermove", (e) => gestures.move(e.pointerId, e.clientX, e.clientY, e.timeStamp), { signal });
+    surface.addEventListener("pointerup", (e) => gestures.up(e.pointerId, e.timeStamp), { signal });
+    surface.addEventListener("pointercancel", (e) => gestures.cancel(e.pointerId), { signal });
+  }
+  // A drag that lifts on the text again is no tap on it.
+  returnText.addEventListener("click", (e) => {
+    if (textMoved && e.detail > 0) e.stopPropagation();
   }, { signal });
-  canvas.addEventListener("pointermove", (e) => gestures.move(e.pointerId, e.clientX, e.clientY, e.timeStamp), { signal });
-  canvas.addEventListener("pointerup", (e) => gestures.up(e.pointerId, e.timeStamp), { signal });
-  canvas.addEventListener("pointercancel", (e) => gestures.cancel(e.pointerId), { signal });
   canvas.addEventListener("wheel", (e) => {
     e.preventDefault();
     returning = null;

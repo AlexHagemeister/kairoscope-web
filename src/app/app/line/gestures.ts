@@ -2,7 +2,7 @@
 // the line, and takes plain numbers so it can be tested without a browser. What one finger means, and
 // how far it zooms, is in core/view.
 
-import { slid, SLIDE_FROM_PX, thumbDown, thumbTo, type Thumb } from "@/core/view";
+import { slid, TAP_PX, thumbDown, thumbTo, type Thumb } from "@/core/view";
 
 export interface GestureHandlers {
   /** A finger touched the screen. A line still gliding from the last drag should stop. */
@@ -15,6 +15,8 @@ export interface GestureHandlers {
    * few px it seemed to drag until this was clear were not meant.
    */
   onSlideStart(turned: boolean): void;
+  /** The slide was a drag all along, that has gone this far since the finger came down. */
+  onSlideUndone(dx: number): void;
   /** By this much, as a natural log of the zoom. Above 0 zooms out. */
   onSlide(by: number): void;
   /** Two fingers are down, with their middle at `x`. A pinch may follow. */
@@ -77,6 +79,10 @@ export function createGestures(handlers: GestureHandlers) {
   let steps: Step[] = [];
   /** What the one finger is doing. Null for a finger that was ever part of a pinch: it only drags. */
   let thumb: Thumb | null = null;
+  /** Where that finger came down. */
+  let downX = 0;
+  /** It came down on a control, whose taps are its own. */
+  let onControl = false;
   const pinch = { x: 0, endedAt: -Infinity };
   let holdTimer: ReturnType<typeof setTimeout> | undefined;
   let holding = false;
@@ -131,8 +137,11 @@ export function createGestures(handlers: GestureHandlers) {
   }
 
   return {
-    /** `mayZoom` is false where a slide up or down is the phone's own gesture. */
-    down(id: number, x: number, y: number, t: number, mayZoom = true) {
+    /**
+     * `mayZoom` is false where a slide up or down is not the line's. A touch that begins `onAControl` can
+     * drag, slide, or pinch, and never taps or holds.
+     */
+    down(id: number, x: number, y: number, t: number, mayZoom = true, onAControl = false) {
       fingers.set(id, { x, y });
       handlers.onTouch();
       const held = holding;
@@ -146,15 +155,17 @@ export function createGestures(handlers: GestureHandlers) {
       }
       start = { x, y, t };
       thumb = mayZoom ? thumbDown(x, y, t) : null;
+      downX = x;
+      onControl = onAControl;
       steps = [];
       pinch.endedAt = -Infinity;
       if (lastTap) {
         const near = Math.hypot(x - lastTap.x, y - lastTap.y) <= DOUBLE_TAP_PX;
-        if (near && t - lastTap.t <= DOUBLE_TAP_MS) clearTimeout(lastTap.timer);
+        if (near && !onControl && t - lastTap.t <= DOUBLE_TAP_MS) clearTimeout(lastTap.timer);
         else settleTap();
       }
       // A second tap that lingers is still a second tap.
-      if (lastTap) return;
+      if (lastTap || onControl) return;
       holdTimer = setTimeout(() => {
         if (!start || !handlers.onHold?.(start.x, start.y)) return;
         start = null;
@@ -170,7 +181,7 @@ export function createGestures(handlers: GestureHandlers) {
         handlers.onHoldMove?.(x, y);
         return;
       }
-      if (start && Math.hypot(x - start.x, y - start.y) > SLIDE_FROM_PX) grab();
+      if (start && Math.hypot(x - start.x, y - start.y) > TAP_PX) grab();
       if (fingers.size === 2) {
         const before = pair();
         fingers.set(id, { x, y });
@@ -187,16 +198,20 @@ export function createGestures(handlers: GestureHandlers) {
         const before = thumb;
         if (thumb) thumb = thumbTo(thumb, x, y, t);
         // After a turn, the glide is only of what came after it.
-        if (before?.means && before.means !== thumb?.means) steps = [];
+        if (before?.means && before.means !== thumb?.means && !thumb?.undone) steps = [];
         if (before && thumb?.means === "zoom") {
           if (before.means !== "zoom") handlers.onSlideStart(before.means !== null);
           const by = slid(before, thumb);
           handlers.onSlide(by);
-          remember({ t, px: 0, zoom: by });
+          remember({ t, px: x - was.x, zoom: by });
+          return;
+        }
+        remember({ t, px: x - was.x, zoom: 0 });
+        if (thumb?.undone) {
+          handlers.onSlideUndone(x - downX);
           return;
         }
         handlers.onDrag(x - was.x);
-        remember({ t, px: x - was.x, zoom: 0 });
       }
     },
 
@@ -215,7 +230,8 @@ export function createGestures(handlers: GestureHandlers) {
       if (fingers.size === 2) handlers.onPinchStart(pair().x);
       if (fingers.size > 0) return;
       if (start) {
-        if (t - start.t <= TAP_MS) finishTap(point, t);
+        if (onControl) settleTap();
+        else if (t - start.t <= TAP_MS) finishTap(point, t);
         else settleTap();
         start = null;
         return;

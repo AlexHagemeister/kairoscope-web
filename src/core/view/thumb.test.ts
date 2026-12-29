@@ -33,25 +33,50 @@ describe("what a thumb means", () => {
   /** Each hand's thumb turns around a corner of the screen. `lean` is how far it leans in from upright. */
   const thumbs = [[385, 810, -1], [5, 810, 1]] as const;
 
+  /** An arc around that corner, from one lean to another. */
+  const arc = ([x, y, side]: (typeof thumbs)[number], length: number, from: number, to: number) => (u: number): Place => {
+    const angle = side * (from + (to - from) * u) * DEG;
+    return [x + length * Math.sin(angle), y - length * Math.cos(angle)];
+  };
+
   test("its arc across the screen is travel, all the way", () => {
-    for (const [x, y, side] of thumbs) {
+    for (const thumb of thumbs) {
       for (const length of [200, 260, 320]) {
-        for (let lean = 0; lean <= 45; lean += 5) {
+        for (let lean = 0; lean <= 50; lean += 5) {
           for (const turns of [-60, -30, 30, 60]) {
-            const at = (u: number): Place => {
-              const angle = (side * lean + turns * u) * DEG;
-              return [x + length * Math.sin(angle), y - length * Math.cos(angle)];
-            };
-            expect(follow(at, 350, 60, 1).meant).toEqual(["travel"]);
+            expect(follow(arc(thumb, length, lean, lean + turns), 350, 60, 1).meant).toEqual(["travel"]);
           }
         }
       }
     }
   });
 
+  test("pulled in from the far side it sets out steeply, and is travel in the end", () => {
+    for (const thumb of thumbs) {
+      for (const length of [220, 280, 330]) {
+        for (const lean of [45, 50, 55, 60]) {
+          for (const to of [lean - 35, lean - 55]) {
+            for (const ms of [200, 350, 700]) {
+              expect(follow(arc(thumb, length, lean, to), ms, 60, 1).meant.at(-1)).toBe("travel");
+            }
+          }
+        }
+      }
+    }
+  });
+
+  test("a drag that dips as the thumb lands is travel, all the way", () => {
+    for (const dip of [6, 10, 12]) {
+      for (const side of [1, -1]) {
+        const at = (u: number): Place => [200 + side * Math.max(0, 200 * u - dip * 0.3), 600 + Math.min(dip, 200 * u)];
+        expect(follow(at, 350, 60, 1).meant).toEqual(["travel"]);
+      }
+    }
+  });
+
   test("stretching out and drawing in is a zoom, all the way", () => {
     for (const [x, y, side] of thumbs) {
-      for (let lean = 0; lean <= 35; lean += 5) {
+      for (let lean = 0; lean <= 25; lean += 5) {
         const at = (length: number): Place => [x + side * length * Math.sin(lean * DEG), y - length * Math.cos(lean * DEG)];
         expect(follow(line(at(160), at(400)), 350, 60, 1).meant).toEqual(["zoom"]);
         expect(follow(line(at(400), at(160)), 350, 60, 1).meant).toEqual(["zoom"]);
@@ -59,9 +84,9 @@ describe("what a thumb means", () => {
     }
   });
 
-  test("nothing, until it has gone as far as a tap may not", () => {
-    expect(follow(up(10), 200).meant).toEqual([]);
-    expect(follow(up(11), 200).meant).toEqual(["zoom"]);
+  test("nothing, until it has gone 20 px", () => {
+    expect(follow(up(20), 200).meant).toEqual([]);
+    expect(follow(up(21), 200).meant).toEqual(["zoom"]);
   });
 
   test("it turns after a stop, and only when it clearly goes the other way", () => {

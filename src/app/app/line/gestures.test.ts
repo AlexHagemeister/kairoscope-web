@@ -22,6 +22,7 @@ beforeEach(() => {
     onDrag(dx) { dragged += dx; },
     onSlideStart(turned) { seen.push(turned ? "turn" : "slide up or down"); },
     onSlide(by) { slidBy += by; },
+    onSlideUndone(dx) { seen.push(`travel ${dx}`); dragged = dx; },
     onTaken() { seen.push("taken"); },
     onPinchStart(x) { seen.push(`start ${x}`); },
     onPinch(factor, fromX, toX) { seen.push(`pinch ${factor.toFixed(2)} ${fromX}>${toX}`); },
@@ -311,4 +312,41 @@ test("a slide that is taken away says so once, and one that has ended does not",
   hand.takenAway();
   expect(seen).toEqual(["slide up or down", "taken", "slide up or down"]);
   expect(speeds).toHaveLength(1);
+});
+
+test("a drag moves the line from the first px, however long it takes to tell", () => {
+  hand.down(1, 300, 600, 0);
+  hand.move(1, 297, 602, 10);
+  expect(dragged).toBe(-3);
+  hand.move(1, 286, 606, 20);
+  expect(dragged).toBe(-14);
+});
+
+test("an arc that sets out steeply is given its whole way as travel, and glides as travel", () => {
+  const at = (lean: number): [number, number] => [390 - 280 * Math.sin((lean * Math.PI) / 180), 844 - 280 * Math.cos((lean * Math.PI) / 180)];
+  hand.down(1, ...at(60), 0);
+  for (let i = 1; i <= 24; i++) hand.move(1, ...at(60 - i * 2), i * 10);
+  hand.up(1, 240);
+  expect(seen[0]).toBe("slide up or down");
+  expect(seen[1]).toStartWith("travel ");
+  expect(seen).toHaveLength(2);
+  expect(dragged).toBeCloseTo(at(12)[0] - at(60)[0], 6);
+  expect(speeds[0].zoom).toBe(0);
+  expect(speeds[0].px).toBeGreaterThan(0.5);
+});
+
+test("a touch on a control slides the line, and leaves taps and holds to the control", async () => {
+  hand.down(1, 200, 780, 0, true, true);
+  hand.up(1, 60);
+  hand.down(1, 200, 780, 200, true, true);
+  hand.up(1, 260);
+  hand.down(1, 200, 780, 1000, true, true);
+  await Bun.sleep(HELD);
+  hand.up(1, 1600);
+  await settle();
+  expect(seen).toEqual([]);
+  hand.down(1, 200, 780, 3000, true, true);
+  go([200, 780], [200, 600], 3000, 150);
+  hand.up(1, 3150);
+  expect(seen).toEqual(["slide up or down"]);
 });

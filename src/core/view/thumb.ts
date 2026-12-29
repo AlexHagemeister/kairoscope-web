@@ -6,10 +6,21 @@ import { type Moment } from "../time";
 import { pxFromNow, zoom, type Gaze } from "./index";
 import { zoomFrom, type Zoom } from "./light";
 
-/** Nobody is sliding yet. The same distance ends a tap. */
-export const SLIDE_FROM_PX = 10;
-/** A slide zooms when it sets out this much more up and down than sideways. The rest is travel. */
-const STEEPER = 1.2;
+/** A finger that goes further than this is not tapping. It drags, until it is clear that it slides. */
+export const TAP_PX = 10;
+/**
+ * A slide zooms when it has gone this far, this much more up and down than sideways. The rest is
+ * travel. A thumb often dips as it lands, and nearer than this that is all there is to see.
+ */
+const JUDGED_PX = 20;
+const STEEPER = 1.5;
+/**
+ * Pulled in from the far side of the screen, a thumb sets out steeply and its arc then bends sideways.
+ * So for this far a zoom is on trial: once its last stretch goes more sideways than up and down, it
+ * was travel all along.
+ */
+const TRIAL_PX = 140;
+const LAST_PX = 20;
 /**
  * It can turn from one to the other without lifting: it stops, then sets out clearly the other way.
  * The stop is what tells a turn from the arc a thumb moves in, which can end square to where it began.
@@ -30,6 +41,8 @@ const SWEEP_PX = 50;
 /** Up and down, in px a ms: slow is below the first, a sweep is above the second. */
 const SLOW = 0.2;
 const SWEEP = 1.2;
+/** After a slide the zoom glides for less long than a drag does, so that a flick adds less than it did. */
+export const SLIDE_GLIDE_MS = 80;
 /** Speed is an average that forgets this fast, so the zoom does not shiver with it. */
 const SPEED_MS = 40;
 
@@ -51,6 +64,10 @@ export interface Thumb {
   readonly at: Moved;
   /** Where it came down or last stopped, while its way from there is still to be judged. */
   readonly from: Point | null;
+  /** While a zoom is on trial: where it began, and a point it pulls behind it. */
+  readonly trial: { readonly began: Point; readonly tail: Point } | null;
+  /** It was called a zoom until this move, and it was travel all along. */
+  readonly undone: boolean;
   /** Where it has been since, but for a tremble. */
   readonly still: Moved;
   /** Up and down, never negative. */
@@ -59,14 +76,15 @@ export interface Thumb {
 
 export function thumbDown(x: number, y: number, t: number): Thumb {
   const at = { x, y, t };
-  return { means: null, at, from: at, still: at, speed: 0 };
+  return { means: null, at, from: at, still: at, trial: null, undone: false, speed: 0 };
 }
 
 /** The finger moved there. */
 export function thumbTo(thumb: Thumb, x: number, y: number, t: number): Thumb {
   const at = { x, y, t };
   const speed = speedAt(thumb, at);
-  let { means, from, still } = thumb;
+  let { means, from, still, trial } = thumb;
+  let undone = false;
   if (apart(still, at) > STILL_PX) {
     // The first stop is the touch itself, and that is judged by itself.
     if (means && t - still.t >= STOP_MS) from = still;
@@ -75,16 +93,29 @@ export function thumbTo(thumb: Thumb, x: number, y: number, t: number): Thumb {
   if (from) {
     const [across, along] = [Math.abs(x - from.x), Math.abs(y - from.y)];
     const far = Math.hypot(across, along);
-    if (!means && far > SLIDE_FROM_PX) {
+    if (!means && far > JUDGED_PX) {
       means = along > STEEPER * across ? "zoom" : "travel";
+      if (means === "zoom") trial = { began: from, tail: at };
       from = null;
     } else if (means && far > TURN_PX) {
       if (means === "travel" && along > TURNED * across) means = "zoom";
       else if (means === "zoom" && across > TURNED * along) means = "travel";
-      from = null;
+      from = trial = null;
+    }
+  } else if (trial) {
+    const { began, tail } = trial;
+    const far = apart(tail, at);
+    if (far >= LAST_PX && Math.abs(x - tail.x) > Math.abs(y - tail.y)) {
+      means = "travel";
+      undone = true;
+      trial = null;
+    } else if (apart(began, at) > TRIAL_PX) trial = null;
+    else if (far > LAST_PX) {
+      const slack = 1 - LAST_PX / far;
+      trial = { began, tail: { x: tail.x + (x - tail.x) * slack, y: tail.y + (y - tail.y) * slack } };
     }
   }
-  return { means, at, from, still, speed };
+  return { means, at, from, still, trial, undone, speed };
 }
 
 const apart = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);

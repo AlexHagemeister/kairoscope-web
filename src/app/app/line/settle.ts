@@ -9,7 +9,7 @@ const SAME_PX = 2;
 /**
  * Part of the way from one layout to another of the same view, after an entry was added, changed, or
  * deleted. What is in both slides to its new lane, and the rest fades. The one that was just placed
- * rises to its lane from the line itself. `t` runs from 0 to 1.
+ * sinks to its lane from the line itself. `t` runs from 0 to 1.
  */
 export function between(from: Layout, to: Layout, t: number, placed: string | null = null): Layout {
   if (t >= 1) return to;

@@ -261,14 +261,20 @@
   transition: color 0.35s ease, border-color 0.35s ease;
 }
 
-/* Above the "?", on the side of the line where history is. */
+/* Under the sound, on the side of the line where history is, and out of the way of the thumb. */
 .history {
   --reach: -7px;
-  bottom: calc(var(--edge-bottom) + 27px + 20px);
-  right: max(18px, env(safe-area-inset-right, 0px) + 12px);
+  top: calc(var(--edge-top) + 31px + 14px);
+  right: max(20px, env(safe-area-inset-right, 0px) + 14px);
   padding: 6px;
   line-height: 0;
   transition: color 0.35s ease, opacity 0.35s ease;
+}
+/* A long caption reaches this far on a narrow screen, so it goes under it. */
+@media (max-width: 374px) {
+  .history {
+    margin-top: 24px;
+  }
 }
 .history svg {
   width: 19px;
@@ -284,15 +290,20 @@
 }
 .said {
   position: absolute;
-  bottom: calc(var(--edge-bottom) + 27px + 20px);
-  right: max(56px, env(safe-area-inset-right, 0px) + 50px);
+  /* Under the planet, and clear of the caption and of the name of the time in view. */
+  top: calc(var(--edge-top) + 31px + 14px + 31px + 26px);
+  right: max(24px, env(safe-area-inset-right, 0px) + 18px);
   margin: 0;
-  line-height: 31px;
   font-size: 11px;
   letter-spacing: 0.12em;
   color: var(--label);
   pointer-events: none;
   opacity: 0;
+}
+@media (max-width: 374px) {
+  .said {
+    margin-top: 24px;
+  }
 }
 .said.visible {
   opacity: 1;

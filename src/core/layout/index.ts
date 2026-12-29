@@ -10,8 +10,11 @@
  * Preparing thousands of entries takes long enough to be felt. `pack` and `unpack` let it run beside
  * the screen, on another thread, and cost the screen little.
  *
- * THE SIDES. A person's own entries stand above the ruler, history below its labels. So history can
- * never take room from an entry, and turning history off is leaving it out of `items`.
+ * THE SIDES. A person's own entries stand below the ruler, under its labels, and history above it. A
+ * side goes by whose a thing is and by nothing else, so nothing ever changes sides. Below is where the
+ * thumb is, and a person's own things are what they reach for. On both sides the first lane is the one
+ * nearest the line. History can never take room from an entry, and turning history off is leaving it
+ * out of `items`.
  *
  * LANES AND WINDOWS. Each item gets one lane, for good, and a window of zooms in which it shows
  * there. Both come from the dates and the names alone, never from what is on the screen, so nothing
@@ -24,8 +27,8 @@
  *
  * WHO GOES FIRST. Own spans, longest first, wherever they are seen whole and their name fits. With a
  * good part of a life in view they may take every lane, so a life reads as its chapters. Closer in,
- * what is still going keeps to the lower half, spans that are over may take all but the top, and events
- * have the rest: loosest first, and next the ones that stand most alone. The upper lanes change over one
+ * what is still going keeps to the half nearest the line, spans that are over may take all but the furthest, and events
+ * have the rest: loosest first, and next the ones that stand most alone. The further lanes change over one
  * by one, so they are never all empty in between. Then any span moves to where more of the free room is. A span with no room at any zoom is only ever
  * counted. History goes by importance, and the older first between equals.
  *

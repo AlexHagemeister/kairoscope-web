@@ -5,16 +5,18 @@
 export const LANE_PX = 28;
 /** A name's baseline sits this far above its shape. */
 export const NAME_RISE_PX = 7;
-/** Most lanes on each side, however tall the screen. Fewer is calmer. */
+/** Most lanes on each side of the line, however tall the screen. Fewer is calmer. */
 export const MAX_OWN_LANES = 6;
 export const MAX_HISTORY_LANES = 4;
 
-/** The row for groups, between the tallest tick and the first lane. */
-export const GROUP_ROW_PX = 26;
-/** The row for what is only counted, above the top lane. */
-export const MORE_ROW_PX = 20;
-/** From the tallest tick to the bottom of the ruler's label row. */
-export const LABEL_ROW_PX = 30;
+/** From the tallest tick up to history's first shape. */
+export const HISTORY_GAP_PX = 12;
+/** From the tallest tick down to the bottom of the ruler's label row. */
+export const LABEL_ROW_PX = 32;
+/** The row for groups, between the ruler's labels and a person's first lane. */
+export const GROUP_ROW_PX = 28;
+/** The row for what is only counted, below the last lane. Smaller, and a thumb meant for it finds what is under it. */
+export const MORE_ROW_PX = 28;
 
 /** Nothing on the line is drawn narrower than this. */
 export const MIN_SHAPE_PX = 6;
@@ -43,7 +45,7 @@ export const LEAST_LIFE_YEARS = 30;
 export const PHONE_PX = 390;
 /** With this many years or more across a phone, spans go before events in every lane: a life reads as its chapters. The lanes change over one by one around it. Larger, and moments last further out. */
 export const CHAPTERS_YEARS = 20;
-/** Closer than that, events go first in this many of the top lanes. */
+/** Closer than that, events go first in this many of the lanes furthest from the line. */
 export const EVENT_LANES = 1;
 /** A loose event wider than this many screens gives its lane to closer things, if they need it. */
 export const EVENT_YIELDS_SCREENS = 1;
@@ -53,7 +55,7 @@ export const EVENT_LEAVES_SCREENS = 2;
 export const LOOSE_SECONDS = 25 * 3600;
 /** A span wider than this many screens gives up its lane too, and hidden, it is no longer counted. Larger, and the longest things in a life stay as you go closer, but hide the shorter ones inside them. */
 export const SPAN_YIELDS_SCREENS = 3;
-/** The same for a span that is over, in the upper lanes. Up close in its time it is what a person would look for there. */
+/** The same for a span that is over, in the further lanes. Up close in its time it is what a person would look for there. */
 export const OVER_YIELDS_SCREENS = 6;
 /** The lanes of spans are given up one after the other, this factor of zoom apart: one fade out and one in. */
 export const SPAN_STAGGER = FADE_ZOOM ** 2;

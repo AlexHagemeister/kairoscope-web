@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { add, BIG_BANG, diffSeconds, fromUnixMs, moment, type Moment, type View } from "../time";
+import { add, BIG_BANG, diffSeconds, fromUnixMs, moment, tickReach, type Moment, type View } from "../time";
 import {
   hits, layout, membersOf, moreItems, openGroup, pack, prepare, trace, unpack, widthsOf,
   type Item, type Layout, type Prepared,
@@ -7,7 +7,7 @@ import {
 import { viewOf } from "../view";
 import { around, event, historyItems, inventedLife, measure, NOW, on, random, ROOM, span, zones } from "./invented-life.fixture";
 import {
-  EVENT_LEAVES_SCREENS, FADE_ZOOM, GROUP_SPACING_PX, MAX_NAME_PX, MAX_OWN_LANES, MIN_SHAPE_PX, NAME_INSET_PX, UNKNOWN_FADE_PX,
+  EVENT_LEAVES_SCREENS, FADE_ZOOM, GROUP_SPACING_PX, LABEL_ROW_PX, MAX_NAME_PX, MAX_OWN_LANES, MIN_SHAPE_PX, NAME_INSET_PX, NAME_RISE_PX, UNKNOWN_FADE_PX,
 } from "./tuning";
 
 const WIDTH = 390;
@@ -37,6 +37,18 @@ const SCREENS = [ROOM.height, 667, 568].map((height) => {
   const makeHere = makeAt(height);
   return { height, make: makeHere, everything: makeHere([...life, ...historyItems]) };
 });
+test("each side begins at the line: history upward, and a person's own downward under the ruler's labels", () => {
+  for (const { height, everything: { rows: { history, groups, own, more } } } of SCREENS) {
+    const reach = tickReach(1, height);
+    const down = [reach + LABEL_ROW_PX, groups, ...own, more];
+    const up = [-reach, ...history];
+    expect(down).toEqual(down.toSorted((a, b) => a - b));
+    expect(up).toEqual(up.toSorted((a, b) => b - a));
+    // The name of the lowest lane, and what stands under it, clear the row at the foot of the screen.
+    if (own.length > 1) expect(more).toBeLessThanOrEqual(height / 2 - ROOM.bottom - 8);
+    if (history.length > 1) expect(history.at(-1)! - NAME_RISE_PX - 10).toBeGreaterThanOrEqual(ROOM.top - height / 2);
+  }
+});
 test("the screens differ in how many lanes they have", () => {
   expect(SCREENS.map(({ everything: { rows } }) => rows.own.length)).toEqual([MAX_OWN_LANES, 3, 1]);
 });
@@ -46,6 +58,8 @@ function check(l: Layout, view: View, now: Moment) {
   const dot = xOf(now, view);
   const rows = new Map<number, [number, number][]>();
   const put = (y: number, left: number, right: number) => rows.set(y, [...(rows.get(y) ?? []), [left, right]]);
+  for (const { item, y } of l.marks) if (item.kind === "own" ? y <= 0 : y >= 0) throw new Error(`${item.name} is on the wrong side`);
+  if (l.groups.some(({ y }) => y <= 0) || (l.more && l.more.y <= 0)) throw new Error("a count is on the wrong side");
   for (const { left, right, y, stops, name, opacity, center } of l.marks) {
     for (const x of [left, right, center, ...stops.map((s) => s.x)]) {
       if (!Number.isFinite(x) || x < -41 || x > view.width + 41) throw new Error(`x is ${x}`);
@@ -369,7 +383,8 @@ describe.each(SCREENS)("zooming never makes anything hop or pop, $height px tall
         before = after;
       }
     }
-    expect(lanes.size).toBeGreaterThan(height === ROOM.height ? 150 : 80);
+    // Enough of them showed to mean something, with a lane or two on the smallest screen.
+    expect(lanes.size).toBeGreaterThan(height === ROOM.height ? 150 : 60);
   });
 
   test("the words for how many more fade too", () => {
@@ -422,7 +437,7 @@ describe("with six lanes", () => {
   const seenWhole = (e: Prepared["own"][number]) =>
     e.place !== null && e.place.shape.widest >= e.length / (0.8 * WIDTH);
 
-  test("spans that overlap more than the lower lanes can hold use the free ones above", () => {
+  test("spans that overlap more than the nearer lanes can hold use the free ones past them", () => {
     const similar = Array.from({ length: 6 }, (_, i) => span(`Similar ${i}`, on(2015, 1 + i), on(2018, 1 + i)));
     const few = [event("Dinner", on(2026, 8, 2)), event("Lunch", on(2026, 12, 20))];
     expect(make(similar).own.filter((e) => !seenWhole(e)).map((e) => e.text)).toEqual([]);

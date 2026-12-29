@@ -18,7 +18,7 @@ export interface Mark {
   readonly item: Item;
   readonly span: boolean;
   readonly lane: number;
-  /** Px from the line, negative above it. The name's baseline is NAME_RISE_PX above it. */
+  /** Px from the line: below it for a person's own, and negative, above it, for history. The name's baseline is NAME_RISE_PX above it on either side. */
   readonly y: number;
   /** The shape's ends. */
   readonly left: number;

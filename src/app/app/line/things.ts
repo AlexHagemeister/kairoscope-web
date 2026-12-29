@@ -92,7 +92,13 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   let historyOn = true;
   let historyShown = 0;
   let open: readonly string[] = [];
+  /** 0 to 1, each easing on its own: everything else dims, a person's own things make room, and history does. */
   let opened = 0;
+  let ownAway = 0;
+  let worldAway = 0;
+  /** The corner says something, right where `more` stands. */
+  let noted = false;
+  let moreAway = 0;
   let pressed: { id: string; until: number } | null = null;
   const lights = new Map<string, number>();
 
@@ -229,15 +235,20 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     opened = ease(opened, open.length > 0 || composing || pointing ? 1 : 0);
     draftShown = ease(draftShown, (draft && (composing || pointing)) || (draft && isPlacing() && settling === 1) ? 1 : 0);
     historyShown = past ? ease(historyShown, historyOn ? 1 : 0) : 0;
-    // Its words take the place of history while something is open.
-    const historyOpacity = historyShown * (1 - opened);
+    // Words, and what is being added, come up under the ruler, where a person's own things are. Those
+    // leave altogether, for a finger too. While adding, the line stands too near the top for history.
+    ownAway = ease(ownAway, open.length > 0 || composing ? 1 : 0);
+    worldAway = ease(worldAway, composing ? 1 : 0);
+    moreAway = ease(moreAway, noted ? 1 : 0);
+    const historyOpacity = historyShown * (1 - worldAway);
+    const ownOpacity = 1 - ownAway;
     const world = past && historyOpacity > 0 ? layout(past, view, now) : NO_LAYOUT;
     const mine = ownLayout(view, now, elapsed);
     followPlaced(time, mine, view, now);
     const shown: Layout = {
-      marks: [...world.marks.map((mark) => ({ ...mark, opacity: mark.opacity * historyOpacity })), ...mine.marks],
-      groups: mine.groups,
-      more: mine.more,
+      marks: [...fade(world.marks, historyOpacity), ...fade(mine.marks, ownOpacity)],
+      groups: fade(mine.groups, ownOpacity),
+      more: mine.more && { ...mine.more, opacity: mine.more.opacity * ownOpacity * (1 - moreAway) },
     };
     last = { view, now, time, height, layout: shown };
 
@@ -424,6 +435,10 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
       items = person === null ? null : next;
       prepareOwn(last?.now ?? askedAt!);
     },
+    /** The corner says something, or no longer does. */
+    setNoted(on: boolean) {
+      noted = on;
+    },
     setHistoryOn(on: boolean) {
       historyOn = on;
     },
@@ -439,4 +454,6 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   };
 }
 
+const fade = <T extends { readonly opacity: number }>(things: readonly T[], share: number): readonly T[] =>
+  share === 1 ? things : share === 0 ? [] : things.map((thing) => ({ ...thing, opacity: thing.opacity * share }));
 const zoneName = () => Intl.DateTimeFormat().resolvedOptions().timeZone;

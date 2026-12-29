@@ -47,6 +47,8 @@ interface Props {
   looking(): GivenDate | null;
   onComposing(on: boolean): void;
   onTiming(timing: EntryTiming | null): void;
+  /** The corner says something, or no longer does. */
+  onNoted(on: boolean): void;
   onSaved(entry: Entry): void;
   onOpen(entryId: string): void;
   onOpenPhoto(entryId: string, photoId: string): void;
@@ -55,7 +57,7 @@ interface Props {
 const now = () => givenAt(fromUnixMs(Date.now()), "minute", deviceZone, Intl.DateTimeFormat().resolvedOptions().timeZone);
 
 /** The button in the corner, what it opens, and a word there about what is not on the line yet. */
-export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, onOpen, onOpenPhoto }: Props) {
+export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, onSaved, onOpen, onOpenPhoto }: Props) {
   const { where, unreached, userId, entries, mine } = usePerson();
   const isOut = where === "out" && !unreached;
   const album = useAlbum(mine?.album);
@@ -215,6 +217,8 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onSaved, o
     : saidSaved && entries.has(saidSaved) ? { text: COPY.saved }
     : mine && ownerless.length > 0 ? { text: COPY.someones, claims: ownerless[0] }
     : null;
+  const isNoted = corner !== null;
+  useEffect(() => onNoted(isNoted), [isNoted, onNoted]);
   function follow() {
     if (corner?.resumes) resume(corner.resumes);
     if (corner?.claims) setClaiming(corner.claims);

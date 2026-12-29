@@ -59,7 +59,6 @@ function Screen({ children }: { children?: ReactNode }) {
   const adding = useRef<AddingHandle>(null);
 
   const hint = useRef<HTMLParagraphElement>(null);
-  const historyChip = useRef<HTMLButtonElement>(null);
   const things = useRef<Things | null>(null);
   const { userId, entries, mine } = usePerson();
   const album = useAlbum(mine?.album);
@@ -98,12 +97,12 @@ function Screen({ children }: { children?: ReactNode }) {
       },
       room() {
         const height = canvas.current!.clientHeight;
-        const below = Math.min(hint.current!.getBoundingClientRect().top, historyChip.current!.getBoundingClientRect().top);
-        // Down to the caption. The line under it only shows near the beginning, where entries are few.
-        const caption = captionText.current!.parentElement!.getBoundingClientRect().bottom + CLEAR_PX;
+        const below = hint.current!.getBoundingClientRect().top;
+        // The name of the time in view shows only near the beginning, and there history is at its fullest.
+        const said = ageText.current!.getBoundingClientRect().bottom + CLEAR_PX;
         // On a narrow screen signing out stands under the caption, and a finger must not find it by mistake.
         const account = screen.current!.querySelector("[data-account]")?.getBoundingClientRect().bottom ?? 0;
-        return { height, top: Math.max(caption, account), bottom: height - below + CLEAR_PX };
+        return { height, top: Math.max(said, account), bottom: height - below + CLEAR_PX };
       },
     });
     things.current = laid;
@@ -156,6 +155,7 @@ function Screen({ children }: { children?: ReactNode }) {
     if (canvas.current) canvas.current.style.opacity = String(1 - 0.92 * share);
   }, []);
   const onTiming = useCallback((timing: EntryTiming | null) => things.current?.setDraft(timing), []);
+  const onNoted = useCallback((on: boolean) => things.current?.setNoted(on), []);
   const onSaved = useCallback((entry: Entry) => things.current?.place(entry.id, entry.timing), []);
   const closePhoto = useCallback(() => setPhoto(null), []);
   const isOpen = open.length > 0;
@@ -248,7 +248,6 @@ function Screen({ children }: { children?: ReactNode }) {
           </svg>
         </button>
         <button
-          ref={historyChip}
           type="button"
           className={`${styles.chip} ${styles.history} ${historyOn ? "" : styles.muted} ${isOpen ? styles.away : ""}`}
           aria-label={historyOn ? "hide history" : "show history"}
@@ -282,6 +281,7 @@ function Screen({ children }: { children?: ReactNode }) {
           looking={() => (away ? (things.current?.lookingAt() ?? null) : null)}
           onComposing={onComposing}
           onTiming={onTiming}
+          onNoted={onNoted}
           onSaved={onSaved}
           onOpen={(id) => things.current?.visit(id)}
           onOpenPhoto={(entryId, id) => setPhoto({ entryId, id })}

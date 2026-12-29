@@ -151,6 +151,10 @@
     left: var(--edge-left);
     margin: 0;
   }
+  /* The quiet words about what is not on the line yet stand there too (add.module.css), and there is something to do about those. */
+  .age.givesWay {
+    visibility: hidden;
+  }
 }
 
 /* A control's touch area reaches past what is drawn, to at least 44 px. */
@@ -246,22 +250,26 @@
   .hint,
   .return {
     left: auto;
-    right: calc(max(20px, env(safe-area-inset-right, 0px) + 14px) + 31px + 14px);
+    /* Beside the sound control. What spacing there is after the last letter hangs past the edge. */
+    right: calc(max(20px, env(safe-area-inset-right, 0px) + 14px) + 31px + 8px);
+    margin-right: -0.24em;
     top: calc(var(--edge-top) + 38px);
     bottom: auto;
-    font-size: 10px;
     line-height: 15px;
-    letter-spacing: 0.12em;
     text-indent: 0;
     text-align: right;
   }
   .return {
-    --reach: -12px -8px -4px;
+    --reach: -12px 0 -4px -8px;
     padding: 0 0 2px;
     transform: translateY(4px);
   }
   .return.visible {
     transform: none;
+  }
+  /* One line, and as tall for a finger. */
+  .return.close {
+    --reach: -12px 0 -17px -8px;
   }
   .hint .separator {
     display: none;
@@ -274,12 +282,15 @@
     margin-top: 0;
   }
 }
-/* The longest caption, "248.207 million years after the Big Bang", has the name of the time on one side and this on the other. */
-@media (max-height: 440px) and (max-width: 700px) {
+/* From 844 wide they fit beside the longest caption, "248.207 million years after the Big Bang", with a notch too. Below that they are set closer. */
+@media (max-height: 440px) and (max-width: 840px) {
   .hint,
   .return {
     letter-spacing: 0.04em;
+    margin-right: 0;
   }
+}
+@media (max-height: 440px) and (max-width: 700px) {
   .age {
     font-size: 14px;
   }

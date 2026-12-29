@@ -4,7 +4,7 @@
 // The two are laid out apart, so history waits for nobody and leaves without moving an entry.
 
 import {
-  hits, layout, moreItems, NAME_RISE_PX, openGroup, picturesIn, prepare, SHEETS, trace, widthOf,
+  hits, layout, moreItems, NAME_RISE_PX, openGroup, picturesIn, prepare, SHEETS, SIDEWAYS_PX, trace, widthOf,
   type Entry, type Hit, type Item, type Layout, type Mark, type Picture, type Prepared, type Room, type Stack,
 } from "@/core/layout";
 import { diffSeconds, earliest, hasPlace, labelBaseline, type EntryTiming, type GivenDate, type Moment, type View } from "@/core/time";
@@ -47,8 +47,10 @@ const PUT_BACK_PX = 24;
 export const FIRST_SEEN = 20;
 /** The photos of a stack that stand side by side when it is spread out. */
 export const ACROSS = 4;
+/** And held sideways. */
+export const ACROSS_SIDEWAYS = 6;
 /** Where a stack begins when it is spread out: at its top picture, or at its first photo when both stand in one row. */
-export const beginsAt = (top: number) => (top < ACROSS ? 0 : top);
+export const beginsAt = (top: number, across: number) => (top < across ? 0 : top);
 /** How tall the ruler's words are. */
 const LABEL_PX = 15;
 /** Longest to wait for the font before measuring names without it. */
@@ -517,7 +519,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
         pressed = { ids: litBy(first.stack, own, last.view), until: performance.now() + PRESS_MS };
         // It is known only a little later that this is a tap. What it would show is on its way by then.
         const inside = own?.pictures ? picturesIn(own.pictures, first.stack, last.view) : [];
-        const begin = beginsAt(inside.findIndex(({ id }) => id === first.stack.sheets[0].picture.id));
+        const begin = beginsAt(inside.findIndex(({ id }) => id === first.stack.sheets[0].picture.id), last.height <= SIDEWAYS_PX ? ACROSS_SIDEWAYS : ACROSS);
         pictures.hurry(inside.slice(begin, begin + FIRST_SEEN)
           .map((picture) => ({ id: picture.id, ratio: widthOf(picture, 1) })));
       }

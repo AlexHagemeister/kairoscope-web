@@ -32,6 +32,8 @@ const CLEAR_PX = 14;
 /** A finger finds the "+" this far outside its ring (add.module.css), and the "?" about as far. */
 const PLUS_REACH_PX = 8;
 const HELP_REACH_PX = 9;
+/** Held sideways the return text is the lowest thing at the top. A finger finds it 4 px under its line, and names keep a little clear of that. */
+const UNDER_RETURN_PX = 7;
 
 /**
  * The line, full screen. Nothing of it comes from the server: the server and the phone write dates
@@ -69,6 +71,8 @@ function Screen({ children }: { children?: ReactNode }) {
     setSpread(null);
   }, []);
   const [composing, setComposing] = useState(false);
+  /** Something is said that is not on the line yet. */
+  const [noted, setNoted] = useState(false);
   /** What a finger resting on the line points at. */
   const [pointed, setPointed] = useState<GivenDate | null>(null);
   const [photo, setPhoto] = useState<{ entryId: string; id: string } | null>(null);
@@ -151,9 +155,11 @@ function Screen({ children }: { children?: ReactNode }) {
         const height = canvas.current!.clientHeight;
         // Held sideways the hint row is at the top, and takes no room from what is under the line.
         const row = hint.current!.getBoundingClientRect().top;
-        const bottom = height - (row > height / 2 ? row - CLEAR_PX : floor.current!.getBoundingClientRect().top);
-        // The name of the time in view shows only near the beginning, and there history is at its fullest.
-        const said = ageText.current!.getBoundingClientRect().bottom + CLEAR_PX;
+        const isAtTop = row < height / 2;
+        const bottom = height - (isAtTop ? floor.current!.getBoundingClientRect().top : row - CLEAR_PX);
+        // The name of the time in view shows only near the beginning, and there history is at its fullest. The return text is
+        // measured where it stands when it shows, and not on its way there.
+        const said = isAtTop ? returnText.current!.offsetTop + returnText.current!.offsetHeight + UNDER_RETURN_PX : ageText.current!.getBoundingClientRect().bottom + CLEAR_PX;
         // On a narrow screen signing out stands under the caption, and a finger must not find it by mistake.
         const account = screen.current!.querySelector("[data-account]")?.getBoundingClientRect().bottom ?? 0;
         // They move in with the safe area when the phone is held sideways.
@@ -229,7 +235,10 @@ function Screen({ children }: { children?: ReactNode }) {
     things.current?.setCovered(share);
   }, []);
   const onTiming = useCallback((timing: EntryTiming | null, each?: readonly EntryTiming[]) => things.current?.setDraft(timing, each), []);
-  const onNoted = useCallback((on: boolean) => things.current?.setNoted(on), []);
+  const onNoted = useCallback((on: boolean) => {
+    things.current?.setNoted(on);
+    setNoted(on);
+  }, []);
   const onSaved = useCallback((placed: { id: string; timing: EntryTiming }[]) => {
     const { id, timing } = placed.at(-1)!;
     things.current?.place(id, timing, covering(placed.map((one) => one.timing), { zones: intlZones, now: fromUnixMs(Date.now()) }) ?? timing, placed.length > 1);
@@ -265,7 +274,7 @@ function Screen({ children }: { children?: ReactNode }) {
           <span ref={captionText} className={pointed ? styles.gone : ""} />
           {pointed && <span className={styles.pointed}>{formatGiven(pointed, locale)}</span>}
         </p>
-        <p ref={ageText} className={`${styles.age} ${pointed ? styles.unsaid : ""}`} />
+        <p ref={ageText} className={`${styles.age} ${pointed ? styles.unsaid : ""} ${noted ? styles.givesWay : ""}`} />
       </header>
 
       {/* Out of reach behind the intro, for a keyboard or VoiceOver too. */}
@@ -303,7 +312,7 @@ function Screen({ children }: { children?: ReactNode }) {
         </button>
         <button
           type="button"
-          className={`${styles.chip} ${styles.return} ${isOpen ? styles.visible : ""}`}
+          className={`${styles.chip} ${styles.return} ${styles.close} ${isOpen ? styles.visible : ""}`}
           inert={!isOpen}
           onClick={close}
         >

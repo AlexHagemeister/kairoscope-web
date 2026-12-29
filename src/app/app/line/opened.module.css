@@ -63,6 +63,13 @@
   .page {
     align-self: stretch;
   }
+  /* Only two or three have room there, so where a list goes on has to be plain. The last one scrolls clear of it. */
+  .page.goesOn {
+    --edge: 44px;
+  }
+  .goesOn .text {
+    padding-bottom: 44px;
+  }
   .foot:not(:empty) {
     flex: 0 0 40%;
     /* Over the "?". */

@@ -2,7 +2,7 @@
 // The time math is in core/view, the fingers in gestures.ts, and the drawing in draw.ts.
 
 import { ageAt } from "@/core/beginning";
-import { caption, fromUnixMs, type Moment, type View } from "@/core/time";
+import { caption, diffSeconds, fromUnixMs, type Moment, type View } from "@/core/time";
 import { deviceZone } from "@/core/time/intl-zones";
 import {
   AT_PRESENT_PX, endOf, flight, HOME, isWidest, limit, pxFromNow, rest, SLIDE_GLIDE_MS, SLOW_SLIDE_PX, startReturn, stepReturn, strengthOf,
@@ -39,6 +39,8 @@ const GATHER_FROM = 0.15;
 /** One finger that stays and drags this far has gone somewhere on purpose. */
 const DRAG_ON_PX = 10;
 
+/** What a finger did before it was clear what it meant is given back in this long. */
+const GIVE_BACK_MS = 100;
 /** Sharper than this costs frames and is hard to see. The prototype's limit. */
 const MAX_PIXEL_RATIO = 2;
 /** After a pause or a slow frame, motion carries on from where it was instead of leaping. */
@@ -106,6 +108,8 @@ export function startInstrument(canvas: HTMLCanvasElement, returnText: HTMLEleme
   /** The return text stands where a thumb rests, so a drag that begins on it is the line's too. */
   let textDown = false;
   let textMoved = false;
+  /** How far off the gaze the line is still drawn. */
+  let givingBack: { px: number; zoom: number; t: number } | null = null;
   /** What the finger found, to go back to when the touch was not meant for the line. */
   let found: { gaze: Gaze; now: Moment } | null = null;
   /** How much the fog billows, 0 to 1. */
@@ -159,6 +163,21 @@ export function startInstrument(canvas: HTMLCanvasElement, returnText: HTMLEleme
     if (zoomedOut > GATHER_FROM && isWidest(gaze, present(), width)) returnToNow();
   }
 
+  /** The line as it is drawn: on its way from where a correction found it, while the finger moves the gaze itself. */
+  function shown(): Gaze {
+    if (!givingBack) return gaze;
+    const { px, zoom, t } = givingBack;
+    const left = 1 - t * t * (3 - 2 * t);
+    return travel({ ...gaze, secPerPx: gaze.secPerPx * zoom ** left }, px * left);
+  }
+
+  function correct(change: () => void) {
+    const from = shown();
+    change();
+    const px = diffSeconds(from.offset, gaze.offset) / from.secPerPx;
+    givingBack = calm.matches ? null : { px, zoom: from.secPerPx / gaze.secPerPx, t: 0 };
+  }
+
   function goBack() {
     if (found && lastNow) gaze = rest(found.gaze, found.now, lastNow);
   }
@@ -185,14 +204,17 @@ export function startInstrument(canvas: HTMLCanvasElement, returnText: HTMLEleme
       if (Math.abs(draggedSincePinch) > DRAG_ON_PX) zoomedOut = 0;
     },
     onSlideStart(turned) {
-      if (!turned) goBack();
+      if (!turned) correct(goBack);
       ({ x: slideX, zoom: pinchZoom } = thumbHolds(gaze, present(), width));
       slid = true;
     },
     onSlideUndone(dx) {
-      goBack();
-      gaze = travel(gaze, -dx);
+      correct(() => {
+        goBack();
+        gaze = travel(gaze, -dx);
+      });
       zoomedOut = 0;
+      slid = false;
     },
     onSlide(by) {
       zoomBy(Math.exp(by * way), slideX, slideX);
@@ -233,6 +255,7 @@ export function startInstrument(canvas: HTMLCanvasElement, returnText: HTMLEleme
   });
 
   function move(elapsed: number) {
+    if (givingBack && (givingBack.t += elapsed / GIVE_BACK_MS) >= 1) givingBack = null;
     // A journey crosses powers of ten in a few frames, and the clouds of each would flash by.
     const rate = elapsed > 0 ? Math.abs(Math.log(gaze.secPerPx / lastZoom)) / elapsed : 0;
     lastZoom = gaze.secPerPx;
@@ -275,7 +298,7 @@ export function startInstrument(canvas: HTMLCanvasElement, returnText: HTMLEleme
     if (lastNow && going) going = { ...going, from: rest(going.from, lastNow, now), to: rest(going.to, lastNow, now) };
     lastNow = now;
     gaze = limit(gaze, now, width);
-    const view = viewOf(gaze, now, width);
+    const view = viewOf(givingBack ? limit(shown(), now, width) : gaze, now, width);
     const beginning = draw(ctx, { view, now, height, zone: deviceZone, locale, fontFamily, shape, ms: performance.now(), calm: calm.matches, clouds });
     things.draw(ctx, view, now, height, beginning);
     fadeTo(strengthOf(returning));

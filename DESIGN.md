@@ -350,6 +350,7 @@ The icons are drawn in a 24 by 24 box and scaled with it, lines 1.3 of its units
 | tap | within 10 px and 500 ms. Longer is a hold. | to judge |
 | slide or drag | decided once past 20 px. A slide when it went up or down more than 1.5 times as far as sideways. | to judge |
 | a slide that was a drag | within 140 px of where it was decided from, once it heads more sideways than up and down, seen from a point it pulls 20 px behind it | to judge |
+| giving back what was not meant | the line is drawn on its way there for 100 ms, smooth, while the finger already moves it. At once with reduced motion. | to judge |
 | turning without lifting | 150 ms within 6 px, then past 24 px, 3 times as far the other way | to judge |
 | slide: zoom | a factor of e every 120 px up to 0.2 px a ms, and every 50 px from 1.2, by equal factors and smooth between. The speed is up and down only, an average that forgets by a factor of e every 40 ms. | to judge |
 | slide: glide | speed falls by a factor of e every 80 ms, from the zoom's average speed over the last 80 ms. 1 in the zoom's natural log counts as 120 px, so it stops where a drag as fast would | to judge |

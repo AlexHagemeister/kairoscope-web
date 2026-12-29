@@ -36,16 +36,16 @@ const COPY = {
   isThere: "This is on the line already, and stays there.",
   changeMayBeKept: "This change may be kept already, and then it stays.",
   since: "What you wrote since is not kept yet.",
-  photosNotKept: "New photos are not kept for later.",
+  photosNotKept: (more: boolean) => `${more ? "New photos" : "Photos"} are not kept for later.`,
   notStored: "This phone cannot store it. It is gone when Kairoscope closes.",
   signIn: "sign in",
   signedOut: "You are signed out. Your words are kept on this phone.",
   signInFirst: "You are signed out. Your words wait while you sign in.",
   signedOutPhotos: "You are signed out.",
-  pickAgain: "Pick the photos again after that.",
+  pickAgain: "Pick the photos again after signing in.",
   signedOutNotKept: "You are signed out, and this phone cannot store your words. Copy them first.",
   photosWait: "Finding out who is signed in.",
-  photosLater: "Photos come after that.",
+  photosLater: "Photos come after signing in.",
   says: (one: boolean, when: string) => `${one ? "taken" : "one was taken"} ${when}`,
   /** `ahead` of them have a date, and it has not come yet. */
   noDate(some: number, all: number, ahead: number) {
@@ -493,7 +493,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   const sentWords = isThere ? COPY.isThere : !unsure ? null : base ? COPY.changeMayBeKept : COPY.mayBeThere;
   const leavingWords = !keeps ? COPY.leaving : [
     sentWords ?? (base ? COPY.leavingChange : COPY.leaving), sentWords && isNewer && COPY.since,
-    !lasts ? COPY.notStored : files.length > 0 && COPY.photosNotKept,
+    !lasts ? COPY.notStored : files.length > 0 && COPY.photosNotKept(base !== null),
   ].filter(Boolean).join(" ");
   const signedOutWords = typed && !lasts ? COPY.signedOutNotKept
     : files.length > 0 && !mine ? `${typed ? COPY.signInFirst : COPY.signedOutPhotos} ${COPY.pickAgain}`

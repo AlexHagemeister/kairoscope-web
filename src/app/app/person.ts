@@ -17,6 +17,8 @@ const COPY = {
   signedOut: "You were signed out.",
 };
 
+export const SIGNED_OUT = COPY.signedOut;
+
 /** "none" is a place with no signing in, such as a preview. */
 export type Where = "asking" | "none" | "out" | "in";
 

@@ -59,4 +59,4 @@ export { layout, membersOf, moreItems, trace, type Group, type Layout, type Mark
 export { hits, type Hit } from "./hit";
 export { openGroup } from "./open-group";
 export { pack, unpack, type Packed } from "./pack";
-export { LIFE_PX, NAME_RISE_PX } from "./tuning";
+export { NAME_RISE_PX } from "./tuning";

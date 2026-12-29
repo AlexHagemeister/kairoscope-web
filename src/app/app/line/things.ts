@@ -36,6 +36,8 @@ const ARRIVING_MS = 2500;
 const PLACING_MS = 3000;
 /** A finger that slides this far up or down from where it held has changed its mind. */
 const SLID_AWAY_PX = 130;
+/** Once words have scrolled over this much of the line, what is under them cannot be made out, and is not there for a finger. */
+const COVERED = 0.5;
 /** Longest to wait for the font before measuring names without it. */
 const FONT_MS = 3000;
 
@@ -104,6 +106,8 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   /** A sentence under the caption reaches down to here, from the top of the screen. */
   let message = { on: false, bottom: 0 };
   let messageShown = 0;
+  /** How much of the line long words have scrolled over, 0 to 1. */
+  let covered = 0;
   let pressed: { id: string; until: number } | null = null;
   /** What the finger was on, and what was open, when it tapped. By the time the tap is sure, both may have changed. */
   let tapped: { found: Hit[]; view: View; now: Moment; open: readonly string[]; own: Prepared | null } | null = null;
@@ -303,7 +307,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   }
 
   /** `y` from the top of the screen. */
-  const at = (x: number, y: number): Hit[] => (last ? hits(last.layout, x, y - last.height / 2) : []);
+  const at = (x: number, y: number): Hit[] => (last && covered < COVERED ? hits(last.layout, x, y - last.height / 2) : []);
 
   function onReturn() {
     // A trip can change the zone, and with it where "today" is.
@@ -455,6 +459,9 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     /** The corner says something, or no longer does. */
     setNoted(on: boolean) {
       noted = on;
+    },
+    setCovered(share: number) {
+      covered = share;
     },
     /** Where a sentence under the caption ends, or null when there is none. The history it covers makes way. */
     setMessage(bottom: number | null) {

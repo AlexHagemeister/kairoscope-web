@@ -95,6 +95,30 @@
   color: var(--gold);
 }
 
+/* Held sideways photos lie right over the "+" (440 as in core/layout), so the words stand beside the caption, under
+   "Sign out", across from the guidance row. All in one row, over what is above the line. */
+@media (max-height: 440px) {
+  .corner .tells {
+    position: fixed;
+    left: max(20px, env(safe-area-inset-left, 0px) + 14px);
+    top: calc(var(--edge-top) + 36px);
+    bottom: auto;
+    max-width: calc(50vw - 85px - max(20px, env(safe-area-inset-left, 0px) + 14px));
+    min-height: 44px;
+    flex-wrap: nowrap;
+    gap: 0 14px;
+    line-height: 15px;
+    letter-spacing: 0.04em;
+  }
+  .corner .tells div {
+    flex: none;
+    gap: 12px;
+  }
+  .corner .tells div button {
+    white-space: nowrap;
+  }
+}
+
 /* Quiet words that do something. */
 .corner .tells button span,
 .actions span,

@@ -215,6 +215,7 @@
 }
 .holder .putThere {
   display: block;
+  width: 100%;
   min-height: 46px;
   padding: 0;
   font-family: var(--font-jost), system-ui, sans-serif;

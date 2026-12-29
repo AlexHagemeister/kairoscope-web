@@ -83,7 +83,6 @@
 .corner p button span,
 .actions span,
 .invite button span,
-.addPhotos span,
 .whenLine span,
 .putThere span {
   padding-bottom: 3px;
@@ -108,7 +107,13 @@
   /* So that nothing of the line's light ends in an edge. */
   background: linear-gradient(transparent calc(100% - 14px), var(--ground));
 }
+/* The words move with the line when it makes room for them. */
+.composer[data-moves] .room {
+  transition: height 0.7s cubic-bezier(0.4, 0, 0.2, 1);
+}
 .page {
+  display: flex;
+  flex-direction: column;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -117,14 +122,16 @@
   touch-action: pan-y;
   pointer-events: auto;
   box-sizing: border-box;
-  padding: 12px max(24px, env(safe-area-inset-right, 0px) + 14px) 20px max(24px, env(safe-area-inset-left, 0px) + 14px);
+  padding: 4px max(24px, env(safe-area-inset-right, 0px) + 14px) 20px max(24px, env(safe-area-inset-left, 0px) + 14px);
   text-align: center;
   background: var(--ground);
   color: var(--label);
-  /* What goes on below ends softly. */
-  mask-image: linear-gradient(#000 calc(100% - 18px), transparent);
+  /* What goes on above and below ends softly. */
+  mask-image: linear-gradient(transparent, #000 10px calc(100% - 18px), transparent);
 }
 .page > * {
+  flex: none;
+  width: 100%;
   box-sizing: border-box;
   max-width: 30em;
   margin-left: auto !important;
@@ -177,6 +184,10 @@
   letter-spacing: 0.02em;
   color: var(--label);
 }
+/* As when it is opened: a page is read, and written, from a straight edge. */
+.page .words[data-long] {
+  text-align: left;
+}
 
 .whenLine {
   display: block;
@@ -193,16 +204,10 @@
   color: var(--label);
   font-style: italic;
 }
-/* Over a keyboard on a small phone "add photos" is still clear of the foot. */
+/* Over a keyboard on a small phone every line counts. */
 :global([data-typing][data-low]) .page {
-  padding-top: 2px;
-  mask-image: linear-gradient(#000 calc(100% - 8px), transparent);
-}
-:global([data-typing][data-low]) .page .name {
-  padding: 0;
-}
-:global([data-typing][data-low]) .page .words {
-  padding: 2px 0;
+  padding-top: 0;
+  mask-image: linear-gradient(transparent, #000 10px calc(100% - 8px), transparent);
 }
 /* What a photo says about when. Nobody has said when yet, so it may ask for a look. */
 .offer p,
@@ -215,38 +220,22 @@
   text-wrap: balance;
   animation: arrive 0.6s ease;
 }
-.offer b {
-  display: block;
-  font-weight: 600;
-  font-size: 20px;
-  color: var(--gold-bright);
-}
 /* The ways to say when are open under it, and need the room. */
 .offer.small p {
   margin: 0;
   font-size: 15px;
 }
-.offer.small b {
-  display: inline;
-  font-size: 16px;
-}
 .holder .putThere {
   display: block;
+  width: 100%;
   min-height: 46px;
-  padding: 0 12px;
+  padding: 0;
   font-family: var(--font-jost), system-ui, sans-serif;
   font-weight: 300;
-  font-size: 15px;
+  font-size: 14px;
   letter-spacing: 0.06em;
   color: var(--gold-bright);
 }
-.addPhotos {
-  display: block;
-  min-height: 44px;
-  font-size: 13px !important;
-  letter-spacing: 0.06em !important;
-}
-
 /* --- when --- */
 
 .when {
@@ -384,6 +373,47 @@
   padding: 6px 0;
   list-style: none;
 }
+/* Photos with nothing said are what this is about, so they stand right under when. */
+.page .alone {
+  order: -1;
+}
+.page:has(.alone) > :is(.whenLine, .offer) {
+  order: -2;
+}
+.alone li:only-child {
+  width: 168px;
+  height: 168px;
+}
+/* One row while they are asked about, so that the ways to answer stay in reach. */
+.page .asked {
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  width: max-content;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+  touch-action: pan-x pan-y;
+  padding-top: 8px;
+}
+.page .asked li {
+  flex: none;
+  width: 64px;
+  height: 64px;
+}
+/* Held sideways there is only room for the answers. */
+@media (max-height: 480px) {
+  .page .asked {
+    display: none;
+  }
+}
+/* Over a keyboard the words come first. */
+:global([data-typing]) .page .alone {
+  order: 0;
+}
+:global([data-typing]) .page .alone li {
+  width: 84px;
+  height: 84px;
+}
 .files li {
   position: relative;
   width: 84px;
@@ -481,6 +511,9 @@
 .holder .main {
   color: var(--gold-bright);
 }
+.holder .actions .photos {
+  color: var(--gold);
+}
 .holder .main span {
   border-bottom-color: var(--label);
 }
@@ -533,6 +566,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .composer[data-moves] .room,
   .corner {
     transition: none;
   }

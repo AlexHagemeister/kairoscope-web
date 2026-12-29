@@ -4,7 +4,7 @@ import type { Description } from "./describe";
 import styles from "./opened.module.css";
 
 /** Words longer than this read better from a straight left edge. */
-const SHORT = 160;
+export const SHORT = 160;
 /** Scrolled by this share of their room, words have the place to themselves. */
 const COVERS = 0.2;
 

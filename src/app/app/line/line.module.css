@@ -51,6 +51,11 @@
 .screen[data-short] {
   --line-room: 0px;
 }
+/* Many words need the room. The dot and the line stay, and the labels over them go. */
+.screen[data-typing]:not([data-short]):has([data-long]:focus) {
+  --line-room: calc(max(20px, env(safe-area-inset-top, 0px)) + 44px);
+  --line-foot: 26px;
+}
 .screen[data-typing] {
   --foot-gap: 2px;
 }

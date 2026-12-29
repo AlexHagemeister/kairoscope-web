@@ -15,6 +15,7 @@ import { Intro } from "./intro";
 import styles from "./line.module.css";
 import { recall, remember } from "./memory";
 import { Opened } from "./opened";
+import openedStyles from "./opened.module.css";
 import { useSeenScreen } from "./seen-screen";
 import { createThings, type Things } from "./things";
 import { HELP_TITLE } from "./words";
@@ -119,6 +120,11 @@ function Screen({ children }: { children?: ReactNode }) {
         ageText.current.style.opacity = String(strength);
       },
       onAway: setAway,
+      // Words too long for their room take the finger themselves, but not between them and beside them.
+      scrolls(y) {
+        const words = screen.current?.querySelector(`:not([inert]) > * > .${openedStyles.scrolls} .${openedStyles.text} > *`);
+        return words ? y >= words.getBoundingClientRect().top : false;
+      },
     });
     instrument.current = started;
     return () => {
@@ -228,7 +234,7 @@ function Screen({ children }: { children?: ReactNode }) {
         </button>
         <p ref={hint} className={`${styles.hint} ${historySeen || !historyOn ? "" : styles.first} ${away || isOpen ? styles.gone : ""}`}>
           {/* At the present, up close, nothing shows that the past is full. Until they have seen it, say so. */}
-          <span>{historySeen || !historyOn ? "Pinch to zoom" : "Pinch to see all of time"}</span>
+          <span>{historySeen || !historyOn ? "Slide up or down to zoom" : "Pinch to see all of time"}</span>
           <span className={styles.separator}> · </span>
           {/* Nothing on the screen shows that a finger can rest on the line, so this does, until one has. */}
           <span>{mine && historySeen && !held ? "hold the line to add there" : "drag to travel"}</span>

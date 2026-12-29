@@ -1,5 +1,8 @@
-// Turns fingers into gestures: drag, pinch, tap, double-tap. It knows nothing about time or the
-// line, and takes plain numbers so it can be tested without a browser.
+// Turns fingers into gestures: drag, slide, pinch, tap, double-tap. It knows nothing about time or
+// the line, and takes plain numbers so it can be tested without a browser. What one finger means, and
+// how far it zooms, is in core/view.
+
+import { slid, SLIDE_FROM_PX, thumbDown, thumbTo, type Thumb } from "@/core/view";
 
 export interface GestureHandlers {
   /** A finger touched the screen. A line still gliding from the last drag should stop. */
@@ -7,12 +10,21 @@ export interface GestureHandlers {
   /** The touch turned out to be a drag or a pinch, and not a tap. */
   onGrab(): void;
   onDrag(dx: number): void;
+  /**
+   * One finger goes up or down, which zooms. `turned` when it was dragging before. If it was not, the
+   * few px it seemed to drag until this was clear were not meant.
+   */
+  onSlideStart(turned: boolean): void;
+  /** As a natural log of the zoom. Up is above 0, and which way that zooms is not decided here. */
+  onSlide(by: number): void;
   /** Two fingers are down, with their middle at `x`. A pinch may follow. */
   onPinchStart(x: number): void;
   /** The point between two fingers went from `fromX` to `toX`. A factor above 1 zooms out. */
   onPinch(factor: number, fromX: number, toX: number): void;
-  /** The last finger lifted from a drag or a pinch, still moving. */
+  /** The last finger lifted from a drag, a slide, or a pinch, still moving. */
   onRelease(motion: Motion): void;
+  /** The phone took the touch of one finger for itself. */
+  onTaken?(): void;
   onDoubleTap(): void;
   /** One tap, at once. A second one may still be coming, so this is only for showing it was felt. */
   onFirstTap?(x: number, y: number): void;
@@ -32,14 +44,12 @@ export interface GestureHandlers {
 /** How fast the fingers were going when they left, per ms. */
 export interface Motion {
   pxPerMs: number;
-  /** Of the natural log of the zoom. */
+  /** Of the natural log of the zoom. After a slide, up is above 0. */
   zoomPerMs: number;
-  /** Where the pinch was. */
-  x: number;
+  /** Where the pinch was. Null after a slide, which zooms around no finger. */
+  x: number | null;
 }
 
-/** A finger that wanders further than this is dragging, not tapping. */
-const TAP_SLOP_PX = 10;
 /** A finger held longer than this is not tapping. It is holding. */
 const TAP_MS = 500;
 /** From one tap's end to the next one's start. The prototype's 300 ms. */
@@ -65,6 +75,8 @@ export function createGestures(handlers: GestureHandlers) {
   let start: (Point & { t: number }) | null = null; // null once this touch cannot be a tap
   let lastTap: (Point & { t: number; timer: ReturnType<typeof setTimeout> }) | null = null;
   let steps: Step[] = [];
+  /** What the one finger is doing. Null for a finger that was ever part of a pinch: it only drags. */
+  let thumb: Thumb | null = null;
   const pinch = { x: 0, endedAt: -Infinity };
   let holdTimer: ReturnType<typeof setTimeout> | undefined;
   let holding = false;
@@ -119,7 +131,8 @@ export function createGestures(handlers: GestureHandlers) {
   }
 
   return {
-    down(id: number, x: number, y: number, t: number) {
+    /** `mayZoom` is false where a slide up or down is the phone's own gesture. */
+    down(id: number, x: number, y: number, t: number, mayZoom = true) {
       fingers.set(id, { x, y });
       handlers.onTouch();
       const held = holding;
@@ -127,10 +140,12 @@ export function createGestures(handlers: GestureHandlers) {
       if (fingers.size > 1) {
         if (start || held) grab();
         steps = [];
+        thumb = null;
         if (fingers.size === 2) handlers.onPinchStart(pair().x);
         return;
       }
       start = { x, y, t };
+      thumb = mayZoom ? thumbDown(x, y, t) : null;
       steps = [];
       pinch.endedAt = -Infinity;
       if (lastTap) {
@@ -155,7 +170,7 @@ export function createGestures(handlers: GestureHandlers) {
         handlers.onHoldMove?.(x, y);
         return;
       }
-      if (start && Math.hypot(x - start.x, y - start.y) > TAP_SLOP_PX) grab();
+      if (start && Math.hypot(x - start.x, y - start.y) > SLIDE_FROM_PX) grab();
       if (fingers.size === 2) {
         const before = pair();
         fingers.set(id, { x, y });
@@ -169,6 +184,17 @@ export function createGestures(handlers: GestureHandlers) {
       } else {
         fingers.set(id, { x, y });
         if (fingers.size > 2) return;
+        const before = thumb;
+        if (thumb) thumb = thumbTo(thumb, x, y, t);
+        // After a turn, the glide is only of what came after it.
+        if (before?.means && before.means !== thumb?.means) steps = [];
+        if (before && thumb?.means === "zoom") {
+          if (before.means !== "zoom") handlers.onSlideStart(before.means !== null);
+          const by = slid(before, thumb);
+          handlers.onSlide(by);
+          remember({ t, px: 0, zoom: by });
+          return;
+        }
         handlers.onDrag(x - was.x);
         remember({ t, px: x - was.x, zoom: 0 });
       }
@@ -194,6 +220,10 @@ export function createGestures(handlers: GestureHandlers) {
         start = null;
         return;
       }
+      if (thumb?.means === "zoom") {
+        handlers.onRelease({ pxPerMs: 0, zoomPerMs: speed(t, "zoom"), x: null });
+        return;
+      }
       const pinched = t - pinch.endedAt <= PINCH_LIFT_MS;
       handlers.onRelease({
         pxPerMs: pinched ? 0 : speed(t, "px"),
@@ -206,16 +236,24 @@ export function createGestures(handlers: GestureHandlers) {
     cancel(id: number) {
       cancelHold();
       fingers.delete(id);
-      start = null;
+      const alone = thumb !== null;
+      start = thumb = null;
       settleTap();
       steps = [];
+      if (alone) handlers.onTaken?.();
+    },
+
+    /** The app left the screen, and took every finger with it. */
+    takenAway() {
+      if (thumb && fingers.size > 0) handlers.onTaken?.();
+      this.letGo();
     },
 
     /** Every finger is gone, whatever was heard about them. */
     letGo() {
       cancelHold();
       fingers.clear();
-      start = null;
+      start = thumb = null;
     },
 
     stop() {

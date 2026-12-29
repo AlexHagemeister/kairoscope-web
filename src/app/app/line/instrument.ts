@@ -5,7 +5,8 @@ import { ageAt } from "@/core/beginning";
 import { caption, fromUnixMs, type Moment, type View } from "@/core/time";
 import { deviceZone } from "@/core/time/intl-zones";
 import {
-  endOf, flight, HOME, isWidest, limit, pxFromNow, rest, startReturn, stepReturn, strengthOf, travel, viewOf, zoom, zoomFrom,
+  AT_PRESENT_PX, endOf, flight, HOME, isWidest, limit, pxFromNow, rest, startReturn, stepReturn, strengthOf, thumbHolds, travel,
+  viewOf, zoom, zoomFrom,
   type Gaze, type Return, type Zoom,
 } from "@/core/view";
 import type { Beginning } from "./beginning";
@@ -25,14 +26,16 @@ const ZOOM_PX = 300;
 const FLIGHT_MS = 900;
 /** How long the fog's clouds take to go while the line rushes through them, and to come back. */
 const CLOUDS_MS = 90;
+/** A swept thumb zooms as fast as a journey does. From this on it rushes, in powers of e a ms. */
+const RUSH = 0.01;
+/** This close to the top or bottom of the screen, a slide up or down is the phone's: home, or its notices. */
+const PHONES_PX = 34;
 
 /** Pinching out by about a seventh is meant. Less is a wobble. */
 const GATHER_FROM = 0.15;
 /** One finger that stays and drags this far has gone somewhere on purpose. */
 const DRAG_ON_PX = 10;
 
-/** The present counts as out of reach once it is this far from the middle. */
-const AWAY_PX = 30;
 /** Sharper than this costs frames and is hard to see. The prototype's limit. */
 const MAX_PIXEL_RATIO = 2;
 /** After a pause or a slow frame, motion carries on from where it was instead of leaping. */
@@ -44,6 +47,8 @@ export interface InstrumentEvents {
   onAge(name: string, strength: number): void;
   /** The present went out of reach, or came back. */
   onAway(away: boolean): void;
+  /** Whether a finger that comes down there would scroll something, if it goes up or down. */
+  scrolls(y: number): boolean;
 }
 
 /** What is on the line. It draws over the ruler, and gets the taps. */
@@ -81,15 +86,24 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
   // The other answer for how time opens (DESIGN.md). To remove it, delete this and `Shape`.
   const shape = new URLSearchParams(location.search).get("beginning") === "edge" ? "edge" : "opening";
 
+  // The other answer for which way a slide zooms (DESIGN.md). To remove it, delete this and its two uses.
+  const up = new URLSearchParams(location.search).get("up") === "in" ? -1 : 1;
+
   let gaze = HOME;
   let width = 0;
   let height = 0;
   let returning: Return | null = null;
   /** How the pinch zooms, and the glide after it. One that began near the beginning holds the light. */
   let pinchZoom: Zoom = zoom;
+  /** Where on the screen a slide zooms around. */
+  let slideX = 0;
+  /** This touch has zoomed by sliding, or the last one did. */
+  let slid = false;
+  /** What the finger found, to go back to when the touch was not meant for the line. */
+  let found: { gaze: Gaze; now: Moment } | null = null;
   /** How much the fog billows, 0 to 1. */
   let clouds = 1;
-  let glide: Motion | null = null;
+  let glide: (Motion & { x: number }) | null = null;
   let going: { from: Gaze; to: Gaze; t: number } | null = null;
   /** The finger came down on a moving line, to stop it and not to touch what was passing. */
   let caught = false;
@@ -105,17 +119,19 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
   let frameId = 0;
   let lastFrame: number | null = null;
   let lastNow: Moment | null = null;
+  /** The zoom at the last frame. */
+  let lastZoom = gaze.secPerPx;
 
   const present = (): Moment => fromUnixMs(Date.now());
 
   function returnToNow() {
-    glide = going = null;
+    glide = going = found = null;
     // The second tap on "double-tap to return" asks for what the first began.
     returning ??= startReturn(gaze, present(), calm.matches);
   }
 
   function goTo(to: Gaze) {
-    glide = null;
+    glide = found = null;
     returning = null;
     if (calm.matches) gaze = to;
     else going = { from: gaze, to, t: 0 };
@@ -127,16 +143,23 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
 
   /**
    * All the way out should show all of time, and a pinch beside the dot leaves part of it off the
-   * screen. So a pinch outward that ends there is followed by the return, and a wobble is not.
+   * screen. So a pinch or a slide outward that ends there is followed by the return, and a wobble is not.
    */
   function gatherIfAllTheWayOut() {
     if (zoomedOut > GATHER_FROM && isWidest(gaze, present(), width)) returnToNow();
+  }
+
+  function goBack() {
+    if (found && lastNow) gaze = rest(found.gaze, found.now, lastNow);
   }
 
   const gestures = createGestures({
     onTouch() {
       caught = returning !== null || glide !== null || going !== null;
       glide = null;
+      slid = false;
+      // A return or a flight goes on under the finger until it is a drag, so there is nothing to go back to.
+      found = returning || going || !lastNow ? null : { gaze, now: lastNow };
     },
     // Not on touch: the second tap on "double-tap to return" would stop the return the first began.
     onGrab() {
@@ -149,6 +172,16 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
       draggedSincePinch += dx;
       if (Math.abs(draggedSincePinch) > DRAG_ON_PX) zoomedOut = 0;
     },
+    onSlideStart(turned) {
+      if (!turned) goBack();
+      ({ x: slideX, zoom: pinchZoom } = thumbHolds(gaze, present(), width));
+      slid = true;
+    },
+    onSlide(by) {
+      zoomBy(Math.exp(by * up), slideX, slideX);
+      zoomedOut += by * up;
+      draggedSincePinch = 0;
+    },
     onPinchStart(x) {
       pinchZoom = zoomFrom(gaze, x, present(), width);
     },
@@ -159,8 +192,13 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
     },
     onRelease(motion) {
       const speed = Math.max(Math.abs(motion.pxPerMs), Math.abs(motion.zoomPerMs) * ZOOM_PX);
-      if (GLIDE_MS > 0 && speed > GLIDE_FROM && !calm.matches) glide = motion;
+      if (GLIDE_MS > 0 && speed > GLIDE_FROM && !calm.matches) {
+        glide = motion.x === null ? { ...motion, zoomPerMs: motion.zoomPerMs * up, x: slideX } : { ...motion, x: motion.x };
+      }
       gatherIfAllTheWayOut();
+    },
+    onTaken() {
+      if (slid) goBack();
     },
     onFirstTap(x, y) {
       tapCaught = caught;
@@ -179,7 +217,9 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
 
   function move(elapsed: number) {
     // A journey crosses powers of ten in a few frames, and the clouds of each would flash by.
-    const rushing = returning?.by === "journey";
+    const rate = elapsed > 0 ? Math.abs(Math.log(gaze.secPerPx / lastZoom)) / elapsed : 0;
+    lastZoom = gaze.secPerPx;
+    const rushing = returning?.by === "journey" || (slid && rate > RUSH);
     clouds += ((rushing ? 0 : 1) - clouds) * (1 - Math.exp(-elapsed / CLOUDS_MS));
     if (returning) {
       const step = stepReturn(returning, gaze, elapsed, present());
@@ -227,7 +267,7 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
     if (text !== shownCaption) events.onCaption((shownCaption = text));
     const age = ageAt(view.center, view.secPerPx);
     if (age || shownAge > 0) events.onAge(age?.name ?? "", (shownAge = age?.strength ?? 0));
-    const isAway = Math.abs(pxFromNow(gaze)) > AWAY_PX;
+    const isAway = Math.abs(pxFromNow(gaze)) > AT_PRESENT_PX;
     if (isAway !== away) events.onAway((away = isAway));
     return now;
   }
@@ -246,7 +286,7 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
     cancelAnimationFrame(frameId);
     lastFrame = null;
     if (document.hidden) {
-      gestures.letGo();
+      gestures.takenAway();
       sound.sleep();
     } else {
       sound.wake();
@@ -276,7 +316,9 @@ export function startInstrument(canvas: HTMLCanvasElement, things: Things, event
     }
     // The first finger of a new touch. If the phone never said the last ones lifted, they have.
     if (e.isPrimary) gestures.letGo();
-    gestures.down(e.pointerId, e.clientX, e.clientY, e.timeStamp);
+    const phones = e.clientY < PHONES_PX || e.clientY > window.innerHeight - PHONES_PX;
+    const mayZoom = !phones && !events.scrolls(e.clientY);
+    gestures.down(e.pointerId, e.clientX, e.clientY, e.timeStamp, mayZoom);
   }, { signal });
   canvas.addEventListener("pointermove", (e) => gestures.move(e.pointerId, e.clientX, e.clientY, e.timeStamp), { signal });
   canvas.addEventListener("pointerup", (e) => gestures.up(e.pointerId, e.timeStamp), { signal });

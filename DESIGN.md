@@ -59,7 +59,7 @@ From top to bottom: the wordmark, the caption right under it (the nameplate over
 - **The caption names the year when you are close in on another one:** "Dec 21, 1226 at 4:02 PM" *(to judge; the other answer: no year, as in the prototype, where any past reads as this year)*.
 - **A million years off or more, the caption never names a day or a year,** however close one looks: "11.145 billion years ago" *(to judge; the other answer: a year and a clock time, which nobody knows)*.
 - **The guidance row helps with one thing at a time.** At the present it says how to move. More than 30 px away it says how to return, as quiet underlined text and not a filled button. The text can be tapped. It never teaches the return where you do not need it. *Settled (Alex, 2026-08-29).*
-- **Its words name touch only:** "Pinch to zoom" over "drag to travel", and "double-tap to return" over "to the present moment" *(to judge; the other answer: the prototype's "Pinch or scroll to zoom" and "double-click to return to the present moment")*.
+- **Its words name touch only:** "Slide up or down to zoom" over "drag to travel", and "double-tap to return" over "to the present moment" *(to judge; the other answer: the prototype's "Pinch or scroll to zoom" and "double-click to return to the present moment")*. The row names the slide and not the pinch, because people try a pinch without being told *(to judge; the other answer: "Pinch to zoom")*.
 - **The first hint is "Pinch to see all of time"** until this device has shown some history once *(kept for now, Alex, 2026-12-28; the other answer: an opening that zooms out by itself)*. The line opens at one second, where nothing shows that the past is full. Until then both lines of the row are in the label gold and not the dim tone, so that a newcomer can read them.
 - **The second hint is "hold the line to add there"** for someone signed in who has seen some history, until a finger has added that way once *(to judge; the other answer: always "drag to travel")*.
 - **Signing in and out** is small underlined text at the top left, across from the sound *(to judge; the other answer: out of sight, behind the "?")*. What it has to say appears under the caption, below the name of the time in view.
@@ -72,6 +72,15 @@ From top to bottom: the wordmark, the caption right under it (the nameplate over
 One number, the seconds in a px, is the zoom. The gaze is how far the middle of the screen is from now. `src/core/view` holds both, with every way of changing them.
 
 - **Drag to travel, pinch to zoom, double-tap anywhere to return.** *Settled (Alex, 2026-08-29).*
+- **One finger sliding up or down zooms too,** beside the pinch, which stays as it is. Alex's direction, 2026-12-28: "That way you can hold your phone with one [hand] and use your thumb to scroll in and out and navigate around the timeline. You might actually feel better than pinch and zoom too." How it does so is `thumb.ts` in `src/core/view`, and is marked one by one:
+  - **Up is out, and down is in,** like pushing the line away and drawing it close *(to judge; the other answer is at `/app?up=in`)*. A scroll wheel and a trackpad go the same way.
+  - **The first 10 px decide.** Clearly more up and down than sideways is a zoom, and all else is travel, for as long as the finger is down. A thumb moves in arcs, so neither one ever adds a little of the other. The line follows a drag from the first px, and gives those few px back when it turns out to be a slide *(to judge; the other answer: both at once, so that a finger moving at a slant does some of each)*.
+  - **To go on the other way without lifting,** the thumb stops for a moment and sets out clearly that way *(to judge; the other answers: only lifting changes it, or any sharp turn does, but the end of a long sweep is one)*.
+  - **The middle of the screen holds still,** since the caption tells its time and a thumb rests at one side. While the present is within 30 px of the middle, the dot holds still instead, so home stays home *(to judge; the other answer: what is under the thumb holds still, as in a pinch)*. The light holds still when it stands at the middle or up to 44 px left of it, and comes to the middle.
+  - **Slow is precise, and a sweep goes far.** From the opening zoom, sweeps of 300 px that lift while moving reach a year across the phone in one or two, a life of 80 years in two, and all of time in three or four. Moved slowly, a finger's width of 44 px zooms by a factor of less than 1.5 *(to judge; the other answer: one speed, so that the same way back always undoes it)*.
+  - **It glides on like a pinch,** and all the way out it brings the present to the middle like one *(to judge, with the pinch's)*.
+  - **What the phone takes was not meant.** A slide that starts within 34 px of the top or bottom of the screen only drags, and a slide the phone takes away puts the view back *(to judge; the other answer: it zooms until it is taken)*.
+  - **Words that scroll come first.** From the top of an opened thing's words on down, a slide does not zoom when they are too long for their room *(to judge; the other answer: beside the words it zooms)*.
 - **A drag that lifts while still moving glides on,** and settles in about a second. The prototype stopped dead. *Settled: Alex, 2026-12-27, "yes this is a nice touch".* The speed is the finger's average over its last 80 ms.
 - **A pinch glides on too** *(to judge; the other answer: it stops with the fingers)*.
 - **A pinch holds the time between the fingers under them,** so two fingers also drag *(to judge; the other answer: two fingers only zoom, or the dot holds still while it is near the middle)*. A pinch near the light at the beginning is different, below.
@@ -83,7 +92,7 @@ One number, the seconds in a px, is the zoom. The gaze is how far the middle of 
 - **The return takes the same time at any frame rate** *(to judge; the other answer: the prototype's, which took twice as long on a phone in Low Power Mode)*.
 - **From very far, the return is a journey** *(kept for now, Alex, 2026-12-28; the other answer: the plain glide, which is seconds of blank line from there)*. More than 100,000 px from the present, the gaze draws out until both ends are in view, crosses, and closes in on the dot, in 1.4 to 3.4 seconds. From near the Big Bang that shows all of time on the way. It arrives as closely as one was looking, and never closer than the line opens at, so one comes home to a clock.
 - **A tap never stops a return.** Only a drag or a pinch does *(to judge; the other answer: any touch does, as in the prototype, where the second tap on the return text stopped it short)*.
-- **Two quick swipes are not a double-tap** *(to judge; the other answer: they are, as in the prototype)*.
+- **Two quick swipes are not a double-tap,** whichever way they go *(to judge; the other answer: they are, as in the prototype)*.
 - **A tap that catches a moving line only stops it,** and opens nothing *(to judge; the other answer: it opens what was passing)*.
 - **When the phone asks for reduced motion,** nothing glides. The return fades the line out where it was and in at the present, and going to something is a jump *(to judge; the other answer: the same motion for everyone)*.
 - **A scroll wheel zooms and travels,** unmentioned, for looking at it on a computer *(to judge; the other answer: touch only)*.
@@ -140,7 +149,7 @@ The first version was a haze over the far end. Alex, 2026-12-27: "It doesn't loo
 - **The glow at the point is sized in px and not in time.** In the widest view the whole story above is 40 px wide, and the glow and the first stars make it read as a birth. It has no pulse, so the dot stays the one thing that is alive there. *Settled with the whole (Alex, 2026-12-27).*
 - **The colors are the line's own:** gold, amber, and a warm white. The oldest light really was a warm glow, at 3000 K. The fog stays dim enough to read over, and words and ticks over it go pale. *Settled with the whole (Alex, 2026-12-27).*
 - **The fog moves with time.** Drag, and it goes with the ruler. Zoom, and it grows. Left alone it churns slowly, but not when the phone asks for reduced motion *(to judge; the other answer: it always lies still)*.
-- **On a journey home the fog goes smooth,** because the clouds of every power of ten would flash past, and when a flight leaves the light in one frame, the light fades behind it *(to judge; the other answer: neither)*.
+- **On a journey home the fog goes smooth,** and under a swept thumb, because the clouds of every power of ten would flash past, and when a flight leaves the light in one frame, the light fades behind it *(to judge; the other answer: neither)*.
 - **Here the gaze rests on a time** *(to judge; the other answer: it flows by as everywhere else, and the first second is gone in a second)*. Wherever the ruler counts from the Big Bang, the view holds still.
 - **A pinch that starts near the light holds on to it** *(kept for now, Alex, 2026-12-28; the other answer: an ordinary pinch, which pushes the light off the screen in two goes)*. The glide after it holds on too. In the widest view the light is 28 px from the edge, and two fingers cannot close around it.
   - *Near* means the middle of the two fingers is no more than 44 px right of the light, or anywhere left of it. While the first billion years is narrower than 44 px, it is no more than 44 px right of the closest that fingers get to the edge, 60 px: so within 104 px of the edge. It is decided when the second finger lands, and a pinch never changes its mind.
@@ -337,6 +346,11 @@ The icons are drawn in a 24 by 24 box and scaled with it, lines 1.3 of its units
 | double-tap | the second tap lands within 300 ms | settled (Alex, 2026-08-29) |
 | double-tap | and within 40 px | to judge |
 | tap | within 10 px and 500 ms. Longer is a hold. | to judge |
+| slide or drag | decided once past 10 px. A slide when it went up or down more than 1.2 times as far as sideways. | to judge |
+| turning without lifting | 150 ms within 6 px, then past 24 px, 3 times as far the other way | to judge |
+| slide: zoom | a factor of e every 120 px up to 0.2 px a ms, and every 50 px from 1.2, by equal factors and smooth between. The speed is up and down only, an average that forgets by a factor of e every 40 ms. | to judge |
+| slide: glide | the pinch's, from the zoom's average speed over the last 80 ms | to judge |
+| slide: the fog goes smooth | from 0.01 e a ms | to judge |
 | pinch all the way out | gathers from 0.15 of natural log outward in one touch | to judge |
 | widest zoom | the Big Bang 28 px from the left edge | to judge |
 | going to something tapped | 900 ms, smooth, the zoom changing by equal factors (`flight` in `src/core/view`) | to judge |

@@ -1,6 +1,6 @@
-import type { Group, Layout, Mark } from "@/core/layout";
+import type { Group, Layout, Mark, Stack } from "@/core/layout";
 
-export const NO_LAYOUT: Layout = { marks: [], groups: [], more: null };
+export const NO_LAYOUT: Layout = { marks: [], groups: [], stacks: [], more: null };
 
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 /** Closer than this, two things are in the same place. */
@@ -38,10 +38,22 @@ export function between(from: Layout, to: Layout, t: number, placed: string | nu
     return { ...group, opacity: mix(was.opacity, group.opacity, t) };
   });
 
+  const lying = [...from.stacks];
+  const faint = (stack: Stack, share: number): Stack =>
+    ({ ...stack, counted: stack.counted * share, sheets: stack.sheets.map((sheet) => fade(sheet, share)) });
+  const stacks = to.stacks.map((stack): Stack => {
+    // The same picture on top: photos came or went under it.
+    const i = lying.findIndex((was) => was.sheets[0].picture.id === stack.sheets[0].picture.id && Math.abs(was.x - stack.x) < stack.size);
+    if (i < 0) return faint(stack, t);
+    const [was] = lying.splice(i, 1);
+    return { ...stack, x: mix(was.x, stack.x, t), y: mix(was.y, stack.y, t), counted: mix(was.counted, stack.counted, t) };
+  });
+
   return {
     marks: [...[...before.values()].map((mark) => fade(mark, 1 - t)), ...marks],
     // Passing, so a finger cannot open one: what it holds is counted in the old order.
     groups: [...old.map((group) => ({ ...fade(group, 1 - t), passing: true, ranges: [] })), ...groups],
+    stacks: [...lying.map((stack) => ({ ...faint(stack, 1 - t), passing: true, ranges: [] })), ...stacks],
     more: to.more ? fade(to.more, from.more ? 1 : t) : from.more && fade(from.more, 1 - t),
   };
 }

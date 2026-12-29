@@ -3,7 +3,8 @@
 // it is a few arrays of numbers. The shapes are left out, and worked out again as each one shows.
 
 import type { Moment, Zones } from "../time";
-import type { Tree } from "./groups";
+import type { Node, Tree } from "./groups";
+import { inOrder, type Picture, type PlacedPicture } from "./pictures";
 import type { Entry, Item, Prepared, Rows } from "./prepare";
 import type { Window } from "./lanes";
 import { profileOf, type Profile } from "./profile";
@@ -18,15 +19,16 @@ export interface Packed {
   readonly cut: ReadonlyMap<number, string>;
   /** NODE numbers for each branch of the tree of groups, parts before the whole. */
   readonly tree: Float64Array<ArrayBuffer>;
+  /** PICTURE numbers for each photo that has a place, and how those gather. */
+  readonly pictures: { readonly placed: Float64Array<ArrayBuffer>; readonly tree: Float64Array<ArrayBuffer> } | null;
 }
 
 const ENTRY = 14; // item, from, to, and anchor in days and seconds, length, name width, lane, shape's closest and widest, name's closest and widest
+const PICTURE = 4; // photo, anchor in days and seconds, closest
 const NODE = 7; // first, end, center in days and seconds, joins, and the indexes of its two parts
 const NONE = -1;
 
-type Node = NonNullable<Tree>;
-
-export function pack({ rows, digitWidth, own, tree }: Prepared, items: readonly Item[]): Packed {
+export function pack({ rows, digitWidth, own, tree, pictures }: Prepared, items: readonly Item[], photos: readonly Picture[] = []): Packed {
   const indexOf = new Map(items.map((item, i) => [item, i]));
   const entries = new Float64Array(own.length * ENTRY);
   const cut = new Map<number, string>();
@@ -38,11 +40,20 @@ export function pack({ rows, digitWidth, own, tree }: Prepared, items: readonly 
     ], i * ENTRY);
     if (text !== item.name) cut.set(i, text);
   });
-  return { rows, digitWidth, entries, cut, tree: packTree(tree, own.length) };
+  return { rows, digitWidth, entries, cut, tree: packTree(tree), pictures: pictures && { placed: packPlaced(pictures.placed, photos), tree: packTree(pictures.tree) } };
 }
 
-/** `items` are the ones it was prepared from, in the same order, and so are `zones`. */
-export function unpack({ rows, digitWidth, entries, cut, tree }: Packed, items: readonly Item[], zones: Zones): Prepared {
+function packPlaced(placed: readonly PlacedPicture[], photos: readonly Picture[]): Float64Array<ArrayBuffer> {
+  const indexOf = new Map(photos.map((picture, i) => [picture, i]));
+  return Float64Array.from(placed.flatMap(({ picture, anchor, closest }) => [indexOf.get(picture)!, anchor.day, anchor.sec, closest]));
+}
+
+/** Everything whose buffers can move to the other thread, instead of being copied. */
+export const buffersOf = ({ entries, tree, pictures }: Packed): ArrayBuffer[] =>
+  [entries, tree, ...(pictures ? [pictures.placed, pictures.tree] : [])].map(({ buffer }) => buffer);
+
+/** `items` and `photos` are the ones it was prepared from, in the same order, and `zones` the same. */
+export function unpack({ rows, digitWidth, entries, cut, tree, pictures }: Packed, items: readonly Item[], zones: Zones, photos: readonly Picture[] = []): Prepared {
   const window = (at: number): Window | null =>
     entries[at] === NONE ? null : { closest: entries[at], widest: entries[at + 1] };
   const moment = (at: number): Moment => ({ day: entries[at], sec: entries[at + 1] });
@@ -65,18 +76,25 @@ export function unpack({ rows, digitWidth, entries, cut, tree }: Packed, items: 
       place: shape && { lane: entries[at + 9], shape, name: window(at + 12) },
     };
   });
-  return { rows, digitWidth, own, tree: unpackTree(tree), history: [] };
+  return { rows, digitWidth, own, tree: unpackTree(tree), history: [], pictures: pictures && unpackPictures(pictures, photos) };
+}
+
+function unpackPictures({ placed, tree }: NonNullable<Packed["pictures"]>, photos: readonly Picture[]) {
+  return inOrder(Array.from({ length: placed.length / PICTURE }, (_, i): PlacedPicture => {
+    const [photo, day, sec, closest] = placed.subarray(i * PICTURE);
+    return { picture: photos[photo], anchor: { day, sec }, closest };
+  }), unpackTree(tree));
 }
 
 // Loops and not recursion: a tree of evenly spaced days can be thousands deep.
 
-function packTree(tree: Tree, leaves: number): Float64Array<ArrayBuffer> {
+function packTree(tree: Tree): Float64Array<ArrayBuffer> {
   if (!tree) return new Float64Array(0);
   const order: Node[] = [tree];
   for (let i = 0; i < order.length; i++) if (order[i].parts) order.push(...order[i].parts!);
   order.reverse();
   const indexOf = new Map(order.map((node, i) => [node, i]));
-  const packed = new Float64Array((2 * leaves - 1) * NODE);
+  const packed = new Float64Array(order.length * NODE);
   order.forEach(({ first, end, center, joins, parts }, i) => {
     packed.set([first, end, center.day, center.sec, joins, ...(parts ? parts.map((part) => indexOf.get(part)!) : [NONE, NONE])], i * NODE);
   });

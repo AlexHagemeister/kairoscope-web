@@ -3,11 +3,12 @@
 // Neighbors join in a fixed order, closest pair first, which makes a tree. At any zoom the groups are
 // the branches whose centers stand at least GROUP_SPACING_PX apart. The tree is built once from the
 // dates, so travel never changes a group, and zooming only joins or parts two at a time.
+// Photos gather by the same tree, into stacks (pictures.ts).
 
 import { add, diffSeconds, type Moment } from "../time";
 import { FADE_ZOOM, GROUP_SPACING_PX } from "./tuning";
 
-interface Node {
+export interface Node {
   /** The members, as a range in time order: first <= i < end. */
   readonly first: number;
   readonly end: number;
@@ -25,18 +26,26 @@ const NOTHING = 1e-6;
 /** Far enough past the screen that whatever a group on it may join is looked at too. */
 const SLACK_PX = 10 * GROUP_SPACING_PX;
 
-/** What there is to gather, in the order of their anchors, earliest first. */
-type Members = readonly { readonly anchor: Moment }[];
+/**
+ * What there is to gather, in the order of their anchors, earliest first. One with a `closest` is there
+ * only from that zoom outward, and closer in it draws nothing toward itself.
+ */
+type Members = readonly { readonly anchor: Moment; readonly closest?: number }[];
 
-export function buildTree(members: Members): Tree {
+/** Two join once their centers are `spacing` px apart. */
+export function buildTree(members: Members, spacing: number): Tree {
   const n = members.length;
   if (n === 0) return null;
-  const nodes: (Node | null)[] = members.map(({ anchor }, i) => ({ first: i, end: i + 1, center: anchor, parts: null, joins: 0 }));
-  const next = members.map((_, i) => i + 1);
-  const previous = members.map((_, i) => i - 1);
+  /** By their first member. Null for one that another node has taken in, or that is not there yet. */
+  const nodes: (Node | null)[] = members.map(() => null);
+  const next = members.map(() => n);
+  const previous = members.map(() => -1);
   const version = new Uint32Array(n);
+  const closestOf = (i: number) => members[i].closest ?? 0;
+  const coming = members.map((_, i) => i).sort((a, b) => closestOf(a) - closestOf(b) || a - b);
+  let arrived = 0;
 
-  // A heap of neighboring pairs, closest first. A pair is stale once either side has changed.
+  // A heap of neighboring pairs, closest first. A pair is stale once either side has changed, or something stands between.
   type Pair = { gap: number; left: number; right: number; stamp: number };
   const heap: Pair[] = [];
   const before = (a: Pair, b: Pair) => a.gap < b.gap || (a.gap === b.gap && a.left < b.left);
@@ -69,19 +78,44 @@ export function buildTree(members: Members): Tree {
     return top;
   };
 
-  for (let i = 0; i + 1 < n; i++) push(i, i + 1);
-  while (heap.length > 0) {
+  function arrive(i: number) {
+    let left = i - 1;
+    while (left >= 0 && !nodes[left]) left--;
+    // It stands among what has joined already, and is one of them.
+    if (left >= 0 && nodes[left]!.end > i) return;
+    let right = left >= 0 ? next[left] : i + 1;
+    while (right < n && !nodes[right]) right++;
+    nodes[i] = { first: i, end: i + 1, center: members[i].anchor, parts: null, joins: 0 };
+    previous[i] = left;
+    next[i] = right;
+    if (left >= 0) {
+      next[left] = i;
+      push(left, i);
+    }
+    if (right < n) {
+      previous[right] = i;
+      push(i, right);
+    }
+  }
+
+  let zoom = 0;
+  while (heap.length > 0 || arrived < n) {
+    if (arrived < n && (heap.length === 0 || closestOf(coming[arrived]) <= heap[0].gap / spacing)) {
+      zoom = Math.max(zoom, closestOf(coming[arrived]));
+      arrive(coming[arrived++]);
+      continue;
+    }
     const { gap, left, right, stamp } = pop();
     const a = nodes[left];
     const b = nodes[right];
-    if (!a || !b || stamp !== version[left] + version[right]) continue;
+    if (!a || !b || next[left] !== right || stamp !== version[left] + version[right]) continue;
     const size = b.end - a.first;
     nodes[left] = {
       first: a.first,
       end: b.end,
       center: add(a.center, (gap * (b.end - b.first)) / size),
       parts: [a, b],
-      joins: gap / GROUP_SPACING_PX,
+      joins: (zoom = Math.max(zoom, gap / spacing)),
     };
     nodes[right] = null;
     // Stamps only grow, and the merged slot takes both, so no old pair can match again.

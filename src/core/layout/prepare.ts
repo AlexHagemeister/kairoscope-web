@@ -2,11 +2,12 @@
 
 import { add, BIG_BANG, compare, diffSeconds, earliest, isSinceDate, latest, tickReach, YEAR_SECONDS, type LineTiming, type Moment, type Zones } from "../time";
 import { buildTree, type Tree } from "./groups";
+import { placePictures, type Picture, type Pictures } from "./pictures";
 import { assignLanes, stayWhenClose, stayWhenFar, type Lane, type Place, type Placed, type Request, type Window } from "./lanes";
 import { profileOf, SEEN, type Profile } from "./profile";
 import {
   CHAPTERS_YEARS, EARLIEST_SEC_PER_PX, EVENT_LANES, EVENT_LEAVES_SCREENS, EVENT_YIELDS_SCREENS, FADE_ZOOM, GROUP_ROW_PX, GROUP_SPACING_PX, HISTORY_GAP_PX, HISTORY_FROM_BIG_BANG_PX, HISTORY_FROM_DOT_PX, HISTORY_LEAVES_SCREENS, LABEL_ROW_PX, LANE_PX,
-  LEAST_LIFE_YEARS, LIFE_PX, LOOSE_SECONDS, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MIN_SHAPE_PX, MORE_ROW_PX, NAME_INSET_PX, OVER_YIELDS_SCREENS, PHONE_PX, RING_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS,
+  LEAST_LIFE_YEARS, LIFE_PX, LOOSE_SECONDS, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MIN_SHAPE_PX, MORE_ROW_PX, MOST_PICTURE_PX, NAME_INSET_PX, PICTURE_PX, PICTURE_ROW_PX, OVER_YIELDS_SCREENS, PHONE_PX, RING_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS,
   UNKNOWN_FADE_PX,
 } from "./tuning";
 
@@ -54,6 +55,8 @@ export interface Prepared {
   readonly tree: Tree;
   /** Only the items that show at some zoom. */
   readonly history: readonly Entry[];
+  /** Null when the person has no photos, or the screen no room for them. */
+  readonly pictures: Pictures | null;
   readonly digitWidth: number;
   readonly rows: Rows;
 }
@@ -63,6 +66,8 @@ export interface Rows {
   /** The first is nearest the line, here and in `own`. */
   readonly history: readonly number[];
   readonly groups: number;
+  /** The middle of the photos' row, and how tall a picture is. Null when there is no such row. */
+  readonly pictures: { readonly y: number; readonly size: number } | null;
   readonly own: readonly number[];
   /** Below the last lane, for the words that say how much more is here. A baseline. */
   readonly more: number;
@@ -70,19 +75,27 @@ export interface Rows {
   readonly moreLeft: number;
 }
 
-function rowsFor({ height, top, bottom, corner }: Room): Rows {
+function rowsFor({ height, top, bottom, corner }: Room, hasPhotos: boolean): Rows {
   const reach = tickReach(1, height);
   const count = (room: number, most: number) => Math.max(1, Math.min(most, Math.floor(room / LANE_PX)));
-  // Upward: the ticks, then history. Downward: the ticks, the ruler's labels, the numbers, a person's lanes, `more`.
+  // Upward: the ticks, then history. Downward: the ticks, the ruler's labels, the numbers, photos, a person's lanes, `more`.
   const historyFrom = reach + HISTORY_GAP_PX;
   const groupsFrom = reach + LABEL_ROW_PX;
-  const ownFrom = groupsFrom + GROUP_ROW_PX;
+  const picturesFrom = groupsFrom + GROUP_ROW_PX;
+  const roomBelow = height / 2 - bottom - MORE_ROW_PX - picturesFrom;
+  const least = PICTURE_PX + PICTURE_ROW_PX;
+  // Held sideways there is no room for a lane as it is, and the entries go before their photos.
+  const pictured = hasPhotos && roomBelow >= least;
+  const spare = roomBelow - least - count(roomBelow - least, MAX_OWN_LANES) * LANE_PX;
+  const size = Math.min(MOST_PICTURE_PX, PICTURE_PX + Math.max(0, Math.floor(spare)));
+  const ownFrom = picturesFrom + (pictured ? size + PICTURE_ROW_PX : 0);
   const history = count(height / 2 - top - historyFrom, MAX_HISTORY_LANES);
   const ownRoom = height / 2 - bottom - ownFrom - MORE_ROW_PX;
   const own = count(ownRoom, MAX_OWN_LANES);
   return {
     history: Array.from({ length: history }, (_, k) => -(historyFrom + k * LANE_PX)),
     groups: groupsFrom + RING_PX / 2,
+    pictures: pictured ? { y: picturesFrom + (size + PICTURE_ROW_PX) / 2, size } : null,
     own: Array.from({ length: own }, (_, k) => ownFrom + (k + 1) * LANE_PX - 4),
     more: ownFrom + own * LANE_PX + 16,
     moreLeft: ownRoom < LANE_PX ? Math.max(corner, NAME_INSET_PX) : NAME_INSET_PX,
@@ -130,9 +143,15 @@ const apartFromBigBang = ({ start }: LineTiming, seconds: number) =>
 
 export function prepare(
   items: readonly Item[],
-  { zones, now, room, measure }: { zones: Zones; now: Moment; room: Room; measure: Measure },
+  { zones, now, room, measure, photos = [] }: {
+    zones: Zones; now: Moment; room: Room; measure: Measure;
+    /** Of the person's own entries. */
+    photos?: readonly Picture[];
+  },
 ): Prepared {
-  const rows = rowsFor(room);
+  const owners = new Set(items.map(({ id }) => id));
+  const theirs = photos.filter(({ entryId }) => owners.has(entryId));
+  const rows = rowsFor(room, theirs.length > 0);
 
   const draft = (item: Item) => {
     const profile = profileOf(item.timing, zones);
@@ -269,9 +288,11 @@ export function prepare(
     item: d.item, profile: d.profile, text: d.text, nameWidth: d.nameWidth, place,
     from: d.begins, to: d.to, length: d.length, anchor: d.anchor,
   });
+  const entries = own.map((d) => entry(d, ownPlaces.get(d) ?? null));
   return {
-    own: own.map((d) => entry(d, ownPlaces.get(d) ?? null)),
-    tree: buildTree(own),
+    own: entries,
+    tree: buildTree(own, GROUP_SPACING_PX),
+    pictures: rows.pictures && placePictures(theirs, entries, rows.pictures.size, zones, now),
     history: historyOrder
       .map((d, i) => entry(d, historyPlaces[i]))
       .filter((e) => e.place !== null),

@@ -1,7 +1,8 @@
 import type { Group, Layout, Mark } from "./frame";
+import type { Stack } from "./pictures";
 import { LANE_PX } from "./tuning";
 
-export type Hit = { readonly mark: Mark } | { readonly group: Group } | { readonly more: true };
+export type Hit = { readonly mark: Mark } | { readonly group: Group } | { readonly stack: Stack } | { readonly more: true };
 
 /** Half of a finger's 44 px. */
 const FINGER_PX = 22;
@@ -17,7 +18,7 @@ const UNSURE_PX = 8;
  * nearest. Several only when they are marks, about equally near. A person's own goes before history
  * at the same distance.
  */
-export function hits({ marks, groups, more }: Layout, x: number, y: number): Hit[] {
+export function hits({ marks, groups, stacks, more }: Layout, x: number, y: number): Hit[] {
   const near: { hit: Hit; away: number }[] = [];
   const awayFrom = (left: number, right: number, top: number, bottom: number) =>
     Math.hypot(Math.max(left - x, 0, x - right), Math.max(top - y, 0, y - bottom));
@@ -35,6 +36,12 @@ export function hits({ marks, groups, more }: Layout, x: number, y: number): Hit
   for (const group of groups) {
     if (group.passing || group.opacity < TOUCHABLE) continue;
     consider({ group }, awayFrom(group.x - group.width / 2, group.x + group.width / 2, group.y - group.height / 2, group.y + group.height / 2));
+  }
+  // Backwards, because the one that lies over another comes after it.
+  for (const stack of stacks.toReversed()) {
+    const [{ width, opacity }] = stack.sheets;
+    if (stack.passing || opacity < TOUCHABLE) continue;
+    consider({ stack }, awayFrom(stack.x - width / 2, stack.x + width / 2, stack.y - stack.size / 2, stack.y + stack.size / 2));
   }
   if (more && more.opacity >= TOUCHABLE) consider({ more: true }, awayFrom(more.left, more.left + more.width, more.y - LANE_PX / 2, more.y));
 

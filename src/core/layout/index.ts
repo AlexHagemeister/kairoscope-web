@@ -2,8 +2,8 @@
  * What shows on the line: which entries and which history, where, and how strongly. Pure. It says
  * where things go and never draws them. A native app reuses it or rebuilds it from this note.
  *
- *   const prepared = prepare(items, { zones, now, room, measure });  // when the data or height changes
- *   const { marks, groups, more } = layout(prepared, view, now);     // every frame
+ *   const prepared = prepare(items, { zones, now, room, measure, photos });  // when the data or height changes
+ *   const { marks, groups, stacks, more } = layout(prepared, view, now);  // every frame
  *   hits(...)                                                        // when a finger taps
  *   openGroup(...)                                                   // when what it means is a group
  *
@@ -47,6 +47,17 @@
  * middle of what it counts, up to about 100 px from any one entry. So an entry at the edge of the
  * screen can be counted by a number just past it.
  *
+ * PICTURES. A person's photos have a row of their own, between the numbers and the lanes, and never leave
+ * it. The row is there only when they have photos, and only where a lane or more is left. A photo stands
+ * at the time it was taken if that lies inside its entry's time, and otherwise at its entry's place. A
+ * place is a claim, so once the time it may be from is two screens wide it fades: the rule for a loose
+ * event, and stricter, since a picture is no wider for being vague. Its entry can then still show it.
+ *
+ * STACKS. Photos too close to stand side by side lie in a stack, with the first few seen and a count.
+ * Stacks are branches of a tree like the groups', so travel changes nothing and zooming only joins or
+ * parts neighbors. As two near, both slide to where the joined one will stand, and the smaller goes
+ * under the larger, so the picture on top never changes. A photo that has faded holds no place in it.
+ *
  * SHAPES are strengths along a length. A loose date is a slope as long as the date is loose, at every
  * zoom. An end nobody knows fades over a set number of px, so it never claims a length. Nothing
  * reaches past the dot: near it, names move to the left. A name starts where its shape can be seen.
@@ -58,5 +69,6 @@ export { prepare, widthsOf, type Entry, type Item, type Measure, type Prepared, 
 export { layout, membersOf, moreItems, trace, type Group, type Layout, type Mark, type ShapeStop } from "./frame";
 export { hits, type Hit } from "./hit";
 export { openGroup } from "./open-group";
-export { pack, unpack, type Packed } from "./pack";
-export { LIFE_PX, NAME_RISE_PX } from "./tuning";
+export { buffersOf, pack, unpack, type Packed } from "./pack";
+export { picturesIn, type Picture, type Sheet, type Stack } from "./pictures";
+export { COUNT_OVER_PX, LIFE_PX, NAME_RISE_PX, SHEETS } from "./tuning";

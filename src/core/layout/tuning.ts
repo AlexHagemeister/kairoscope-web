@@ -22,6 +22,25 @@ export const RING_PAD_PX = 13;
 /** The row for what is only counted, below the last lane. Smaller, and a thumb meant for it finds what is under it. */
 export const MORE_ROW_PX = 28;
 
+/** A person's photos stand in a row of their own, under the numbers. A picture is this tall, and up to MOST where that costs no lane. */
+export const PICTURE_PX = 36;
+export const MOST_PICTURE_PX = 48;
+/** The row is this much taller than its pictures. With 1 more, a phone 664 tall would lose a second lane. */
+export const PICTURE_ROW_PX = 3;
+/** A picture's width over its height is kept to these, and what is past them is cut off. */
+export const NARROWEST_PICTURE = 0.78;
+export const WIDEST_PICTURE = 1.2;
+/** Clear space between two pictures that begin to slide together. Once centers are FADE_ZOOM closer than that, they are one stack. */
+export const PICTURE_GAP_PX = 14;
+/** A stack shows this many of its photos. */
+export const SHEETS = 3;
+/** The number on a stack reaches this far past the picture's right edge. */
+export const COUNT_OVER_PX = 4;
+/** Beside the dot a picture stands left of its time, so that nothing passes the dot. That eases off over this many times its half width. */
+export const LEAN = 8;
+/** Once the time a photo may be from is this many screens wide, it leaves: standing anywhere would say when. The same as a loose event's. */
+export const PICTURE_LEAVES_SCREENS = 2;
+
 /** Nothing on the line is drawn narrower than this. */
 export const MIN_SHAPE_PX = 6;
 /** Clear space between two neighbors in a lane. */

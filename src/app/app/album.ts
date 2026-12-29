@@ -502,7 +502,8 @@ export function createAlbum({
     retrying = setTimeout(() => {
       retrying = undefined;
       tellLeftOut();
-      goAhead();
+      // It may have been stopped, or refused for good, since this was set.
+      if (!halted) goAhead();
     }, againIn(looks++, againMs));
   }
   function goAhead() {

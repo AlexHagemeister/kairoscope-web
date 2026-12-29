@@ -144,8 +144,8 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     return when ? say(from, when, contextAt(Date.now(), zoneNow(), entries, id)) : from;
   });
   const [files, setFiles] = useState<Chosen[]>(() => [...(ways.get(start.unsaved?.draft ?? "")?.files ?? [])]);
-  /** Those stay for as long as the page is open, also when this is closed again. */
-  const [stays] = useState(files.length > 0);
+  /** What is picked outlives this screen, as long as the page does. */
+  const [staysPicked, setStaysPicked] = useState(() => ways.has(start.unsaved?.draft ?? ""));
   /** Chosen on an earlier visit, and gone with that page. Said until photos are chosen again. */
   const [gone, setGone] = useState(() => (files.length > 0 ? 0 : (start.unsaved?.photos ?? start.gone ?? 0)));
   /** Sent, and no answer came. So it may be on the line, whatever the fields say now. */
@@ -242,7 +242,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     : Boolean(name.trim() || words.trim() || giving.words.trim());
   const changed = typed || files.length > 0 || gone > 0 || unsure;
   /** There is more to it than photos that do not outlive the page. */
-  const keeps = typed || gone > 0 || unsure || stays;
+  const keeps = typed || gone > 0 || unsure || staysPicked;
 
   function lookAt(mine: Mine, some: readonly { key: string; file: File }[]) {
     const found = new Map<string, Partial<Chosen>>();
@@ -385,6 +385,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
       return setSent(still.sent);
     }
     ways.delete(draft);
+    setStaysPicked(false);
     const { entry } = answer;
     const { put, left } = part(files, way.sent);
     if (put.length > 0) owner.album.add(entry.id, put);
@@ -607,6 +608,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     }
     const way: Way = { content: using.content, sent: new Set(going), files, isApart: false, here: null };
     ways.set(draft.draft, way);
+    setStaysPicked(true);
     isSent.current = true;
     const answer = await mine.entries.retry(draft);
     // The same person may have been signed out and in again meanwhile.
@@ -690,9 +692,9 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   const isNewer = typed && (giving.unplaced || !asSent.ok || !(there ? [there] : sent).some((one) =>
     sameContent({ name: one.name, timing: one.timing, ...(one.words && { words: one.words }) }, { ...asSent.value, timing })));
   const sentWords = isThere ? COPY.isThere : !unsure ? null : base ? COPY.changeMayBeKept : COPY.mayBeThere;
-  const leavingWords = !keeps || (stays && !typed && !unsure) ? COPY.leaving : [
+  const leavingWords = !keeps || (staysPicked && !typed && !unsure) ? COPY.leaving : [
     sentWords ?? (base ? COPY.leavingChange : COPY.leaving), sentWords && isNewer && COPY.since,
-    !lasts ? COPY.notStored : files.length > 0 && !stays && COPY.photosNotKept(base !== null),
+    !lasts ? COPY.notStored : files.length > 0 && !staysPicked && COPY.photosNotKept(base !== null),
   ].filter(Boolean).join(" ");
   const signedOutWords = typed && !lasts ? COPY.signedOutNotKept
     : files.length > 0 ? `${typed ? COPY.signInFirst : COPY.signedOutPhotos} ${COPY.pickAgain}`

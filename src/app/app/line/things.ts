@@ -12,7 +12,7 @@ import { intlZones } from "@/core/time/intl-zones";
 import { momentAt, rest, viewOf, type Gaze } from "@/core/view";
 import { lookAt, lookAtPlaced, lookedAt, pointedAt } from "@/core/when";
 import type { Beginning } from "./beginning";
-import { drawCounts, drawMark, drawPhotoCount, drawStack, drawTrace, NAME_PX, nameFont, type Brush } from "./draw-things";
+import { drawCounts, drawMark, drawPhotoCount, drawPhotoName, drawStack, drawTrace, NAME_PX, nameFont, type Brush } from "./draw-things";
 import { createPictures, type LoadPicture } from "./pictures";
 import { createPreparer } from "./preparer";
 import { between, NO_LAYOUT } from "./settle";
@@ -116,6 +116,8 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   const pictures = createPictures();
   let own: Prepared | null = null;
   let ownBefore: Prepared | null = null;
+  /** How many of them the numbers can count: all but the moments that are their pictures. */
+  let counted = 0;
   let settling = 1;
   /** Came while the last change was still settling. */
   let ownNext: Prepared | null = null;
@@ -174,6 +176,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   function settleTo(prepared: Prepared | null) {
     ownBefore = own;
     own = prepared;
+    counted = prepared?.own.filter(({ pictured }) => pictured === null).length ?? 0;
     ownNext = null;
     settling = 0;
   }
@@ -272,7 +275,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
       // The line may still be on its way there, and what shows now says nothing about what will.
       if (settling < 1 || !hasArrived(view, now)) return;
       placed.settledAt ??= time;
-      if (placed.settledAt === time && !mine.marks.some((mark) => mark.item.id === id && mark.opacity > 0.4)) {
+      if (placed.settledAt === time && !mine.marks.some((mark) => mark.item.id === id && mark.opacity > 0.4) && !mine.stacks.some(({ sheets: [top] }) => top.picture.entryId === id && top.opacity > 0.4)) {
         placed = null;
         events.onUnseen(id);
       } else if (time - placed.settledAt > PLACED_MS) placed = null;
@@ -321,7 +324,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     const shown: Layout = {
       marks: [...fade(world.marks, historyOpacity).map((mark) => (messageShown > 0 && isUnderMessage(mark) ? { ...mark, opacity: mark.opacity * (1 - messageShown) } : mark)), ...fade(mine.marks, ownOpacity)],
       groups: fade(mine.groups, ownOpacity),
-      stacks: photosAway === 0 ? mine.stacks : photosAway === 1 ? [] : mine.stacks.map((stack) => ({ ...stack, passing: stack.passing || photosAway > 0.7, counted: stack.counted * (1 - photosAway), sheets: fade(stack.sheets, 1 - photosAway) })),
+      stacks: photosAway === 0 ? mine.stacks : photosAway === 1 ? [] : mine.stacks.map((stack) => ({ ...stack, passing: stack.passing || photosAway > 0.7, counted: stack.counted * (1 - photosAway), name: stack.name && { ...stack.name, opacity: stack.name.opacity * ownOpacity }, sheets: fade(stack.sheets, 1 - photosAway) })),
       more: mine.more && { ...mine.more, opacity: mine.more.opacity * ownOpacity * (1 - moreAway) },
     };
     last = { view, now, time, height, layout: shown };
@@ -349,9 +352,11 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     for (const stack of shown.stacks) {
       const all = lights.get(`stack ${stack.sheets[0].picture.id}`) ?? 0;
       drawStack(brush, stack, dimmed, (entryId) => Math.max(all, lights.get(entryId) ?? 0), pictures.get);
+      drawPhotoCount(brush, stack, dimmed, fontFamily);
+      const light = lights.get(stack.sheets[0].picture.entryId) ?? 0;
+      drawPhotoName(brush, stack, dimmed + (1 - dimmed) * light, light);
     }
-    for (const stack of shown.stacks) drawPhotoCount(brush, stack, dimmed, fontFamily);
-    drawCounts(brush, shown.groups, shown.more, own?.own.length ?? 0, dimmed);
+    drawCounts(brush, shown.groups, shown.more, counted, own?.rows.pictures != null, dimmed);
     const traced = entriesOpen();
     for (const entry of traced) {
       const on = trace(entry, view, now);
@@ -516,9 +521,12 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
         events.onClose();
       } else if ("stack" in first) {
         const inside = own.pictures ? picturesIn(own.pictures, first.stack, view) : [];
-        if (inside.length === 1) return events.onOpen([inside[0].entryId], inside[0].id);
         if (inside.length === 0) return;
         const { x, y, size, sheets } = first.stack;
+        const { entryId } = inside[0];
+        // A moment is its pictures, however many: this opens it.
+        const isMoment = own.own.some((entry) => entry.item.id === entryId && entry.pictured !== null) && inside.every((one) => one.entryId === entryId);
+        if (inside.length === 1 || isMoment) return events.onOpen([entryId], inside.find(({ id }) => id === sheets[0].picture.id)?.id ?? inside[0].id);
         const height = last?.height ?? 0;
         events.onSpread(inside.map(({ id }) => id), { x, y: height / 2 + y, size, sheets: sheets.slice(0, SHEETS).map(({ picture }) => picture.id) });
       } else if ("more" in first) {

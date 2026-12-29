@@ -17,7 +17,7 @@ export const MOST_HISTORY_GAP_PX = 40;
 /** From the tallest tick down to the numbers' rings, and up to MOST where that costs no lane. */
 export const GROUP_GAP_PX = 10;
 export const MOST_GROUP_GAP_PX = 22;
-/** The row for groups, between the ticks and a person's first lane. */
+/** The row for groups, over a person's first lane. With photos it lies under them, and holds the names of moments too. */
 export const GROUP_ROW_PX = 24;
 /** A number stands in a ring this tall, wider when it needs to be. The ring says that it holds something, and is not the ruler's. */
 export const RING_PX = 22;
@@ -26,22 +26,31 @@ export const RING_PAD_PX = 13;
 /** The row for what is only counted, below the last lane. Smaller, and a thumb meant for it finds what is under it. Its letters end 2 px above the end of it. */
 export const MORE_ROW_PX = 22;
 
-/** A person's photos stand in a row of their own, under the numbers. A picture is this tall, and up to MOST where that costs no lane. */
-export const PICTURE_PX = 36;
-export const MOST_PICTURE_PX = 48;
-/** The row is this much taller than its pictures. What it takes comes out of a person's lanes: a phone 664 tall has 6 px to spare. */
+/** A person's photos stand in a row of their own, first under the ticks. They grow up to MOST, but leave a person's lanes half the room, and what is too little for a lane goes to them. Where they would be under LEAST there is no such row. One px more, and a phone 844 tall loses its fourth lane. */
+export const LEAST_PICTURE_PX = 36;
+export const MOST_PICTURE_PX = 87;
+/** The row is this much taller than its pictures, for the corners of what lies fanned out in a stack. */
 export const PICTURE_ROW_PX = 3;
+/** The baseline of a moment's name, this far under its picture. */
+export const PICTURE_NAME_PX = 17;
+/** A longer one is cut short. Then nearly every name fits as soon as its picture stands apart from the next. */
+export const MAX_PICTURE_NAME_PX = 130;
+/** Clear space around such a name, to other names and numbers, and to the pictures beside its own. It comes in over the next px of it. */
+export const PICTURE_NAME_GAP_PX = 14;
+export const NAME_TO_PICTURE_PX = 4;
+export const PICTURE_NAME_FADE_PX = 16;
+/** Two pictures of one moment that stand apart both have its name only when they are this far from each other. */
+export const NAMED_AGAIN_PX = 240;
 /** A picture's width over its height is kept to these, and what is past them is cut off. */
 export const NARROWEST_PICTURE = 0.78;
 export const WIDEST_PICTURE = 1.2;
 /** Clear space between two pictures that begin to slide together. Once centers are FADE_ZOOM closer than that, they are one stack. */
-export const PICTURE_GAP_PX = 14;
+export const PICTURE_GAP_PX = 18;
 /** A stack shows this many of its photos. */
 export const SHEETS = 3;
-/** The number on a stack reaches this far past the picture's right edge. */
-export const COUNT_OVER_PX = 4;
-/** Beside the dot a picture stands left of its time, so that nothing passes the dot. That eases off over this many times its half width. */
-export const LEAN = 8;
+/** Beside the dot a picture stands left of its time, so that nothing passes the dot, with this much clear of it. That eases off over LEAN times its half width. It brings neighbors nearer to each other by one part in LEAN, and PICTURE_GAP_PX has to be enough for that. */
+export const DOT_CLEAR_PX = 5;
+export const LEAN = 7.5;
 /** Once the time a photo may be from is this many screens wide, it leaves: standing anywhere would say when. The same as a loose event's. */
 export const PICTURE_LEAVES_SCREENS = 2;
 

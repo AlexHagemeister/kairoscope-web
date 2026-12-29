@@ -47,11 +47,18 @@
  * middle of what it counts, up to about 100 px from any one entry. So an entry at the edge of the
  * screen can be counted by a number just past it.
  *
- * PICTURES. A person's photos have a row of their own, between the numbers and the lanes, and never leave
+ * PICTURES. A person's photos have a row of their own, first under the ticks, and never leave
  * it. The row is there only when they have photos, and only where a lane or more is left. A photo stands
  * at the time it was taken if that lies inside its entry's time, and otherwise at its entry's place. A
  * place is a claim, so once the time it may be from is two screens wide it fades: the rule for a loose
  * event, and stricter, since a picture is no wider for being vague. Its entry can then still show it.
+ *
+ * MOMENTS WITH PHOTOS are their pictures: no lane, and nothing counts them (`Entry.pictured`). The name stands
+ * under the picture, in the row of the numbers, as long as all the stack shows is of that one moment, and gives
+ * way to a number or picture near it, and to a name that stands apart from further out. A name leaves where its
+ * own moment is too loose to stand at one place, whatever its photo knows. A moment dated to the day whose
+ * photos have all faded, close in, has a lane from there on, or is in `more`, and the one fades in as the
+ * other goes. A span keeps its lane.
  *
  * STACKS. Photos too close to stand side by side lie in a stack, with the first few seen and a count.
  * Stacks are branches of a tree like the groups', so travel changes nothing and zooming only joins or
@@ -71,4 +78,4 @@ export { hits, type Hit } from "./hit";
 export { openGroup } from "./open-group";
 export { buffersOf, pack, unpack, type Packed } from "./pack";
 export { picturesIn, widthOf, type Picture, type Sheet, type Stack } from "./pictures";
-export { COUNT_OVER_PX, NAME_RISE_PX, SHEETS } from "./tuning";
+export { MOST_PICTURE_PX, NAME_RISE_PX, SHEETS } from "./tuning";

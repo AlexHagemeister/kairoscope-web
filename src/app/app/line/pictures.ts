@@ -1,17 +1,18 @@
 // The small pictures the line draws. Each is a photo's small copy, drawn once at the size it has there.
 // The album lets go of small copies when there are many, and these are few enough KB to stay.
 
+import { MOST_PICTURE_PX } from "@/core/layout";
+
 /** Seen for this long before it is asked for: zooming past a photo is not looking at it. */
 const LINGER_MS = 200;
 const MOST_AT_ONCE = 6;
 /** After a failure, doubling up to the second. */
 const AGAIN_MS = 4_000;
 const MOST_AGAIN_MS = 60_000;
-/** About 45 KB each. */
-const MOST_HELD = 500;
-/** The tallest one on the line, on the sharpest canvas there is. */
-const TALL_PX = 96;
-const ROUND_PX = 6;
+/** The tallest one on the line, on the sharpest canvas that the line draws on (instrument.ts). */
+const TALL_PX = 2 * MOST_PICTURE_PX;
+/** At most 145 KB each, so 35 MB together. One let go is drawn again from the album's copy, and usually not loaded again. */
+const MOST_HELD = 240;
 const ARRIVES_MS = 350;
 /** One brighter than this on the whole, 0 to 1, is held down to it, or a page of paper would outshine the dot. */
 const BRIGHTEST = 0.72;
@@ -113,9 +114,6 @@ async function drawSmall(url: string, ratio: number): Promise<HTMLCanvasElement>
   const ctx = canvas.getContext("2d");
   const { naturalWidth, naturalHeight } = photo;
   if (!ctx || !naturalWidth || !naturalHeight) throw new Error("No picture");
-  ctx.beginPath();
-  ctx.roundRect(0, 0, canvas.width, canvas.height, ROUND_PX);
-  ctx.clip();
   ctx.imageSmoothingQuality = "high";
   // Fills it, and what is too wide or too tall is cut off evenly.
   const scale = Math.max(canvas.width / naturalWidth, canvas.height / naturalHeight);

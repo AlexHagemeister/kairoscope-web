@@ -107,6 +107,10 @@
   /* So that nothing of the line's light ends in an edge. */
   background: linear-gradient(transparent calc(100% - 14px), var(--ground));
 }
+/* The words move with the line when it makes room for them. */
+.composer:has([data-long]) .room {
+  transition: height 0.7s cubic-bezier(0.4, 0, 0.2, 1);
+}
 .page {
   display: flex;
   flex-direction: column;
@@ -556,6 +560,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .composer:has([data-long]) .room,
   .corner {
     transition: none;
   }

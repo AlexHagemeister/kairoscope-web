@@ -6,7 +6,7 @@ import { placePictures, type Picture, type Pictures } from "./pictures";
 import { assignLanes, stayWhenClose, stayWhenFar, type Lane, type Place, type Placed, type Request, type Window } from "./lanes";
 import { profileOf, SEEN, type Profile } from "./profile";
 import {
-  CHAPTERS_YEARS, EARLIEST_SEC_PER_PX, EVENT_LANES, EVENT_LEAVES_SCREENS, EVENT_YIELDS_SCREENS, FADE_ZOOM, GROUP_GAP_PX, GROUP_ROW_PX, GROUP_SPACING_PX, HISTORY_GAP_PX, HISTORY_FROM_BIG_BANG_PX, HISTORY_FROM_DOT_PX, HISTORY_LEAVES_SCREENS, LANE_PX,
+  CHAPTERS_YEARS, EARLIEST_SEC_PER_PX, EVENT_LANES, EVENT_LEAVES_SCREENS, EVENT_YIELDS_SCREENS, FADE_ZOOM, FINGER_PX, GROUP_GAP_PX, GROUP_ROW_PX, GROUP_SPACING_PX, HISTORY_GAP_PX, HISTORY_FROM_BIG_BANG_PX, HISTORY_FROM_DOT_PX, HISTORY_LEAVES_SCREENS, LANE_PX,
   LEAST_LIFE_YEARS, LIFE_PX, LOOSE_SECONDS, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MIN_SHAPE_PX, MORE_ROW_PX, MOST_GROUP_GAP_PX, MOST_HISTORY_GAP_PX, MOST_PICTURE_PX, NAME_INSET_PX, NAME_RISE_PX, NAME_TALL_PX, PICTURE_PX, PICTURE_ROW_PX, OVER_YIELDS_SCREENS, PHONE_PX, RING_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS,
   UNKNOWN_FADE_PX,
 } from "./tuning";
@@ -28,6 +28,8 @@ export interface Room {
   readonly bottom: number;
   /** How far in from the left edge the button in the bottom corner reaches. */
   readonly corner: number;
+  /** How far up from the bottom edge a finger finds that button. */
+  readonly cornerRise: number;
 }
 
 /** The width in px of a text as names are drawn. */
@@ -71,11 +73,11 @@ export interface Rows {
   readonly own: readonly number[];
   /** Below the last lane, for the words that say how much more is here. A baseline. */
   readonly more: number;
-  /** Where those words begin. On a screen too short for a row of their own, clear of the button in the corner. */
+  /** Where those words begin. Clear of the button in the corner, where a finger meant for them could find that. */
   readonly moreLeft: number;
 }
 
-function rowsFor({ height, top, bottom, corner }: Room, hasPhotos: boolean): Rows {
+function rowsFor({ height, top, bottom, corner, cornerRise }: Room, hasPhotos: boolean): Rows {
   const reach = tickReach(1, height);
   const count = (room: number, most: number, fewest = 1) => Math.max(fewest, Math.min(most, Math.floor(room / LANE_PX)));
   // Upward: the ticks, the ruler's labels, then history. Downward: the ticks, the numbers, photos, a person's lanes, `more`.
@@ -97,13 +99,16 @@ function rowsFor({ height, top, bottom, corner }: Room, hasPhotos: boolean): Row
   const groupsFrom = reach + Math.min(MOST_GROUP_GAP_PX, GROUP_GAP_PX + spare - (size - PICTURE_PX));
   const picturesFrom = groupsFrom + GROUP_ROW_PX;
   const ownFrom = picturesFrom + (pictured ? size + PICTURE_ROW_PX : 0);
+  const more = ownFrom + own * LANE_PX + 16;
+  // Counted from the foot of its letters.
+  const isByCorner = height / 2 - (more + 4) - FINGER_PX < cornerRise;
   return {
     history: Array.from({ length: history }, (_, k) => -(historyFrom + k * LANE_PX)),
     groups: groupsFrom + RING_PX / 2,
     pictures: pictured ? { y: picturesFrom + (size + PICTURE_ROW_PX) / 2, size } : null,
     own: Array.from({ length: own }, (_, k) => ownFrom + (k + 1) * LANE_PX - 4),
-    more: ownFrom + own * LANE_PX + 16,
-    moreLeft: ownRoom < LANE_PX ? Math.max(corner, NAME_INSET_PX) : NAME_INSET_PX,
+    more,
+    moreLeft: isByCorner ? Math.max(corner, NAME_INSET_PX) : NAME_INSET_PX,
   };
 }
 

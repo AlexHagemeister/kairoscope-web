@@ -29,6 +29,8 @@ const CLOSES = { anywhere: "tap anywhere to close", here: "tap here to close" };
 const SAID_MS = 2500;
 /** Between the words at the top or bottom of the screen and the things on the line. */
 const CLEAR_PX = 14;
+/** A finger finds the "+" this far outside its ring (add.module.css). */
+const PLUS_REACH_PX = 8;
 
 /**
  * The line, full screen. Nothing of it comes from the server: the server and the phone write dates
@@ -151,8 +153,9 @@ function Screen({ children }: { children?: ReactNode }) {
         // On a narrow screen signing out stands under the caption, and a finger must not find it by mistake.
         const account = screen.current!.querySelector("[data-account]")?.getBoundingClientRect().bottom ?? 0;
         // It moves in with the safe area when the phone is held sideways.
-        const corner = (screen.current!.querySelector("[data-plus]")?.getBoundingClientRect().right ?? 0) + CLEAR_PX;
-        return { height, top: Math.max(said, account), bottom: height - below + CLEAR_PX, corner };
+        const plus = screen.current!.querySelector("[data-plus]")?.getBoundingClientRect();
+        const corner = (plus ? plus.right + PLUS_REACH_PX : 0) + CLEAR_PX;
+        return { height, top: Math.max(said, account), bottom: height - below + CLEAR_PX, corner, cornerRise: plus ? height - plus.top + PLUS_REACH_PX : 0 };
       },
     });
     things.current = laid;

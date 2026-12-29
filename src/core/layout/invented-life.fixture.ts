@@ -105,11 +105,11 @@ export const historyItems: Item[] = history.map(({ id, name, start, end, importa
  * and 844 by 390. Measure again when the header or the hint row changes.
  */
 export const ROOMS = {
-  844: { height: 844, top: 149.83, bottom: 91.19, corner: 65 },
-  667: { height: 667, top: 142.75, bottom: 82.34, corner: 65 },
-  664: { height: 664, top: 142.63, bottom: 82.19, corner: 65 },
-  568: { height: 568, top: 155.5, bottom: 77.39, corner: 65 },
-  390: { height: 390, top: 99.39, bottom: 53, corner: 65 },
+  844: { height: 844, top: 149.83, bottom: 91.19, corner: 73, cornerRise: 80.2 },
+  667: { height: 667, top: 142.75, bottom: 82.34, corner: 73, cornerRise: 71.34 },
+  664: { height: 664, top: 142.63, bottom: 82.19, corner: 73, cornerRise: 71.19 },
+  568: { height: 568, top: 155.5, bottom: 77.39, corner: 73, cornerRise: 66.39 },
+  390: { height: 390, top: 99.39, bottom: 53, corner: 73, cornerRise: 62 },
 } as const;
 export const ROOM: Room = ROOMS[844];
 /** Close to Jost at 13 px. */

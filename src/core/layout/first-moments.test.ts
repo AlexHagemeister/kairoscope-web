@@ -9,7 +9,7 @@ import { layout, membersOf, moreItems, openGroup, pack, prepare, unpack, type It
 
 const zones: Zones = { viewer: UTC, named: () => undefined };
 const START = Date.UTC(2026, 11, 27, 20);
-const room = { height: 844, top: 130, bottom: 90, corner: 65 };
+const room = { height: 844, top: 130, bottom: 90, corner: 65, cornerRise: 80 };
 const WIDTH = 390;
 /** About as wide as names are drawn. */
 const measure = (text: string) => text.length * 6.4;

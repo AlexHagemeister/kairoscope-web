@@ -73,7 +73,7 @@ test("nothing overlaps the ruler's labels or a tick at any zoom, and names stand
 });
 test("on a screen too short for it, 'and 3 more' keeps clear of the corner, and a finger finds it there", () => {
   const many = Array.from({ length: 24 }, (_, i) => span(`Span ${i}`, on(2026 - i), "ongoing"));
-  for (const [room, left] of [[ROOM, NAME_INSET_PX], [{ ...ROOMS[390], height: 340 }, ROOM.corner]] as const) {
+  for (const [room, left] of [[ROOM, NAME_INSET_PX], [ROOMS[390], ROOM.corner]] as const) {
     const l = layout(makeIn(room)(many), viewAt(1), NOW);
     expect(l.more!.left).toBe(left);
     expect(hits(l, left + 20, l.more!.y + 4)).toEqual([{ more: true }]);

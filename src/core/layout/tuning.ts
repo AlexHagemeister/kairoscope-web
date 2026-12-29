@@ -45,6 +45,9 @@ export const LEAN = 8;
 /** Once the time a photo may be from is this many screens wide, it leaves: standing anywhere would say when. The same as a loose event's. */
 export const PICTURE_LEAVES_SCREENS = 2;
 
+/** Half of a finger's 44 px: this near to a thing, it may be meant. */
+export const FINGER_PX = 22;
+
 /** Nothing on the line is drawn narrower than this. */
 export const MIN_SHAPE_PX = 6;
 /** Clear space between two neighbors in a lane. */

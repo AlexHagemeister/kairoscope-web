@@ -1,11 +1,9 @@
 import type { Group, Layout, Mark } from "./frame";
 import type { Stack } from "./pictures";
-import { LANE_PX } from "./tuning";
+import { FINGER_PX, LANE_PX } from "./tuning";
 
 export type Hit = { readonly mark: Mark } | { readonly group: Group } | { readonly stack: Stack } | { readonly more: true };
 
-/** Half of a finger's 44 px. */
-const FINGER_PX = 22;
 /** Fainter than this, it is not there for a finger yet. */
 const TOUCHABLE = 0.3;
 

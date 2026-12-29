@@ -108,6 +108,8 @@
   background: linear-gradient(transparent calc(100% - 14px), var(--ground));
 }
 .page {
+  display: flex;
+  flex-direction: column;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -120,10 +122,12 @@
   text-align: center;
   background: var(--ground);
   color: var(--label);
-  /* What goes on below ends softly. */
-  mask-image: linear-gradient(#000 calc(100% - 18px), transparent);
+  /* What goes on above and below ends softly. */
+  mask-image: linear-gradient(transparent, #000 10px calc(100% - 18px), transparent);
 }
 .page > * {
+  flex: none;
+  width: 100%;
   box-sizing: border-box;
   max-width: 30em;
   margin-left: auto !important;
@@ -176,6 +180,10 @@
   letter-spacing: 0.02em;
   color: var(--label);
 }
+/* As when it is opened: a page is read, and written, from a straight edge. */
+.page .words[data-long] {
+  text-align: left;
+}
 
 .whenLine {
   display: block;
@@ -195,7 +203,7 @@
 /* Over a keyboard on a small phone every line counts. */
 :global([data-typing][data-low]) .page {
   padding-top: 0;
-  mask-image: linear-gradient(#000 calc(100% - 8px), transparent);
+  mask-image: linear-gradient(transparent, #000 10px calc(100% - 8px), transparent);
 }
 /* What a photo says about when. Nobody has said when yet, so it may ask for a look. */
 .offer p,
@@ -360,6 +368,41 @@
   gap: 8px;
   padding: 6px 0;
   list-style: none;
+}
+/* Photos with nothing said are what this is about, so they stand right under when. */
+.page .alone {
+  order: -1;
+}
+.page:has(.alone) > :is(.whenLine, .offer) {
+  order: -2;
+}
+.alone li:only-child {
+  width: 168px;
+  height: 168px;
+}
+/* One row while they are asked about, so that the ways to answer stay in reach. */
+.page .asked {
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  width: max-content;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+  touch-action: pan-x pan-y;
+  padding-top: 8px;
+}
+.page .asked li {
+  flex: none;
+  width: 64px;
+  height: 64px;
+}
+/* Over a keyboard the words come first. */
+:global([data-typing]) .page .alone {
+  order: 0;
+}
+:global([data-typing]) .page .alone li {
+  width: 84px;
+  height: 84px;
 }
 .files li {
   position: relative;

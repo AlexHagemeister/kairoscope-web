@@ -10,6 +10,7 @@ import { useErasing } from "../erasing";
 import { readNow, takeIn, useAlbum, type Mine } from "../person";
 import { goSignIn } from "../sign-in";
 import { forgetIntent, forgetNote, keepNote, rememberIntent, type Typed } from "../typed-early";
+import { SHORT } from "../line/opened";
 import styles from "./add.module.css";
 import { contextAt, locale, zoneNow } from "./context";
 import { Deliberate } from "./deliberate";
@@ -44,7 +45,7 @@ const COPY = {
   signedOutPhotos: "You are signed out.",
   pickAgain: "Pick the photos again after signing in.",
   signedOutNotKept: "You are signed out, and this phone cannot store your words. Copy them first.",
-  photosWait: "Finding out who is signed in.",
+  whoIsHere: "Finding out who is signed in.",
   photosLater: "Photos come after signing in.",
   says: (one: boolean, when: string) => `${one ? "taken" : "one was taken"} ${when}`,
   /** `none` of `all` have no date, and `ahead` of them one in the future. */
@@ -56,7 +57,6 @@ const COPY = {
   aboutWhen: "About when?",
   whenTaken: "when it was taken",
   photosGone: (count: number) => (count === 1 ? "Pick the photo again." : `Pick the ${count} photos again.`),
-  asking: "Still finding out who is signed in.",
   changed: "This was changed somewhere else meanwhile:",
   mine: "keep mine",
   theirs: "keep that one",
@@ -534,9 +534,12 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     : owner ? COPY.signedOut : COPY.signInFirst;
   // "There is nothing here yet" goes the moment there is something.
   const isAnswered = failure?.error === "name_missing" && (says || readable.length > 0 || sending.length > 0);
-  const tells = message ?? (leaving ? leavingWords : isOut ? `${signedOutWords}${photosAsked ? ` ${COPY.photosLater}` : ""}` : !mine && tooSoon ? COPY.asking
-    : files.length > 0 && !mine ? COPY.photosWait
+  const tells = message ?? (leaving ? leavingWords : isOut ? `${signedOutWords}${photosAsked ? ` ${COPY.photosLater}` : ""}` : !mine && tooSoon ? COPY.whoIsHere
+    : files.length > 0 && !mine ? COPY.whoIsHere
     : theirs ? COPY.changed : failure?.error === "deleted" ? COPY.deleted : isAnswered ? null : failure?.message);
+
+  /** The next thing is to say something or to pick a photo, and not yet to put it up. */
+  const hasNothing = !base && !says && files.length === 0;
 
   const whenSays = !isBare || giving.unplaced ? whenWords(giving, start.now)
     : !isRead && !said ? COPY.whenTaken
@@ -606,6 +609,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
         <textarea
           ref={wordsField}
           className={styles.words}
+          data-long={words.length > SHORT || undefined}
           rows={1}
           value={words}
           maxLength={MAX_WORDS_LENGTH}
@@ -621,9 +625,10 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
         />
         {mine && <Strip photos={existing} sending={sending} album={mine.album} client={mine.photos} onOpen={(photo) => onOpenPhoto(id, photo)} />}
         {files.length > 0 && (
-          <ul className={styles.files}>
+          <ul className={`${styles.files} ${isBare ? styles.alone : ""} ${isBare && asking ? styles.asked : ""}`}>
             {files.map(({ key, file, problem }, i) => (
-              <li key={key}>
+              // Asked when those without a date were, a person sees those.
+              <li key={key} hidden={isBare && asking && undated > 0 && ownTimes[readable.findIndex((one) => one.key === key)] != null}>
                 {problem ? <p>{problem}</p> : <Picked file={file} photos={mine?.photos} alt={`photo ${i + 1} to add`} />}
                 <Deliberate aria-label={`leave out photo ${i + 1}`} onClick={() => setFiles(files.filter((one) => one.key !== key))}>
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17" /></svg>
@@ -676,13 +681,13 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
           ) : (
             <>
               <button type="button" aria-disabled={saving} onClick={close}><span>{COPY.close}</span></button>
-              <button type="button" className={styles.photos} aria-disabled={saving || (!mine && out)} onClick={() => !saving && choosePhotos()}>
+              <button type="button" className={hasNothing ? styles.main : styles.photos} aria-disabled={saving || (!mine && out)} onClick={() => !saving && choosePhotos()}>
                 <span>{COPY.photos}</span>
               </button>
               {isOut ? (
                 <button type="button" className={styles.main} onClick={() => void signIn()}><span>{COPY.signIn}</span></button>
               ) : (
-                <button type="button" className={styles.main} aria-disabled={saving} onClick={() => void save()}>
+                <button type="button" className={hasNothing ? "" : styles.main} aria-disabled={saving} onClick={() => void save()}>
                   <span>{base ? (saving ? COPY.keeping : COPY.keep) : saving ? COPY.puttingUp : COPY.putUp}</span>
                 </button>
               )}

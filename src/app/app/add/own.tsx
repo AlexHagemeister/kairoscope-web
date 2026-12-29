@@ -17,7 +17,7 @@ const COPY = {
 };
 
 /** The photos of one of the person's own things, under its words. */
-export function OwnPhotos({ entry, onOpenPhoto }: { entry: Entry; onOpenPhoto(id: string): void }) {
+export function OwnPhotos({ entry, chosen, onOpenPhoto }: { entry: Entry; chosen?: string; onOpenPhoto(id: string): void }) {
   const { mine } = usePerson();
   const album = useAlbum(mine?.album);
   if (!mine) return null;
@@ -27,6 +27,7 @@ export function OwnPhotos({ entry, onOpenPhoto }: { entry: Entry; onOpenPhoto(id
       sending={album.sending.filter(({ entryId }) => entryId === entry.id)}
       album={mine.album}
       client={mine.photos}
+      chosen={chosen}
       onOpen={onOpenPhoto}
     />
   );

@@ -31,10 +31,12 @@ export interface Scene {
   calm: boolean;
   /** How much the fog billows, 0 to 1. */
   clouds: number;
+  /** How strong the ruler's words are, 0 to 1. */
+  words: number;
 }
 
 /** Returns where the beginning is, for what is drawn over it. */
-export function draw(ctx: CanvasRenderingContext2D, { view, now, height, zone, locale, fontFamily, shape, ms, calm, clouds }: Scene): Beginning {
+export function draw(ctx: CanvasRenderingContext2D, { view, now, height, zone, locale, fontFamily, shape, ms, calm, clouds, words }: Scene): Beginning {
   const { width } = view;
   const cy = height / 2;
   const nowX = xOf(now, view);
@@ -78,7 +80,7 @@ export function draw(ctx: CanvasRenderingContext2D, { view, now, height, zone, l
       ctx.stroke();
     }
     if (label !== null) {
-      ctx.globalAlpha = rowOpacity ** (1 - lit / 2) * labelOpacity * 0.95;
+      ctx.globalAlpha = rowOpacity ** (1 - lit / 2) * labelOpacity * 0.95 * words;
       ctx.fillStyle = litFrom(LABEL, lit);
       ctx.fillText(label, x, labelY);
     }

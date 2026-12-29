@@ -1,0 +1,290 @@
+// Where a person's photos stand, and how they gather into stacks. index.ts says what the rules are for.
+//
+// A stack is a branch of the same tree that groups are, and keeps one order: the photos of its larger
+// part, then those of the smaller. So the one on top is still on top after any number of joinings.
+
+import {
+  add, compare, DAY_SECONDS, diffSeconds, earliest, sinceTheBeginning, unclippedExtent, YEAR_SECONDS,
+  type GivenDate, type Moment, type View, type Zones,
+} from "../time";
+import { buildTree, type Node, type Range, type Tree } from "./groups";
+import type { Entry } from "./prepare";
+import {
+  COUNT_OVER_PX, FADE_ZOOM, LEAN, LEAST_LIFE_YEARS, NARROWEST_PICTURE, PHONE_PX, PICTURE_GAP_PX, PICTURE_LEAVES_SCREENS, SHEETS, WIDEST_PICTURE,
+} from "./tuning";
+
+/** A photo of one of the person's entries. */
+export interface Picture {
+  readonly id: string;
+  readonly entryId: string;
+  /** When it was taken, if its file says. */
+  readonly taken?: GivenDate;
+  /** Where it goes among its entry's photos, lowest first. */
+  readonly place: number;
+  /** Its width over its height. */
+  readonly ratio: number;
+}
+
+export interface PlacedPicture {
+  readonly picture: Picture;
+  readonly anchor: Moment;
+  /** Shows only at zooms past this, in seconds a px. Closer in, where it stands would say more than is known. */
+  readonly closest: number;
+}
+
+export interface Pictures {
+  /** In time order, and those at one time by their entry and their place in it. */
+  readonly placed: readonly PlacedPicture[];
+  readonly tree: Tree;
+  /** Indexes of `placed`. Every branch of the tree is one run of these, the photo on top first. */
+  readonly order: readonly number[];
+}
+
+/** One picture of a stack, as it is drawn. */
+export interface Sheet {
+  readonly picture: Picture;
+  readonly width: number;
+  /** How many lie on it, from 0 for the top one to SHEETS. In between while one slides under another. */
+  readonly depth: number;
+  readonly opacity: number;
+}
+
+export interface Stack {
+  /** How many photos it holds. */
+  readonly count: number;
+  /** It holds nothing: it slides under a neighbor that counts its photos already, or they are only coming in. */
+  readonly passing: boolean;
+  /** The middle of the picture on top. */
+  readonly x: number;
+  readonly y: number;
+  readonly size: number;
+  /** The top one first. Never empty. More than SHEETS only while some fade. */
+  readonly sheets: readonly Sheet[];
+  /** The width of the picture that the others show from under: their own top one, or on the way under a neighbor, its. */
+  readonly cover: number;
+  /** How strongly to show the number: 0 for one photo alone. */
+  readonly counted: number;
+  /** For `picturesIn`: ranges of `Pictures.placed`. Empty when passing. */
+  readonly ranges: readonly Range[];
+}
+
+export const widthOf = ({ ratio }: Picture, size: number) => size * Math.min(WIDEST_PICTURE, Math.max(NARROWEST_PICTURE, ratio));
+
+/** Where a photo stands, and how long the time is that it may be from. */
+function placeOf({ taken }: Picture, { profile, from, length, anchor }: Entry, zones: Zones, now: Moment) {
+  if (taken) {
+    const { from: first, to: last } = sinceTheBeginning(unclippedExtent(taken, zones));
+    const { stops, fadesBefore, fadesAfter } = profile;
+    const isInside = (fadesBefore || compare(first, stops[0].at) >= 0) && (fadesAfter || compare(last, stops[stops.length - 1].at) <= 0);
+    // A clock can be a zone away. One that is further ahead is wrong.
+    if (isInside && diffSeconds(first, now) < DAY_SECONDS) {
+      const seconds = diffSeconds(last, first);
+      return { anchor: earliest(now, add(first, seconds / 2)), seconds };
+    }
+  }
+  // With an end that nobody knows, it may be from any time up to now, or up to a life ago.
+  const known = profile.fadesAfter ? Math.max(length, diffSeconds(now, from)) : length;
+  return { anchor, seconds: profile.fadesBefore ? Math.max(known, LEAST_LIFE_YEARS * YEAR_SECONDS) : known };
+}
+
+/** Two begin to slide together this far apart, and by FADE_ZOOM closer they are one. */
+export const spacingFor = (size: number) => (WIDEST_PICTURE * size + PICTURE_GAP_PX) / FADE_ZOOM;
+
+export function placePictures(photos: readonly Picture[], own: readonly Entry[], size: number, zones: Zones, now: Moment): Pictures {
+  const entries = new Map(own.map((entry) => [entry.item.id, entry]));
+  const placed = photos.map((picture): PlacedPicture => {
+    const { anchor, seconds } = placeOf(picture, entries.get(picture.entryId)!, zones, now);
+    return { picture, anchor, closest: seconds / (PICTURE_LEAVES_SCREENS * PHONE_PX) };
+  });
+  const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  placed.sort(({ anchor: a, picture: p }, { anchor: b, picture: q }) =>
+    compare(a, b) || byText(p.entryId, q.entryId) || p.place - q.place || byText(p.id, q.id));
+  return inOrder(placed, buildTree(placed, spacingFor(size)));
+}
+
+const sizeOf = ({ first, end }: Node) => end - first;
+
+/**
+ * The larger first, as they are seen when they join, and between equals the earlier. So what only fades in then
+ * comes in underneath, however much of it there is.
+ */
+function largerFirst(placed: readonly PlacedPicture[], [a, b]: readonly [Node, Node], joins: number): readonly [Node, Node] {
+  const seen = ({ first, end }: Node) => {
+    let sum = 0;
+    for (let i = first; i < end; i++) sum += strengthAt(joins, placed[i]);
+    return sum;
+  };
+  return seen(b) > seen(a) ? [b, a] : [a, b];
+}
+
+export function inOrder(placed: readonly PlacedPicture[], tree: Tree): Pictures {
+  const order: number[] = [];
+  // Loops and not recursion: a tree of evenly spaced days can be thousands deep.
+  const todo: (Node | Range)[] = tree ? [tree] : [];
+  while (todo.length > 0) {
+    const next = todo.pop()!;
+    if ("joins" in next && next.parts) {
+      const [large, small] = largerFirst(placed, next.parts, next.joins);
+      // What stands between the two came when they had joined, and so lies under both.
+      todo.push([next.parts[0].end, next.parts[1].first], small, large);
+      continue;
+    }
+    const [first, end] = "joins" in next ? [next.first, next.end] : next;
+    for (let i = first; i < end; i++) order.push(i);
+  }
+  return { placed, tree, order };
+}
+
+const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
+const smooth = (t: number) => t * t * (3 - 2 * t);
+/** Less than this is rounding, and not a photo. */
+const NOTHING = 1e-6;
+/** Weaker than this cannot be seen. */
+const FAINT = 0.004;
+
+/** Further off than this, how far makes no difference, and a sum with a photo from near the Big Bang in it would lose the px of the rest. */
+const OUT_OF_SIGHT_PX = 1e6;
+
+/** How strongly a photo shows at a zoom. */
+const strengthAt = (zoom: number, { closest }: PlacedPicture) =>
+  closest === 0 ? 1 : clamp(Math.log(zoom / closest) / Math.log(FADE_ZOOM), 0, 1);
+
+/** How far it pushes down what lies under it. Soon all the way, so that many fading in at once are not a blur of faint ones. */
+const liftOf = (strength: number) => Math.min(1, 4 * strength);
+
+/** The larger part of a branch goes on as the joined stack. The smaller one's slides under it, and ends there. */
+interface Pile {
+  readonly into: Pile | null;
+  /** 0 to 1: how far it has slid under that. */
+  readonly slid: number;
+  x: number;
+  /** Where its photos begin in `Pictures.order`. */
+  start: number;
+  /** How many lie on its top one. */
+  under: number;
+  /** Null when it is off the screen. */
+  range: Range | null;
+  sheets: Sheet[];
+  cover: number;
+  ranges: Range[];
+  count: number;
+  /** The same, but each photo comes in from nothing once it is counted. */
+  sure: number;
+}
+
+/**
+ * The stacks on the screen. As two near each other both slide, to the middle of all their photos, and
+ * the smaller one's go under the larger one's. A stack stands at the middle of the photos that show.
+ */
+export function stacksAt({ placed, tree, order }: Pictures, { center, secPerPx: zoom, width }: View, now: Moment, { y, size }: { y: number; size: number }): Stack[] {
+  if (!tree) return [];
+  const n = placed.length;
+  const shown = new Float64Array(n);
+  // Sums up to each, so that any run of them can be weighed at once.
+  const weights = new Float64Array(n + 1);
+  const lifts = new Float64Array(n + 1);
+  const moments = new Float64Array(n + 1);
+  const counts = new Uint32Array(n + 1);
+  const sures = new Float64Array(n + 1);
+  for (let i = 0; i < n; i++) {
+    shown[i] = strengthAt(zoom, placed[i]);
+    weights[i + 1] = weights[i] + shown[i];
+    lifts[i + 1] = lifts[i] + liftOf(shown[i]);
+    moments[i + 1] = moments[i] + (shown[i] > 0 ? shown[i] * clamp(diffSeconds(placed[i].anchor, center) / zoom, -OUT_OF_SIGHT_PX, OUT_OF_SIGHT_PX) : 0);
+    counts[i + 1] = counts[i] + Number(shown[i] >= 0.5);
+    sures[i + 1] = sures[i] + Math.max(0, 2 * shown[i] - 1);
+  }
+  const weigh = ({ first, end }: Node) => weights[end] - weights[first];
+  const thickness = ({ first, end }: Node) => Math.min(SHEETS, lifts[end] - lifts[first]);
+  const middle = ({ first, end }: Node) => (moments[end] - moments[first]) / (weights[end] - weights[first]);
+  const spacing = spacingFor(size);
+  const far = width / 2 + 10 * spacing;
+
+  const pile = (into: Pile | null, slid: number): Pile => ({ into, slid, x: 0, start: 0, under: 0, range: null, sheets: [], cover: 0, ranges: [], count: 0, sure: 0 });
+  if (weigh(tree) < NOTHING) return [];
+  const piles = [pile(null, 0)];
+  const todo = [{ node: tree, x: middle(tree), start: 0, under: 0, own: piles[0] }];
+  while (todo.length > 0) {
+    const { node, x, start, under, own } = todo.pop()!;
+    if (diffSeconds(placed[node.end - 1].anchor, center) / zoom < -far || diffSeconds(placed[node.first].anchor, center) / zoom > far) continue;
+    if (!node.parts || node.joins <= zoom) {
+      const range: Range = [node.first, node.end];
+      Object.assign(own, { x, start, under, range, ranges: [range], count: counts[node.end] - counts[node.first], sure: sures[node.end] - sures[node.first] } satisfies Partial<Pile>);
+      continue;
+    }
+    // The larger is the one that the order begins with.
+    const [a, b] = node.parts;
+    const [large, small] = order[start] >= b.first ? [b, a] : [a, b];
+    const smallStart = start + sizeOf(large);
+    // When all of one part has faded, the other one is all there is.
+    if (weigh(small) < NOTHING) {
+      todo.push({ node: large, x, start, under, own });
+      continue;
+    }
+    if (weigh(large) < NOTHING) {
+      todo.push({ node: small, x, start: smallStart, under, own });
+      continue;
+    }
+    const slid = smooth(clamp(1 - Math.log(node.joins / zoom) / Math.log(FADE_ZOOM), 0, 1));
+    const from = middle(node);
+    const at = (part: Node) => x + (middle(part) - from) * (1 - slid);
+    const joining = pile(own, slid);
+    piles.push(joining);
+    todo.push({ node: large, x: at(large), start, under, own });
+    todo.push({ node: small, x: at(small), start: smallStart, under: under + slid * thickness(large), own: joining });
+  }
+
+  // Later piles end in earlier ones, so going backwards settles each before it is passed on.
+  for (let i = piles.length - 1; i > 0; i--) {
+    const { into, slid, range, ranges, count, sure } = piles[i];
+    if (!range || !into?.range) continue;
+    // Halfway, its photos are handed over.
+    if (slid < 0.5) continue;
+    into.sure += (2 * slid - 1) * sure;
+    into.ranges.push(...ranges);
+    into.count += count;
+    piles[i].ranges = [];
+    piles[i].count = 0;
+  }
+
+  const dotX = width / 2 + diffSeconds(now, center) / zoom;
+  const half = (WIDEST_PICTURE * size) / 2;
+  for (const one of piles) {
+    const { start, under, range, sheets, into, slid } = one;
+    if (!range) continue;
+    let depth = under;
+    let topStrength = 0;
+    for (let i = start; i < start + range[1] - range[0] && depth < SHEETS; i++) {
+      const strength = shown[order[i]];
+      if (strength < FAINT) continue;
+      const { picture } = placed[order[i]];
+      const opacity = strength * Math.min(1, SHEETS - depth);
+      if (opacity >= FAINT) sheets.push({ picture, width: widthOf(picture, size), depth, opacity });
+      topStrength ||= strength;
+      depth += liftOf(strength);
+    }
+    if (sheets.length === 0) continue;
+    const [top, next = top] = sheets;
+    const cover = next.width + (top.width - next.width) * topStrength;
+    one.cover = into?.cover ? cover + (into.cover - cover) * slid : cover;
+  }
+  // The ones that lie under others first.
+  return piles.reverse().flatMap(({ x: from, sheets, cover, ranges, count, sure, slid }): Stack[] => {
+    const at = Math.min(dotX, width / 2 + from);
+    // Not taken from the dot and back: far from it, that would lose the px.
+    const before = dotX - at;
+    const x = at - (half + COUNT_OVER_PX) * Math.max(0, 1 - before / (LEAN * half));
+    if (sheets.length === 0 || x < -size || x > width + size) return [];
+    return [{
+      count, passing: count === 0, x, y, size, sheets, cover, ranges,
+      // Gone before the larger one is over it.
+      counted: clamp(sure - 1, 0, 1) * clamp(1 - 4 * slid, 0, 1),
+    }];
+  });
+}
+
+/** What a stack holds right now, in time order. */
+export function picturesIn({ placed }: Pictures, { ranges }: Stack, { secPerPx }: View): Picture[] {
+  return ranges.toSorted((a, b) => a[0] - b[0]).flatMap(([first, end]) =>
+    placed.slice(first, end).filter((one) => strengthAt(secPerPx, one) >= 0.5).map(({ picture }) => picture));
+}

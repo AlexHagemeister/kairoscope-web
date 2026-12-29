@@ -4,6 +4,7 @@
 import { compare, diffSeconds, earliest, type Moment, type View } from "../time";
 import { gather, type Range } from "./groups";
 import type { Window } from "./lanes";
+import { stacksAt, type Stack } from "./pictures";
 import type { Entry, Item, Prepared } from "./prepare";
 import { SEEN, type Profile } from "./profile";
 import { EVENT_LEAVES_SCREENS, FADE_ZOOM, GROUP_SPACING_PX, MIN_SHAPE_PX, NAME_INSET_PX, OVER_YIELDS_SCREENS, PHONE_PX, RING_PAD_PX, RING_PX, SPAN_YIELDS_SCREENS, UNKNOWN_FADE_PX } from "./tuning";
@@ -58,6 +59,8 @@ export interface Group {
 export interface Layout {
   readonly marks: readonly Mark[];
   readonly groups: readonly Group[];
+  /** The person's photos, those that lie under others first. */
+  readonly stacks: readonly Stack[];
   /** How many of the person's own reach across this view with no lane left for them. */
   readonly more: {
     readonly count: number;
@@ -200,6 +203,7 @@ export function layout(prepared: Prepared, view: View, now: Moment): Layout {
   return {
     marks,
     groups,
+    stacks: rows.pictures && prepared.pictures ? stacksAt(prepared.pictures, view, now, rows.pictures) : [],
     more: across && {
       count: acrossCount,
       name: acrossCount === 1 ? (across as Entry).text : null,

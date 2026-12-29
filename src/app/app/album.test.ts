@@ -46,6 +46,7 @@ function album(userId = "ada", againMs = 60_000) {
   return createAlbum({
     userId,
     againMs,
+    mostHeld: 150,
     onDeleted: () => refused++,
     storage: {
       getItem: (key) => items.get(key) ?? null,
@@ -378,4 +379,31 @@ test("a photo refused because something was deleted has someone find out what", 
   await soon(20);
   // Until then it stays, since only the photo itself may be gone.
   expect([refused, mine.get().sending.length]).toEqual([1, 2]);
+});
+
+test("photos picked together learn what their files say together, and each keeps its key once it is there", async () => {
+  fates = ["hangs", "ok", "ok"];
+  const mine = album();
+  const known: number[] = [];
+  mine.subscribe(() => known.push(mine.get().sending.filter(({ facts }) => facts).length));
+  mine.add("e", [file(), file(), file()]);
+  const keys = mine.get().sending.map(({ key }) => key);
+  await soon(0);
+  expect(known.find((count) => count > 0)).toBe(3);
+  await soon();
+  expect([...mine.get().arrived]).toEqual([["p2", keys[1]], ["p3", keys[2]]]);
+  expect(mine.get().isRead).toBe(false);
+  await mine.refresh();
+  expect(mine.get().isRead).toBe(true);
+});
+
+test("a photo that is read from the server before its own answer comes keeps its key, so it is not there twice", async () => {
+  fates = ["hangs"];
+  there = [photo("p1", "e", 1)];
+  const mine = album();
+  mine.add("e", [file()]);
+  const [{ key }] = mine.get().sending;
+  await mine.refresh();
+  expect(mine.get().sending).toHaveLength(1);
+  expect([...mine.get().arrived]).toEqual([["p1", key]]);
 });

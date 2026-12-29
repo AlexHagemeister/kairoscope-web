@@ -1,5 +1,5 @@
-import { prepare, unpack, widthsOf, type Item, type Measure, type Packed, type Prepared, type Room } from "@/core/layout";
-import { parseTiming, type Moment } from "@/core/time";
+import { prepare, unpack, widthsOf, type Item, type Measure, type Picture, type Packed, type Prepared, type Room } from "@/core/layout";
+import { parseGivenDate, parseTiming, type Moment } from "@/core/time";
 import { intlZones } from "@/core/time/intl-zones";
 import type { Job } from "./prepare.worker";
 
@@ -8,6 +8,7 @@ const ANSWER_MS = 10_000;
 
 interface Request {
   items: readonly Item[];
+  photos: readonly Picture[];
   now: Moment;
   room: Room;
   measure: Measure;
@@ -27,9 +28,9 @@ export function createPreparer(onPrepared: (prepared: Prepared) => void) {
   let silences = 0;
   let patience: ReturnType<typeof setTimeout> | undefined;
 
-  function here({ items, now, room, measure }: Request) {
+  function here({ items, photos, now, room, measure }: Request) {
     busy = null;
-    onPrepared(prepare(items, { zones: intlZones, now, room, measure }));
+    onPrepared(prepare(items, { zones: intlZones, now, room, measure, photos }));
   }
 
   function start(request: Request) {
@@ -38,8 +39,8 @@ export function createPreparer(onPrepared: (prepared: Prepared) => void) {
     if (broken) return here(request);
     try {
       worker ??= open();
-      const { items, now, room, measure } = request;
-      worker.postMessage({ items, now, room, widths: widthsOf(items.map((item) => item.name), measure) } satisfies Job);
+      const { items, photos, now, room, measure } = request;
+      worker.postMessage({ items, photos, now, room, widths: widthsOf(items.map((item) => item.name), measure) } satisfies Job);
       patience = setTimeout(replace, ANSWER_MS);
     } catch {
       fail();
@@ -54,7 +55,7 @@ export function createPreparer(onPrepared: (prepared: Prepared) => void) {
       const done = busy;
       const wanted = !dropped;
       busy = null;
-      if (done && wanted) onPrepared(unpack(data, done.items, intlZones));
+      if (done && wanted) onPrepared(unpack(data, done.items, intlZones, done.photos));
       next();
     };
     opened.onerror = fail;
@@ -90,7 +91,8 @@ export function createPreparer(onPrepared: (prepared: Prepared) => void) {
     ask(request: Request) {
       // An app newer than this one can store a timing it cannot read. One must not cost the rest.
       const items = request.items.filter((item) => parseTiming(item.timing).ok);
-      const readable = { ...request, items };
+      const photos = request.photos.map((photo) => (photo.taken && !parseGivenDate(photo.taken).ok ? { ...photo, taken: undefined } : photo));
+      const readable = { ...request, items, photos };
       if (busy) waiting = readable;
       else start(readable);
     },

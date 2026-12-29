@@ -59,6 +59,8 @@ export interface InstrumentEvents {
 /** What is on the line. It draws over the ruler, and gets the taps. */
 export interface Things {
   draw(ctx: CanvasRenderingContext2D, view: View, now: Moment, height: number, beginning: Beginning): void;
+  /** How strong the ruler's words are, 0 to 1. */
+  rulerWords(): number;
   /** Touched, and it may yet be a double-tap. */
   press(x: number, y: number): void;
   /** After `press`, once no second tap is coming. It means what the finger was on then. */
@@ -300,7 +302,7 @@ export function startInstrument(canvas: HTMLCanvasElement, returnText: HTMLEleme
     lastNow = now;
     gaze = limit(gaze, now, width);
     const view = viewOf(givingBack ? limit(shown(), now, width) : gaze, now, width);
-    const beginning = draw(ctx, { view, now, height, zone: deviceZone, locale, fontFamily, shape, ms: performance.now(), calm: calm.matches, clouds });
+    const beginning = draw(ctx, { view, now, height, zone: deviceZone, locale, fontFamily, shape, ms: performance.now(), calm: calm.matches, clouds, words: things.rulerWords() });
     things.draw(ctx, view, now, height, beginning);
     fadeTo(strengthOf(returning));
 

@@ -15,12 +15,16 @@ import { Intro } from "./intro";
 import styles from "./line.module.css";
 import { recall, remember } from "./memory";
 import { Opened } from "./opened";
+import { idInRow, loaderFor, useOwnPictures, usePlaces } from "./own-pictures";
 import openedStyles from "./opened.module.css";
 import { useSeenScreen } from "./seen-screen";
-import { createThings, type Things } from "./things";
+import { Spread } from "./spread";
+import { createThings, type Lying, type Things } from "./things";
 import { HELP_TITLE } from "./words";
 
 const never = () => () => {};
+/** Photos that are spread out take most of the screen, and a tap on one opens it. */
+const CLOSES = { anywhere: "tap anywhere to close", here: "tap here to close" };
 /** How long a switch says what it did. */
 const SAID_MS = 2500;
 /** Between the words at the top or bottom of the screen and the things on the line. */
@@ -51,7 +55,16 @@ function Screen({ children }: { children?: ReactNode }) {
   const [historySeen, setHistorySeen] = useState(() => recall("history-seen"));
   const [held, setHeld] = useState(() => recall("held"));
   const [historySaid, setHistorySaid] = useState(false);
-  const [openIds, setOpenIds] = useState<string[]>([]);
+  const [openIds, setIds] = useState<string[]>([]);
+  /** The photo on the line that they came to an entry by. */
+  const [cameBy, setCameBy] = useState<string | null>(null);
+  /** The photos of a stack, spread out under the ruler. */
+  const [spread, setSpread] = useState<{ key: number; ids: string[]; from: Lying } | null>(null);
+  const setOpenIds = useCallback((ids: string[], picture: string | null = null) => {
+    setIds((were) => (ids.length === 0 && were.length === 0 ? were : ids));
+    setCameBy(picture);
+    setSpread(null);
+  }, []);
   const [composing, setComposing] = useState(false);
   /** What a finger resting on the line points at. */
   const [pointed, setPointed] = useState<GivenDate | null>(null);
@@ -66,19 +79,52 @@ function Screen({ children }: { children?: ReactNode }) {
   const album = useAlbum(mine?.album);
   const own = useMemo((): Item[] =>
     [...entries.values()].map(({ id, name, timing }) => ({ id, kind: "own", name, timing })), [entries]);
+  const pictures = useOwnPictures(album);
+  const onLine = usePlaces(pictures);
+  const coming = album.sending.some((one) => !("facts" in one));
+  // A stack belongs to whoever was here, also when it is the same person who comes back.
+  const [whose, setWhose] = useState(userId);
+  if (whose !== userId) {
+    setWhose(userId);
+    setSpread(null);
+  }
+  /** For the loader, which asks later. */
+  const latest = useRef(pictures);
+  useEffect(() => {
+    latest.current = pictures;
+  }, [pictures]);
   // Straight from what is there now, so what is deleted or signed out of closes by itself.
   const open = useMemo((): Description[] => openIds.flatMap((id) => {
     const entry = entries.get(id);
     return (entry ? describeEntry(entry) : describeHistory(id)) ?? [];
   }), [openIds, entries]);
 
+  const spreadPictures = useMemo(() => spread?.ids.flatMap((id) => pictures?.get(id) ?? []) ?? [], [spread, pictures]);
+  const spreading = spreadPictures.length > 0;
+  const spreadOut = useMemo(() => spread && mine && spreadPictures.length > 0 ? {
+    key: spread.key,
+    photos: (isOpen: boolean) => (
+      <Spread
+        pictures={spreadPictures} entries={entries} from={spread.from} isOpen={isOpen} mine={mine}
+        held={(id) => things.current?.held(id)}
+        onPick={({ id, entryId }) => setOpenIds([entryId], id)}
+      />
+    ),
+  } : null, [spread, spreadPictures, entries, mine, setOpenIds]);
+  const chosen = cameBy === null ? undefined : pictures?.get(cameBy);
+
   useEffect(() => {
     if (!canvas.current || !returnText.current) return;
     // Asked once, since what is seen is told in every frame.
     let noted = recall("history-seen");
+    let spreads = 0;
     const laid = createThings(canvas.current, HISTORY_ITEMS, {
       onOpen: setOpenIds,
-      onClose: () => setOpenIds((ids) => (ids.length > 0 ? [] : ids)),
+      onClose: () => setOpenIds([]),
+      onSpread: (ids, from) => {
+        setOpenIds([]);
+        setSpread({ key: ++spreads, ids, from });
+      },
       goTo: (gaze) => instrument.current?.goTo(gaze),
       heading: () => instrument.current?.heading() ?? null,
       onPoint(date, lifted) {
@@ -142,13 +188,14 @@ function Screen({ children }: { children?: ReactNode }) {
       laid.stop();
       instrument.current = things.current = null;
     };
-  }, []);
+  }, [setOpenIds]);
 
   useEffect(() => instrument.current?.setSoundOn(soundOn), [soundOn]);
-  useEffect(() => things.current?.setOwn(userId, own), [userId, own]);
+  useEffect(() => things.current?.setOwn(userId, own, onLine, coming, mine && loaderFor(mine, (id) => latest.current?.get(id))), [userId, own, onLine, coming, mine]);
   useEffect(() => things.current?.setHistoryOn(historyOn), [historyOn]);
   useSeenScreen(screen, composing);
   useEffect(() => things.current?.setOpen(open.map(({ id }) => id)), [open]);
+  useEffect(() => things.current?.setSpread(spreading && spread ? spread.ids : null), [spread, spreading]);
   useEffect(() => {
     if (!historySaid) return;
     const timer = setTimeout(() => setHistorySaid(false), SAID_MS);
@@ -166,17 +213,21 @@ function Screen({ children }: { children?: ReactNode }) {
     setComposing(on);
   }, []);
   const closeHelp = useCallback(() => setHelpOpen(false), []);
-  const close = useCallback(() => setOpenIds([]), []);
-  const onCover = useCallback((share: number) => {
+  const close = useCallback(() => setOpenIds([]), [setOpenIds]);
+  const onCover = useCallback((share: number, words: number) => {
     // Long words scroll up over the line, and it makes way for them.
     if (canvas.current) canvas.current.style.opacity = String(1 - 0.92 * share);
-    things.current?.setCovered(share);
+    things.current?.setCovered(share, words);
   }, []);
   const onTiming = useCallback((timing: EntryTiming | null) => things.current?.setDraft(timing), []);
   const onNoted = useCallback((on: boolean) => things.current?.setNoted(on), []);
   const onSaved = useCallback((entry: Entry) => things.current?.place(entry.id, entry.timing), []);
   const closePhoto = useCallback(() => setPhoto(null), []);
-  const isOpen = open.length > 0;
+  const isOpen = open.length > 0 || spreading;
+  // It stays as it was while it fades.
+  const [closing, setClosing] = useState(CLOSES.anywhere);
+  const closes = spreading ? CLOSES.here : CLOSES.anywhere;
+  if (isOpen && closing !== closes) setClosing(closes);
   const locale = new Intl.DateTimeFormat().resolvedOptions().locale;
   const photos = (photo && album.photos.get(photo.entryId)) || [];
 
@@ -211,8 +262,9 @@ function Screen({ children }: { children?: ReactNode }) {
         <Opened
           key={userId}
           things={open}
+          spread={spreadOut}
           more={({ id, entry }) => entry && (
-            <OwnPhotos key={id} entry={entry} onOpenPhoto={(photoId) => setPhoto({ entryId: id, id: photoId })} />
+            <OwnPhotos key={`${id} ${cameBy}`} entry={entry} chosen={chosen && idInRow(chosen)} onOpenPhoto={(photoId) => setPhoto({ entryId: id, id: photoId })} />
           )}
           foot={({ id, entry }) => entry && (
             <OwnActions
@@ -243,7 +295,7 @@ function Screen({ children }: { children?: ReactNode }) {
           inert={!isOpen}
           onClick={close}
         >
-          <span>tap anywhere to close</span>
+          <span>{closing}</span>
         </button>
         <p ref={hint} className={`${styles.hint} ${historySeen || !historyOn ? "" : styles.first} ${away || isOpen ? styles.gone : ""}`}>
           {/* At the present, up close, nothing shows that the past is full. Until they have seen it, say so. */}

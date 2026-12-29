@@ -4,33 +4,41 @@ import styles from "./opened.module.css";
 
 /** Words longer than this read better from a straight left edge. */
 const SHORT = 160;
+/** Scrolled by this share of their room, words have the place to themselves. Less, and they print over the ruler's. */
+const COVERS = 0.2;
+/** Scrolled this far, they reach the ruler's words. */
+const REACHES_PX = 16;
 
 /**
- * What a tap on the line opened, under the ruler, where the person's own things were: one thing to read, or several to
- * choose from. The line stays in reach above it. Only words too long for the space take the finger,
+ * What a tap on the line opened, under the ruler, where the person's own things were: one thing to read, several to
+ * choose from, or the photos of a stack. The line stays in reach above it. Only words too long for the space take the finger,
  * to scroll, and they scroll up over the line.
  */
-export function Opened({ things, more, foot, onPick, onClose, onCover }: {
+export function Opened({ things, spread, more, foot, onPick, onClose, onCover }: {
   things: readonly Description[];
+  /** The photos of a stack, instead of things. It is told when it goes back. */
+  spread: { key: number; photos(isOpen: boolean): ReactNode } | null;
   /** What else belongs under one of them. */
   more(thing: Description): ReactNode;
   /** What stays in reach at the bottom, however much there is to read. */
   foot(thing: Description): ReactNode;
   onPick(id: string): void;
   onClose(): void;
-  /** How much of the line the words have scrolled over, from 0 to 1. */
-  onCover(share: number): void;
+  /** How much of the line the words have scrolled over, and how much of the ruler's words, from 0 to 1. */
+  onCover(share: number, words: number): void;
 }) {
   // What closes stays while it fades.
-  const [shown, setShown] = useState(things);
-  if (things.length > 0 && things !== shown) setShown(things);
-  const isOpen = things.length > 0;
+  const [{ things: shown, spread: spreadShown }, setShown] = useState({ things, spread });
+  const isOpen = things.length > 0 || spread !== null;
+  if (isOpen && (things !== shown || spread !== spreadShown)) setShown({ things, spread });
   /** Counts the openings. Each starts afresh: nothing is still being asked, and what needs them scrolls into sight. */
   const [visit, setVisit] = useState({ isOpen, count: 0 });
   if (visit.isOpen !== isOpen) setVisit({ isOpen, count: visit.count + Number(isOpen) });
   const page = useRef<HTMLDivElement>(null);
   const [scrolls, setScrolls] = useState(false);
-  const which = shown.map(({ id }) => id).join();
+  const which = spreadShown ? `spread ${spreadShown.key}` : shown.map(({ id }) => id).join();
+
+  const isSpread = spreadShown !== null;
 
   useLayoutEffect(() => {
     const element = page.current;
@@ -40,10 +48,11 @@ export function Opened({ things, more, foot, onPick, onClose, onCover }: {
     const sizes = new ResizeObserver(fit);
     sizes.observe(element);
     return () => sizes.disconnect();
-  }, [shown]);
+  }, [shown, spreadShown]);
   useLayoutEffect(() => {
-    if (isOpen) page.current?.scrollTo(0, 0);
-  }, [which, isOpen]);
+    // Photos do it themselves, before they fly.
+    if (isOpen && !isSpread) page.current?.scrollTo(0, 0);
+  }, [which, isSpread, isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -51,7 +60,7 @@ export function Opened({ things, more, foot, onPick, onClose, onCover }: {
     document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("keydown", onKey);
-      onCover(0);
+      onCover(0, 0);
     };
   }, [isOpen, which, onClose, onCover]);
 
@@ -61,9 +70,14 @@ export function Opened({ things, more, foot, onPick, onClose, onCover }: {
       <div className={styles.frame}>
         <div
           ref={page}
+          data-page
           className={`${styles.page} ${scrolls ? styles.scrolls : ""}`}
-          onScroll={({ currentTarget: { scrollTop, clientHeight } }) => isOpen && onCover(Math.min(1, scrollTop / (clientHeight * 0.3)))}
+          onScroll={({ currentTarget: { scrollTop, clientHeight } }) => {
+            if (!isOpen) return;
+            onCover(Math.min(1, scrollTop / (clientHeight * COVERS)), Math.min(1, scrollTop / REACHES_PX));
+          }}
         >
+          {spreadShown && <div key={which} className={styles.text} onClick={onClose}>{spreadShown.photos(isOpen)}</div>}
           {shown.length === 1 && (
             <article
               key={`${thing.id} ${visit.count}`}

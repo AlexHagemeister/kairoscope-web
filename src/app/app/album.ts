@@ -4,7 +4,7 @@
 
 import { learn, NOTHING_KNOWN, without, type Known } from "@/core/entry";
 import { placeAfter, type Photo } from "@/core/photo";
-import type { OnProgress, PhotosClient, Unsent } from "../photos-client";
+import type { Look, OnProgress, PhotosClient, Unsent } from "../photos-client";
 
 /** A photo on its way to an entry. */
 export interface Sending {
@@ -18,6 +18,8 @@ export interface Sending {
   problem: string | null;
   /** It stopped because of the network, and is tried again without being asked. */
   retries?: boolean;
+  /** What its file says, once it has been read. */
+  facts?: Look["facts"];
 }
 
 /** What a closed page cut off: photos that never reached this entry. */
@@ -30,6 +32,10 @@ export interface Album {
   photos: ReadonlyMap<string, readonly Photo[]>;
   sending: readonly Sending[];
   lost: readonly Lost[];
+  /** Everything there is has been read once. */
+  isRead: boolean;
+  /** Those that arrived on this page, and the key each had on its way: to a person it is the same photo. */
+  arrived: ReadonlyMap<string, string>;
 }
 
 type Client = Pick<PhotosClient, "look" | "add" | "retry" | "discard" | "unsent" | "remove" | "changes" | "links">;
@@ -43,6 +49,7 @@ interface Options {
   hold?: Hold;
   whenFree?: WhenFree;
   againMs?: number;
+  mostHeld?: number;
   /** A photo was refused because it is deleted, or its entry is. Only the server knows which. */
   onDeleted?: () => void;
 }
@@ -56,8 +63,11 @@ const COPY = { retries: "Waiting to be added." };
 const MOST_AT_ONCE = 2;
 /** The network's fault, so it is worth another try without being asked. */
 const PASSING = ["unreachable", "unavailable"];
-/** Small copies held at once. About 100 KB each. */
-const MOST_HELD = 150;
+/**
+ * Small copies held at once. About 100 KB each. Enough for a stack of hundreds to be looked through and
+ * back without sending any of them twice.
+ */
+const MOST_HELD = 400;
 /** Full-size photos held at once, in bytes. The last one opened stays, however large. */
 const MOST_FULL_BYTES = 100_000_000;
 
@@ -96,7 +106,7 @@ export type AlbumStore = ReturnType<typeof createAlbum>;
 
 export function createAlbum({
   userId, client, storage = window.localStorage, load = loadBlob, hold: holdName = hold, whenFree: whenNameFree = whenFree,
-  againMs = AGAIN_MS, onDeleted = () => {},
+  againMs = AGAIN_MS, mostHeld = MOST_HELD, onDeleted = () => {},
 }: Options) {
   let known: Known<Photo> = NOTHING_KNOWN;
   let next: string | undefined;
@@ -115,7 +125,7 @@ export function createAlbum({
   const lists = `kairoscope.photos-sending.${userId}.`;
   const pending = createPending(storage, lists + crypto.randomUUID());
   const closed = new AbortController();
-  let album: Album = { photos: new Map(), sending: [], lost: [] };
+  let album: Album = { photos: new Map(), sending: [], lost: [], isRead: false, arrived: new Map() };
 
   function set(change: Partial<Album>) {
     if (stopped) return;
@@ -135,7 +145,13 @@ export function createAlbum({
       letGo(id);
       letGoFull(id);
     }
-    set({ photos: byEntry });
+    // One can be read here before its own answer comes.
+    const arrived = new Map(album.arrived);
+    for (const one of album.sending) {
+      const id = unsentOf(one)?.id;
+      if (id && known.items.has(id)) arrived.set(id, one.key);
+    }
+    set({ photos: byEntry, arrived: arrived.size > album.arrived.size ? arrived : album.arrived });
   }
 
   function change(key: string, to: Partial<Sending>) {
@@ -178,6 +194,7 @@ export function createAlbum({
       if (stopped) return;
       if (looked.ok) holdSmall(answer.photo.id, Promise.resolve(URL.createObjectURL(looked.small)));
       misses = 0;
+      set({ arrived: new Map(album.arrived).set(answer.photo.id, one.key) });
       takeIn([answer.photo]);
       finish(one.key);
       // One that had failed got through, so the connection is back.
@@ -253,7 +270,7 @@ export function createAlbum({
   function holdSmall(id: string, url: Promise<string>) {
     held.set(id, url);
     for (const old of held.keys()) {
-      if (held.size <= MOST_HELD) return;
+      if (held.size <= mostHeld) return;
       if (old !== id && !shown.has(old)) letGo(old);
     }
   }
@@ -305,6 +322,7 @@ export function createAlbum({
           const isAll = old !== null;
           old = null;
           takeIn(answer.photos, answer.deleted, isAll);
+          if (!album.isRead) set({ isRead: true });
         } else {
           if (answer.error === "bad_since") {
             // From the beginning, and what does not come back is gone.
@@ -328,6 +346,11 @@ export function createAlbum({
       set({ sending: [...album.sending, ...added] });
       remember();
       start(added);
+      // Together, so that they come onto the line as one.
+      void Promise.all(added.map(({ file }) => client.look(file))).then((answers) => {
+        const facts = new Map(answers.map((answer, i) => [added[i].key, answer.ok ? answer.facts : undefined]));
+        set({ sending: album.sending.map((one) => (facts.has(one.key) ? { ...one, facts: facts.get(one.key) } : one)) });
+      });
     },
     retry(key: string) {
       const one = find(key);

@@ -742,7 +742,7 @@ test("the order entries arrive in makes no difference", () => {
 });
 
 test("no entries at all is an empty line", () => {
-  expect(layout(make([]), viewAt(1), NOW)).toEqual({ marks: [], groups: [], more: null });
+  expect(layout(make([]), viewAt(1), NOW)).toEqual({ marks: [], groups: [], stacks: [], more: null });
 });
 
 test("a long name is cut to fit, and never inside a letter", () => {
@@ -765,7 +765,7 @@ describe("a finger", () => {
   test("between two things, it may mean either, and on one of them it does not", () => {
     const dot = (id: string, x: number, y: number) =>
       ({ ...lunch, item: { ...lunch.item, id }, name: null, left: x - 3, right: x + 3, center: x, y });
-    const three = { marks: [dot("a", 100, -200), dot("b", 120, -200), dot("c", 100, -172)], groups: [], more: null };
+    const three = { marks: [dot("a", 100, -200), dot("b", 120, -200), dot("c", 100, -172)], groups: [], stacks: [], more: null };
     const ids = (x: number, y: number) => hits(three, x, y).map((h) => "mark" in h && h.mark.item.id);
     expect(ids(100, -200)).toEqual(["a"]);
     expect(ids(111, -200)).toEqual(["b", "a"]);

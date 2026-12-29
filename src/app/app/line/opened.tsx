@@ -42,7 +42,16 @@ export function Opened({ things, spread, more, foot, onPick, onClose, onCover }:
   useLayoutEffect(() => {
     const element = page.current;
     if (!element) return;
-    const fit = () => setScrolls(element.scrollHeight > element.clientHeight + 1);
+    let width = element.clientWidth;
+    const fit = () => {
+      setScrolls(element.scrollHeight > element.clientHeight + 1);
+      if (element.clientWidth === width) return;
+      width = element.clientWidth;
+      // The phone was turned, and what came into sight when it opened may be below the fold now.
+      const middle = ({ left, right }: DOMRect) => Math.abs((left + right) / 2 - width / 2);
+      const [photo] = [...element.querySelectorAll("article li")].sort((a, b) => middle(a.getBoundingClientRect()) - middle(b.getBoundingClientRect()));
+      photo?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    };
     fit();
     const sizes = new ResizeObserver(fit);
     sizes.observe(element);

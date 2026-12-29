@@ -5,9 +5,10 @@ import { compare, diffSeconds, earliest, type Moment, type View } from "../time"
 import { gather, type Range } from "./groups";
 import type { Window } from "./lanes";
 import { stacksAt, strengthAt, type Stack, type Taken } from "./pictures";
-import type { Entry, Item, Prepared } from "./prepare";
+import { shareInside } from "./inside";
+import { MORE_DIGITS, type Entry, type Inset, type Item, type Prepared } from "./prepare";
 import { SEEN, type Profile } from "./profile";
-import { EVENT_LEAVES_SCREENS, FADE_ZOOM, GROUP_SPACING_PX, LOOSE_SECONDS, MIN_SHAPE_PX, NAME_INSET_PX, OVER_YIELDS_SCREENS, PHONE_PX, RING_PAD_PX, RING_PX, SPAN_YIELDS_SCREENS, UNKNOWN_FADE_PX } from "./tuning";
+import { CORNER_FADE_PX, EVENT_LEAVES_SCREENS, FADE_ZOOM, GROUP_SPACING_PX, LOOSE_SECONDS, MIN_SHAPE_PX, NAME_INSET_PX, OVER_YIELDS_SCREENS, PHONE_PX, RING_PAD_PX, RING_PX, SPAN_YIELDS_SCREENS, UNKNOWN_FADE_PX } from "./tuning";
 
 export interface ShapeStop {
   readonly x: number;
@@ -151,18 +152,18 @@ export function layout(prepared: Prepared, view: View, now: Moment): Layout {
   const reach = (width / 2 + UNKNOWN_FADE_PX + EDGE_PX) * zoom;
 
   const marks: Mark[] = [];
-  const show = (entry: Entry, laneRows: readonly number[], opacity: number) => {
+  const show = (entry: Entry, laneRows: readonly number[], insets: readonly Inset[], opacity: number) => {
     const { place } = entry;
     if (!place || opacity < FAINT) return;
     // `markOf` drops what is off the screen, by its exact place. Thousands are worth a quick look first.
     const past = reach + entry.nameWidth * zoom;
     if (diffSeconds(center, entry.to) > past || diffSeconds(earliest(entry.from, now), center) > past) return;
-    const mark = markOf(entry, xOf, dotX, width, opacity, place.lane, laneRows[place.lane], strength(place.name, zoom));
+    const mark = markOf(entry, xOf, dotX, width, opacity, place.lane, laneRows[place.lane], strength(place.name, zoom), insets[place.lane]);
     if (mark) marks.push(mark);
   };
-  for (const entry of history) show(entry, rows.history, strength(entry.place && entry.place.shape, zoom));
+  for (const entry of history) show(entry, rows.history, [], strength(entry.place && entry.place.shape, zoom));
   const { shown, state, weight: hidden } = whereabouts(prepared, zoom, now);
-  for (let i = 0; i < own.length; i++) if (shown[i] >= FAINT) show(own[i], rows.own, shown[i]);
+  for (let i = 0; i < own.length; i++) if (shown[i] >= FAINT) show(own[i], rows.own, rows.insets.own, shown[i]);
 
   const weights = new Float64Array(own.length + 1);
   const counts = new Uint32Array(own.length + 1);
@@ -193,13 +194,14 @@ export function layout(prepared: Prepared, view: View, now: Moment): Layout {
     const count = holds || countIn(g.passing);
     if (count === 0 || (holds === 0 && g.opacity < FAINT)) continue;
     const groupWidth = count === 1 ? MIN_SHAPE_PX : Math.max(RING_PX, String(count).length * prepared.digitWidth + RING_PAD_PX);
-    const x = Math.min(xOf(g.center), dotX - groupWidth / 2);
-    numbers.push({ left: x - groupWidth / 2, right: x + groupWidth / 2, opacity: g.opacity });
-    if (x < -EDGE_PX || x > width + EDGE_PX) continue;
+    const x = xOf(g.center);
+    const opacity = g.opacity * shareInside(rows.insets.groups, width, x - groupWidth / 2, x + groupWidth / 2);
+    numbers.push({ left: x - groupWidth / 2, right: x + groupWidth / 2, opacity });
+    if (x < -EDGE_PX || x > width + EDGE_PX || opacity < Math.min(FAINT, g.opacity)) continue;
     const [left, right] = reachOf(holds === 0 ? g.passing : g.ranges, state).map((i) => xOf(own[i].anchor));
     groups.push({
       left: Math.min(left, dotX), right: Math.min(right, dotX),
-      count, passing: holds === 0, x, y: rows.groups, width: groupWidth, height: count === 1 ? MIN_SHAPE_PX : RING_PX, opacity: g.opacity,
+      count, passing: holds === 0, x, y: rows.groups, width: groupWidth, height: count === 1 ? MIN_SHAPE_PX : RING_PX, opacity,
       ranges: holds === 0 ? [] : g.ranges,
     });
   }
@@ -207,11 +209,11 @@ export function layout(prepared: Prepared, view: View, now: Moment): Layout {
   return {
     marks,
     groups,
-    stacks: rows.pictures && prepared.pictures ? stacksAt(prepared.pictures, view, now, rows.pictures, numbers) : [],
+    stacks: rows.pictures && prepared.pictures ? stacksAt(prepared.pictures, view, rows.pictures, numbers, rows.insets.groups) : [],
     more: across && {
       count: acrossCount,
-      name: acrossCount === 1 ? (across as Entry).text : null,
-      width: acrossCount === 1 ? 4 * prepared.digitWidth + (across as Entry).nameWidth : 11 * prepared.digitWidth,
+      name: acrossCount === 1 && rows.moreNames ? (across as Entry).text : null,
+      width: acrossCount === 1 && rows.moreNames ? 4 * prepared.digitWidth + (across as Entry).nameWidth : MORE_DIGITS * prepared.digitWidth,
       left: rows.moreLeft,
       y: rows.more,
       opacity: Math.min(1, acrossWeight),
@@ -243,6 +245,7 @@ function markOf(
   lane: number,
   y: number,
   nameOpacity: number,
+  inset: Inset = { left: 0, right: 0 },
 ): Mark | null {
   const points = pointsOf(profile, xOf, dotX);
   let left = points[0].x;
@@ -252,22 +255,28 @@ function markOf(
   const middle = (left + right) / 2;
   const tiny = length < MIN_SHAPE_PX;
   if (tiny) {
-    right = Math.min(dotX, middle + MIN_SHAPE_PX / 2);
+    // A dot stands at its time, also right at the present. A stretch ends there.
+    right = Math.min(profile.span ? dotX : Infinity, middle + MIN_SHAPE_PX / 2);
     left = right - MIN_SHAPE_PX;
   }
   // A wide shape's name keeps to the screen, as far as the shape reaches.
   const seen = points.filter((p) => p.alpha >= SEEN);
   const seenLeft = tiny ? left : Math.min(seen[0].x, right);
   const seenRight = tiny ? right : Math.min(seen[seen.length - 1].x, right);
-  let nameLeft = seenLeft + clamp(NAME_INSET_PX - seenLeft, 0, Math.max(0, seenRight - seenLeft - nameWidth));
+  let nameLeft = seenLeft + clamp(Math.max(NAME_INSET_PX, inset.left) - seenLeft, 0, Math.max(0, seenRight - seenLeft - nameWidth));
   nameLeft = Math.min(nameLeft, dotX - nameWidth);
-  const named = nameOpacity >= FAINT;
-  if (right < -EDGE_PX && (!named || nameLeft + nameWidth < 0)) return null;
-  if (left > width + EDGE_PX && (!named || nameLeft > width)) return null;
+  const nameShown = nameOpacity * shareInside(inset, width, nameLeft, nameLeft + nameWidth);
+  const named = nameShown >= FAINT;
+  const [low, high] = [inset.left || -EDGE_PX, width - (inset.right || -EDGE_PX)];
+  if (right < low && (!named || nameLeft + nameWidth < 0)) return null;
+  if (left > high && (!named || nameLeft > width)) return null;
 
   const small = 1 - clamp((length - MIN_SHAPE_PX) / (OPEN_PX - MIN_SHAPE_PX), 0, 1);
   const dot = profile.span ? 0 : small;
-  const onScreen = (x: number) => clamp(x, -EDGE_PX, width + EDGE_PX);
+  // A dot goes whole, and its name with it. A stretch is cut.
+  const share = 1 - dot * (1 - shareInside(inset, width, left, right));
+  if (share < FAINT) return null;
+  const onScreen = (x: number) => clamp(x, low, high);
   const from = onScreen(left);
   const to = onScreen(right);
   // The shape can be off the screen while its name is still on it.
@@ -281,11 +290,11 @@ function markOf(
     right: to,
     // An end nobody knows still fades, however short: a solid one at the dot would say it is going on.
     stops: flat ? [{ x: from, alpha: profile.fadesBefore ? 0 : 1 }, { x: to, alpha: profile.fadesAfter ? 0 : 1 }]
-      : cut(profile.span && !profile.fadesBefore && !profile.fadesAfter ? firmed(points, small) : points, from, to),
+      : cut(profile.span && !profile.fadesBefore && !profile.fadesAfter ? firmed(points, small) : points, from, to, inset.left > 0 && left < inset.left, inset.right > 0 && right > width - inset.right),
     dot,
     center: onScreen((left + right) / 2),
-    opacity,
-    name: named ? { text, left: nameLeft, width: nameWidth, opacity: nameOpacity } : null,
+    opacity: opacity * share,
+    name: named ? { text, left: nameLeft, width: nameWidth, opacity: nameShown } : null,
   };
 }
 
@@ -312,8 +321,8 @@ const FADE = [[1, 0], [0.8, 0.1], [0.6, 0.35], [0.4, 0.65], [0.2, 0.9]] as const
 const firmed = (points: readonly ShapeStop[], small: number): readonly ShapeStop[] =>
   small === 0 ? points : points.map(({ x, alpha }) => ({ x, alpha: alpha + (1 - alpha) * small }));
 
-/** The part of a shape between two places, with its strength at both. */
-function cut(points: readonly ShapeStop[], left: number, right: number): ShapeStop[] {
+/** The part of a shape between two places, with its strength at both. Cut beside a button and not at the screen's edge, it fades there. */
+function cut(points: readonly ShapeStop[], left: number, right: number, fadesLeft: boolean, fadesRight: boolean): ShapeStop[] {
   const at = (x: number) => {
     const i = points.findIndex((p) => p.x >= x);
     if (i < 0) return points[points.length - 1].alpha;
@@ -322,11 +331,15 @@ function cut(points: readonly ShapeStop[], left: number, right: number): ShapeSt
     const t = b.x === a.x ? 1 : (x - a.x) / (b.x - a.x);
     return a.alpha * (1 - t) + b.alpha * t;
   };
-  return [
+  const part = [
     { x: left, alpha: at(left) },
     ...points.filter((p) => p.x > left && p.x < right),
     { x: right, alpha: at(right) },
   ];
+  if (!fadesLeft && !fadesRight) return part;
+  const share = (x: number) => Math.min(1, fadesLeft ? (x - left) / CORNER_FADE_PX : 1, fadesRight ? (right - x) / CORNER_FADE_PX : 1);
+  const bends = [left + CORNER_FADE_PX, right - CORNER_FADE_PX].filter((x, i) => (i === 0 ? fadesLeft : fadesRight) && x > left && x < right);
+  return [...part, ...bends.map((x) => ({ x, alpha: at(x) }))].sort((a, b) => a.x - b.x).map(({ x, alpha }) => ({ x, alpha: alpha * share(x) }));
 }
 
 /** What a group holds right now, in time order. */

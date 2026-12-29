@@ -48,7 +48,8 @@
  * screen can be counted by a number just past it.
  *
  * PICTURES. A person's photos have a row of their own, first under the ticks, and never leave
- * it. The row is there only when they have photos, and only where a lane or more is left. A photo stands
+ * it. The row is there only when they have photos, and only where a lane or more is left. A picture's middle is
+ * its time, and a stack's the mean of what it shows, at every zoom: beside the dot half of it reaches past the dot. A photo stands
  * at the time it was taken if that lies inside its entry's time, and otherwise at its entry's place. A
  * place is a claim, so once the time it may be from is two screens wide it fades: the rule for a loose
  * event, and stricter, since a picture is no wider for being vague. Its entry can then still show it.
@@ -65,9 +66,14 @@
  * parts neighbors. As two near, both slide to where the joined one will stand, and the smaller goes
  * under the larger, so the picture on top never changes. A photo that has faded holds no place in it.
  *
+ * HELD SIDEWAYS (`SIDEWAYS_PX`) there is little height and much width. Photos go before lanes there: one lane stays beside
+ * them, and "and 3 more" stands level with it. The rows that are as low as the buttons in the corners begin and end
+ * beside those (`Rows.insets`), and what comes near one fades as it would at the edge of the screen.
+ *
  * SHAPES are strengths along a length. A loose date is a slope as long as the date is loose, at every
- * zoom. An end nobody knows fades over a set number of px, so it never claims a length. Nothing
- * reaches past the dot: near it, names move to the left. A name starts where its shape can be seen.
+ * zoom. An end nobody knows fades over a set number of px, so it never claims a length. Dots and numbers stand
+ * around their times, also at the dot, where half of one is past it. No stretch and no lane's name reaches past
+ * the dot: near it, names move to the left. A name starts where its shape can be seen.
  *
  * A layout stays right as `now` moves on, for as long as the app is open. Prepare again if the clock
  * jumps back. `tuning.ts` holds every number that is a matter of taste.

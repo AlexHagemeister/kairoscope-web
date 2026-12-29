@@ -57,12 +57,16 @@
   .frame {
     flex-direction: row;
     align-items: flex-end;
+    /* The words that close it are at the top then. */
+    bottom: max(16px, env(safe-area-inset-bottom, 0px));
   }
   .page {
     align-self: stretch;
   }
   .foot:not(:empty) {
     flex: 0 0 40%;
+    /* Over the "?". */
+    margin-bottom: 46px;
   }
 }
 

@@ -44,15 +44,23 @@ export const NAMED_AGAIN_PX = 240;
 /** A picture's width over its height is kept to these, and what is past them is cut off. */
 export const NARROWEST_PICTURE = 0.78;
 export const WIDEST_PICTURE = 1.2;
-/** Clear space between two pictures that begin to slide together. Once centers are FADE_ZOOM closer than that, they are one stack. */
+/** Clear space between two pictures, as wide as they come, that begin to slide together. Once centers are FADE_ZOOM closer than that, they are one stack. */
 export const PICTURE_GAP_PX = 18;
 /** A stack shows this many of its photos. */
 export const SHEETS = 3;
-/** Beside the dot a picture stands left of its time, so that nothing passes the dot, with this much clear of it. That eases off over LEAN times its half width. It brings neighbors nearer to each other by one part in LEAN, and PICTURE_GAP_PX has to be enough for that. */
-export const DOT_CLEAR_PX = 5;
-export const LEAN = 7.5;
 /** Once the time a photo may be from is this many screens wide, it leaves: standing anywhere would say when. The same as a loose event's. */
 export const PICTURE_LEAVES_SCREENS = 2;
+
+/**
+ * A screen this low is a phone held sideways, and there width is plenty and height is not. So photos go before lanes: one
+ * lane stays beside them. The lowest rows stand between the buttons in the corners, and `more` beside the last lane and
+ * not under it. The styles say the same number (line.module.css).
+ */
+export const SIDEWAYS_PX = 440;
+/** From the tallest tick to what is under it there. */
+export const SIDEWAYS_GAP_PX = 6;
+/** What comes near a button in a corner is gone before it is under it, over this much. */
+export const CORNER_FADE_PX = 24;
 
 /** Half of a finger's 44 px: this near to a thing, it may be meant. */
 export const FINGER_PX = 22;

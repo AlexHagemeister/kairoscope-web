@@ -29,8 +29,9 @@ const CLOSES = { anywhere: "tap anywhere to close", here: "tap here to close" };
 const SAID_MS = 2500;
 /** Between the words at the top or bottom of the screen and the things on the line. */
 const CLEAR_PX = 14;
-/** A finger finds the "+" this far outside its ring (add.module.css). */
+/** A finger finds the "+" this far outside its ring (add.module.css), and the "?" about as far. */
 const PLUS_REACH_PX = 8;
+const HELP_REACH_PX = 9;
 
 /**
  * The line, full screen. Nothing of it comes from the server: the server and the phone write dates
@@ -76,6 +77,7 @@ function Screen({ children }: { children?: ReactNode }) {
 
   const hint = useRef<HTMLParagraphElement>(null);
   const returnText = useRef<HTMLButtonElement>(null);
+  const floor = useRef<HTMLDivElement>(null);
   const things = useRef<Things | null>(null);
   const { userId, entries: saved, mine } = usePerson();
   const album = useAlbum(mine?.album);
@@ -108,7 +110,7 @@ function Screen({ children }: { children?: ReactNode }) {
     photos: (isOpen: boolean) => (
       <Spread
         pictures={spreadPictures} entries={entries} from={spread.from} isOpen={isOpen} mine={mine}
-        held={(id) => things.current?.held(id)}
+        held={(id) => things.current?.held(id)} lies={(id) => things.current?.lies(id)}
         onPick={({ id, entryId }) => setOpenIds([entryId], id)}
       />
     ),
@@ -147,15 +149,19 @@ function Screen({ children }: { children?: ReactNode }) {
       },
       room() {
         const height = canvas.current!.clientHeight;
-        const below = hint.current!.getBoundingClientRect().top;
+        // Held sideways the hint row is at the top, and takes no room from what is under the line.
+        const row = hint.current!.getBoundingClientRect().top;
+        const bottom = height - (row > height / 2 ? row - CLEAR_PX : floor.current!.getBoundingClientRect().top);
         // The name of the time in view shows only near the beginning, and there history is at its fullest.
         const said = ageText.current!.getBoundingClientRect().bottom + CLEAR_PX;
         // On a narrow screen signing out stands under the caption, and a finger must not find it by mistake.
         const account = screen.current!.querySelector("[data-account]")?.getBoundingClientRect().bottom ?? 0;
-        // It moves in with the safe area when the phone is held sideways.
+        // They move in with the safe area when the phone is held sideways.
         const plus = screen.current!.querySelector("[data-plus]")?.getBoundingClientRect();
-        const corner = (plus ? plus.right + PLUS_REACH_PX : 0) + CLEAR_PX;
-        return { height, top: Math.max(said, account), bottom: height - below + CLEAR_PX, corner, cornerRise: plus ? height - plus.top + PLUS_REACH_PX : 0 };
+        const help = screen.current!.querySelector("[data-help]")!.getBoundingClientRect();
+        const corner = Math.max(plus ? plus.right + PLUS_REACH_PX : 0, screen.current!.clientWidth - help.left + HELP_REACH_PX) + CLEAR_PX;
+        const cornerRise = height - Math.min(plus ? plus.top - PLUS_REACH_PX : Infinity, help.top - HELP_REACH_PX);
+        return { height, top: Math.max(said, account), bottom, corner, cornerRise };
       },
     });
     things.current = laid;
@@ -311,6 +317,8 @@ function Screen({ children }: { children?: ReactNode }) {
           <span>{mine && historySeen && !held ? "hold the line to add there" : "drag sideways to travel"}</span>
         </p>
 
+        <div ref={floor} className={styles.floor} />
+
         <button
           type="button"
           className={`${styles.chip} ${styles.sound} ${soundOn ? "" : styles.muted}`}
@@ -342,6 +350,7 @@ function Screen({ children }: { children?: ReactNode }) {
         </p>
         <button
           type="button"
+          data-help
           className={`${styles.chip} ${styles.helpChip}`}
           aria-label={HELP_TITLE.toLowerCase()}
           aria-expanded={helpOpen}

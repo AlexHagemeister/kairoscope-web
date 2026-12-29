@@ -168,6 +168,8 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   let held: { y: number; date: GivenDate | null } | null = null;
 
   let last: { view: View; now: Moment; time: number; height: number; layout: Layout } | null = null;
+  /** Where the stacks lie, also while they are away. */
+  let lying: readonly Stack[] = [];
 
   const preparer = createPreparer((prepared) => {
     if (!items) return;
@@ -323,6 +325,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     const ownOpacity = 1 - ownAway;
     const world = past && historyOpacity > 0 ? layout(past, view, now) : NO_LAYOUT;
     const mine = ownLayout(view, now, elapsed);
+    lying = mine.stacks;
     followPlaced(time, mine, view, now);
     const shown: Layout = {
       marks: [...fade(world.marks, historyOpacity).map((mark) => (messageShown > 0 && isUnderMessage(mark) ? { ...mark, opacity: mark.opacity * (1 - messageShown) } : mark)), ...fade(mine.marks, ownOpacity)],
@@ -611,6 +614,11 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     },
     /** What the line holds of a photo, to begin with elsewhere. */
     held: (id: string) => pictures.get(id)?.image,
+    /** Where the stack with this photo on top lies now. The phone may have been turned since it was spread out. */
+    lies(id: string): Spot | null {
+      const stack = lying.find(({ sheets: [top] }) => top.picture.id === id);
+      return stack && last ? { x: stack.x, y: last.height / 2 + stack.y, size: stack.size } : null;
+    },
     /** The photos of the stack that is spread out, or null when none is. */
     setSpread(ids: readonly string[] | null) {
       spread = ids && last && { ids: new Set(ids), view: last.view, now: last.now };

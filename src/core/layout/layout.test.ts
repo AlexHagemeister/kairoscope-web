@@ -5,7 +5,7 @@ import {
   type Item, type Layout, type Prepared, type Room,
 } from "./index";
 import { viewOf } from "../view";
-import { around, event, historyItems, inventedLife, measure, NOW, on, random, ROOM, ROOMS, span, zones } from "./invented-life.fixture";
+import { around, event, historyItems, inventedLife, measure, NOW, on, random, ROOM, ROOMS, span, withInsets, zones } from "./invented-life.fixture";
 import {
   EVENT_LEAVES_SCREENS, FADE_ZOOM, GROUP_SPACING_PX, LANE_PX, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MIN_SHAPE_PX, NAME_INSET_PX, NAME_RISE_PX, NAME_TALL_PX, RING_PX, UNKNOWN_FADE_PX,
 } from "./tuning";
@@ -32,25 +32,31 @@ function* zooms(step: number, from = 0.001 / 40, to = 2.7e15) {
 const life = inventedLife(300);
 const everything = make([...life, ...historyItems]);
 
-/** Screens with room for six lanes of a person's own, for four, for three, and for one, which is no phone's. What must always hold, holds on each. */
-const SCREENS = [...[844, 667, 664, 568].map((height) => ROOMS[height as keyof typeof ROOMS]), { ...ROOMS[568], height: 440 }].map((room) => {
+/** Screens with room for six lanes of a person's own, for four, for three, for one, which is no phone's. What must always hold, holds on each. */
+const UPRIGHT = [...[844, 667, 664, 568].map((height) => ROOMS[height as keyof typeof ROOMS]), { ...ROOMS[568], height: 441 }];
+/** And phones held sideways, where the lowest rows end beside the buttons in the corners and not at the edge of the screen. pictures.test.ts has more on those. */
+const ALL = [...UPRIGHT, withInsets(ROOMS[402]), ROOMS[375]].map((room) => {
   const makeHere = makeIn(room);
   return { room, height: room.height, make: makeHere, everything: makeHere([...life, ...historyItems]) };
 });
+const SCREENS = ALL.slice(0, UPRIGHT.length);
 test("each side begins at the line: history upward over the ruler's labels, and a person's own downward", () => {
-  for (const { height, room, everything: { rows: { history, groups, own, more } } } of SCREENS) {
+  for (const { height, room, everything: { rows: { history, groups, own, more } } } of ALL) {
     const reach = tickReach(1, height);
-    const down = [reach, groups - RING_PX / 2, groups + RING_PX / 2, ...own, more];
+    const isSideways = room.height < 441;
+    // Held sideways "and 3 more" stands beside the last lane, level with its names.
+    const down = [reach, groups - RING_PX / 2, groups + RING_PX / 2, ...own, ...(isSideways ? [] : [more])];
     const up = [-reach, labelBaseline(1, height), ...history];
     expect(down).toEqual(down.toSorted((a, b) => a - b));
     expect(up).toEqual(up.toSorted((a, b) => b - a));
     // The name of the lowest lane, and what stands under it, clear the row at the foot of the screen.
-    if (own.length > 1) expect(more).toBeLessThanOrEqual(height / 2 - room.bottom - 4);
+    if (isSideways) expect([more, own.at(-1)! + 4 <= height / 2 - room.bottom + 1e-6]).toEqual([own.at(-1)! - NAME_RISE_PX, true]);
+    else if (own.length > 1) expect(more).toBeLessThanOrEqual(height / 2 - room.bottom - 4);
     if (history.length > 1) expect(history.at(-1)! - NAME_RISE_PX - NAME_TALL_PX).toBeGreaterThanOrEqual(room.top - height / 2);
   }
 });
 test("nothing overlaps the ruler's labels or a tick at any zoom, and names stand further from dates than from each other", () => {
-  for (const { height, everything } of SCREENS) {
+  for (const { height, everything } of ALL) {
     const reach = tickReach(1, height);
     for (const zoom of zooms(1.3)) {
       for (const back of [0, 900, diffSeconds(NOW, BIG_BANG) / zoom - 100]) {
@@ -80,8 +86,8 @@ test("on a screen too short for it, 'and 3 more' keeps clear of the corner, and 
   }
 });
 test("the screens differ in how many lanes they have", () => {
-  expect(SCREENS.map(({ everything: { rows } }) => rows.own.length)).toEqual([MAX_OWN_LANES, 4, 4, 3, 1]);
-  expect(SCREENS.map(({ everything: { rows } }) => rows.history.length)).toEqual([MAX_HISTORY_LANES, 3, 3, 1, 1]);
+  expect(ALL.map(({ everything: { rows } }) => rows.own.length)).toEqual([MAX_OWN_LANES, 4, 4, 3, 1, 3, 3]);
+  expect(ALL.map(({ everything: { rows } }) => rows.history.length)).toEqual([MAX_HISTORY_LANES, 3, 3, 1, 1, 1, 1]);
 });
 
 /** What must hold in every frame, whatever is in it. */
@@ -91,7 +97,7 @@ function check(l: Layout, view: View, now: Moment) {
   const put = (y: number, left: number, right: number) => rows.set(y, [...(rows.get(y) ?? []), [left, right]]);
   for (const { item, y } of l.marks) if (item.kind === "own" ? y <= 0 : y >= 0) throw new Error(`${item.name} is on the wrong side`);
   if (l.groups.some(({ y }) => y <= 0) || (l.more && l.more.y <= 0)) throw new Error("a count is on the wrong side");
-  for (const { left, right, y, stops, name, opacity, center } of l.marks) {
+  for (const { left, right, y, stops, name, opacity, center, dot: isDot, item } of l.marks) {
     for (const x of [left, right, center, ...stops.map((s) => s.x)]) {
       if (!Number.isFinite(x) || x < -41 || x > view.width + 41) throw new Error(`x is ${x}`);
     }
@@ -103,11 +109,13 @@ function check(l: Layout, view: View, now: Moment) {
     // Shapes past the edge are cut, so only the part on the screen is compared.
     const from = Math.min(left, name?.left ?? left);
     const to = Math.max(right, name ? name.left + name.width : right);
-    if (Math.max(right, to) > dot + 1e-6 && left < view.width) throw new Error(`past the dot by ${to - dot}`);
+    // The middle of a dot is its time, and half of it can be past now.
+    if (Math.max(right, to) > dot + (isDot === 1 && item.kind === "own" ? MIN_SHAPE_PX / 2 : 0) + 1e-6 && left < view.width) throw new Error(`past the dot by ${to - dot}`);
     if (to > 0 && from < view.width) put(y, Math.max(from, 0), Math.min(to, view.width));
   }
   for (const g of l.groups) {
-    if (g.x + g.width / 2 > dot + 1e-6 || g.right > dot || g.right < g.left) throw new Error("group past the dot");
+    // The ring is around its time, and only its middle has to be past.
+    if (g.x > dot + 1e-6 || g.right > dot || g.right < g.left) throw new Error("group past the dot");
     if (g.opacity > 0.05) put(g.y, g.x - g.width / 2, g.x + g.width / 2);
   }
   for (const [y, row] of rows) {
@@ -118,7 +126,7 @@ function check(l: Layout, view: View, now: Moment) {
   }
 }
 
-describe.each(SCREENS)("at every zoom and place, $height px tall", ({ make, everything }) => {
+describe.each(ALL)("at every zoom and place, $height px tall", ({ make, everything }) => {
   test("no names or shapes overlap, and nothing is right of the dot", () => {
     const next = random(3);
     for (const zoom of zooms(1.13)) {
@@ -696,7 +704,7 @@ describe("shapes", () => {
   test("a date later today, or from a clock that ran fast, stands at the dot", () => {
     for (const start of [on(2026, 12, 27, 23), on(2026, 12, 29), on(2027)]) {
       const mark = one(event("x", start), 60);
-      expect(mark.right).toBeLessThanOrEqual(WIDTH / 2 + 150 + 1e-6);
+      expect(mark.center).toBeLessThanOrEqual(WIDTH / 2 + 150 + 1e-6);
     }
   });
 });

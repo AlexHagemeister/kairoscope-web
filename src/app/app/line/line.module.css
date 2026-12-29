@@ -240,6 +240,58 @@
   }
 }
 
+/* Held sideways, height is what there is least of (SIDEWAYS_PX in core/layout), so the row stands beside the caption and
+   takes no room from what is on the line. */
+@media (max-height: 440px) {
+  .hint,
+  .return {
+    left: auto;
+    right: calc(max(20px, env(safe-area-inset-right, 0px) + 14px) + 31px + 14px);
+    top: calc(var(--edge-top) + 38px);
+    bottom: auto;
+    font-size: 10px;
+    line-height: 15px;
+    letter-spacing: 0.12em;
+    text-indent: 0;
+    text-align: right;
+  }
+  .return {
+    --reach: -12px -8px -4px;
+    padding: 0 0 2px;
+    transform: translateY(4px);
+  }
+  .return.visible {
+    transform: none;
+  }
+  .hint .separator {
+    display: none;
+  }
+  .hint span,
+  .return span {
+    display: block;
+  }
+  .hint span + span {
+    margin-top: 0;
+  }
+}
+/* The longest caption, "248.207 million years after the Big Bang", has the name of the time on one side and this on the other. */
+@media (max-height: 440px) and (max-width: 700px) {
+  .hint,
+  .return {
+    letter-spacing: 0.04em;
+  }
+  .age {
+    font-size: 14px;
+  }
+}
+/* How far down things may stand then: clear of the edge where a swipe goes home. */
+.floor {
+  position: absolute;
+  left: 0;
+  bottom: max(16px, env(safe-area-inset-bottom, 0px));
+  pointer-events: none;
+}
+
 .sound {
   --reach: -7px;
   top: var(--edge-top);

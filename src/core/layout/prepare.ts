@@ -7,7 +7,7 @@ import { assignLanes, stayWhenClose, stayWhenFar, type Lane, type Place, type Pl
 import { profileOf, SEEN, type Profile } from "./profile";
 import {
   CHAPTERS_YEARS, EARLIEST_SEC_PER_PX, EVENT_LANES, EVENT_LEAVES_SCREENS, EVENT_YIELDS_SCREENS, FADE_ZOOM, FINGER_PX, GROUP_GAP_PX, GROUP_ROW_PX, GROUP_SPACING_PX, HISTORY_GAP_PX, HISTORY_FROM_BIG_BANG_PX, HISTORY_FROM_DOT_PX, HISTORY_LEAVES_SCREENS, LANE_PX,
-  LEAST_LIFE_YEARS, LIFE_PX, LOOSE_SECONDS, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MIN_SHAPE_PX, MORE_ROW_PX, MOST_GROUP_GAP_PX, MOST_HISTORY_GAP_PX, MOST_PICTURE_PX, NAME_INSET_PX, NAME_RISE_PX, NAME_TALL_PX, PICTURE_PX, PICTURE_ROW_PX, OVER_YIELDS_SCREENS, PHONE_PX, RING_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS,
+  LEAST_LIFE_YEARS, LEAST_PICTURE_PX, LIFE_PX, LOOSE_SECONDS, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MAX_PICTURE_NAME_PX, MIN_SHAPE_PX, MORE_ROW_PX, MOST_GROUP_GAP_PX, MOST_HISTORY_GAP_PX, MOST_PICTURE_PX, NAME_INSET_PX, NAME_RISE_PX, NAME_TALL_PX, PICTURE_NAME_PX, PICTURE_ROW_PX, OVER_YIELDS_SCREENS, PHONE_PX, RING_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS,
   UNKNOWN_FADE_PX,
 } from "./tuning";
 
@@ -49,6 +49,8 @@ export interface Entry {
   readonly length: number;
   /** Where it counts as standing when it is in a group. */
   readonly anchor: Moment;
+  /** A moment with photos is its picture, at zooms past this. Null when it is not. */
+  readonly pictured: number | null;
 }
 
 export interface Prepared {
@@ -68,8 +70,8 @@ export interface Rows {
   /** The first is nearest the line, here and in `own`. */
   readonly history: readonly number[];
   readonly groups: number;
-  /** The middle of the photos' row, and how tall a picture is. Null when there is no such row. */
-  readonly pictures: { readonly y: number; readonly size: number } | null;
+  /** The middle of the photos' row, how tall a picture is, and the baseline of the names under them. Null when there is no such row. */
+  readonly pictures: { readonly y: number; readonly size: number; readonly name: number } | null;
   readonly own: readonly number[];
   /** Below the last lane, for the words that say how much more is here. A baseline. */
   readonly more: number;
@@ -80,7 +82,7 @@ export interface Rows {
 function rowsFor({ height, top, bottom, corner, cornerRise }: Room, hasPhotos: boolean): Rows {
   const reach = tickReach(1, height);
   const count = (room: number, most: number, fewest = 1) => Math.max(fewest, Math.min(most, Math.floor(room / LANE_PX)));
-  // Upward: the ticks, the ruler's labels, then history. Downward: the ticks, the numbers, photos, a person's lanes, `more`.
+  // Upward: the ticks, the ruler's labels, then history. Downward: the ticks, photos, the numbers and the names of moments, a person's lanes, `more`.
   const above = height / 2 - top + labelBaseline(1, height) - HISTORY_GAP_PX;
   // The furthest lane needs room for its name, and not for a whole lane.
   const furthest = NAME_RISE_PX + NAME_TALL_PX;
@@ -88,24 +90,23 @@ function rowsFor({ height, top, bottom, corner, cornerRise }: Room, hasPhotos: b
   const historyGap = Math.min(MOST_HISTORY_GAP_PX, HISTORY_GAP_PX + Math.max(0, Math.floor(above - furthest - (history - 1) * LANE_PX)));
   const historyFrom = historyGap - labelBaseline(1, height);
   const below = height / 2 - bottom - MORE_ROW_PX - reach - GROUP_GAP_PX - GROUP_ROW_PX;
-  const least = PICTURE_PX + PICTURE_ROW_PX;
   // Held sideways there is no room for both, and the entries go before their photos.
-  const pictured = hasPhotos && below >= least + LANE_PX;
-  const ownRoom = below - (pictured ? least : 0);
-  const own = count(ownRoom, MAX_OWN_LANES);
+  const pictured = hasPhotos && below >= LEAST_PICTURE_PX + PICTURE_ROW_PX + LANE_PX;
+  const own = count(pictured ? Math.max(below / 2, below - MOST_PICTURE_PX - PICTURE_ROW_PX) : below, MAX_OWN_LANES);
   // What is too little for a lane goes to the pictures, and then to the gap under the ticks.
-  const spare = Math.max(0, Math.floor(ownRoom - own * LANE_PX));
-  const size = Math.min(MOST_PICTURE_PX, PICTURE_PX + (pictured ? spare : 0));
-  const groupsFrom = reach + Math.min(MOST_GROUP_GAP_PX, GROUP_GAP_PX + spare - (size - PICTURE_PX));
-  const picturesFrom = groupsFrom + GROUP_ROW_PX;
-  const ownFrom = picturesFrom + (pictured ? size + PICTURE_ROW_PX : 0);
+  const spare = Math.max(0, Math.floor(below - own * LANE_PX));
+  const size = pictured ? Math.min(MOST_PICTURE_PX, spare - PICTURE_ROW_PX) : 0;
+  const picturesRow = pictured ? size + PICTURE_ROW_PX : 0;
+  const picturesFrom = reach + Math.min(MOST_GROUP_GAP_PX, GROUP_GAP_PX + spare - picturesRow);
+  const groupsFrom = picturesFrom + picturesRow;
+  const ownFrom = groupsFrom + GROUP_ROW_PX;
   const more = ownFrom + own * LANE_PX + 16;
   // Counted from the foot of its letters.
   const isByCorner = height / 2 - (more + 4) - FINGER_PX < cornerRise;
   return {
     history: Array.from({ length: history }, (_, k) => -(historyFrom + k * LANE_PX)),
     groups: groupsFrom + RING_PX / 2,
-    pictures: pictured ? { y: picturesFrom + (size + PICTURE_ROW_PX) / 2, size } : null,
+    pictures: pictured ? { y: picturesFrom + size / 2, size, name: picturesFrom + size + PICTURE_NAME_PX } : null,
     own: Array.from({ length: own }, (_, k) => ownFrom + (k + 1) * LANE_PX - 4),
     more,
     moreLeft: isByCorner ? Math.max(corner, NAME_INSET_PX) : NAME_INSET_PX,
@@ -113,9 +114,9 @@ function rowsFor({ height, top, bottom, corner, cornerRise }: Room, hasPhotos: b
 }
 
 /** Cuts a long name to fit, with "…". */
-function fit(name: string, measure: Measure): { text: string; nameWidth: number } {
+function fit(name: string, measure: Measure, most: number): { text: string; nameWidth: number } {
   const whole = measure(name);
-  if (whole <= MAX_NAME_PX) return { text: name, nameWidth: whole };
+  if (whole <= most) return { text: name, nameWidth: whole };
   // Letters as a person sees them: an emoji made of several parts stays whole.
   const letters = Array.from(new Intl.Segmenter().segment(name), ({ segment }) => segment);
   const cut = (length: number) => `${letters.slice(0, length).join("").trimEnd()}…`;
@@ -123,7 +124,7 @@ function fit(name: string, measure: Measure): { text: string; nameWidth: number 
   let high = letters.length;
   while (high - low > 1) {
     const middle = (low + high) >> 1;
-    if (measure(cut(middle)) <= MAX_NAME_PX) low = middle;
+    if (measure(cut(middle)) <= most) low = middle;
     else high = middle;
   }
   return { text: cut(low), nameWidth: measure(cut(low)) };
@@ -140,7 +141,10 @@ export function widthsOf(names: Iterable<string>, measure: Measure): Map<string,
     widths.set(text, width);
     return width;
   };
-  for (const name of names) fit(name, record);
+  for (const name of names) {
+    fit(name, record, MAX_NAME_PX);
+    fit(name, record, MAX_PICTURE_NAME_PX);
+  }
   return widths;
 }
 
@@ -163,6 +167,7 @@ export function prepare(
   const theirs = photos.filter(({ entryId }) => owners.has(entryId));
   const rows = rowsFor(room, theirs.length > 0);
 
+  const underPictures = new Set(rows.pictures ? theirs.map(({ entryId }) => entryId) : []);
   const draft = (item: Item) => {
     const profile = profileOf(item.timing, zones);
     const begins = profile.stops[0].at;
@@ -171,17 +176,27 @@ export function prepare(
     const to = latest(from, profile.stops[profile.stops.length - 1].at);
     const length = diffSeconds(earliest(now, to), from);
     return {
-      item, profile, ...fit(item.name, measure), begins, from, to, length,
+      item, profile, ...fit(item.name, measure, !profile.span && underPictures.has(item.id) ? MAX_PICTURE_NAME_PX : MAX_NAME_PX), begins, from, to, length,
       seen: earliest(now, profile.stops.find((s) => s.alpha >= SEEN)!.at),
       anchor: add(from, length / 2),
       ongoing: item.timing.end === "ongoing",
     };
   };
   type Draft = ReturnType<typeof draft>;
+  /** Of the moments that are their pictures. */
+  const picturedFrom = new Map<string, number>();
   const byId = (a: Draft, b: Draft) => (a.item.id < b.item.id ? -1 : 1);
 
   const own = items.filter(({ kind }) => kind === "own").map(draft).sort((a, b) => compare(a.anchor, b.anchor) || byId(a, b));
   const history = items.filter(({ kind }) => kind === "history").map(draft);
+  const entry = (d: Draft, place: Place | null): Entry => ({
+    item: d.item, profile: d.profile, text: d.text, nameWidth: d.nameWidth, place,
+    from: d.begins, to: d.to, length: d.length, anchor: d.anchor, pictured: picturedFrom.get(d.item.id) ?? null,
+  });
+  const pictures = rows.pictures && placePictures(theirs, own.map((d) => entry(d, null)), rows.pictures.size, zones, now);
+  for (const { picture: { entryId }, moment, closest } of pictures?.placed ?? []) {
+    if (moment) picturedFrom.set(entryId, Math.min(closest, picturedFrom.get(entryId) ?? Infinity));
+  }
 
   const request = (d: Draft, scale: Window, lanes: number): Request => ({
     from: d.from,
@@ -252,8 +267,12 @@ export function prepare(
   const ongoing = closeUp.filter((d) => d.ongoing);
   if (ongoing.length > 0 && !placesOf(ongoing).some((p) => p.shape.closest === 0)) placeSpans([ongoing[0]]);
 
-  const events = ownOrder.filter((d) => !d.profile.span);
+  const isPictured = (d: Draft) => picturedFrom.has(d.item.id);
+  const events = ownOrder.filter((d) => !d.profile.span && !isPictured(d));
   placeOwn(events, from(EVENT_YIELDS_SCREENS), rows.own.length);
+  // What is its picture needs a lane only where that has faded, and there only if it is dated to the day. It comes as the picture goes.
+  const bare = ownOrder.filter((d) => isPictured(d) && d.length <= LOOSE_SECONDS);
+  placeOwn(bare, (d) => ({ closest: 0, widest: picturedFrom.get(d.item.id)! * FADE_ZOOM }), rows.own.length);
 
   // Anywhere in the room that is left, where it shows over more of the zooms that matter for it. One
   // that shows until a number can stand for it is fine where it is.
@@ -294,15 +313,11 @@ export function prepare(
     rows.history.length,
   )), { needName: true, dot: now }, []);
 
-  const entry = (d: Draft, place: Place | null): Entry => ({
-    item: d.item, profile: d.profile, text: d.text, nameWidth: d.nameWidth, place,
-    from: d.begins, to: d.to, length: d.length, anchor: d.anchor,
-  });
   const entries = own.map((d) => entry(d, ownPlaces.get(d) ?? null));
   return {
     own: entries,
     tree: buildTree(own, GROUP_SPACING_PX),
-    pictures: rows.pictures && placePictures(theirs, entries, rows.pictures.size, zones, now),
+    pictures,
     history: historyOrder
       .map((d, i) => entry(d, historyPlaces[i]))
       .filter((e) => e.place !== null),

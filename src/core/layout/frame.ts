@@ -4,10 +4,10 @@
 import { compare, diffSeconds, earliest, type Moment, type View } from "../time";
 import { gather, type Range } from "./groups";
 import type { Window } from "./lanes";
-import { stacksAt, type Stack } from "./pictures";
+import { stacksAt, strengthAt, type Stack, type Taken } from "./pictures";
 import type { Entry, Item, Prepared } from "./prepare";
 import { SEEN, type Profile } from "./profile";
-import { EVENT_LEAVES_SCREENS, FADE_ZOOM, GROUP_SPACING_PX, MIN_SHAPE_PX, NAME_INSET_PX, OVER_YIELDS_SCREENS, PHONE_PX, RING_PAD_PX, RING_PX, SPAN_YIELDS_SCREENS, UNKNOWN_FADE_PX } from "./tuning";
+import { EVENT_LEAVES_SCREENS, FADE_ZOOM, GROUP_SPACING_PX, LOOSE_SECONDS, MIN_SHAPE_PX, NAME_INSET_PX, OVER_YIELDS_SCREENS, PHONE_PX, RING_PAD_PX, RING_PX, SPAN_YIELDS_SCREENS, UNKNOWN_FADE_PX } from "./tuning";
 
 export interface ShapeStop {
   readonly x: number;
@@ -99,10 +99,12 @@ const ACROSS = 2;
  * it here. What is wide for that is hidden only while you are far inside it, and shows from further out.
  * An event that no lane has room for is counted in a group there.
  */
-function missed({ item, place, profile, length }: Entry, zoom: number): number {
+function missed({ item, place, profile, length, pictured }: Entry, zoom: number): number {
+  // One dated to the day never leaves by itself, so where its picture has gone it is in its lane or counted.
+  if (pictured !== null && length <= LOOSE_SECONDS) return 1;
   if (place ? zoom > place.shape.closest * FADE_ZOOM : profile.span) return 1;
   const screens = length / (PHONE_PX * zoom);
-  const most = !profile.span ? (place ? 1 : EVENT_LEAVES_SCREENS) : item.timing.end === "ongoing" ? SPAN_YIELDS_SCREENS : OVER_YIELDS_SCREENS;
+  const most = !profile.span ? (place || pictured !== null ? 1 : EVENT_LEAVES_SCREENS) : item.timing.end === "ongoing" ? SPAN_YIELDS_SCREENS : OVER_YIELDS_SCREENS;
   return ramp((most * FADE_ZOOM) / screens);
 }
 
@@ -120,9 +122,9 @@ function whereabouts({ own }: Prepared, zoom: number, now: Moment): Whereabouts 
   const weight = new Float64Array(own.length);
   // A plain loop, here and in `layout`: with thousands of entries in every frame it is worth it.
   for (let i = 0; i < own.length; i++) {
-    const { place, from, to, anchor } = own[i];
+    const { place, from, to, anchor, pictured } = own[i];
     shown[i] = strength(place && place.shape, zoom);
-    const hidden = 2 * (1 - shown[i]) - 1;
+    const hidden = 2 * (1 - shown[i] - (pictured === null ? 0 : strengthAt(zoom, { closest: pictured }))) - 1;
     if (hidden <= 0) continue;
     // What stands at the dot leaves its group behind as now moves on.
     const seconds = compare(from, now) < 0 ? diffSeconds(earliest(to, now), from) : diffSeconds(now, anchor);
@@ -183,6 +185,7 @@ export function layout(prepared: Prepared, view: View, now: Moment): Layout {
   const countIn = (ranges: readonly Range[]) =>
     ranges.reduce((sum, [first, end]) => sum + counts[end] - counts[first], 0);
   const groups: Group[] = [];
+  const numbers: Taken[] = [];
   const half = (width / 2 + EDGE_PX) * zoom;
   const weight = (first: number, end: number) => weights[end] - weights[first];
   for (const g of gather(prepared.tree, zoom, center, half, own, weight)) {
@@ -191,6 +194,7 @@ export function layout(prepared: Prepared, view: View, now: Moment): Layout {
     if (count === 0 || (holds === 0 && g.opacity < FAINT)) continue;
     const groupWidth = count === 1 ? MIN_SHAPE_PX : Math.max(RING_PX, String(count).length * prepared.digitWidth + RING_PAD_PX);
     const x = Math.min(xOf(g.center), dotX - groupWidth / 2);
+    numbers.push({ left: x - groupWidth / 2, right: x + groupWidth / 2, opacity: g.opacity });
     if (x < -EDGE_PX || x > width + EDGE_PX) continue;
     const [left, right] = reachOf(holds === 0 ? g.passing : g.ranges, state).map((i) => xOf(own[i].anchor));
     groups.push({
@@ -203,7 +207,7 @@ export function layout(prepared: Prepared, view: View, now: Moment): Layout {
   return {
     marks,
     groups,
-    stacks: rows.pictures && prepared.pictures ? stacksAt(prepared.pictures, view, now, rows.pictures) : [],
+    stacks: rows.pictures && prepared.pictures ? stacksAt(prepared.pictures, view, now, rows.pictures, numbers) : [],
     more: across && {
       count: acrossCount,
       // One without a name is counted like several.

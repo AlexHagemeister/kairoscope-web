@@ -7,6 +7,7 @@ const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 const SAME_PX = 2;
 /** What was just placed gets its name over the last part of its way, past the other names. */
 const NAMED_FROM = 0.75;
+const lateFrom = (t: number) => Math.max(0, (t - NAMED_FROM) / (1 - NAMED_FROM));
 
 /**
  * Part of the way from one layout to another of the same view, after an entry was added, changed, or
@@ -23,8 +24,7 @@ export function between(from: Layout, to: Layout, t: number, placed: string | nu
     // One whose date has changed is somewhere else in time, and does not slide through the years.
     if (!was || Math.abs(was.center - mark.center) > SAME_PX) {
       if (mark.item.id !== placed) return fade(mark, t);
-      const named = Math.max(0, (t - NAMED_FROM) / (1 - NAMED_FROM));
-      return { ...fade(mark, t), y: mark.y * t, name: mark.name && fade(mark.name, named) };
+      return { ...fade(mark, t), y: mark.y * t, name: mark.name && fade(mark.name, lateFrom(t)) };
     }
     before.delete(mark.item.id);
     return { ...mark, y: mix(was.y, mark.y, t), opacity: mix(was.opacity, mark.opacity, t), name: nameBetween(was.name, mark.name, t) };
@@ -35,18 +35,21 @@ export function between(from: Layout, to: Layout, t: number, placed: string | nu
     const i = old.findIndex((was) => was.count === group.count && Math.abs(was.x - group.x) < SAME_PX);
     if (i < 0) return fade(group, t);
     const [was] = old.splice(i, 1);
-    return { ...group, opacity: mix(was.opacity, group.opacity, t) };
+    return { ...group, y: mix(was.y, group.y, t), opacity: mix(was.opacity, group.opacity, t) };
   });
 
   const lying = [...from.stacks];
   const faint = (stack: Stack, share: number): Stack =>
-    ({ ...stack, counted: stack.counted * share, sheets: stack.sheets.map((sheet) => fade(sheet, share)) });
+    ({ ...stack, counted: stack.counted * share, name: stack.name && fade(stack.name, share), sheets: stack.sheets.map((sheet) => fade(sheet, share)) });
   const stacks = to.stacks.map((stack): Stack => {
     // The same picture on top: photos came or went under it.
     const i = lying.findIndex((was) => was.sheets[0].picture.id === stack.sheets[0].picture.id && Math.abs(was.x - stack.x) < stack.size);
-    if (i < 0) return faint(stack, t);
+    if (i < 0) {
+      const came = faint(stack, t);
+      return stack.sheets[0].picture.entryId === placed ? { ...came, y: stack.y * t, name: stack.name && fade(stack.name, lateFrom(t)) } : came;
+    }
     const [was] = lying.splice(i, 1);
-    return { ...stack, x: mix(was.x, stack.x, t), y: mix(was.y, stack.y, t), counted: mix(was.counted, stack.counted, t) };
+    return { ...stack, x: mix(was.x, stack.x, t), y: mix(was.y, stack.y, t), name: nameBetween(was.name, stack.name, t), counted: mix(was.counted, stack.counted, t) };
   });
 
   return {
@@ -58,7 +61,7 @@ export function between(from: Layout, to: Layout, t: number, placed: string | nu
   };
 }
 
-function nameBetween(was: Mark["name"], is: Mark["name"], t: number): Mark["name"] {
+function nameBetween<T extends NonNullable<Mark["name"]>>(was: T | null, is: T | null, t: number): T | null {
   if (!was || !is) {
     const name = is ?? was;
     return name && { ...name, opacity: name.opacity * (is ? t : 1 - t) };

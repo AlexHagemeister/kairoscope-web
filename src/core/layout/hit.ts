@@ -1,6 +1,6 @@
 import type { Group, Layout, Mark } from "./frame";
 import type { Stack } from "./pictures";
-import { FINGER_PX, LANE_PX } from "./tuning";
+import { FINGER_PX, LANE_PX, NAME_TALL_PX } from "./tuning";
 
 export type Hit = { readonly mark: Mark } | { readonly group: Group } | { readonly stack: Stack } | { readonly more: true };
 
@@ -43,7 +43,10 @@ export function hits({ marks, groups, stacks, more }: Layout, x: number, y: numb
     const holder = !stack.passing ? stack : opacity < TOUCHABLE ? undefined : stacks
       .filter((other) => !other.passing && Math.abs(other.x - stack.x) < stack.size)
       .sort((a, b) => Math.abs(a.x - stack.x) - Math.abs(b.x - stack.x))[0];
-    if (holder) consider({ stack: holder }, awayFrom(stack.x - width / 2, stack.x + width / 2, stack.y - stack.size / 2, stack.y + stack.size / 2));
+    if (!holder) continue;
+    consider({ stack: holder }, awayFrom(stack.x - width / 2, stack.x + width / 2, stack.y - stack.size / 2, stack.y + stack.size / 2));
+    const { name } = stack;
+    if (name && name.opacity >= TOUCHABLE) consider({ stack: holder }, awayFrom(name.left, name.left + name.width, name.y - NAME_TALL_PX, name.y));
   }
   if (more && more.opacity >= TOUCHABLE) consider({ more: true }, awayFrom(more.left, more.left + more.width, more.y - LANE_PX / 2, more.y));
 

@@ -119,7 +119,7 @@ A photo whose upload was cut off counts as on its way for about a day. So when t
 }
 ```
 
-- `id`: a UUID your device makes, one for each photo the person picks.
+- `id`: a UUID your device makes, one for each photo the person picks. Work it out from the file and the entry, and the same photo sent twice stays one photo, also from another device: `src/core/photo/identity.ts` has the web app's rule. A deleted photo's ID cannot be used again, so count up for one that is picked anew.
 - `place`: any number up to a billion either way. An entry's photos go from the lowest to the highest, and two with the same place go by `id`. To put one between two others, give it a number between theirs.
 - `taken`: when the file says it was taken, as a given date. Absent when the file does not say.
 - `type`, `bytes`: of the full-size file. It is kept exactly as you send it.

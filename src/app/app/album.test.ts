@@ -747,7 +747,8 @@ test("when the server or storage keeps saying no it stops, says so, and goes on 
   await mine.addBare(many(20));
   await soon(200);
   const sent = calls.filter((call) => /add|retry/.test(call)).length;
-  expect(sent).toBeLessThanOrEqual(4);
+  // Three refusals, and not one more when the next try would have been due.
+  expect(sent).toBe(3);
   expect([mine.get().going, mine.get().sending.length]).toEqual(["refused", 20]);
   // Coming back to the page asks once more, with one photo.
   await mine.refresh();

@@ -102,16 +102,18 @@ export const historyItems: Item[] = history.map(({ id, name, start, end, importa
 
 /**
  * The room `room()` in line.tsx measures in the app, by the screen's height: 390 by 844, 375 by 667, 390 by 664, 320 by 568,
- * and held sideways 874 by 402, 844 by 390, and 667 by 375. Measure again when the header or the hint row changes.
+ * and held sideways 874 by 402, 844 by 390, 667 by 375, and with a browser's bars showing 844 by 340 and 667 by 310. Measure again when the header or the hint row changes.
  */
 export const ROOMS = {
   844: { height: 844, top: 149.83, bottom: 91.19, corner: 73, cornerRise: 80.2 },
   667: { height: 667, top: 142.75, bottom: 82.34, corner: 73, cornerRise: 71.34 },
   664: { height: 664, top: 142.63, bottom: 82.19, corner: 73, cornerRise: 71.19 },
   568: { height: 568, top: 155.5, bottom: 77.39, corner: 73, cornerRise: 66.39 },
-  402: { height: 402, top: 94.08, bottom: 16, corner: 73, cornerRise: 62 },
+  402: { height: 402, top: 94, bottom: 16, corner: 73, cornerRise: 62 },
   390: { height: 390, top: 94, bottom: 16, corner: 73, cornerRise: 62 },
   375: { height: 375, top: 94, bottom: 16, corner: 73, cornerRise: 62 },
+  340: { height: 340, top: 94, bottom: 16, corner: 73, cornerRise: 62 },
+  310: { height: 310, top: 94, bottom: 16, corner: 73, cornerRise: 62 },
 } as const;
 /** Held sideways, a phone with a notch and no home button keeps 21 px at its foot and some 62 at its sides. */
 export const withInsets = (room: Room): Room => ({ ...room, bottom: 21, corner: room.corner + 56, cornerRise: room.cornerRise + 21 });

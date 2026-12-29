@@ -87,9 +87,9 @@ describe("the row", () => {
     });
   });
   test("held sideways, nothing a finger finds is under a button in a corner, and all that is there can be found", () => {
-    // The last is a browser with its bars showing.
-    const widths = [874, 844, 667, 874, 844, 844];
-    for (const [i, room] of [...SIDEWAYS, withInsets({ ...ROOMS[390], height: 310 })].entries()) {
+    // The last two are a browser with its bars showing.
+    const widths = [874, 844, 667, 874, 844, 844, 667];
+    for (const [i, room] of [...SIDEWAYS, withInsets(ROOMS[340]), ROOMS[310]].entries()) {
       const wide = widths[i];
       for (const some of [photos, []]) {
         const prepared = prepareAt(room, life, some);
@@ -105,7 +105,7 @@ describe("the row", () => {
             for (const { y, size } of l.stacks) if (y + size / 2 > cornerTop + (room.height < 320 ? 8 : 1e-6)) throw new Error("a picture is under a button");
             for (const { x, y, width, opacity } of l.groups) if (opacity >= 0.5) clear("a number", x - width / 2, x + width / 2, y + RING_PX / 2);
             for (const { name } of l.stacks) if (name && name.opacity >= 0.5) clear(name.text, name.left, name.left + name.width, name.y);
-            for (const { y, left, name, opacity, item, dot, center, touch } of l.marks) {
+            for (const { y, name, opacity, item, dot, center, touch } of l.marks) {
               if (item.kind !== "own" || opacity < 0.5) continue;
               if (dot === 1) clear(item.name, center - 3, center + 3, y);
               else if (touch) clear(item.name, touch[0], touch[1], y);
@@ -511,6 +511,38 @@ describe("a picture's middle is its time", () => {
     const [{ x, name }] = layout(prepareAt(ROOM, [items[0]], [some[0]]), viewAt((9 * YEAR) / 390), NOW).stacks;
     expect(x).toBeCloseTo(WIDTH / 2, 0);
     expect(name!.left + name!.width / 2).toBeCloseTo(x, 6);
+  });
+});
+
+describe("a number beside photos", () => {
+  const photographed = Array.from({ length: 40 }, (_, i) => event(`Seen ${i}`, on(2026, 12, 21 + (i % 6), i % 24, i)));
+  const taken = photographed.map((item) => photo(item));
+  const at = (item: Item, view: View) => view.width / 2 + diffSeconds(prepareAt(ROOM, [item], []).own[0].anchor, view.center) / view.secPerPx;
+
+  test("stands at the mean of what it stands for, wherever the moments that are pictures are", () => {
+    const before = Array.from({ length: 14 }, (_, i) => event(`Said ${i}`, on(2026, 2 + (i % 2), 1 + i)));
+    const among = Array.from({ length: 14 }, (_, i) => event(`Among ${i}`, on(2026, 12, 20 + (i % 7), (i * 5) % 24, 30)));
+    for (const words of [before, among]) {
+      for (const [room, wide] of [[ROOM, WIDTH], [ROOMS[402], 874], [ROOMS[375], 667]] as const) {
+        const prepared = prepareAt(room, [...photographed, ...words], taken);
+        const packed = unpack(pack(prepared, [...photographed, ...words], taken), [...photographed, ...words], zones, taken);
+        let looked = 0;
+        for (const zoom of zooms(1.05, 1e3, 1e8)) {
+          const view = viewAt(zoom, 0, NOW, wide);
+          const { groups } = layout(prepared, view, NOW);
+          expect(layout(packed, view, NOW).groups).toEqual(groups);
+          for (const group of groups) {
+            const members = membersOf(prepared, group, view, NOW);
+            for (const { id } of members) if (taken.some(({ entryId }) => entryId === id)) throw new Error(`${id} is its picture, and counted`);
+            // All of it in one number, so that none is on its way to another.
+            if (group.passing || members.length < words.length) continue;
+            looked++;
+            expect(group.x).toBeCloseTo(members.reduce((sum, item) => sum + at(item, view), 0) / members.length, 1);
+          }
+        }
+        expect(looked).toBeGreaterThan(20);
+      }
+    }
   });
 });
 

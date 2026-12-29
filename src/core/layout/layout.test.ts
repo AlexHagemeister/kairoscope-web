@@ -91,6 +91,18 @@ test("the screens differ in how many lanes they have", () => {
   expect(ALL.map(({ everything: { rows } }) => rows.history.length)).toEqual([MAX_HISTORY_LANES, 3, 3, 1, 1, 1, 1]);
 });
 
+test("history has a lane only where its name fits under what is at the top, and on a short screen held sideways it has none", () => {
+  const rooms = [...Object.values(ROOMS), withInsets(ROOMS[402]), withInsets(ROOMS[340])];
+  const lanes = rooms.map((room) => {
+    const { rows: { history } } = makeIn(room)(historyItems);
+    for (const y of history) expect(room.height / 2 + y - NAME_RISE_PX - NAME_TALL_PX).toBeGreaterThanOrEqual(room.top);
+    return [room.height, history.length];
+  });
+  expect(lanes.filter(([height]) => height < 441)).toEqual([[310, 0], [340, 0], [375, 1], [390, 1], [402, 1], [402, 1], [340, 0]]);
+  expect(lanes.filter(([height, count]) => height > 440 && count === 0)).toEqual([]);
+  expect(layout(makeIn(ROOMS[310])(historyItems), viewAt(100 * YEAR, 0, NOW, 667), NOW).marks).toEqual([]);
+});
+
 /** What must hold in every frame, whatever is in it. */
 function check(l: Layout, view: View, now: Moment) {
   const dot = xOf(now, view);
@@ -859,6 +871,29 @@ describe("opening a group", () => {
         const { marks } = layout(everything, viewOf(opened.gaze, NOW, WIDTH), NOW);
         expect(marks.some((m) => held.has(m.item) && m.opacity >= 0.5)).toBe(true);
       }
+    }
+  });
+
+  test("goes closer when that only parts it into smaller numbers", () => {
+    // Crowds a month apart, on a screen with one lane, which something longer has.
+    const crowds = Array.from({ length: 4 }, (_, k) => Array.from({ length: 9 }, (_, i) => event(`${k} ${i}`, on(2024, 3 + k, 11, 10, 30)))).flat();
+    const house = span("The house", on(2024, 3), on(2024, 6, 20));
+    const photo = { id: "photo", entryId: house.id, place: 0, ratio: 1 };
+    const prepared = prepare([...crowds, house], { zones, now: NOW, room: ROOMS[375], measure, photos: [photo] });
+    const view = viewAt(20 * DAY, 45, NOW, 667);
+    const [group] = layout(prepared, view, NOW).groups.toSorted((a, b) => b.count - a.count);
+    expect(group.count).toBeGreaterThan(27);
+    const opened = openGroup(prepared, group, view, NOW);
+    if (!("gaze" in opened)) throw new Error("it is a list");
+    const closer = viewOf(opened.gaze, NOW, view.width);
+    const { groups, marks } = layout(prepared, closer, NOW);
+    expect(marks.filter(({ item, opacity }) => item !== house && opacity >= 0.5)).toEqual([]);
+    const parts = groups.filter(({ passing }) => !passing);
+    expect(parts.length).toBeGreaterThan(1);
+    // And each of those is of one minute, so nothing would part it.
+    for (const part of parts) {
+      const inside = openGroup(prepared, part, closer, NOW);
+      expect("items" in inside && inside.items.length).toBe(part.count);
     }
   });
 

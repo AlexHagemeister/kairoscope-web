@@ -119,10 +119,10 @@ const FEW = 12;
 /** A photo deleted this often and picked again is no longer looked for among those that are there. */
 const MOST_TIMES = 5;
 /**
- * Small copies held at once. About 100 KB each. Enough for a stack of hundreds to be looked through and
+ * Small copies held at once. About 100 KB each, so up to 80 MB. Enough for a stack of hundreds to be looked through and
  * back without sending any of them twice.
  */
-const MOST_HELD = 400;
+const MOST_HELD = 800;
 /** Full-size photos held at once, in bytes. The last one opened stays, however large. */
 const MOST_FULL_BYTES = 100_000_000;
 

@@ -25,10 +25,15 @@ Everything an app reads or saves goes through here. Base address: `https://kairo
 ```
 
 - `id`: a UUID your device makes. Uppercase is accepted, and answers are lowercase.
-- `name`: required, up to 200 characters, with something visible in it.
+- `name`: up to 200 characters, and empty when the person gave none. Always send it, as `""` for none. Blank text counts as none.
 - `words`: up to 50,000 characters. Absent when there are none. Leave it out, or send null or blank text, for none.
 - `version`: a whole number that goes up with each save. It can skip.
 - `changedAt`: when the server saved the last change, by its own clock, in UTC with milliseconds (`ISO8601DateFormatter` needs `.withFractionalSeconds`). It is for showing. Never compare it to a device's clock or use it to decide which copy is newer.
+
+A person can give a name, words, photos, or any of these together, and any one is enough. So `name` can come back empty, and your app has to cope with that:
+
+- **With words and no name,** show how the words begin. That is only for showing: never save it as the name.
+- **With neither, its photos are all there is of it.** Show them, and no name. While you have no photo for it, do not show the entry at all.
 
 Lengths count UTF-16 units: `text.utf16.count` in Swift.
 
@@ -80,6 +85,8 @@ Creates and edits, with `Content-Type: application/json`. Send these four fields
 - **After a lost answer, a newer save can meet your own older one.** If the `entry` in a `changed_elsewhere` holds what you sent earlier and heard nothing about, nobody else changed it. Save again with its version.
 - **A deleted entry stays deleted.** Saving it answers `deleted`. To keep the text, save it under a new ID.
 
+- **An entry with no photo cannot lose the last of what it says.** That save answers `name_missing`. A new entry that says nothing is accepted, since its photo can only follow it.
+
 Dates must not be in the future. The server allows 14 hours, since it does not know the person's time zone, so check against the device's own clock first. A timing that has not changed is not checked again.
 
 ## Deleting: `DELETE /entries/{id}`
@@ -125,7 +132,10 @@ Your device makes a small copy, and it is all the line ever loads: a JPEG, quali
 
 ## Adding a photo: `PUT /photos/{id}`
 
-The entry must be saved first.
+The entry must be saved first. For a photo that stands by itself, save an entry with `"name": ""`, no words, and the photo's time. Give each such photo an entry of its own.
+
+- Make the entry right before you send the photo. If no answer came, send the same save again. If it answers `changed_elsewhere`, the entry is there and may say something by now: go on with the photo.
+- **If the photo never arrives, your app deletes the entry it made,** once it knows that the person gave up on the photo or the upload was cut off. First read entries and photos anew: leave the entry if it has a photo or says something. The server never deletes it by itself, and until your app does, the rule above keeps it out of sight.
 
 ```json
 { "entryId": "…", "place": 1, "taken": { }, "type": "image/heic", "bytes": 2481913, "width": 4032, "height": 3024, "smallBytes": 74210 }
@@ -174,7 +184,9 @@ It works like `GET /entries`, with a `next` of its own. Never use one's `next` f
 
 ## Deleting a photo: `DELETE /photos/{id}`
 
-Answers `{ "deleted": { "id": "…", "deletedAt": "…" } }`. Like an entry: it needs no version, twice is the same as once, and a request to add it that arrives late is refused. It also cancels an upload.
+Answers `{ "deleted": { "id": "…", "deletedAt": "…" } }`. If that was the last photo of an entry with no name and no words, the entry is deleted with it, and the answer also has `"deletedEntry": { "id": "…", "deletedAt": "…" }`. Asking again does not repeat it, but reading entries brings it. An entry that says anything stays.
+
+Like an entry: it needs no version, twice is the same as once, and a request to add it that arrives late is refused. It also cancels an upload.
 
 From that moment no url is given out for it. Both files are deleted from storage at once. If storage fails, or an upload is still under way, a daily run deletes them. Deleting an entry does the same for all of its photos.
 
@@ -196,7 +208,7 @@ Every error is `{ "error": code, "message": sentence }`. The sentence can be sho
 | 409 | `changed_elsewhere` | Comes with `entry`, or with `photo`. |
 | 409 | `photo_differs` | This ID is already a different photo. A bug in the app. |
 | 410 | `deleted` | |
-| 422 | `name_missing` | |
+| 422 | `name_missing` | `name` was not sent, or the save would leave an entry with no name, no words, and no photo. |
 | 422 | `name_too_long` | |
 | 422 | `words_too_long` | |
 | 422 | `text_unreadable` | A null character or half an emoji. |

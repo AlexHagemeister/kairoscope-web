@@ -59,7 +59,7 @@ export function Picked({ file, photos, alt }: { file: Blob; photos: PhotosClient
   return url ? <img src={url} alt={alt} /> : <span className={styles.blank} />;
 }
 
-function Small({ photo, album, alt }: { photo: Photo; album: AlbumStore; alt: string }) {
+export function Small({ photo, album, alt }: { photo: Photo; album: AlbumStore; alt: string }) {
   const [tries, setTries] = useState(0);
   useEffect(() => album.show(photo.id), [album, photo.id]);
   const url = useAddress(() => album.small(photo.id), `${photo.id} ${tries}`);
@@ -72,28 +72,30 @@ function Small({ photo, album, alt }: { photo: Photo; album: AlbumStore; alt: st
   return url ? <img src={url} alt={alt} /> : <span className={styles.blank} />;
 }
 
-/** How far past the edges of the row its photos are loaded. */
+/** How far past the edges of a row or a page its photos are loaded. */
 const NEAR_PX = 400;
 
-/** Shows a photo in the row only while it can be seen, or soon could be. */
-function Near({ children }: { children: ReactNode }) {
+/** Shows a photo only while it can be seen in what scrolls it, or soon could be. */
+export function Near({ scroller = "ul", children }: { scroller?: string; children: ReactNode }) {
   const place = useRef<HTMLSpanElement>(null);
   const [isNear, setNear] = useState(false);
   useEffect(() => {
-    const row = place.current!.closest("ul");
-    const watcher = new IntersectionObserver((seen) => setNear(seen.at(-1)!.isIntersecting), { root: row, rootMargin: `0px ${NEAR_PX}px` });
+    const row = place.current!.closest(scroller);
+    const watcher = new IntersectionObserver((seen) => setNear(seen.at(-1)!.isIntersecting), { root: row, rootMargin: `${NEAR_PX}px` });
     watcher.observe(place.current!);
     return () => watcher.disconnect();
-  }, []);
+  }, [scroller]);
   return <span ref={place} className={styles.near}>{isNear ? children : <span className={styles.blank} />}</span>;
 }
 
 /** An entry's photos in a row: what is there, and what is on its way. */
-export function Strip({ photos, sending, album, client, onOpen }: {
+export function Strip({ photos, sending, album, client, chosen, onOpen }: {
   photos: readonly Photo[];
   sending: readonly Sending[];
   album: AlbumStore;
   client: PhotosClient;
+  /** The one they came here by, on the line. It is in view, and lit for a moment. */
+  chosen?: string;
   onOpen(id: string): void;
 }) {
   const [asked, setAsked] = useState<string | null>(null);
@@ -122,6 +124,13 @@ export function Strip({ photos, sending, album, client, onOpen }: {
     // Under long words, or on a small phone, what can be done about it is out of sight.
     if (isAbout) trouble.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, [isAbout]);
+  useEffect(() => {
+    // Once what is around it has its size, and its page is at the top.
+    const one = chosen && strip.current?.querySelector(`[data-photo="${chosen}"]`);
+    if (one) one.scrollIntoView({ block: "nearest", inline: "center" });
+    // Only when it opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   if (count === 0) return null;
   return (
     <div className={styles.photos} onClick={(event) => event.stopPropagation()}>
@@ -130,7 +139,7 @@ export function Strip({ photos, sending, album, client, onOpen }: {
           const words = photoWords(photo, i, photos.length);
           const wide = Math.min(1.6, Math.max(0.6, photo.width / photo.height));
           return (
-            <li key={photo.id} style={{ aspectRatio: wide }}>
+            <li key={photo.id} data-photo={photo.id} className={photo.id === chosen ? styles.chosen : undefined} style={{ aspectRatio: wide }}>
               <button type="button" aria-label={`open ${words}`} onClick={() => onOpen(photo.id)}>
                 <Near><Small photo={photo} album={album} alt="" /></Near>
               </button>
@@ -138,7 +147,7 @@ export function Strip({ photos, sending, album, client, onOpen }: {
           );
         })}
         {sending.map(({ key, file, sent, problem }) => (
-          <li key={key} className={styles.sending}>
+          <li key={key} data-photo={key} className={styles.sending}>
             <button
               type="button"
               aria-label={problem ? `a photo that was not added: ${problem}` : `adding a photo, ${Math.round(sent * 100)} percent`}

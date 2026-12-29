@@ -139,7 +139,7 @@ export function drawCounts({ ctx, cy }: Brush, groups: readonly Group[], more: L
     ctx.globalAlpha = opacity * strength * Math.min(1, Math.max(0, (WHOLE_LIFE_PX - (right - left)) / 15));
     ctx.fillStyle = `rgb(${GOLD_BRIGHT})`;
     ctx.beginPath();
-    ctx.roundRect(from, cy + y + height / 2 + 4, right - from, 3, 1.5);
+    ctx.roundRect(from, cy + y - height / 2 - 7, right - from, 3, 1.5);
     ctx.fill();
   }
   if (more) {
@@ -154,20 +154,22 @@ const GROUND = "5,4,3";
 /** How bright a picture is until it is touched. The dot stays the brightest thing there is. */
 const PICTURE_STRENGTH = 0.86;
 /** How the pictures of a stack lie: turned, and moved, by how many lie on each. Always the same. */
-const FAN = [{ turn: 0, x: 0, y: 0 }, { turn: -6, x: -2.5, y: -0.5 }, { turn: 5, x: 3, y: 0 }, { turn: 0, x: 0, y: 0 }];
+const FAN = [{ turn: 0, x: 0, y: 0 }, { turn: -6, x: -3, y: -0.5 }, { turn: 5, x: 3.5, y: 0 }, { turn: 0, x: 0, y: 0 }];
 const COUNT_FONT_PX = 11;
 const COUNT_PX = 16;
 
 /** `lit` says how strongly one of its pictures is lit, 0 to 1, and `picture` gives what has come of it. */
-export function drawStack({ ctx, cy }: Brush, { x, y, size, sheets, count, counted }: Stack, opacity: number, family: string,
+export function drawStack({ ctx, cy }: Brush, { x, y, size, sheets, cover, count, counted }: Stack, opacity: number, family: string,
   lit: (entryId: string) => number, picture: (id: string) => Shown | undefined) {
   const middle = cy + y;
   for (const { picture: { id, entryId }, width, depth, opacity: strength } of sheets.toReversed()) {
     const [over, under] = [FAN[Math.floor(depth)], FAN[Math.ceil(depth)]];
     const mix = (of: "turn" | "x" | "y") => over[of] + (under[of] - over[of]) * (depth % 1);
+    // A narrow one shows as much from under a wide one.
+    const aside = Math.sign(mix("x")) * Math.min(1, Math.abs(mix("x"))) * Math.max(0, (cover - width) / 2);
     const share = opacity * strength;
     ctx.save();
-    ctx.translate(x + mix("x"), middle + mix("y"));
+    ctx.translate(x + mix("x") + aside, middle + mix("y"));
     ctx.rotate((mix("turn") * Math.PI) / 180);
     const small = 1 - 0.07 * Math.min(1, depth);
     ctx.scale(small, small);
@@ -187,6 +189,12 @@ export function drawStack({ ctx, cy }: Brush, { x, y, size, sheets, count, count
       ctx.globalAlpha = share * shown.strength * (PICTURE_STRENGTH + (1 - PICTURE_STRENGTH) * lit(entryId));
       ctx.drawImage(shown.image, -width / 2, -size / 2, width, size);
     }
+    // A picture taken at night still has an end.
+    ctx.globalAlpha = share * 0.3;
+    ctx.strokeStyle = `rgb(${LABEL})`;
+    ctx.lineWidth = 0.75;
+    box(ctx, 0, 0, width - 0.75, size - 0.75, 3);
+    ctx.stroke();
     ctx.restore();
   }
   if (counted === 0) return;

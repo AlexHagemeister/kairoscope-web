@@ -4,15 +4,16 @@
 // The two are laid out apart, so history waits for nobody and leaves without moving an entry.
 
 import {
-  hits, layout, moreItems, NAME_RISE_PX, openGroup, prepare, trace,
-  type Entry, type Hit, type Item, type Layout, type Mark, type Prepared, type Room,
+  hits, layout, moreItems, NAME_RISE_PX, openGroup, picturesIn, prepare, SHEETS, trace,
+  type Entry, type Hit, type Item, type Layout, type Mark, type Picture, type Prepared, type Room, type Stack,
 } from "@/core/layout";
-import { diffSeconds, hasPlace, type EntryTiming, type GivenDate, type Moment, type View } from "@/core/time";
+import { diffSeconds, earliest, hasPlace, type EntryTiming, type GivenDate, type Moment, type View } from "@/core/time";
 import { intlZones } from "@/core/time/intl-zones";
 import { momentAt, rest, viewOf, type Gaze } from "@/core/view";
 import { lookAt, lookAtPlaced, lookedAt, pointedAt } from "@/core/when";
 import type { Beginning } from "./beginning";
-import { drawCounts, drawMark, drawTrace, NAME_PX, nameFont, type Brush } from "./draw-things";
+import { drawCounts, drawMark, drawStack, drawTrace, NAME_PX, nameFont, type Brush } from "./draw-things";
+import { createPictures, type LoadPicture } from "./pictures";
 import { createPreparer } from "./preparer";
 import { between, NO_LAYOUT } from "./settle";
 
@@ -38,12 +39,18 @@ const PLACING_MS = 3000;
 const SLID_AWAY_PX = 130;
 /** Once words have scrolled over this much of the line, what is under them cannot be made out, and is not there for a finger. */
 const COVERED = 0.5;
+/** Longest to wait for a person's photos before laying out their entries without them. The lanes would only move again. */
+const PHOTOS_MS = 700;
+/** A stack that is spread out goes back once the line has gone this far, a zoom by a factor of e counting as 120 px. */
+const PUT_BACK_PX = 24;
 /** Longest to wait for the font before measuring names without it. */
 const FONT_MS = 3000;
 
 export interface ThingsEvents {
-  /** What a tap opened. Several, when it could have meant any of them. */
-  onOpen(ids: string[]): void;
+  /** What a tap opened. Several, when it could have meant any of them. `picture` when it was one of its photos. */
+  onOpen(ids: string[], picture?: string): void;
+  /** A tap on a stack: its photos, in time order, and where it is on the screen. */
+  onSpread(pictures: string[], from: Spot): void;
   /** Nothing should be open any more. */
   onClose(): void;
   goTo(gaze: Gaze): void;
@@ -64,6 +71,13 @@ export interface ThingsEvents {
   room(): Room;
 }
 
+/** The middle of a stack, in px from the top left of the screen, and how tall its pictures are. */
+export interface Spot {
+  x: number;
+  y: number;
+  size: number;
+}
+
 export type Things = ReturnType<typeof createThings>;
 
 export function createThings(canvas: HTMLCanvasElement, history: readonly Item[], events: ThingsEvents) {
@@ -81,6 +95,10 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
 
   let owner: string | null = null;
   let items: readonly Item[] | null = null;
+  /** Null until it is known what there is. */
+  let photos: readonly Picture[] | null = null;
+  let photosDue: ReturnType<typeof setTimeout> | undefined;
+  const pictures = createPictures();
   let own: Prepared | null = null;
   let ownBefore: Prepared | null = null;
   let settling = 1;
@@ -96,6 +114,10 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   let historyOn = true;
   let historyShown = 0;
   let open: readonly string[] = [];
+  /** The stack whose photos are spread out, and where the line was then. */
+  let spread: { ids: ReadonlySet<string>; view: View; now: Moment } | null = null;
+  const isOpen = () => open.length > 0 || spread !== null;
+  const whatIsOpen = () => `${spread ? "spread " : ""}${open.join()}`;
   /** 0 to 1, each easing on its own: everything else dims, a person's own things make room, and history does. */
   let opened = 0;
   let ownAway = 0;
@@ -108,9 +130,9 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   let messageShown = 0;
   /** How much of the line long words have scrolled over, 0 to 1. */
   let covered = 0;
-  let pressed: { id: string; until: number } | null = null;
+  let pressed: { ids: readonly string[]; until: number } | null = null;
   /** What the finger was on, and what was open, when it tapped. By the time the tap is sure, both may have changed. */
-  let tapped: { found: Hit[]; view: View; now: Moment; open: readonly string[]; own: Prepared | null } | null = null;
+  let tapped: { found: Hit[]; view: View; now: Moment; open: string; own: Prepared | null } | null = null;
   const lights = new Map<string, number>();
 
   /** What is being added or changed, shown on the line itself while it has no lane. */
@@ -140,13 +162,13 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   }
 
   function prepareOwn(now: Moment) {
-    if (!ready || !size || !items) return;
+    if (!ready || !size || !items || (!photos && photosDue !== undefined)) return;
     if (items.length === 0) {
       preparer.drop();
       ownNext = null;
       if (own) settleTo(null);
     } else {
-      preparer.ask({ items, now, room: events.room(), measure });
+      preparer.ask({ items, photos: photos ?? [], now, room: events.room(), measure });
     }
   }
 
@@ -199,6 +221,25 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     return between(was, is, settling * settling * (3 - 2 * settling), placed?.id);
   }
 
+  /** How far the line has gone since a stack was spread out. */
+  function goneFrom({ view: then, now: at }: NonNullable<typeof spread>, view: View, now: Moment): number {
+    // Left alone it keeps its distance from now, or near the Big Bang its time.
+    const still = Math.min(Math.abs(diffSeconds(view.center, then.center)), Math.abs(diffSeconds(view.center, now) - diffSeconds(then.center, at)));
+    return still / view.secPerPx + 120 * Math.abs(Math.log(view.secPerPx / then.secPerPx));
+  }
+
+  /** On the line itself: from the first to the last of the photos that are spread out. */
+  function traceOf(ids: ReadonlySet<string>, view: View, now: Moment): Mark | null {
+    const theirs = own?.pictures?.placed.filter(({ picture }) => ids.has(picture.id)) ?? [];
+    if (theirs.length === 0) return null;
+    const xAt = (at: Moment) => Math.max(-40, Math.min(view.width + 40, view.width / 2 + diffSeconds(earliest(at, now), view.center) / view.secPerPx));
+    const [left, right] = [xAt(theirs[0].anchor), xAt(theirs[theirs.length - 1].anchor)];
+    return {
+      item: SPREAD, span: false, lane: -1, y: 0, left, right, stops: [{ x: left, alpha: 1 }, { x: right, alpha: 1 }],
+      dot: right - left < 6 ? 1 : 0, center: (left + right) / 2, opacity: 1, name: null,
+    };
+  }
+
   /** Only its place matters, which is the same however it is laid out. */
   function entryFor(timing: EntryTiming, now: Moment): Entry | null {
     const item: Item = { id: "draft", kind: "own", name: "", timing };
@@ -243,12 +284,12 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     }
 
     const pointing = held !== null;
-    opened = ease(opened, open.length > 0 || composing || pointing ? 1 : 0);
+    opened = ease(opened, isOpen() || composing || pointing ? 1 : 0);
     draftShown = ease(draftShown, (draft && (composing || pointing)) || (draft && isPlacing() && settling === 1) ? 1 : 0);
     historyShown = past ? ease(historyShown, historyOn ? 1 : 0) : 0;
     // Words, and what is being added, come up under the ruler, where a person's own things are. Those
     // leave altogether, for a finger too. While adding, the line stands too near the top for history.
-    const makesRoom = open.length > 0 || composing;
+    const makesRoom = isOpen() || composing;
     ownAway = ease(ownAway, makesRoom ? 1 : 0, makesRoom ? CLEAR_MS : EASE_MS);
     worldAway = ease(worldAway, composing ? 1 : 0);
     moreAway = ease(moreAway, noted ? 1 : 0);
@@ -262,13 +303,14 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     const shown: Layout = {
       marks: [...fade(world.marks, historyOpacity).map((mark) => (messageShown > 0 && isUnderMessage(mark) ? { ...mark, opacity: mark.opacity * (1 - messageShown) } : mark)), ...fade(mine.marks, ownOpacity)],
       groups: fade(mine.groups, ownOpacity),
+      stacks: ownOpacity === 1 ? mine.stacks : ownOpacity === 0 ? [] : mine.stacks.map((stack) => ({ ...stack, counted: stack.counted * ownOpacity, sheets: fade(stack.sheets, ownOpacity) })),
       more: mine.more && { ...mine.more, opacity: mine.more.opacity * ownOpacity * (1 - moreAway) },
     };
     last = { view, now, time, height, layout: shown };
 
     const lit = new Set(open);
     if (placed) lit.add(placed.id);
-    if (pressed && time < pressed.until) lit.add(pressed.id);
+    if (pressed && time < pressed.until) for (const id of pressed.ids) lit.add(id);
     for (const id of lit) if (!lights.has(id)) lights.set(id, 0);
     for (const [id, light] of lights) {
       const next = ease(light, lit.has(id) ? 1 : 0);
@@ -285,11 +327,21 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
       const light = lights.get(mark.item.id) ?? 0;
       drawMark(brush, mark, mark.opacity * (dimmed + (1 - dimmed) * light), light);
     }
+    pictures.want(shown.stacks.flatMap(({ sheets, size }) => sheets.slice(0, SHEETS).map(({ picture, width }) => ({ id: picture.id, ratio: width / size }))), time);
+    for (const stack of shown.stacks) {
+      const all = lights.get(`stack ${stack.sheets[0].picture.id}`) ?? 0;
+      drawStack(brush, stack, dimmed, fontFamily, (entryId) => Math.max(all, lights.get(entryId) ?? 0), pictures.get);
+    }
     drawCounts(brush, shown.groups, shown.more, own?.own.length ?? 0, dimmed);
     const traced = entriesOpen();
     for (const entry of traced) {
       const on = trace(entry, view, now);
       if (on) drawTrace(brush, on, opened, traced.length === 1);
+    }
+    if (spread) {
+      const on = traceOf(spread.ids, view, now);
+      if (on) drawTrace(brush, on, opened, true);
+      if (goneFrom(spread, view, now) > PUT_BACK_PX) events.onClose();
     }
     if (draftEntry && draftShown > 0) {
       const on = trace(draftEntry, view, now);
@@ -339,7 +391,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     hold(x: number, y: number) {
       const date = pointed(x);
       // On something that is there already, a finger is about that and not about adding.
-      if (!date || open.length > 0 || (!composing && at(x, y).length > 0)) return false;
+      if (!date || isOpen() || (!composing && at(x, y).length > 0)) return false;
       held = { y, date };
       point(date, false);
       return true;
@@ -404,11 +456,12 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
       tapped = null;
       if (composing || !last) return;
       const found = at(x, y);
-      tapped = { found, view: last.view, now: last.now, open, own };
+      tapped = { found, view: last.view, now: last.now, open: whatIsOpen(), own };
       const [first, ...others] = found;
       if (first && "mark" in first && others.length === 0) {
-        pressed = { id: first.mark.item.id, until: performance.now() + PRESS_MS };
+        pressed = { ids: [first.mark.item.id], until: performance.now() + PRESS_MS };
       }
+      if (first && "stack" in first) pressed = { ids: litBy(first.stack, own, last.view), until: performance.now() + PRESS_MS };
     },
 
     tap(x: number) {
@@ -421,17 +474,25 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
       const { found, view, now, open: wasOpen, own } = tapped;
       if (found.length === 0) {
         // It meant to close what was open. A phone may have given the same touch to the words beside it, and they did.
-        if (wasOpen.join() === open.join()) events.onClose();
+        if (wasOpen === whatIsOpen()) events.onClose();
         return;
       }
       const [first] = found;
       if ("mark" in first) {
         const ids = found.flatMap((hit) => ("mark" in hit ? hit.mark.item.id : []));
         // The one that is open already: the second tap puts it away.
-        if (ids.length === 1 && wasOpen.length === 1 && ids[0] === wasOpen[0]) events.onClose();
+        if (ids.length === 1 && ids[0] === wasOpen) events.onClose();
         else events.onOpen(ids);
       } else if (!own) {
         events.onClose();
+      } else if ("stack" in first) {
+        const inside = own.pictures ? picturesIn(own.pictures, first.stack, view) : [];
+        if (inside.length === 1) return events.onOpen([inside[0].entryId], inside[0].id);
+        if (inside.length === 0) return;
+        const { x, y, size } = first.stack;
+        const height = last?.height ?? 0;
+        if (last) spread = { ids: new Set(inside.map(({ id }) => id)), view: last.view, now: last.now };
+        events.onSpread(inside.map(({ id }) => id), { x, y: height / 2 + y, size });
       } else if ("more" in first) {
         events.onOpen(moreItems(own, view, now).map((item) => item.id));
       } else {
@@ -446,14 +507,24 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     },
 
     /** Whose entries, and what they are. One person's leave the screen at once, before another's come. */
-    setOwn(person: string | null, next: readonly Item[]) {
+    setOwn(person: string | null, next: readonly Item[], theirs: readonly Picture[] | null, load: LoadPicture | null) {
       if (person !== owner) {
         preparer.drop();
+        pictures.clear();
+        spread = null;
+        clearTimeout(photosDue);
+        // Entries and photos are read apart, and usually come within a moment of each other.
+        photosDue = setTimeout(() => {
+          photosDue = undefined;
+          prepareOwn(last?.now ?? askedAt!);
+        }, PHOTOS_MS);
         own = ownBefore = ownNext = null;
         settling = 1;
       }
       owner = person;
       items = person === null ? null : next;
+      photos = person === null ? null : theirs;
+      pictures.setLoad(load);
       prepareOwn(last?.now ?? askedAt!);
     },
     /** The corner says something, or no longer does. */
@@ -473,14 +544,27 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     setOpen(ids: readonly string[]) {
       open = ids;
     },
+    /** Whether the photos of a stack are still spread out. */
+    setSpread(on: boolean) {
+      if (!on) spread = null;
+    },
     stop() {
       clearTimeout(patience);
+      clearTimeout(photosDue);
+      pictures.clear();
       document.removeEventListener("visibilitychange", onReturn);
       preparer.stop();
       ready = false;
     },
   };
 }
+
+/** What lights up under a finger: the stack, and the entry too when all of it is from one. */
+function litBy(stack: Stack, own: Prepared | null, view: View): string[] {
+  const entries = new Set(own?.pictures ? picturesIn(own.pictures, stack, view).map(({ entryId }) => entryId) : []);
+  return [`stack ${stack.sheets[0].picture.id}`, ...(entries.size === 1 ? entries : [])];
+}
+const SPREAD: Item = { id: "spread", kind: "own", name: "", timing: { start: "unknown", end: "ongoing" } };
 
 const fade = <T extends { readonly opacity: number }>(things: readonly T[], share: number): readonly T[] =>
   share === 1 ? things : share === 0 ? [] : things.map((thing) => ({ ...thing, opacity: thing.opacity * share }));

@@ -60,6 +60,8 @@ export interface Stack {
   readonly size: number;
   /** The top one first. Never empty. More than SHEETS only while some fade. */
   readonly sheets: readonly Sheet[];
+  /** The width of the picture that the others show from under: their own top one, or on the way under a neighbor, its. */
+  readonly cover: number;
   /** How strongly to show the number: 0 for one photo alone. */
   readonly counted: number;
   /** For `picturesIn`: ranges of `Pictures.placed`. Empty when passing. */
@@ -148,6 +150,8 @@ interface Pile {
   under: number;
   /** Null when it is off the screen. */
   range: Range | null;
+  sheets: Sheet[];
+  cover: number;
   ranges: Range[];
   count: number;
   /** The same, but each photo comes in from nothing once it is counted. */
@@ -182,7 +186,7 @@ export function stacksAt({ placed, tree, order }: Pictures, { center, secPerPx: 
   const spacing = spacingFor(size);
   const far = width / 2 + 10 * spacing;
 
-  const pile = (into: Pile | null, slid: number): Pile => ({ into, slid, x: 0, start: 0, under: 0, range: null, ranges: [], count: 0, sure: 0 });
+  const pile = (into: Pile | null, slid: number): Pile => ({ into, slid, x: 0, start: 0, under: 0, range: null, sheets: [], cover: 0, ranges: [], count: 0, sure: 0 });
   if (weigh(tree) < NOTHING) return [];
   const piles = [pile(null, 0)];
   const todo = [{ node: tree, x: middle(tree), start: 0, under: 0, own: piles[0] }];
@@ -229,24 +233,32 @@ export function stacksAt({ placed, tree, order }: Pictures, { center, secPerPx: 
 
   const dotX = width / 2 + diffSeconds(now, center) / zoom;
   const half = (WIDEST_PICTURE * size) / 2;
-  // The ones that lie under others first.
-  return piles.reverse().flatMap(({ x: from, start, under, range, ranges, count, sure, slid }): Stack[] => {
-    if (!range) return [];
-    const sheets: Sheet[] = [];
+  for (const one of piles) {
+    const { start, under, range, sheets, into, slid } = one;
+    if (!range) continue;
     let depth = under;
+    let topStrength = 0;
     for (let i = start; i < start + range[1] - range[0] && depth < SHEETS; i++) {
       const strength = shown[order[i]];
       if (strength < FAINT) continue;
       const { picture } = placed[order[i]];
       const opacity = strength * Math.min(1, SHEETS - depth);
       if (opacity >= FAINT) sheets.push({ picture, width: widthOf(picture, size), depth, opacity });
+      topStrength ||= strength;
       depth += liftOf(strength);
     }
+    if (sheets.length === 0) continue;
+    const [top, next = top] = sheets;
+    const cover = next.width + (top.width - next.width) * topStrength;
+    one.cover = into?.cover ? cover + (into.cover - cover) * slid : cover;
+  }
+  // The ones that lie under others first.
+  return piles.reverse().flatMap(({ x: from, sheets, cover, ranges, count, sure, slid }): Stack[] => {
     const before = Math.max(0, dotX - (width / 2 + from));
     const x = dotX - before - (half + COUNT_OVER_PX) * Math.max(0, 1 - before / (LEAN * half));
     if (sheets.length === 0 || x < -size || x > width + size) return [];
     return [{
-      count, passing: count === 0, x, y, size, sheets, ranges,
+      count, passing: count === 0, x, y, size, sheets, cover, ranges,
       counted: clamp(sure - 1, 0, 1) * clamp(1 - 2 * slid, 0, 1),
     }];
   });

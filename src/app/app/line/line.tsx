@@ -15,9 +15,11 @@ import { Intro } from "./intro";
 import styles from "./line.module.css";
 import { recall, remember } from "./memory";
 import { Opened } from "./opened";
+import { idInRow, loaderFor, useOwnPictures } from "./own-pictures";
 import openedStyles from "./opened.module.css";
 import { useSeenScreen } from "./seen-screen";
-import { createThings, type Things } from "./things";
+import { Spread } from "./spread";
+import { createThings, type Spot, type Things } from "./things";
 import { HELP_TITLE } from "./words";
 
 const never = () => () => {};
@@ -51,7 +53,16 @@ function Screen({ children }: { children?: ReactNode }) {
   const [historySeen, setHistorySeen] = useState(() => recall("history-seen"));
   const [held, setHeld] = useState(() => recall("held"));
   const [historySaid, setHistorySaid] = useState(false);
-  const [openIds, setOpenIds] = useState<string[]>([]);
+  const [openIds, setIds] = useState<string[]>([]);
+  /** The photo on the line that they came to an entry by. */
+  const [cameBy, setCameBy] = useState<string | null>(null);
+  /** The photos of a stack, spread out under the ruler. */
+  const [spread, setSpread] = useState<{ key: number; ids: string[]; from: Spot } | null>(null);
+  const setOpenIds = useCallback((ids: string[], picture: string | null = null) => {
+    setIds((were) => (ids.length === 0 && were.length === 0 ? were : ids));
+    setCameBy(picture);
+    setSpread(null);
+  }, []);
   const [composing, setComposing] = useState(false);
   /** What a finger resting on the line points at. */
   const [pointed, setPointed] = useState<GivenDate | null>(null);
@@ -66,19 +77,44 @@ function Screen({ children }: { children?: ReactNode }) {
   const album = useAlbum(mine?.album);
   const own = useMemo((): Item[] =>
     [...entries.values()].map(({ id, name, timing }) => ({ id, kind: "own", name, timing })), [entries]);
+  const pictures = useOwnPictures(album);
+  const onLine = useMemo(() => pictures && [...pictures.values()], [pictures]);
+  /** For the loader, which asks later. */
+  const latest = useRef(pictures);
+  useEffect(() => {
+    latest.current = pictures;
+  }, [pictures]);
   // Straight from what is there now, so what is deleted or signed out of closes by itself.
   const open = useMemo((): Description[] => openIds.flatMap((id) => {
     const entry = entries.get(id);
     return (entry ? describeEntry(entry) : describeHistory(id)) ?? [];
   }), [openIds, entries]);
 
+  const spreadPictures = useMemo(() => spread?.ids.flatMap((id) => pictures?.get(id) ?? []) ?? [], [spread, pictures]);
+  const spreading = spreadPictures.length > 0;
+  const spreadOut = useMemo(() => spread && mine && spreadPictures.length > 0 ? {
+    key: spread.key,
+    photos: (isOpen: boolean) => (
+      <Spread
+        pictures={spreadPictures} entries={entries} from={spread.from} isOpen={isOpen} mine={mine}
+        onPick={({ id, entryId }) => setOpenIds([entryId], id)}
+      />
+    ),
+  } : null, [spread, spreadPictures, entries, mine, setOpenIds]);
+  const chosen = cameBy === null ? undefined : pictures?.get(cameBy);
+
   useEffect(() => {
     if (!canvas.current || !returnText.current) return;
     // Asked once, since what is seen is told in every frame.
     let noted = recall("history-seen");
+    let spreads = 0;
     const laid = createThings(canvas.current, HISTORY_ITEMS, {
       onOpen: setOpenIds,
-      onClose: () => setOpenIds((ids) => (ids.length > 0 ? [] : ids)),
+      onClose: () => setOpenIds([]),
+      onSpread: (ids, from) => {
+        setOpenIds([]);
+        setSpread({ key: ++spreads, ids, from });
+      },
       goTo: (gaze) => instrument.current?.goTo(gaze),
       heading: () => instrument.current?.heading() ?? null,
       onPoint(date, lifted) {
@@ -142,13 +178,14 @@ function Screen({ children }: { children?: ReactNode }) {
       laid.stop();
       instrument.current = things.current = null;
     };
-  }, []);
+  }, [setOpenIds]);
 
   useEffect(() => instrument.current?.setSoundOn(soundOn), [soundOn]);
-  useEffect(() => things.current?.setOwn(userId, own), [userId, own]);
+  useEffect(() => things.current?.setOwn(userId, own, onLine, mine && loaderFor(mine, (id) => latest.current?.get(id))), [userId, own, onLine, mine]);
   useEffect(() => things.current?.setHistoryOn(historyOn), [historyOn]);
   useSeenScreen(screen, composing);
   useEffect(() => things.current?.setOpen(open.map(({ id }) => id)), [open]);
+  useEffect(() => things.current?.setSpread(spreading), [spreading]);
   useEffect(() => {
     if (!historySaid) return;
     const timer = setTimeout(() => setHistorySaid(false), SAID_MS);
@@ -166,7 +203,7 @@ function Screen({ children }: { children?: ReactNode }) {
     setComposing(on);
   }, []);
   const closeHelp = useCallback(() => setHelpOpen(false), []);
-  const close = useCallback(() => setOpenIds([]), []);
+  const close = useCallback(() => setOpenIds([]), [setOpenIds]);
   const onCover = useCallback((share: number) => {
     // Long words scroll up over the line, and it makes way for them.
     if (canvas.current) canvas.current.style.opacity = String(1 - 0.92 * share);
@@ -176,7 +213,7 @@ function Screen({ children }: { children?: ReactNode }) {
   const onNoted = useCallback((on: boolean) => things.current?.setNoted(on), []);
   const onSaved = useCallback((entry: Entry) => things.current?.place(entry.id, entry.timing), []);
   const closePhoto = useCallback(() => setPhoto(null), []);
-  const isOpen = open.length > 0;
+  const isOpen = open.length > 0 || spreading;
   const locale = new Intl.DateTimeFormat().resolvedOptions().locale;
   const photos = (photo && album.photos.get(photo.entryId)) || [];
 
@@ -211,8 +248,9 @@ function Screen({ children }: { children?: ReactNode }) {
         <Opened
           key={userId}
           things={open}
+          spread={spreadOut}
           more={({ id, entry }) => entry && (
-            <OwnPhotos key={id} entry={entry} onOpenPhoto={(photoId) => setPhoto({ entryId: id, id: photoId })} />
+            <OwnPhotos key={`${id} ${cameBy}`} entry={entry} chosen={chosen && idInRow(chosen)} onOpenPhoto={(photoId) => setPhoto({ entryId: id, id: photoId })} />
           )}
           foot={({ id, entry }) => entry && (
             <OwnActions

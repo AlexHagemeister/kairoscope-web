@@ -35,8 +35,23 @@
   font-size: 12px;
   letter-spacing: 0.06em;
 }
+.chosen {
+  border-radius: 3px;
+  animation: chosen 2.4s ease;
+}
+@keyframes chosen {
+  0%,
+  40% {
+    box-shadow: 0 0 0 1.5px var(--gold-bright);
+  }
+  100% {
+    box-shadow: 0 0 0 1.5px transparent;
+  }
+}
 .strip li {
   flex: none;
+  /* Clear of the soft edges of the page, and of the words at its foot. */
+  scroll-margin: 40px 0 34px;
   height: 92px;
 }
 .photos button {

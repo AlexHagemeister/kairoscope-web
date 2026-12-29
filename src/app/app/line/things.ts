@@ -613,10 +613,12 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     },
     /** What the line holds of a photo, to begin with elsewhere. */
     held: (id: string) => pictures.get(id)?.image,
-    /** Where the stack with this photo on top lies now. The phone may have been turned since it was spread out. */
+    /** Where the stack with this photo on top lies now. The phone may have been turned since it was spread out. Null when it is not on the screen. */
     lies(id: string): Spot | null {
       const stack = lying.find(({ sheets: [top] }) => top.picture.id === id);
-      return stack && last ? { x: stack.x, y: last.height / 2 + stack.y, size: stack.size } : null;
+      if (!stack || !last) return null;
+      const { x, y, size, sheets: [{ width }] } = stack;
+      return x + width / 2 > 0 && x - width / 2 < last.view.width ? { x, y: last.height / 2 + y, size } : null;
     },
     /** The photos of the stack that is spread out, or null when none is. */
     setSpread(ids: readonly string[] | null) {

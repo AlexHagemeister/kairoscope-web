@@ -121,6 +121,19 @@ export function covering(timings: readonly EntryTiming[], { zones, now }: Pick<S
   if (!sameTiming({ start, end: null }, { start: end, end: null })) return { start, end };
   return { start, end: timings.some(({ end }) => end === "unknown") ? "unknown" : null };
 }
+/**
+ * The same for hundreds, as someone would say it: "June 2009 to now". Over more than a year nobody
+ * asks which day. Null when they are all of one day or less, or have no two ends.
+ */
+export function roughCover(cover: EntryTiming, { zones, now }: Pick<SaveCheck, "zones" | "now">): { from: GivenDate; to: GivenDate | "now" } | null {
+  const { start, end } = cover;
+  if (typeof start !== "object" || end === null || end === "unknown") return null;
+  const isOngoing = end === "ongoing";
+  const isNow = isOngoing || compare(spanReach(end, "unknown", zones, now).to, now) >= 0;
+  const isLong = isOngoing || end.from.year - start.from.year > 1 || (end.from.year > start.from.year && (end.from.month ?? 1) >= (start.from.month ?? 1));
+  const rough = (date: GivenDate) => (isLong && date.from.day !== undefined ? { ...date, from: { year: date.from.year, month: date.from.month } } : date);
+  return { from: rough(start), to: isNow ? "now" : rough(end) };
+}
 function toDay(date: GivenDate): GivenDate {
   const { year, month, day, hour } = date.from;
   return hour === undefined ? date : { v: 1, from: { year, month, day }, about: date.about };

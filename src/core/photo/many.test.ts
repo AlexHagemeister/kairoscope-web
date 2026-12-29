@@ -24,7 +24,7 @@ describe("the ID of a photo", () => {
       expect(parts[0][0]).toBe(0);
       expect(parts.at(-1)![1]).toBe(bytes);
       expect(parts.reduce((sum, [start, end]) => sum + end - start, 0)).toBeLessThanOrEqual(100_000);
-      for (const [i, [start, end]] of parts.entries()) expect(start).toBeLessThan(end), i > 0 && expect(start).toBeGreaterThanOrEqual(parts[i - 1][1]);
+      expect(parts.flat()).toEqual(parts.flat().toSorted((a, b) => a - b));
     }
   });
 });

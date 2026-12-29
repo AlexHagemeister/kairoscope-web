@@ -80,6 +80,20 @@ export function drawTrace(brush: Brush, trace: Mark, opacity: number, glows: boo
   drawShape(ctx, trace, cy, GOLD_BRIGHT, opacity, 3.5, 3, beginning);
 }
 
+/** Closer than this, marks are one, and the more there are in it the larger it is. */
+const MARK_PX = 3;
+/** Where many photos will be, on the line itself: a small dot for each place, up to about the size of one thing alone. */
+export function drawMarks({ ctx, cy }: Brush, places: readonly number[], opacity: number) {
+  const counts = new Map<number, number>();
+  for (const x of places) counts.set(Math.round(x / MARK_PX), (counts.get(Math.round(x / MARK_PX)) ?? 0) + 1);
+  ctx.fillStyle = `rgb(${GOLD_BRIGHT})`;
+  for (const [at, count] of counts) {
+    const share = Math.min(1, Math.log2(count) / 5);
+    ctx.globalAlpha = opacity * (0.7 + 0.3 * share);
+    circle(ctx, at * MARK_PX, cy, 1.8 + 2.4 * share);
+  }
+}
+
 function drawShape(
   ctx: CanvasRenderingContext2D,
   { item, left, right, stops, dot, center, span }: Mark,

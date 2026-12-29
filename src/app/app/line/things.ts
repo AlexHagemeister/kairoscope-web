@@ -7,12 +7,12 @@ import {
   hits, layout, moreItems, NAME_RISE_PX, openGroup, picturesIn, prepare, SHEETS, trace, widthOf,
   type Entry, type Hit, type Item, type Layout, type Mark, type Picture, type Prepared, type Room, type Stack,
 } from "@/core/layout";
-import { diffSeconds, earliest, hasPlace, labelBaseline, type EntryTiming, type GivenDate, type Moment, type View } from "@/core/time";
+import { diffSeconds, earliest, hasPlace, labelBaseline, spanReach, type EntryTiming, type GivenDate, type Moment, type View } from "@/core/time";
 import { intlZones } from "@/core/time/intl-zones";
 import { momentAt, rest, viewOf, type Gaze } from "@/core/view";
 import { lookAt, lookAtPlaced, lookedAt, pointedAt } from "@/core/when";
 import type { Beginning } from "./beginning";
-import { drawCounts, drawMark, drawPhotoCount, drawPhotoName, drawStack, drawTrace, NAME_PX, nameFont, type Brush } from "./draw-things";
+import { drawCounts, drawMark, drawMarks, drawPhotoCount, drawPhotoName, drawStack, drawTrace, NAME_PX, nameFont, type Brush } from "./draw-things";
 import { createPictures, type LoadPicture } from "./pictures";
 import { createPreparer } from "./preparer";
 import { between, NO_LAYOUT } from "./settle";
@@ -157,11 +157,13 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   /** What is being added or changed, shown on the line itself while it has no lane. */
   let draft: EntryTiming | null = null;
   let draftEntry: Entry | null = null;
+  /** When it is several photos, where each will be. */
+  let draftMarks: readonly Moment[] = [];
   let draftShown = 0;
   let composing = false;
   /** Where they were looking when they began to add something, to go back to if they do not. */
   let cameFrom: { gaze: Gaze; now: Moment } | null = null;
-  let placed: { id: string; timing: string; since: number; settledAt: number | null } | null = null;
+  let placed: { id: string; isOneOfMany: boolean; timing: string; since: number; settledAt: number | null } | null = null;
   let arrivesBy = 0;
   let held: { y: number; date: GivenDate | null } | null = null;
 
@@ -269,7 +271,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   /** Follows what was just placed until it is in its lane, and says so when it has none. */
   function followPlaced(time: number, mine: Layout, view: View, now: Moment) {
     if (!placed) return;
-    const { id, timing, since } = placed;
+    const { id, isOneOfMany, timing, since } = placed;
     // After a change of date it is laid out where it was until the new layout comes.
     if (own?.own.some(({ item }) => item.id === id && JSON.stringify(item.timing) === timing)) {
       // The line may still be on its way there, and what shows now says nothing about what will.
@@ -277,8 +279,8 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
       placed.settledAt ??= time;
       if (placed.settledAt === time && !mine.marks.some((mark) => mark.item.id === id && mark.opacity > 0.4) && !mine.stacks.some(({ sheets: [top] }) => top.picture.entryId === id && top.opacity > 0.4)) {
         placed = null;
-        // One that is only photos shows as them.
-        if (own.own.some(({ item }) => item.id === id && item.name)) events.onUnseen(id);
+        // One that is only photos shows as them, and of several none is meant more than the others.
+        if (!isOneOfMany && own.own.some(({ item }) => item.id === id && item.name)) events.onUnseen(id);
       } else if (time - placed.settledAt > PLACED_MS) placed = null;
     } else if (time - since > PLACING_MS) placed = null;
   }
@@ -368,7 +370,9 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
       if (on) drawTrace(brush, on, opened, true);
       if (goneFrom(spread, view, now) > PUT_BACK_PX) events.onClose();
     }
-    if (draftEntry && draftShown > 0) {
+    if (draftMarks.length > 0 && draftShown > 0) {
+      drawMarks(brush, draftMarks.map((when) => view.width / 2 + diffSeconds(when, view.center) / view.secPerPx).filter((x) => x > -10 && x < view.width + 10), draftShown);
+    } else if (draftEntry && draftShown > 0) {
       const on = trace(draftEntry, view, now);
       if (on) drawTrace(brush, on, draftShown, true);
     }
@@ -400,8 +404,10 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     return reads(momentAt(x, view), view, { now, zones: intlZones, tz: zoneName(), locale });
   };
   const pointed = (x: number) => meant(x, pointedAt);
-  function setDraft(timing: EntryTiming | null) {
+  function setDraft(timing: EntryTiming | null, each: readonly EntryTiming[] = []) {
     draft = timing;
+    // They stay while the marks fade.
+    if (timing) draftMarks = last ? each.map(({ start, end }) => spanReach(start, end ?? "unknown", intlZones, last!.now).from) : [];
     if (timing && hasPlace(timing) && last && ready) draftEntry = entryFor(timing, last.now);
     else if (timing) draftEntry = null;
   }
@@ -457,9 +463,9 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
         cameFrom = null;
       }
     },
-    /** When it is, as far as the person has said. The line goes there, unless it can be seen already. */
-    setDraft(timing: EntryTiming | null) {
-      setDraft(timing);
+    /** When it is, as far as the person has said. The line goes there, unless it can be seen already. `each` is when each of several photos is. */
+    setDraft(timing: EntryTiming | null, each?: readonly EntryTiming[]) {
+      setDraft(timing, each);
       const gaze = timing && last && lookAt(timing, last.view, intlZones, last.now);
       if (gaze) events.goTo(gaze);
     },
@@ -472,11 +478,11 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
       events.onOpen([id]);
     },
     /** It is saved, and will be among the entries at once. `all` is what there is to see, when it was one of several. */
-    place(id: string, timing: EntryTiming, all = timing) {
+    place(id: string, timing: EntryTiming, all = timing, isOneOfMany = false) {
       cameFrom = null;
       const gaze = last && lookAtPlaced(all, last.view, intlZones, last.now);
       if (gaze) events.goTo(gaze);
-      placed = { id, timing: JSON.stringify(timing), since: performance.now(), settledAt: null };
+      placed = { id, isOneOfMany, timing: JSON.stringify(timing), since: performance.now(), settledAt: null };
     },
 
     press(x: number, y: number) {

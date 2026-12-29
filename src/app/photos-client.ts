@@ -120,7 +120,7 @@ export function createPhotosClient({
     if (file.size > MAX_PHOTO_BYTES) return refusal("photo_too_large", PHOTO_PROBLEMS.photo_too_large);
     try {
       const { type, isVideo, ...said } = await readPhotoFile((start, end) => bytesOf(file, start, end));
-      if (!type) return isVideo ? refusal("video", "Videos do not go up yet.") : refusal("photo_type_unknown", PHOTO_PROBLEMS.photo_type_unknown);
+      if (!type) return isVideo ? refusal("video", "No videos yet.") : refusal("photo_type_unknown", PHOTO_PROBLEMS.photo_type_unknown);
       const parts = await Promise.all(printedParts(file.size).map(([start, end]) => bytesOf(file, start, end)));
       return { ok: true, ...said, type, print: `${file.size} ${hexOf(await digest(new Blob(parts)))}` };
     } catch {

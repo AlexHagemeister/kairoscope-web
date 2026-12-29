@@ -222,11 +222,11 @@ function Screen({ children }: { children?: ReactNode }) {
     if (canvas.current) canvas.current.style.opacity = String(1 - 0.92 * share);
     things.current?.setCovered(share);
   }, []);
-  const onTiming = useCallback((timing: EntryTiming | null) => things.current?.setDraft(timing), []);
+  const onTiming = useCallback((timing: EntryTiming | null, each?: readonly EntryTiming[]) => things.current?.setDraft(timing, each), []);
   const onNoted = useCallback((on: boolean) => things.current?.setNoted(on), []);
   const onSaved = useCallback((placed: { id: string; timing: EntryTiming }[]) => {
     const { id, timing } = placed.at(-1)!;
-    things.current?.place(id, timing, covering(placed.map((one) => one.timing), { zones: intlZones, now: fromUnixMs(Date.now()) }) ?? timing);
+    things.current?.place(id, timing, covering(placed.map((one) => one.timing), { zones: intlZones, now: fromUnixMs(Date.now()) }) ?? timing, placed.length > 1);
   }, []);
   const closePhoto = useCallback(() => setPhoto(null), []);
   const isOpen = open.length > 0 || spreading;

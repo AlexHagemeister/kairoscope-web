@@ -740,7 +740,6 @@ test("one can wait until the server knows of a photo, or that none got there", a
 // --- hundreds at once ---
 
 const many = (count: number) => alone(...Array.from({ length: count }, file));
-const entriesOf = (mine: ReturnType<typeof album>) => mine.get().sending.map(({ entryId }) => entryId);
 
 test("when the server or storage keeps saying no it stops, says so, and goes on only when asked", async () => {
   fates = Array(50).fill("not_stored");
@@ -828,7 +827,8 @@ test("the same photos picked again go on where they were cut off, under the same
   const [first] = [await album().addBare(picked)];
   await soon(10);
   closePages();
-  // The first is there. The entry of the second is too, and says nothing.
+  // The first is there. The server waits for the photos of the other two.
+  awaited = new Set(first.slice(1).map(({ id }) => id));
   there = [{ ...photo(`photo---------8 ${await picked[0].file.text()} ${first[0].id} 0`, first[0].id, 1), bytes: picked[0].file.size }];
   const next = album();
   await next.refresh();

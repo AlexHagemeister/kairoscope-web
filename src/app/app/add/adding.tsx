@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { flushSync } from "react-dom";
-import { isBare, lineName, MAX_NAME_LENGTH, type Entry } from "@/core/entry";
+import { isBare, lineName, type Entry } from "@/core/entry";
 import { fromUnixMs, givenAt, type EntryTiming, type GivenDate } from "@/core/time";
 import { deviceZone } from "@/core/time/intl-zones";
 import { createEntriesClient, type Unsaved } from "../../entries-client";
@@ -124,7 +124,9 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
     if (isOut) setInviting({ timing, now: !date });
     else begin({ base: null, timing, chosen, now: !date }, true);
   }
-  function resume(unsaved: Unsaved) {
+  function resume(seen: Unsaved) {
+    // An answer may have come since the corner looked.
+    const unsaved = mine?.entries.unsaved().find(({ draft }) => draft === seen.draft) ?? seen;
     // What the line has now may be newer than what the draft was made from. Saving finds that out.
     begin({ base: unsaved.base, timing: unsaved.content.timing, chosen: unsaved.chosen ?? true, unsaved }, false);
   }
@@ -295,7 +297,7 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
 
 /** What was typed before it was known whose it is becomes a draft of this person's. */
 function adopt(mine: Mine, { name = "", words, timing, ...typed }: Typed): Unsaved {
-  const content = { name: name.slice(0, MAX_NAME_LENGTH), timing, ...(words?.trim() && { words }) };
+  const content = { name, timing, ...(words?.trim() && { words }) };
   return mine.entries.keep({ id: crypto.randomUUID(), content, base: null, ...typed });
 }
 const whenWritten = ({ at }: Note) =>

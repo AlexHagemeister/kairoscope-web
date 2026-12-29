@@ -49,6 +49,7 @@ interface Options {
   hold?: Hold;
   whenFree?: WhenFree;
   againMs?: number;
+  mostHeld?: number;
   /** A photo was refused because it is deleted, or its entry is. Only the server knows which. */
   onDeleted?: () => void;
 }
@@ -62,8 +63,11 @@ const COPY = { retries: "Waiting to be added." };
 const MOST_AT_ONCE = 2;
 /** The network's fault, so it is worth another try without being asked. */
 const PASSING = ["unreachable", "unavailable"];
-/** Small copies held at once. About 100 KB each. */
-const MOST_HELD = 150;
+/**
+ * Small copies held at once. About 100 KB each. Enough for a stack of hundreds to be looked through and
+ * back without sending any of them twice.
+ */
+const MOST_HELD = 400;
 /** Full-size photos held at once, in bytes. The last one opened stays, however large. */
 const MOST_FULL_BYTES = 100_000_000;
 
@@ -102,7 +106,7 @@ export type AlbumStore = ReturnType<typeof createAlbum>;
 
 export function createAlbum({
   userId, client, storage = window.localStorage, load = loadBlob, hold: holdName = hold, whenFree: whenNameFree = whenFree,
-  againMs = AGAIN_MS, onDeleted = () => {},
+  againMs = AGAIN_MS, mostHeld = MOST_HELD, onDeleted = () => {},
 }: Options) {
   let known: Known<Photo> = NOTHING_KNOWN;
   let next: string | undefined;
@@ -260,7 +264,7 @@ export function createAlbum({
   function holdSmall(id: string, url: Promise<string>) {
     held.set(id, url);
     for (const old of held.keys()) {
-      if (held.size <= MOST_HELD) return;
+      if (held.size <= mostHeld) return;
       if (old !== id && !shown.has(old)) letGo(old);
     }
   }
@@ -336,7 +340,11 @@ export function createAlbum({
       set({ sending: [...album.sending, ...added] });
       remember();
       start(added);
-      for (const { key, file } of added) void client.look(file).then((answer) => answer.ok && change(key, { facts: answer.facts }));
+      // Together, so that they come onto the line as one.
+      void Promise.all(added.map(({ file }) => client.look(file))).then((answers) => {
+        const facts = new Map(answers.map((answer, i) => [added[i].key, answer.ok ? answer.facts : undefined]));
+        set({ sending: album.sending.map((one) => (facts.has(one.key) ? { ...one, facts: facts.get(one.key) } : one)) });
+      });
     },
     retry(key: string) {
       const one = find(key);

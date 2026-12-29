@@ -121,16 +121,16 @@ export function Strip({ photos, sending, album, client, chosen, onOpen }: {
   const trouble = useRef<HTMLParagraphElement>(null);
   const isAbout = about !== undefined;
   useEffect(() => {
-    // Under long words, or on a small phone, what can be done about it is out of sight.
-    if (isAbout) trouble.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, [isAbout]);
-  useEffect(() => {
     // Once what is around it has its size, and its page is at the top.
     const one = chosen && strip.current?.querySelector(`[data-photo="${chosen}"]`);
     if (one) one.scrollIntoView({ block: "nearest", inline: "center" });
     // Only when it opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  useEffect(() => {
+    // Under long words, or on a small phone, what can be done about it is out of sight.
+    if (isAbout) trouble.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [isAbout]);
   if (count === 0) return null;
   return (
     <div className={styles.photos} onClick={(event) => event.stopPropagation()}>

@@ -46,11 +46,15 @@ function lost(phrase: string, [first, last]: Days, years: number[]): string | nu
     const { from, to = from } = read.near ?? {};
     return from && years.some((year) => from.year <= year && to!.year >= year) ? null : `the steps do not open at ${years.join(" or ")}`;
   }
-  const given = dates(read.timing);
-  if ((read.timing.end === null ? 1 : 2) !== given.length) return `an end is ${typeof read.timing.end === "string" ? read.timing.end : "unknown"}`;
+  return lostFrom(phrase, read.timing, [first, last]) ?? (read.apart ? lostFrom(phrase, read.apart.timing, [first, last], read.apart.name) : null);
+}
+/** `name` is what was told apart from when, and holds the rest of the words. */
+function lostFrom(phrase: string, timing: EntryTiming, [first, last]: Days, name = ""): string | null {
+  const given = dates(timing);
+  if ((timing.end === null ? 1 : 2) !== given.length) return `an end is ${typeof timing.end === "string" ? timing.end : "unknown"}`;
   const covered = given.map(daysOf);
   if (covered[0][0] > first || covered.at(-1)![1] < last) return "placed in part";
-  const said = given.map((date) => date.said ?? "").join(" ").toLowerCase();
+  const said = [name, ...given.map((date) => date.said ?? "")].join(" ").toLowerCase();
   // "Early 2009" is stored as its first months, so it needs no words. "Early June" is stored as June, and does.
   const isExact = covered[0][0] === first && covered.at(-1)![1] === last;
   const words = (isExact ? phrase.replace(/(?:early|the end of) (?=\d{4})/gi, "") : phrase).toLowerCase().split(/[\s,/&+–-]+/).filter((word) => word && !HELD.test(word) && !said.includes(word));

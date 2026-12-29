@@ -65,7 +65,7 @@ describe("what cannot be placed", () => {
     ["trip in mid to late june 2009", "2009-6"], ["Spain in early to mid 2009", "2009"], ["camping over the weekend june 2009", "2009-6"], ["it may well have been june 2009", "2009-6"], ["we may have moved june 2009", "2009-6"], ["from early to late june 2009", "2009-6"], ["beginning to middle of june 2009", "2009-6"], ["in May with Beth, june 2009", "2009-6"],
     ["there for the first time in years, june 2009", "2009-6"], ["wedding of April and Tom, june 2009", "2009-6"], ["fall semester started august 2009", "2009-8"], ["christmas shopping november 2009", "2009-11"], ["moved out for good june 2009", "2009-6"],
     ["end of college 2012", "2012"], ["2008 June", "2008-6"], ["wedding around 2009", "~2009"], ["road trip, maybe 2009", "~2009"], ["our trip, June 98", "1998-6"],
-    ["maybe the wedding 2009", "~2009"], ["wedding at the end of 2009", "2009"], ["moved start of 2015", "2015"], ["trip at the end of June 2009", "2009-6"], ["might be 2009", "~2009"], ["it could have been 2009", "~2009"],
+    ["maybe the wedding 2009", "~2009"], ["wedding at the end of 2009", "2009-9..2009-12"], ["moved start of 2015", "2015-1..2015-4"], ["trip at the end of June 2009", "2009-6"], ["might be 2009", "~2009"], ["it could have been 2009", "~2009"],
   ])("a year is taken from: %s", (text, expected) => expect(covers(text)).toBe(expected));
   test("tonight, at noon, is still to come", () => expect(covers("tonight")).toBe("ahead"));
   test("each end of a stretch keeps its own words", () => expect(says("summer '98 to 2002")).toBe("summer '98, until 2002"));
@@ -97,7 +97,7 @@ describe("what cannot be placed", () => {
   test.each([
     ["feb 30 2020", "2020"], ["tuesday march 3 2025 at 9am", "2025"], ["june 3 2009 for two weeks", "2009"], ["our trips in '98 and so on", "1998"],
     ["2003 for two years", "2003"], ["2003 for a year", "2003"], ["june 2009 for a month", "2009"], ["two years in Spain, 2003", "2003"], ["from june 2009 for two weeks", "2009"],
-    ["our trip, early june to early july 2009", "2009"], ["between early june and early july 2009", "2009"], ["june, july 2009", "2009"], ["june into early july 2009", "2009"], ["late june to june 5 2009", "2009"], ["3-4 june 2009 9am", "2009"], ["2009 for two summers", "2009"], ["2009 for quite a while", "2009"], ["2009 for a few good years", "2009"], ["2009, not sure when, it went on a year", "2009"], ["two weeks in the old house, june 3 2009", "2009"], ["2009, not sure when, it lasted two years", "2009"], ["the week of june 3 2009", "2009"], ["saturday, sunday june 7 2009", "2009"], ["the wedding to the end of june 2009", "2009"],
+    ["our trip, the first week of june to early july 2009", "2009"], ["between early june and early july 2009", "2009"], ["june, july 2009", "2009"], ["june into early july 2009", "2009"], ["late june to june 5 2009", "2009"], ["3-4 june 2009 9am", "2009"], ["2009 for two summers", "2009"], ["2009 for quite a while", "2009"], ["2009 for a few good years", "2009"], ["2009, not sure when, it went on a year", "2009"], ["two weeks in the old house, june 3 2009", "2009"], ["2009, not sure when, it lasted two years", "2009"], ["the week of june 3 2009", "2009"], ["saturday, sunday june 7 2009", "2009"], ["the wedding to the end of june 2009", "2009"],
     ["2009 onwards", "2009"], ["starting in 2009", "2009"], ["beginning in 2009", "2009"], ["2009, not sure when, maybe june", "2009"], ["2009, don't know if it was june or july", "2009"],
     ["the year after 1995", "1990..1999"], ["1995 or 1997", "1990..1999"], ["not 1995", "1990..1999"], ["summers in the 90s", "1990..1999"], ["our trips in the nineties", "1990..1999"],
     ["monday march 4 2025", "2025"], ["on monday march 4 2025", "2025"], ["it was monday march 4 2025", "2025"], ["mon. march 4 2025", "2025"], ["last monday march 4 2025", "2025"],
@@ -109,6 +109,65 @@ describe("what cannot be placed", () => {
     if (read.ok) throw new Error("placed");
     const { from, to } = read.near ?? {};
     expect([read.reason, from ? `${from.year}${to ? `..${to.year}` : ""}` : null]).toEqual(["unclear", near]);
+  });
+});
+
+describe("what happened and when, in one breath", () => {
+  /** What it is called, and what is left to say when. */
+  const apart = (text: string, more?: Partial<WhenContext>) => {
+    const read = readWhen(text, { ...context, ...more });
+    if (!read.ok) return read.reason;
+    return read.apart ? `${read.apart.name} | ${formatTiming(read.apart.timing, "en-US")}` : `| ${formatTiming(read.timing, "en-US")}`;
+  };
+  test.each([
+    ["born March 3rd, 1984", "born | March 3, 1984"], ["Born March 3rd, 1984.", "Born | March 3, 1984"], ["born, 3/3/84", "born | March 3, 1984"],
+    ["I was born on March 3rd, 1984", "I was born | March 3, 1984"], ["March 3 1984 born", "born | March 3, 1984"], ["born '84", "born | 1984"],
+    ["moved to Oakland in March 2015", "moved to Oakland | March 2015"], ["March 2015 moved to Oakland", "moved to Oakland | March 2015"], ["March 2015: moved to Oakland.", "moved to Oakland | March 2015"],
+    ["in June 2010 we got married", "we got married | June 2010"], ["we got married on June 5, 2010 in Rome", "we got married in Rome | June 5, 2010"], ["went to Rome in May 2010 with Dana", "went to Rome with Dana | May 2010"],
+    ["got the dog around 2009", "got the dog | around 2009"], ["around 2009 got the dog", "got the dog | around 2009"], ["road trip, maybe 2009", "road trip | around 2009"], ["maybe the wedding 2009", "the wedding | around 2009"],
+    ["spring break 2008", "spring break | 2008"], ["2008 spring break", "spring break | 2008"], ["trip to Peru, summer 2012", "trip to Peru | summer 2012"], ["christmas 2009 at grandma’s", "at grandma’s | christmas 2009"],
+    ["broke my arm in the 90s", "broke my arm | the 90s"], ["surfing the early 90s", "surfing | the early 90s"],
+    ["trip in mid to late june 2009", "trip | mid to late june 2009"], ["wedding at the end of 2009", "wedding | the end of 2009"], ["graduation, the first week of June 2009", "graduation | the first week of June 2009"],
+    ["my 30th birthday in June 2014", "my 30th birthday | June 2014"], ["turned 40 in 2019", "turned 40 | 2019"], ["fall semester started august 2009", "fall semester started | August 2009"],
+    ["got “the call” in 2009", "got “the call” | 2009"], ["Washington D.C. 2009", "Washington D.C. | 2009"],
+  ])("%s", (text, expected) => expect(apart(text)).toBe(expected));
+  test.each([
+    ["moved house yesterday", "moved house | December 26, 2026"], ["yesterday moved house", "moved house | December 26, 2026"], ["moved in yesterday", "moved in | December 26, 2026"],
+    ["lunch with Sam yesterday evening", "lunch with Sam | the evening of December 26, 2026"], ["dinner last night", "dinner | the night of December 26, 2026"],
+    ["saw a heron on Friday", "saw a heron | December 25, 2026"], ["new job last month", "new job | November 2026"], ["quit smoking 3 years ago", "quit smoking | 2023"],
+    ["call at 9am today", "call | December 27, 2026 at 9 AM"], ["moved out in March", "moved out | March 2026"], ["wedding June 5", "wedding | June 5, 2026"],
+  ])("counted from now: %s", (text, expected) => expect(apart(text)).toBe(expected));
+  test.each([
+    ["college 2008 to 2012", "college | 2008 to 2012"], ["college from 2008 to 2012", "college | 2008 to 2012"], ["2008 to 2012 college", "college | 2008 to 2012"], ["high school: 2003-07", "high school | 2003 to 2007"],
+    ["lived in Lisbon since 2019", "lived in Lisbon | since 2019"], ["worked at the bakery 2010 to now", "worked at the bakery | since 2010"], ["lived with Jo until 2015", "lived with Jo | until 2015"],
+    ["our trip, early june to early july 2009", "our trip | early june 2009, until early july 2009"],
+  ])("a stretch: %s", (text, expected) => expect(apart(text)).toBe(expected));
+  test.each(["early 90s", "yesterday evening", "March 3rd, 1984", "around 2009", "2003 to 2007", "the first week of June 2009", "summer 2012", "christmas 2009", "it may well have been June 2009", "my summer 2009", "maybe the summer of 2009", "not sure, 2009"])(
+    "only says when: %s", (text) => expect(apart(text)).not.toMatch(/^[^|]+\|/));
+  test("so do words that count from what is on the line", () => {
+    expect(apart("in college", { known })).toBe("| college");
+    expect(apart("summer when I was eight", { known })).toBe("| summer when I was eight");
+    expect(apart("broke my arm when I was eight", { known })).toBe("broke my arm | when I was eight");
+    // Being born is on the line as soon as it was said so.
+    const born = readWhen("born September 2nd, 1990", context);
+    if (!born.ok || !born.apart) throw new Error("not born");
+    expect(apart("broke my arm when I was eight", { known: [born.apart] })).toBe("broke my arm | when I was eight");
+  });
+  // A wrong date is worse than none.
+  test.each([
+    "apollo 11 july 1969", "iPhone 4 june 2010", "Friday market", "May came to visit", "christmas shopping", "as soon as I may", "Highway 61", "read 1984 in 2009", "read 2009 in bed", "born in March", "born March 3rd", "woke up at 5:30",
+    "took the 2:30 train yesterday", "ran a marathon in 3 hours", "summers in the 90s", "party before 1995", "wasn't there 2009", "in Spain for two years, 2003", "school from 1990 to 1995, loved it", "we met, not sure when, 2009 or 2011", "class of 2027",
+    "moved in 2015 to Portland",
+  ])("not split: %s", (text) => expect(apart(text)).toBe("unclear"));
+  test("still to come", () => expect(["dentist tomorrow", "trip to Rome next month"].map((text) => apart(text))).toEqual(["ahead", "ahead"]));
+  test("5 june is a day where people say it so", () => {
+    expect(apart("got married 5 june 2010")).toBe("unclear");
+    expect(apart("got married 5 june 2010", { dayFirst: true })).toBe("got married | June 5, 2010");
+  });
+  test("for something that has a title, the date keeps all of the words, and none that go stale", () => {
+    expect(says("born March 3rd, 1984")).toBe("born March 3rd, 1984");
+    expect(says("moved house yesterday")).toBe("moved house December 26, 2026");
+    expect(says("college 2008 to 2012")).toBe("college 2008, until 2012");
   });
 });
 
@@ -421,7 +480,7 @@ describe("reading words", () => {
 
   test("as much as the field holds is read at once, however it repeats itself", () => {
     // The whole field is read again with every letter.
-    for (const [first, again, last] of [["june ", "by the end ", "zz june 2009"], ["2009, not sure when ", "it was, ", "x"], ["for ", "a couple of ", "june 2009"], ["june", ", - ", "x 2009"], ["to ", "the ", "x june 2009"]]) {
+    for (const [first, again, last] of [["june ", "by the end ", "zz june 2009"], ["2009, not sure when ", "it was, ", "x"], ["for ", "a couple of ", "june 2009"], ["june", ", - ", "x 2009"], ["to ", "the ", "x june 2009"], ["we met ", "in 2009 ", "x"], ["born ", "march 3 ", "in x"], ["a ", "yesterday in ", "x"]]) {
       const start = performance.now();
       readWhen(first + again.repeat((200 - first.length - last.length) / again.length) + last, context);
       expect(performance.now() - start).toBeLessThan(200);

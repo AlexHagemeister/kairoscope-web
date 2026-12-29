@@ -6,7 +6,7 @@
 // year, they would be wrong.
 
 import { isStorableText, isVisibleText } from "../text";
-import { add, MAX_SAID_LENGTH, type EntryTiming, type GivenDate, type PartialDate } from "../time";
+import { add, formatGiven, MAX_SAID_LENGTH, type EntryTiming, type GivenDate, type PartialDate } from "../time";
 import {
   clock, dayOf, daysFromCivil, hoursOf, inYears, isAhead, isRealDay, justNow, monthsBack, partOf, plain, range, seasonOf, today,
   PARTS, type Part, type Season, type WhenContext,
@@ -18,8 +18,21 @@ import {
  * the line holds only what has happened.
  */
 export type Unread = "unclear" | "birth" | "ahead";
+/** What happened, told in the same breath as when: "born March 3rd, 1984" is "born", and that day. */
+export interface Apart {
+  name: string;
+  /** When, without the name. The reading's own `timing` keeps all the words, for a thing that is called something else. */
+  timing: EntryTiming;
+}
+/** The same for words with no place yet: what they would call it, and what is left that says when. */
+export interface Happened {
+  name: string;
+  said?: string;
+}
 /** `years` when the words say on which side of a year it was. `near` is where to start looking, when they name a year or a decade. */
-export type Reading = { ok: true; timing: EntryTiming } | { ok: false; reason: Unread; years?: Possible; near?: GivenDate };
+export type Reading =
+  | { ok: true; timing: EntryTiming; apart?: Apart }
+  | { ok: false; reason: Unread; years?: Possible; near?: GivenDate; happened?: Happened };
 
 const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
 const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
@@ -89,11 +102,13 @@ export function readWhen(input: string, context: WhenContext): Reading {
   if (date === "birth") return { ok: false, reason: "birth" };
   if (match(text, AHEAD) || (date && isAhead(date, context))) return { ok: false, reason: "ahead" };
   if (date) return { ok: true, timing: { start: date, end: null } };
-  const named = readNamed(text, context);
-  if (named) return { ok: true, timing: { start: named, end: null } };
+  const named = readNamed(input, context);
+  if (named) return named;
   const years = beside(text, context);
   const near = years ? decadeOf(years, context) : nearIn(text, context);
-  return { ok: false, reason: "unclear", ...(years && { years }), ...(near && { near }) };
+  // "We lived by the lake" may be all there is to say of it. "When we lived by the lake" only says when, like "before 1995".
+  const happened = !years && !/^(?:in|at|on|during|when|while|before|after|until|since|back|sometime|around|about)\b/i.test(text) && tellsWhat(text) && { name: trimEnd(wordsOf(input)) };
+  return { ok: false, reason: "unclear", ...(years && { years }), ...(near && { near }), ...(happened && { happened }) };
 }
 
 /** The one year that is named, or else the one decade, in words with no date in them. Only a place to start looking. */
@@ -119,7 +134,6 @@ const AHEAD = `(?:sometime |some time |maybe |probably |early |late )*(?:the )?(
 
 /** Doubt right before the year is about the year, and so is doubt before all of it. */
 const DOUBTS = /^(?:maybe|perhaps|probably|possibly|i think|i guess|(?:it )?(?:might|could|may|must) (?:be|have been))\b/i;
-const DOUBT = /(?:^|[ ,])(about|around|roughly|approximately|circa|ca\.?|c\.|~|maybe|probably|perhaps|i think|i guess)$/i;
 /** Right beside the year, these put it on one side of it, or leave it open. */
 const BESIDE = "before|after|since|until|till?|by|prior|than|from|to|through|thru|past|beyond|over|under|almost|nearly|towards?|pre|post|or|and|between";
 /** What can stand between one of those and the year: "to the end of", "or maybe early". */
@@ -133,31 +147,152 @@ const NOT_THEN = /n't\b|\b(?:not?|never|cannot|except|unknown|forg[eo]t|remember
 /** A number further back than this was hardly a year anyone means by "the trip": "flight 1549". */
 const LIFE_YEARS = 120;
 
-/** "Spring break 2008": what it was is theirs to say, and the year is when. The words stay with it. */
-function readNamed(text: string, context: WhenContext): GivenDate | null {
-  if (text.length > MAX_SAID_LENGTH) return null;
-  const fullYear = "(?:\\d{4}|'\\d{2})";
-  // "Mid-June 2009" says the month as well as "mid June 2009" does.
-  const hyphen = new RegExp(`\\b(?:early|mid|late)-(?=(?:${MONTH}|${SEASON})\\b)`, "i").exec(text);
-  const open = hyphen ? text.replace(hyphen[0], hyphen[0].replace("-", " ")) : text;
-  const last = match(open, `(\\D+?),? (?:(?:of|in) )?(?:the )?((?:${MONTH}(?: (?:the )?${DAY},?)? |${SEASON} (?:of )?)?${fullYear}|(?:${MONTH}|${SEASON}) ${YEAR})`);
-  const first = last ? null : match(open, "(\\d{4}),? ([a-z]\\D*)");
-  const [name, when] = last ? [last[1], last[2]] : first ? [first[2], first[1]] : [];
-  const lead = open.slice(0, open.length - (when?.length ?? 0)).trim().replace(PART_TO_PART, "");
-  if (!name || !when || NOT_THEN.test(name) || (last ? LEANS.test(lead) || LEANS.test(name.replace(PART_TO_PART, "")) : LEANS_ON.test(name))) return null;
+// --- what happened and when, in one breath ---
+
+const FULL_YEAR = "(?<![\\w,.'-])(?:\\d{4}|'\\d{2})(?!\\w|,\\d)";
+const DAY_AND_MONTH = `\\b(?:${MONTH} (?:the )?${DAY}|${DAY} (?:of )?${MONTH})\\b`;
+const YEARED = `${FULL_YEAR}|\\b\\d{1,2}[/.]\\d{1,2}[/.](?:\\d{4}|\\d{2})\\b|\\b\\d{1,2}/\\d{4}\\b|\\b\\d{4}-\\d{1,2}(?:-\\d{1,2})?\\b|\\b(?:${MONTH}|${SEASON}) ${YEAR}(?!\\w)|(?<![\\w'])${DECADE}(?!\\w)`;
+/** Counted from now, so the words would be wrong by next year. */
+const RECENT = `\\b(?:just now|today|tonight|yesterday|last night|${COUNT} (?:minute|hour|day|week|month|year|decade)s? (?:ago|back)|(?:this|last) (?:week|weekend|month|year|${PART}|${SEASON}|${MONTH}|${HOLIDAY}|${WEEKDAY}))(?!\\w)`;
+const oneOf = (...patterns: string[]) => new RegExp(inside(patterns.join("|")), "i");
+/** What marks a few words as when. "61" is no year beside "Highway", and "may" is no month in "as soon as I may". */
+const SAYS_WHEN = oneOf(YEARED, RECENT, DAY_AND_MONTH, `^(?:in|during) ${MONTH}$`, `^on ${WEEKDAY}(?!\\w)`, `^(?:on|at) (?:${HOLIDAY})$`,
+  "^at \\d{1,2}(?::\\d{2})? ?[ap]\\.?m\\.?$", "^at (?:noon|midday|midnight)$", `^when i was (?:about |around )?(?:\\d{1,3}|${NUMBERS.join("|")})(?: years old)?$`);
+const HAS_A_YEAR = oneOf(YEARED);
+const IS_RECENT = oneOf(RECENT);
+/** These may begin a name as well: "Friday market", "March 5 miles". A year settles it, or a pause. */
+const MAY_BE_A_NAME = oneOf(`^(?:${MONTH}|${SEASON}|${WEEKDAY}|${HOLIDAY})(?: (?:the )?${DAY})?$`);
+/** In a name these say a time of their own, and nobody can tell which was meant. */
+const ANOTHER_WHEN = oneOf("\\d{4}", "'\\d{2}\\b", "\\d'?s\\b", "\\d[:/]\\d", "\\d ?[ap]\\.?m\\b", `\\b(?:${TENS.join("|")})\\b`, DAY_AND_MONTH, RECENT,
+  "\\b(?:tomorrow|noon|midday|midnight)\\b", `^(?:in the |at )?${PART}$`, "^(?:and |it'?s |i'?m )*still\\b");
+const DOUBTED = /n't\b|\b(?:or|not|unknown|forg[eo]t|remember|recall|know|idea)\b|\?/i;
+/** "Summers in the 90s" were many times, and no one stretch of ten years. */
+const MANY_TIMES = /^(?:(?:our|my|the|his|her|their|those|all|many) )*\S*[^s\s]s$/i;
+/** Words that tell of nothing that happened. "It may well have been" is no name, and neither is "the first week of". */
+const TELLS_NOTHING = oneOf(`^(?:[\\d'.:/-]+(?:s|st|nd|rd|th|am|pm)?|${MONTH}|${SEASON}s?|${WEEKDAY}|${PART}s?|${TENS.join("|")}|${NUMBERS.join("|")}|${ON_THE_WAY}|${BESIDE}|${IDLE}|`
+  + "a|an|as|so|by|with|then|than|now|still|ago|back|once|again|just|well|very|quite|really|about|roughly|possibly|think|guess|believe|probable|"
+  + "i|i'm|we|you|he|she|they|it's|there|here|my|our|your|his|her|their|its|those|these|some|am|are|be|being|do|does|has|might|could|must|would|should|can|"
+  + "cannot|\\w+n't|not|no|never|idea|know|remember|recall|say|said|unknown|who|why|while|during|next|previous|following|later|earlier|times?|"
+  + "minutes?|hours?|days?|weeks?|weekends?|fortnight|months?|years?|decades?|century|centuries|age|aged|old|couple|few|several|long|short|other|both|today|tonight|yesterday|tomorrow|noon|midday|midnight|onwards?|ongoing|going)$");
+const tellsWhat = (words: string) =>
+  tidy(words).split(/[\s,;:()&+–—]+/).some((word) => /[\p{L}\p{S}]/u.test(word) && !TELLS_NOTHING.test(word.replace(/^[^\p{L}\p{N}\p{S}']+|[^\p{L}\p{N}\p{S}]+$/gu, "")));
+
+const wordsOf = (input: string) => input.replace(/\s+/g, " ").trim().split(" ");
+/** Their words up to where the date began, or to the end, without the mark that stood there. "D.C." keeps its own. */
+const trimEnd = (words: string[]) => words.join(" ").replace(/[\s,;:–—-]+$/, "").replace(/(?<![.\s]\S*)\.$/, "");
+
+const PART_HYPHEN = new RegExp(`\\b(early|mid|late)-(?=${inside(`(?:${MONTH}|${SEASON}) (?:of )?(?:\\d{4}|['’]\\d{2})`)}\\b)`, "gi");
+/** The longest way anyone says when is shorter than this many words. */
+const MOST_WORDS = 14;
+
+/**
+ * "Born March 3rd, 1984", "March 2015 moved to Oakland", "college 2008 to 2012": what happened is
+ * theirs to say, and the rest is when. The date comes last, or first, or before a place: "married on
+ * June 5, 2010 in Rome". In doubt nothing is split, since a wrong date is worse than none.
+ *
+ * "Spring break 2008" is both. The year is when, and "spring break" is what it is called: so the line
+ * can call it that, and "2008" under it says the rest once.
+ */
+function readNamed(input: string, context: WhenContext): Reading | null {
+  if (tidy(input).length > MAX_SAID_LENGTH) return null;
+  // "Late-summer 2009" says the season as well as "late summer 2009" does.
+  const words = wordsOf(input.replace(PART_HYPHEN, "$1 "));
+  const count = words.length;
   // "2008 June" says it the other way round.
-  const turned = first && readDate(`${name} ${when}`, context);
-  if (turned && turned !== "birth") return isAhead(turned, context) ? null : turned;
-  const doubt = DOUBTS.test(name) ? "maybe" : last && DOUBT.exec(name)?.[1];
-  const date = readDate(doubt ? `${doubt} ${when}` : when, context);
-  const now = today(context).year;
+  const turned = match(tidy(input), `(${FULL_YEAR}),? (.+)`);
+  const date = turned && readDate(`${turned[2]} ${turned[1]}`, context);
+  if (date && date !== "birth" && !NOT_THEN.test(turned[2]) && !LEANS_ON.test(turned[2])) return isAhead(date, context) ? null : { ok: true, timing: { start: date, end: null } };
+  // The first that is a date decides, the longest first: "around 2009" before "2009".
+  for (let at = Math.max(1, count - MOST_WORDS); at < count; at++) {
+    const found = readApart(words, at, count, tidy(input), context);
+    if (found !== undefined) return found;
+  }
+  for (let to = Math.min(count - 1, MOST_WORDS); to > 0; to--) {
+    const found = readApart(words, 0, to, tidy(input), context);
+    if (found !== undefined) return found;
+  }
+  for (let to = 2; to < count; to++) {
+    if (!/^(?:in|at|with|near)$/i.test(words[to])) continue;
+    for (let at = Math.max(1, to - MOST_WORDS); at < to; at++) {
+      const found = readApart(words, at, to, tidy(input), context);
+      if (found !== undefined) return found;
+    }
+  }
+  return null;
+}
+
+/** Takes the words from `at` to `to` for when, and the rest for what happened. Undefined when those are no date, and null when it is not clear what the two say together. */
+function readApart(words: string[], at: number, to: number, text: string, context: WhenContext): Reading | null | undefined {
+  const when = tidy(words.slice(at, to).join(" ")).replace(/[\s:–—-]+$/, "");
+  const before = tidy(words.slice(0, at).join(" "));
+  const after = tidy(words.slice(to).join(" "));
+  if (!after && !NOT_THEN.test(before) && !ANOTHER_WHEN.test(before) && match(when, `tomorrow(?: ${PART})?|next (?:week|weekend|month|year)`)) return { ok: false, reason: "ahead" };
+  if (!SAYS_WHEN.test(when)) return undefined;
+  const isRecent = IS_RECENT.test(when);
+  const hasYear = HAS_A_YEAR.test(when);
+  // "Moved in yesterday" is "moved in".
+  if (before && (isRecent ? /^(?:in|on) /i : /^(?:in|on) (?:in|on) /i).test(when)) return undefined;
+  if (!before && MAY_BE_A_NAME.test(when) && !/[,:]$/.test(words[to - 1])) return undefined;
+  // "Fall semester started August 2009": that is what happened, and no stretch.
+  if (/^(?:it )?(?:began|started|ended|finished|stopped)\b/i.test(when)) return undefined;
+  // "Read 2009 in bed".
+  if (before && after && match(when, FULL_YEAR)) return undefined;
+
+  const span = readSpan(when, context);
+  // What comes after may say how it ended: "from June 2009 into fall".
+  if (after && (/\bstill$/i.test(when) || (span && [span.start, span.end].includes("unknown")))) return null;
+  const doubt = !span && DOUBTS.exec(before)?.[0];
+  const part = /^(?:(?:in|on|the) )*(?:early|mid|middle|late|beginning|start|end)\b(?: of)?/i.exec(when)?.[0] ?? "";
+  const lead = `${before} ${part}`.trim().replace(PART_TO_PART, "");
+  // "Early to mid 2009" is more of the year than its middle.
+  const isWider = part !== "" && PART_TO_PART.test(`${before} ${part}`);
+  const plainly = isWider ? when.slice(part.length).trim() : when;
+  const date = span ? null : readDate(doubt ? `maybe ${plainly}` : plainly, context);
+  if (date === "birth") {
+    return { ok: false, reason: "birth", ...(tellsWhat(before) && { happened: { name: trimEnd(words.slice(0, at)), said: when } }) };
+  }
+  const { start, end } = span ?? { start: date, end: null };
+  if (!start) return undefined;
+  const known = [start, end].filter((one) => one !== null && typeof one === "object");
+  const [first, last] = [known[0], known.at(-1)!];
+  if (known.some((one) => one.from.year < today(context).year - LIFE_YEARS) || isAhead(first, context)) return null;
+
+  if ([before, after].some((name) => NOT_THEN.test(name) || ANOTHER_WHEN.test(name)) || DOUBTED.test(when)) return null;
+  // "Mid to late June" is all in June, and "to the end of June" is not.
+  if (LEANS.test(lead) || LEANS_ON.test(after)) return null;
+  // A number beside the date could belong to either: "apollo 11 july 1969".
+  if ((/\d$/.test(words[at - 1] ?? "") && !/^(?:in|on|at|around|about|from|since|until)\b/i.test(when)) || /^\d/.test(after) || (before && !context.dayFirst && /^\d{1,2} (?:of )?[a-z]/i.test(when) && !/[,:]$/.test(words[at - 1]) && !isRecent)) return null;
+  // "My late twenties" count from a birth.
+  if (/\b(?:my|our|your|his|her|their)$/i.test(before) && oneOf(DECADE).test(when)) return null;
+  if (MANY_TIMES.test(before) && last.to && last.to.year - last.from.year > 1 && !span) return null;
+  // "Born in March" was hardly this year.
+  if (/\b(?:born|birth)\b/i.test(before + after) && !hasYear && !isRecent && !/^when/i.test(when)) return null;
   // "On Monday March 4 2025" was a Tuesday, so one of the two is wrong. "The sun" is no Sunday.
-  const weekday = new RegExp(`(?:(?:^|\\b(?:on|last) )${WEEKDAY}|\\b(${WEEKDAYS.join("|")}))[.,]?$`, "i").exec(name);
-  if (weekday && date && date !== "birth" && date.from.day !== undefined
-    && weekdayOf(daysFromCivil(date.from.year, date.from.month!, date.from.day)) !== weekdayNumber(weekday[1] ?? weekday[2])) return null;
-  // "Class of 2027" may well have happened already, and only they know when.
-  if (!date || date === "birth" || date.from.year < now - LIFE_YEARS || isAhead(date, context) || saysMore((last ? lead : name).replace(DOUBTS, ""), date, context)) return null;
-  return { ...date, said: text };
+  const weekday = new RegExp(`(?:(?:^|\\b(?:on|last) )${WEEKDAY}|\\b(${WEEKDAYS.join("|")}))$`, "i").exec(before);
+  if (weekday && first.from.day !== undefined
+    && weekdayOf(daysFromCivil(first.from.year, first.from.month!, first.from.day)) !== weekdayNumber(weekday[1] ?? weekday[2])) return null;
+  const whole = { ...first, from: first.from, to: last.to ?? last.from };
+  if (span ? outlasts(`${before} ${after}`, whole) : saysMore(lead.replace(DOUBTS, ""), first, context) || saysMore(after, first, context)) return null;
+
+  // "Trip in mid to late June": those words are about when, and go with the date.
+  let until = at;
+  if (!isRecent && !/^(?:in|on|at|from|since|until|during|about|around|when)\b/i.test(when)) {
+    while (until > 0 && match(words[until - 1], `${ON_THE_WAY}|a|to|and|or|over`)) until--;
+  }
+  const between = words.slice(until, at).join(" ").replace(/^(?:(?:in|on|at|of|a|about|over|sometime) ?)+/i, "");
+  // A stretch has no place for more words about one of its ends: "trip, the first week of June to July 2009".
+  if (span && (between.replace(/^the$/i, "") || ANOTHER_TIME.test(before))) return null;
+  const from = doubt && tidy(before.slice(0, doubt.length)) === doubt ? doubt.split(" ").length : 0;
+  const name = [trimEnd(words.slice(from, until)), trimEnd(words.slice(to)).replace(/^[\s,;:–—-]+/, "")].filter(Boolean).join(" ");
+  // "It may well have been June 2009" only says when.
+  if (!tellsWhat(name)) return span ? null : { ok: true, timing: { start: hasYear ? { ...first, said: text } : first, end: null } };
+
+  const all = (one: GivenDate, isAll: boolean) => inTheirWords(one, isAll && hasYear ? text : `${name} ${formatGiven(one, context.locale)}`);
+  return {
+    ok: true,
+    timing: span ? (start === first ? { start: all(first, false), end } : { start, end: all(last, false) }) : { start: all(first, true), end: null },
+    apart: { name, timing: { start: between.replace(/^the$/i, "") ? inTheirWords(first, `${between} ${when}`) : start, end } },
+  };
 }
 
 /** Whether what is beside a date names another time as well: "early June, early" before July 2009, "for two years" after 2003. */

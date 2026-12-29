@@ -11,7 +11,7 @@ const page = (entries: Entry[], next = "1", deleted: string[] = []): Answer<Chan
 const failure = (error: string): Answer<Changes> => ({ ok: false, error, message: error });
 const soon = (ms = 1) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const mine = { album: { refresh: async () => {}, entryGone() {}, stop() {} } } as unknown as Mine;
+const mine = { album: { refresh: async () => {}, entryGone() {}, entriesRead() {}, stop() {} } } as unknown as Mine;
 
 /** Answers in the order they are asked for. The last one repeats. */
 function setUp(whos: Who[], answers: (Answer<Changes> | Promise<Answer<Changes>>)[], tryAgainMs = [5]) {

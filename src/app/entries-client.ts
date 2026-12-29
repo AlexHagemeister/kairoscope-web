@@ -2,10 +2,10 @@
 // keeps what the person typed until the server has it.
 
 import {
-  ENTRY_PROBLEMS, isOwnSave, parseText, parseWhen, withSent,
+  ENTRY_PROBLEMS, isBare, isOwnSave, parseText, parseWhen, withSent,
   type DeletedEntry, type Entry, type EntryContent, type EntryProblem,
 } from "@/core/entry";
-import { fromUnixMs } from "@/core/time";
+import { fromUnixMs, type EntryTiming } from "@/core/time";
 import { intlZones } from "@/core/time/intl-zones";
 import { createAsk, refusal, type Answer, type Failure, type Send } from "./api-client";
 
@@ -86,6 +86,8 @@ export function createEntriesClient({
     // The same rules as the server's, but in the person's own zone.
     const text = parseText(content.name, content.words);
     if (!text.ok) return { ...refused(text.problem), unsaved };
+    // Photos that stand by themselves go through `placeBare`. The server knows whether an older entry has any.
+    if (!base && isBare(text.value)) return { ...refused("name_missing"), unsaved };
     const when = parseWhen(content.timing, { zones: intlZones, now: fromUnixMs(Date.now()) }, base?.timing);
     if (!when.ok) return { ...refused(when.problem), unsaved };
     const clean: EntryContent = { ...text.value, timing: when.value };
@@ -147,6 +149,15 @@ export function createEntriesClient({
      */
     retry: (unsaved: Unsaved, content = unsaved.content, base = unsaved.base): Promise<SaveAnswer> =>
       trySave({ ...unsaved, content, base, attempt: crypto.randomUUID() }),
+
+    /**
+     * Makes the entry that a photo by itself stands on. Nobody typed anything, so nothing is kept here:
+     * whoever holds the photo asks again, with the same ID. One that is there already is fine, whatever it says by now.
+     */
+    async placeBare(id: string, timing: EntryTiming): Promise<Answer<{ entry: Entry }>> {
+      const answer = await ask<{ entry: Entry }>("PUT", pathOf(id), "entry", { name: "", timing, version: null });
+      return !answer.ok && answer.error === "changed_elsewhere" && answer.entry ? { ok: true, entry: answer.entry } : answer;
+    },
 
     /** Deletes an entry for good, along with anything typed for it until now that was not saved. */
     async remove(id: string): Promise<Answer<{ deleted: DeletedEntry }>> {

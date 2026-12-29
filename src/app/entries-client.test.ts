@@ -356,3 +356,22 @@ describe("what is still being typed", () => {
     expect((await stored()).map(({ name }) => name)).toEqual(["Rain again"]);
   });
 });
+
+test("what a photo by itself stands on is made once, however often it is asked for, and leaves nothing on the phone", async () => {
+  network = ["answer lost"];
+  const mine = client();
+  expect(lost(await mine.placeBare(ID, rain.timing)).error).toBe("unreachable");
+  const { entry } = must(await mine.placeBare(ID, rain.timing));
+  expect(entry).toMatchObject({ id: ID, name: "", timing: rain.timing });
+  expect(mine.unsaved()).toEqual([]);
+  // Another phone has named it by now, and it stays named.
+  must(await otherPhone().save(ID, rain, entry));
+  expect(must(await mine.placeBare(ID, rain.timing)).entry.name).toBe("Rain");
+  expect(await stored()).toMatchObject([rain]);
+});
+
+test("words alone are enough, and nothing at all is not", async () => {
+  expect(must(await client().save(ID, { ...rain, name: "" })).entry).toMatchObject({ name: "", words: rain.words });
+  expect(lost(await client().save(crypto.randomUUID(), { name: " ", timing: rain.timing })).error).toBe("name_missing");
+  expect(await stored()).toHaveLength(1);
+});

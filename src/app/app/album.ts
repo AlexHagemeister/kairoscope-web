@@ -2,8 +2,10 @@
 // copies that have been loaded. person.ts makes one for whoever is signed in, and stops it when they
 // leave. Nothing of a photo stays on the phone after that.
 
-import { learn, NOTHING_KNOWN, without, type Known } from "@/core/entry";
+import { learn, NOTHING_KNOWN, without, type DeletedEntry, type Known } from "@/core/entry";
 import { placeAfter, type Photo } from "@/core/photo";
+import type { EntryTiming } from "@/core/time";
+import type { Answer } from "../api-client";
 import type { Look, OnProgress, PhotosClient, Unsent } from "../photos-client";
 
 /** A photo on its way to an entry. */
@@ -20,13 +22,22 @@ export interface Sending {
   retries?: boolean;
   /** What its file says, once it has been read. */
   facts?: Look["facts"];
+  /**
+   * For a photo by itself: when its entry is. That entry says nothing, and is made right before the
+   * photo is sent, so that one whose photo cannot come is never made.
+   */
+  bare?: EntryTiming;
 }
 
 /** What a closed page cut off: photos that never reached this entry. */
 export interface Lost {
   entryId: string;
   count: number;
+  /** They were by themselves, and their entries may have been made. Not told before those are gone. */
+  bare?: true;
 }
+/** In place of an entry's ID, for photos by themselves that never arrived and have left nothing behind. */
+export const NO_ENTRY = "";
 
 export interface Album {
   photos: ReadonlyMap<string, readonly Photo[]>;
@@ -36,6 +47,16 @@ export interface Album {
   isRead: boolean;
   /** Those that arrived on this page, and the key each had on its way: to a person it is the same photo. */
   arrived: ReadonlyMap<string, string>;
+  /** The entries of photos by themselves that are still on their way, and when each is. */
+  bare: ReadonlyMap<string, EntryTiming>;
+}
+
+/** What becomes of the entry of a photo by itself. Without one, no photo can be added by itself. */
+export interface BareEntries {
+  /** Makes it, or finds it made. */
+  make(entryId: string, timing: EntryTiming): Promise<Answer<object>>;
+  /** Deletes it, unless it says something by now: then it is "kept". */
+  drop(entryId: string): Promise<"gone" | "kept" | "unreachable">;
 }
 
 type Client = Pick<PhotosClient, "look" | "add" | "retry" | "discard" | "unsent" | "remove" | "changes" | "links">;
@@ -52,6 +73,9 @@ interface Options {
   mostHeld?: number;
   /** A photo was refused because it is deleted, or its entry is. Only the server knows which. */
   onDeleted?: () => void;
+  /** An entry was nothing but the photo that was just deleted, and went with it. */
+  onEntryDeleted?: (deleted: DeletedEntry) => void;
+  bareEntries?: BareEntries;
 }
 
 const COPY = { retries: "Waiting to be added." };
@@ -106,7 +130,7 @@ export type AlbumStore = ReturnType<typeof createAlbum>;
 
 export function createAlbum({
   userId, client, storage = window.localStorage, load = loadBlob, hold: holdName = hold, whenFree: whenNameFree = whenFree,
-  againMs = AGAIN_MS, mostHeld = MOST_HELD, onDeleted = () => {},
+  againMs = AGAIN_MS, mostHeld = MOST_HELD, onDeleted = () => {}, onEntryDeleted = () => {}, bareEntries,
 }: Options) {
   let known: Known<Photo> = NOTHING_KNOWN;
   let next: string | undefined;
@@ -125,10 +149,15 @@ export function createAlbum({
   const lists = `kairoscope.photos-sending.${userId}.`;
   const pending = createPending(storage, lists + crypto.randomUUID());
   const closed = new AbortController();
-  let album: Album = { photos: new Map(), sending: [], lost: [], isRead: false, arrived: new Map() };
+  let album: Album = { photos: new Map(), sending: [], lost: [], isRead: false, arrived: new Map(), bare: new Map() };
 
   function set(change: Partial<Album>) {
     if (stopped) return;
+    if (change.sending) {
+      const bare = new Map(change.sending.flatMap(({ entryId, bare }) => (bare ? [[entryId, bare]] : [])));
+      // Every bit that is sent comes through here, and the same entries stay the same map.
+      if (bare.size !== album.bare.size || [...bare.keys()].some((id) => !album.bare.has(id))) change = { ...change, bare };
+    }
     album = { ...album, ...change };
     for (const listener of listeners) listener();
   }
@@ -164,7 +193,27 @@ export function createAlbum({
   /** So that the next visit can say what a closed page cut off. */
   function remember() {
     const now = groupByEntry(album.sending);
-    pending.write([...album.lost, ...[...now].map(([entryId, { length }]) => ({ entryId, count: length }))]);
+    pending.write([...album.lost, ...[...now].map(([entryId, some]): Lost => ({ entryId, count: some.length, ...(some[0].bare && { bare: true }) }))]);
+  }
+
+  /** Both what entries and what photos there are is known. Until then nobody can say what a closed page left behind. */
+  let entriesRead = false;
+  let settling = false;
+  /** Leaves no entry without its photo behind, and then the person can be told how many never came. */
+  async function settleLost() {
+    if (settling || stopped || !entriesRead || !album.isRead) return;
+    settling = true;
+    for (const one of album.lost.filter(({ bare }) => bare)) {
+      // Only the answer was lost: the photo is there.
+      const isThere = album.photos.has(one.entryId);
+      const became = isThere || !bareEntries ? "gone" : await bareEntries.drop(one.entryId);
+      if (stopped) return;
+      if (became === "unreachable") break;
+      const others = album.lost.filter((other) => other.entryId !== one.entryId);
+      set({ lost: merge([...others, ...(isThere ? [] : [{ entryId: became === "kept" ? one.entryId : NO_ENTRY, count: one.count }])]) });
+      remember();
+    }
+    settling = false;
   }
 
   // What earlier pages left behind, once each is known to be closed.
@@ -178,16 +227,34 @@ export function createAlbum({
       if (lost.length === 0) return;
       set({ lost: merge([...album.lost, ...lost]) });
       remember();
+      void settleLost();
     });
   }
 
   const unsentOf = ({ file, entryId }: Sending) => client.unsent().find((one) => one.file === file && one.entryId === entryId);
 
+  /** Entries of photos by themselves that the server has. */
+  const made = new Set<string>();
+  async function makeEntry({ file, entryId }: Sending, bare: EntryTiming): Promise<Answer<object>> {
+    if (!bareEntries || made.has(entryId)) return { ok: true };
+    // One that cannot be read gets no entry.
+    const looked = await client.look(file);
+    if (!looked.ok || stopped || !album.bare.has(entryId)) return looked;
+    const answer = await bareEntries.make(entryId, bare);
+    if (answer.ok) made.add(entryId);
+    return answer;
+  }
+
+  /** Tried, and not arrived. */
+  const missed = new Set<string>();
   async function run(one: Sending) {
+    const isWanted = () => !stopped && album.sending.some(({ key }) => key === one.key);
     const onProgress: OnProgress = (sent) => change(one.key, { sent });
+    const entry: Answer<object> = one.bare ? await makeEntry(one, one.bare) : { ok: true };
+    if (!isWanted()) return;
     const before = unsentOf(one);
-    const answer = await (before ? client.retry(before, onProgress) : client.add(one.file, one.entryId, one.place, onProgress));
-    if (stopped || !album.sending.some(({ key }) => key === one.key)) return;
+    const answer = !entry.ok ? entry : await (before ? client.retry(before, onProgress) : client.add(one.file, one.entryId, one.place, onProgress));
+    if (!isWanted()) return;
     if (answer.ok) {
       // Its small copy was made here, so it need not be loaded.
       const looked = await client.look(one.file);
@@ -198,12 +265,24 @@ export function createAlbum({
       takeIn([answer.photo]);
       finish(one.key);
       // One that had failed got through, so the connection is back.
-      if (before && album.sending.some(({ retries }) => retries)) retryAll();
+      if (missed.delete(one.key) && album.sending.some(({ retries }) => retries)) retryAll();
     } else if (answer.error !== "discarded") {
       const retries = PASSING.includes(answer.error);
+      missed.add(one.key);
       change(one.key, { problem: retries ? COPY.retries : answer.message, retries, sent: 0 });
       if (answer.error === "deleted") onDeleted();
     }
+  }
+
+  function begin(added: readonly Sending[]) {
+    set({ sending: [...album.sending, ...added] });
+    remember();
+    start(added);
+    // Together, so that they come onto the line as one.
+    void Promise.all(added.map(({ file }) => client.look(file))).then((answers) => {
+      const facts = new Map(answers.map((answer, i) => [added[i].key, answer.ok ? answer.facts : undefined]));
+      set({ sending: album.sending.map((one) => (facts.has(one.key) ? { ...one, facts: facts.get(one.key) } : one)) });
+    });
   }
 
   // --- a few at a time, in the order they were picked ---
@@ -251,7 +330,12 @@ export function createAlbum({
 
   /** Left out by the person, though the server has not heard it yet. It may have such a photo already, with only its answer lost. */
   const leftOut = new Set<Unsent>();
+  /** The same for entries whose only photo was left out. */
+  const leftBare = new Set<string>();
   function tellLeftOut() {
+    for (const entryId of leftBare) {
+      void bareEntries?.drop(entryId).then((became) => (became === "unreachable" ? retryLater() : void leftBare.delete(entryId)));
+    }
     for (const unsent of leftOut) {
       void client.discard(unsent).then((answer) => {
         if (!answer.ok) return retryLater();
@@ -323,6 +407,7 @@ export function createAlbum({
           old = null;
           takeIn(answer.photos, answer.deleted, isAll);
           if (!album.isRead) set({ isRead: true });
+          void settleLost();
         } else {
           if (answer.error === "bad_since") {
             // From the beginning, and what does not come back is gone.
@@ -336,6 +421,21 @@ export function createAlbum({
       return reading;
     },
 
+    /** The person's entries have come, or came again. */
+    entriesRead() {
+      entriesRead = true;
+      void settleLost();
+    },
+
+    /** Puts photos on the line by themselves, each when it was. Gives back the entries they will be. */
+    addBare(photos: readonly { file: Blob; timing: EntryTiming }[]): { id: string; timing: EntryTiming }[] {
+      const added = photos.map(({ file, timing }): Sending =>
+        ({ key: crypto.randomUUID(), entryId: crypto.randomUUID(), file, place: 1, sent: 0, problem: null, bare: timing }));
+      if (stopped) pending.write([...pending.read(), ...added.map(({ entryId }): Lost => ({ entryId, count: 1, bare: true }))]);
+      else begin(added);
+      return added.map(({ entryId: id, bare }) => ({ id, timing: bare! }));
+    },
+
     /** Adds photos to an entry the server has, after the ones that are there. */
     add(entryId: string, files: readonly Blob[]) {
       if (stopped) return pending.write([...pending.read(), { entryId, count: files.length }]);
@@ -343,14 +443,7 @@ export function createAlbum({
       const first = placeAfter(there.map(({ place }) => place));
       const added = files.map((file, i): Sending =>
         ({ key: crypto.randomUUID(), entryId, file, place: first + i, sent: 0, problem: null }));
-      set({ sending: [...album.sending, ...added] });
-      remember();
-      start(added);
-      // Together, so that they come onto the line as one.
-      void Promise.all(added.map(({ file }) => client.look(file))).then((answers) => {
-        const facts = new Map(answers.map((answer, i) => [added[i].key, answer.ok ? answer.facts : undefined]));
-        set({ sending: album.sending.map((one) => (facts.has(one.key) ? { ...one, facts: facts.get(one.key) } : one)) });
-      });
+      begin(added);
     },
     retry(key: string) {
       const one = find(key);
@@ -362,8 +455,8 @@ export function createAlbum({
       const one = find(key);
       const unsent = one && unsentOf(one);
       finish(key);
-      if (!unsent) return;
-      leftOut.add(unsent);
+      if (unsent) leftOut.add(unsent);
+      if (one?.bare && !album.sending.some(({ entryId }) => entryId === one.entryId) && !album.photos.has(one.entryId)) leftBare.add(one.entryId);
       tellLeftOut();
     },
     /** What the server said of a photo, such as where it stands now. */
@@ -371,7 +464,12 @@ export function createAlbum({
     /** Erases a photo for good. */
     async remove(id: string) {
       const answer = await client.remove(id);
-      if (answer.ok) takeIn([], [answer.deleted]);
+      if (!answer.ok) return answer;
+      const entryId = known.items.get(id)?.entryId;
+      takeIn([], [answer.deleted]);
+      if (answer.deletedEntry) onEntryDeleted(answer.deletedEntry);
+      // Its entry may have gone with it in an earlier try, whose answer got lost.
+      else if (entryId !== undefined && !album.photos.has(entryId)) onDeleted();
       return answer;
     },
     /** The entry is erased, and its photos with it. */
@@ -517,9 +615,9 @@ function createPending(storage: PhoneStorage, key: string) {
 
 /** One line for each entry. */
 function merge(lost: readonly Lost[]): Lost[] {
-  const counts = new Map<string, number>();
-  for (const { entryId, count } of lost) counts.set(entryId, (counts.get(entryId) ?? 0) + count);
-  return [...counts].map(([entryId, count]) => ({ entryId, count }));
+  const merged = new Map<string, Lost>();
+  for (const one of lost) merged.set(one.entryId, { ...one, count: (merged.get(one.entryId)?.count ?? 0) + one.count });
+  return [...merged.values()];
 }
 
 function listsIn(storage: PhoneStorage, prefix: string): string[] {

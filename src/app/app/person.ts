@@ -4,10 +4,10 @@
 // not saved is the client's to keep (entries-client.ts).
 
 import { useSyncExternalStore } from "react";
-import { learn, NOTHING_KNOWN, without, type DeletedEntry, type Entry, type Known } from "@/core/entry";
+import { isBare, learn, NOTHING_KNOWN, without, type DeletedEntry, type Entry, type Known } from "@/core/entry";
 import { createEntriesClient, type EntriesClient } from "../entries-client";
 import { createPhotosClient, type PhotosClient } from "../photos-client";
-import { createAlbum, type Album, type AlbumStore } from "./album";
+import { createAlbum, type Album, type AlbumStore, type BareEntries } from "./album";
 import { rememberPerson } from "./typed-early";
 
 const COPY = {
@@ -148,7 +148,8 @@ export function createPerson({ ask, clientFor, mineFor, tryAgainMs = TRY_AGAIN_M
       // Photos still on their way to something deleted elsewhere have nowhere to go.
       for (const { id } of answer.deleted) person.mine?.album.entryGone(id);
       next = answer.next;
-      return set({ entries: known.items, note: null });
+      set({ entries: known.items, note: null });
+      return person.mine?.album.entriesRead();
     }
     if (answer.error === "signed_out" || answer.error === "another_person") {
       forget("out", COPY.signedOut);
@@ -214,7 +215,28 @@ const shared = createPerson({
   clientFor: (userId) => createEntriesClient({ userId }),
   mineFor(userId, entries) {
     const photos = createPhotosClient({ userId });
-    return { entries: entries as EntriesClient, photos, album: createAlbum({ userId, client: photos, onDeleted: () => void shared.refresh() }) };
+    const client = entries as EntriesClient;
+    const bareEntries: BareEntries = {
+      async make(id, timing) {
+        const answer = await client.placeBare(id, timing);
+        if (answer.ok) shared.takeIn(mine, { entry: answer.entry });
+        return answer;
+      },
+      async drop(id) {
+        const known = shared.get().entries.get(id);
+        if (known && !isBare(known)) return "kept";
+        const answer = await client.remove(id);
+        if (answer.ok) shared.takeIn(mine, { deleted: answer.deleted });
+        return answer.ok ? "gone" : "unreachable";
+      },
+    };
+    const album = createAlbum({
+      userId, client: photos, bareEntries,
+      onDeleted: () => void shared.refresh(),
+      onEntryDeleted: (deleted) => shared.takeIn(mine, { deleted }),
+    });
+    const mine: Mine = { entries: client, photos, album };
+    return mine;
   },
 });
 let watchers = 0;
@@ -244,7 +266,7 @@ export const takeIn = shared.takeIn;
 /** Reads what is new now, without waiting for the next time the page is looked at. */
 export const readNow = () => void shared.refresh();
 
-const EMPTY_ALBUM: Album = { photos: new Map(), sending: [], lost: [], isRead: false, arrived: new Map() };
+const EMPTY_ALBUM: Album = { photos: new Map(), sending: [], lost: [], isRead: false, arrived: new Map(), bare: new Map() };
 const nothing = () => () => {};
 export const useAlbum = (album: AlbumStore | undefined): Album =>
   useSyncExternalStore(album?.subscribe ?? nothing, album?.get ?? (() => EMPTY_ALBUM), () => EMPTY_ALBUM);

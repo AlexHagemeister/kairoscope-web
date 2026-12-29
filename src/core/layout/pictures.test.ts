@@ -388,6 +388,19 @@ describe("a moment and its picture", () => {
       expect([groups, more]).toEqual([[], null]);
     }
   });
+  test("one the person gave no name has none under its picture, and is called what it is in the lane that takes its place", () => {
+    const day = { ...event("a photo", on(2026, 6, 14)), unnamed: true as const };
+    const some = [photo(day)];
+    const fresh = prepareAt(ROOM, [day], some);
+    for (const prepared of [fresh, unpack(pack(fresh, [day], some), [day], zones, some)]) {
+      const at = (zoom: number) => layout(prepared, { center: prepared.own[0].anchor, secPerPx: zoom, width: WIDTH }, NOW);
+      const far = at((30 * DAY) / WIDTH);
+      expect([far.stacks.map(({ name }) => name), far.marks, far.groups, far.more]).toEqual([[null], [], [], null]);
+      const near = at(3600 / WIDTH);
+      expect([near.stacks, near.marks.map(({ name }) => name?.text)]).toEqual([[], ["a photo"]]);
+    }
+  });
+
   test("a finger on the name means the picture", () => {
     const l = look([lunch], [photo(lunch, at)]);
     const { name } = l.stacks[0];

@@ -54,7 +54,7 @@ export function OwnActions({ entry, onChange }: { entry: Entry; onChange(): void
     void erasing.run(entry.id, async () => {
       const answer = await mine.entries.remove(entry.id);
       // It leaves the line, and this closes with it.
-      if (answer.ok) takeIn(mine, { deleted: answer.deleted });
+      if (answer.ok) takeIn(mine, { deleted: answer.deleted, wasErasedHere: true });
       return answer;
     });
   }

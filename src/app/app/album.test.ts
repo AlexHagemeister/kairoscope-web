@@ -386,8 +386,36 @@ test("an entry that is erased takes its photos along, sent or not", async () => 
   const mine = album();
   await mine.refresh();
   mine.add("e", [file()]);
+  mine.entryGone("e", true);
+  expect([idsOf(mine, "e"), idsOf(mine, "f"), mine.get().sending, unsent, mine.get().lost]).toEqual([[], ["b"], [], [], []]);
+});
+
+test("photos waiting for an entry that was erased elsewhere are not added, and the person is told, also on the next visit", async () => {
+  fates = ["hangs", "hangs"];
+  const mine = album();
+  // The last two have not been sent yet.
+  mine.add("e", [file(), file(), file(), file()]);
+  await soon();
   mine.entryGone("e");
-  expect([idsOf(mine, "e"), idsOf(mine, "f"), mine.get().sending, unsent]).toEqual([[], ["b"], [], []]);
+  await soon();
+  const told = [{ entryId: NO_ENTRY, count: 4 }];
+  expect([mine.get().sending, mine.get().lost]).toEqual([[], told]);
+  mine.entryGone("e");
+  expect(mine.get().lost).toEqual(told);
+  closePages();
+  expect(album().get().lost).toEqual(told);
+});
+
+test("an entry is looked at when its last two photos are deleted at the same time", async () => {
+  there = [photo("p1", "e", 1), photo("p2", "e", 2)];
+  const mine = album();
+  await mine.refresh();
+  const both = [mine.remove("p1"), mine.remove("p2")];
+  expect(calls).not.toContain("drop");
+  there = [];
+  await Promise.all(both);
+  await soon();
+  expect(calls.filter((call) => call === "drop")).toHaveLength(1);
 });
 
 test("after signing out nothing more is taken in", async () => {
@@ -662,4 +690,14 @@ test("one can wait until the server knows of a photo, or that none got there", a
   known = false;
   mine.add("f", [file()]);
   expect(await mine.hasOne("f")).toBe(false);
+  // Others that are stuck do not hold it up, and the rest of its own wait for their turn.
+  fates = ["hangs", "hangs", "hangs"];
+  known = true;
+  const stuck = album();
+  stuck.add("g", [file(), file(), file()]);
+  stuck.add("h", [file(), file()]);
+  await soon();
+  calls = [];
+  expect(await stuck.hasOne("h")).toBe(true);
+  expect(calls).toEqual(["add 1"]);
 });

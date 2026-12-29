@@ -77,7 +77,7 @@ export const isBare = ({ name, words }: Pick<EntryContent, "name" | "words">) =>
 
 /** More than a line ever shows. */
 const LINE_LETTERS = 80;
-/** What stands for an entry on the line: its name, or how its words begin. Only shown, never stored. Empty for a bare one. */
+/** What stands for an entry on the line: its name, or how its words begin. Only shown, never stored. Empty for a bare one, which its picture stands for. */
 export function lineName({ name, words }: Pick<EntryContent, "name" | "words">): string {
   if (name || !words) return name;
   const text = words.slice(0, 40 * LINE_LETTERS).trim().replace(/\s+/g, " ");
@@ -85,7 +85,7 @@ export function lineName({ name, words }: Pick<EntryContent, "name" | "words">):
   const letters = Array.from(new Intl.Segmenter().segment(text), ({ segment }) => segment);
   return letters.length <= LINE_LETTERS ? text : `${letters.slice(0, LINE_LETTERS).join("").trimEnd()}…`;
 }
-/** The same for a list or a voice, which have no picture to show: "a photo", "3 photos". */
+/** The same where its picture does not show, as in a lane, a list, or for a voice: "a photo", "3 photos". */
 export const spokenName = (entry: Pick<EntryContent, "name" | "words">, photos = 1) =>
   lineName(entry) || (photos === 1 ? "a photo" : `${photos} photos`);
 

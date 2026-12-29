@@ -152,6 +152,13 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   const page = useRef<HTMLDivElement>(null);
   const foot = useRef<HTMLElement>(null);
   const unsaved = useRef<Unsaved | undefined>(start.unsaved);
+  /** Counts the times it was put up. Closing meanwhile, or doing it again, leaves the earlier one behind. */
+  const turn = useRef(0);
+  /** It is on its way to the server, and may land whatever happens here. */
+  const isSent = useRef(false);
+  /** What stands here now, to tell whether it changed while it was on its way. */
+  const stands = useRef("");
+  const isGone = useRef(false);
   const album = useAlbum(mine?.album);
 
   const zone = zoneNow();
@@ -240,6 +247,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     // Photos chosen before it was known whose they are.
     if (mine && mineNow.current !== mine) lookAt(mine, files.filter((one) => !one.looked && !one.problem));
     mineNow.current = mine;
+    stands.current = JSON.stringify([content, when, files.map(({ key }) => key)]);
     latest.current = () => {
       if (saving) return;
       if (!owner) {
@@ -274,9 +282,11 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   }, [name, words, answer, usesPhoto, files.length, gone, mine, out]);
   useEffect(() => {
     const keep = () => latest.current();
+    isGone.current = false;
     document.addEventListener("visibilitychange", keep);
     window.addEventListener("pagehide", keep);
     return () => {
+      isGone.current = true;
       document.removeEventListener("visibilitychange", keep);
       window.removeEventListener("pagehide", keep);
       // Someone else signed in and closed this. The last letters are kept too.
@@ -300,8 +310,21 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     return () => clearTimeout(timer);
   }, [shownKey, onTiming]);
 
+  /** The server may be slow, and nobody has to wait for it. What was sent may land, and what is here stays theirs. */
+  function stopWaiting() {
+    if (isSent.current && mine && unsaved.current) {
+      const { draft } = unsaved.current;
+      const kept = mine.entries.unsaved().find((one) => one.draft === draft) ?? unsaved.current;
+      // As a try of its own, so that the answer to that one cannot take newer words along.
+      const anew: Unsaved = { ...kept, attempt: crypto.randomUUID() };
+      unsaved.current = mine.entries.keep(anew, anew);
+      setSent(kept.sent);
+    } else turn.current++;
+    setSaving(false);
+  }
+
   function close() {
-    if (saving) return;
+    if (saving) stopWaiting();
     // Also when nothing is left of it: a try to keep that is still filed.
     latest.current();
     if (changed) {
@@ -388,8 +411,10 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
 
   /** Each photo goes to the line by itself. The album makes their entries, so nothing here waits for the network. */
   async function saveBare(mine: Mine) {
+    const my = ++turn.current;
     setSaving(true);
     const looks = await Promise.all(readable.map(({ file }) => mine.photos.look(file)));
+    if (turn.current !== my) return;
     setSaving(false);
     // Why one could not be read stands in its place by now. The rest wait for another tap.
     if (looks.some((look) => !look.ok)) return;
@@ -424,6 +449,8 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
       return setMessage(UNPLACED[giving.unread]);
     }
     if (isBare && !using.id) return saveBare(mine);
+    const my = ++turn.current;
+    isSent.current = false;
     let good = readable.map(({ file }) => file);
     const isEmpty = using.base !== null && !using.content.name.trim() && !using.content.words;
     if (isEmpty && existing.length === 0) {
@@ -437,6 +464,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
       setFiles((files) => files.filter((one) => one.problem));
       good = [];
       await mine.album.hasOne(id);
+      if (turn.current !== my) return;
       setSaving(false);
     }
     // Something that has left the line meanwhile is asked about, like a change of its words.
@@ -449,6 +477,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     }
     setMessage(null);
     setSaving(true);
+    const stood = stands.current;
     const before = using.id ? undefined : unsaved.current;
     const old = unsaved.current;
     const draft = mine.entries.keep({ id: using.id ?? id, content: using.content, base: using.base, when: undefined, photos: files.length || gone || undefined, chosen }, before);
@@ -461,11 +490,36 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
       setId(using.id);
       setBase(null);
     }
+    isSent.current = true;
     const answer = await mine.entries.retry(draft);
-    setSaving(false);
     // The same person may have been signed out and in again meanwhile.
     const owner = mineNow.current ?? mine;
+    if (turn.current !== my) {
+      // It was put up again meanwhile, and that one brings the photos.
+      if (answer.ok) takeIn(owner, { entry: answer.entry });
+      return;
+    }
+    isSent.current = false;
+    if (isGone.current) {
+      if (!answer.ok) return;
+      // Kept for later, and it landed after all. What was thrown away brings no photos.
+      const kept = owner.entries.unsaved().find((one) => one.draft === draft.draft);
+      if (good.length > 0 && !done.current) owner.album.add(answer.entry.id, good);
+      if (kept && !kept.when && sameContent(kept.content, using.content)) owner.entries.discard(kept);
+      return takeIn(owner, { entry: answer.entry });
+    }
+    setSaving(false);
+    if (answer.ok && stands.current !== stood) {
+      // They went on writing. What landed is on the line, and this is now a change of it.
+      const change: Unsaved = { ...unsaved.current!, base: answer.entry, sent: [] };
+      unsaved.current = owner.entries.keep(change, change);
+      setBase(answer.entry);
+      setSent([]);
+      return takeIn(owner, { entry: answer.entry });
+    }
     if (answer.ok) {
+      // Closing may have made it a try of its own.
+      if (unsaved.current) owner.entries.discard(unsaved.current);
       unsaved.current = undefined;
       done.current = true;
       if (good.length > 0) owner.album.add(answer.entry.id, good);
@@ -680,7 +734,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
             </Fragment>
           ) : (
             <>
-              <button type="button" aria-disabled={saving} onClick={close}><span>{COPY.close}</span></button>
+              <button type="button" onClick={close}><span>{COPY.close}</span></button>
               <button type="button" className={hasNothing ? styles.main : styles.photos} aria-disabled={saving || (!mine && out)} onClick={() => !saving && choosePhotos()}>
                 <span>{COPY.photos}</span>
               </button>

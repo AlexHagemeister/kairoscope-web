@@ -33,9 +33,16 @@ export const viewport: Viewport = {
   colorScheme: "dark",
 };
 
+/** Before the first paint. Only iPhones and iPads have navigator.standalone, and reports differ on display-mode there. */
+const MARK_HOME_SCREEN = `if (navigator.standalone) document.documentElement.dataset.homeScreen = ""`;
+
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${cormorant.variable} ${jost.variable}`}>
+    // The script below adds an attribute that the server does not know of.
+    <html lang="en" className={`${cormorant.variable} ${jost.variable}`} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: MARK_HOME_SCREEN }} />
+      </head>
       <body>{children}</body>
     </html>
   );

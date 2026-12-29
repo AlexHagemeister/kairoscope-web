@@ -15,18 +15,31 @@ export interface PhotoFileInfo {
   /** Null when it is no photo Kairoscope keeps. Read from the bytes: a file's name and label can be wrong. */
   type: PhotoType | null;
   taken?: GivenDate;
+  /** The photo in pixels, the right way up. Absent when finding out would take opening it. */
+  size?: Size;
+  /** What it is instead, when it is no photo. */
+  isVideo?: true;
+}
+interface Size {
+  width: number;
+  height: number;
 }
 
 export async function readPhotoFile(read: ReadBytes): Promise<PhotoFileInfo> {
-  const type = typeOf(await read(0, 512));
-  if (!type) return { type };
+  const head = await read(0, 512);
+  const type = typeOf(head);
+  if (!type) return isVideo(head) ? { type, isVideo: true } : { type };
+  const exif = await undamaged(async () => FIND_EXIF[type]?.(read));
+  const taken = exif && await undamaged(async () => takenIn(exif));
+  const size = await undamaged(async () => FIND_SIZE[type]?.(read, exif ?? null));
+  return { type, ...(taken && { taken }), ...(size && size.width > 0 && size.height > 0 && { size }) };
+}
+/** A damaged file can still be a photo. It just does not say everything. */
+async function undamaged<T>(look: () => Promise<T>): Promise<T | undefined> {
   try {
-    const exif = await FIND_EXIF[type]?.(read);
-    const taken = exif && takenIn(exif);
-    return taken ? { type, taken } : { type };
+    return await look();
   } catch (error) {
-    // A damaged file can still be a photo. It just does not say when.
-    if (error instanceof RangeError) return { type };
+    if (error instanceof RangeError) return;
     throw error;
   }
 }
@@ -56,6 +69,10 @@ function typeOf(head: Uint8Array): PhotoType | null {
   return brands.some((brand) => /^m[is]f1$/.test(brand)) ? "image/heif" : null;
 }
 
+/** The kinds that a phone or a camera makes: MP4 and QuickTime, which name themselves like HEIC does, and WebM. */
+const isVideo = (head: Uint8Array) =>
+  text(head, 4, 8) === "ftyp" || ["moov", "mdat", "wide", "free"].includes(text(head, 4, 8)) || text(head, 0, 4) === "\x1a\x45\xdf\xa3";
+
 // --- where the EXIF is, which is a small TIFF file inside the photo ---
 
 const FIND_EXIF: Partial<Record<PhotoType, (read: ReadBytes) => Promise<Uint8Array | null>>> = {
@@ -70,7 +87,8 @@ const FIND_EXIF: Partial<Record<PhotoType, (read: ReadBytes) => Promise<Uint8Arr
 const EXIF_MARK = "Exif\0\0";
 const unmarked = (bytes: Uint8Array) => (text(bytes, 0, 6) === EXIF_MARK ? bytes.subarray(6) : bytes);
 
-async function inJpeg(read: ReadBytes): Promise<Uint8Array | null> {
+/** The first part of a JPEG that `found` makes something of. */
+async function partOfJpeg<T>(read: ReadBytes, found: (marker: number, head: Uint8Array, at: number, length: number) => Promise<T> | null): Promise<T | null> {
   let at = 2;
   for (let count = 0; count < MOST_PARTS; count++) {
     const head = await read(at, at + 10);
@@ -82,10 +100,15 @@ async function inJpeg(read: ReadBytes): Promise<Uint8Array | null> {
     // The picture itself starts at DA, and nothing after it is ours.
     if (head.length < 10 || head[0] !== 0xff || head[1] === 0xda) return null;
     const length = viewOf(head).getUint16(2);
-    if (head[1] === 0xe1 && text(head, 4, 10) === EXIF_MARK) return read(at + 10, at + 2 + length);
+    const part = found(head[1], head, at, length);
+    if (part) return part;
     at += 2 + length;
   }
   return null;
+}
+function inJpeg(read: ReadBytes): Promise<Uint8Array | null> {
+  return partOfJpeg(read, (marker, head, at, length) =>
+    marker === 0xe1 && text(head, 4, 10) === EXIF_MARK ? read(at + 10, at + 2 + length) : null);
 }
 
 /** PNG and WebP are both a row of named chunks. */
@@ -132,6 +155,23 @@ function boxesIn(bytes: Uint8Array, start: number, end: number): Box[] {
 
 /** HEIC, HEIF, and AVIF keep a list of items, and the EXIF is one of them. */
 async function inHeif(read: ReadBytes): Promise<Uint8Array | null> {
+  const meta = await metaOf(read);
+  const parts = meta && new Map(boxesIn(meta, 4, meta.length).map((part) => [part.name, part]));
+  const [names, places] = [parts?.get("iinf"), parts?.get("iloc")];
+  const id = names && exifItem(meta!, names);
+  const place = id !== undefined && places ? itemPlace(meta!, places, id) : undefined;
+  if (!place || place.length > MOST) return null;
+  const inside = parts!.get("idat");
+  if (place.inIdat && !inside) return null;
+  const item = place.inIdat
+    ? meta!.subarray(inside!.start + place.offset, inside!.start + place.offset + place.length)
+    : await read(place.offset, place.offset + place.length);
+  // It begins with how far on the TIFF part is.
+  return item.subarray(4 + viewOf(item).getUint32(0));
+}
+
+/** The box that says what is in the file and where. */
+async function metaOf(read: ReadBytes): Promise<Uint8Array | null> {
   let at = 0;
   for (let count = 0; count < MOST_PARTS; count++) {
     const head = await read(at, at + 16);
@@ -142,20 +182,7 @@ async function inHeif(read: ReadBytes): Promise<Uint8Array | null> {
       if (at === Infinity) return null;
       continue;
     }
-    if (box.end - box.start > MOST) return null;
-    const meta = await read(box.start, box.end);
-    const parts = new Map(boxesIn(meta, 4, meta.length).map((part) => [part.name, part]));
-    const [names, places] = [parts.get("iinf"), parts.get("iloc")];
-    const id = names && exifItem(meta, names);
-    const place = id !== undefined && places ? itemPlace(meta, places, id) : undefined;
-    if (!place || place.length > MOST) return null;
-    const inside = parts.get("idat");
-    if (place.inIdat && !inside) return null;
-    const item = place.inIdat
-      ? meta.subarray(inside!.start + place.offset, inside!.start + place.offset + place.length)
-      : await read(place.offset, place.offset + place.length);
-    // It begins with how far on the TIFF part is.
-    return item.subarray(4 + viewOf(item).getUint32(0));
+    return box.end - box.start > MOST ? null : read(box.start, box.end);
   }
   return null;
 }
@@ -206,6 +233,47 @@ function itemPlace(meta: Uint8Array, { start }: Box, wanted: number) {
   }
 }
 
+// --- how large the photo is, so that its picture has its shape before anything opens it ---
+
+const FIND_SIZE: Partial<Record<PhotoType, (read: ReadBytes, exif: Uint8Array | null) => Promise<Size | null>>> = {
+  "image/jpeg": async (read, exif) => {
+    // C0 to CF begin the picture itself, but for three that hold tables.
+    const size = await partOfJpeg(read, (marker, _, at) =>
+      marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker) ? read(at + 5, at + 9) : null);
+    if (!size) return null;
+    const [height, width] = [viewOf(size).getUint16(0), viewOf(size).getUint16(2)];
+    return exif && isOnItsSide(exif) ? { width: height, height: width } : { width, height };
+  },
+  "image/png": async (read) => {
+    const size = viewOf(await read(16, 24));
+    return { width: size.getUint32(0), height: size.getUint32(4) };
+  },
+  "image/heic": sizeInHeif,
+  "image/heif": sizeInHeif,
+};
+
+/** The largest of the pictures in the file, since the others are its tiles and its thumbnail, turned the way the file says. */
+async function sizeInHeif(read: ReadBytes): Promise<Size | null> {
+  const meta = await metaOf(read);
+  const about = meta && boxesIn(meta, 4, meta.length).find(({ name }) => name === "iprp");
+  const list = about && boxesIn(meta, about.start, about.end).find(({ name }) => name === "ipco");
+  if (!list) return null;
+  const [view, properties] = [viewOf(meta), boxesIn(meta, list.start, list.end)];
+  const sizes = properties.filter(({ name }) => name === "ispe").map(({ start }): Size => ({ width: view.getUint32(start + 4), height: view.getUint32(start + 8) }));
+  const largest = sizes.toSorted((a, b) => b.width * b.height - a.width * a.height)[0];
+  if (!largest) return null;
+  const isTurned = properties.some(({ name, start }) => name === "irot" && view.getUint8(start) % 2 === 1);
+  return isTurned ? { width: largest.height, height: largest.width } : largest;
+}
+
+const ORIENTATION = 0x0112;
+/** Orientations 5 to 8 are a quarter turn. HEIC says the same in a box of its own, and there this one is ignored. */
+function isOnItsSide(tiff: Uint8Array): boolean {
+  const tags = tagsOf(tiff);
+  const at = tags?.first.get(ORIENTATION);
+  return at !== undefined && tags!.view.getUint16(at + 8, tags!.little) >= 5;
+}
+
 // --- what the EXIF says ---
 
 const EXIF_PART = 0x8769;
@@ -213,7 +281,8 @@ const TAKEN = 0x9003;
 const TAKEN_OFFSET = 0x9011;
 const TAKEN_FRACTION = 0x9291;
 
-function takenIn(tiff: Uint8Array): GivenDate | undefined {
+/** The tags of the first list, by where each one's entry is, and a way to read the others. */
+function tagsOf(tiff: Uint8Array) {
   const view = viewOf(tiff);
   const order = text(tiff, 0, 2);
   if (order !== "II" && order !== "MM") return;
@@ -224,8 +293,14 @@ function takenIn(tiff: Uint8Array): GivenDate | undefined {
     const entries = Array.from({ length: count }, (_, index) => start + 2 + index * 12);
     return new Map(entries.map((at) => [view.getUint16(at, little), at]));
   };
-  const part = tagsAt(view.getUint32(4, little)).get(EXIF_PART);
-  if (part === undefined) return;
+  return { view, little, tagsAt, first: tagsAt(view.getUint32(4, little)) };
+}
+
+function takenIn(tiff: Uint8Array): GivenDate | undefined {
+  const all = tagsOf(tiff);
+  const part = all?.first.get(EXIF_PART);
+  if (!all || part === undefined) return;
+  const { view, little, tagsAt } = all;
   const tags = tagsAt(view.getUint32(part + 8, little));
   const said = (tag: number) => {
     const at = tags.get(tag);

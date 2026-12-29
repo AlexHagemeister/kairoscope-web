@@ -89,9 +89,10 @@ export function Near({ scroller = "ul", children }: { scroller?: string; childre
 }
 
 /** An entry's photos in a row: what is there, and what is on its way. */
-export function Strip({ photos, sending, album, client, chosen, large = false, onOpen }: {
+export function Strip({ photos, sending, progress, album, client, chosen, large = false, onOpen }: {
   photos: readonly Photo[];
   sending: readonly Sending[];
+  progress: ReadonlyMap<string, number>;
   album: AlbumStore;
   client: PhotosClient;
   /** The one they came here by, on the line. It is in view, and lit for a moment. */
@@ -148,16 +149,16 @@ export function Strip({ photos, sending, album, client, chosen, large = false, o
             </li>
           );
         })}
-        {sending.map(({ key, file, sent, problem }) => (
+        {sending.map(({ key, file, problem }) => (
           <li key={key} data-photo={key} className={styles.sending}>
             <button
               type="button"
-              aria-label={problem ? `a photo that was not added: ${problem}` : `adding a photo, ${Math.round(sent * 100)} percent`}
+              aria-label={problem ? `a photo that was not added: ${problem}` : `adding a photo, ${Math.round((progress.get(key) ?? 0) * 100)} percent`}
               aria-pressed={about?.key === key}
               onClick={() => setAsked(asked === key ? null : key)}
             >
-              <Picked file={file} photos={client} alt="" />
-              {problem ? <span className={styles.stuck}>!</span> : <span className={styles.bar}><i style={{ transform: `scaleX(${sent})` }} /></span>}
+              <Near><Picked file={file} photos={client} alt="" /></Near>
+              {problem ? <span className={styles.stuck}>!</span> : <span className={styles.bar}><i style={{ transform: `scaleX(${progress.get(key) ?? 0})` }} /></span>}
             </button>
           </li>
         ))}

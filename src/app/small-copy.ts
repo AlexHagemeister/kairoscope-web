@@ -15,10 +15,10 @@ export interface Shrunk {
 export async function shrink(file: Blob): Promise<Shrunk | null> {
   const url = URL.createObjectURL(file);
   const canvas = document.createElement("canvas");
+  // An image element and not createImageBitmap, so the browser may decode a
+  // huge photo at a lower size. It also turns it the right way up.
+  const image = new Image();
   try {
-    // An image element and not createImageBitmap, so the browser may decode a
-    // huge photo at a lower size. It also turns it the right way up.
-    const image = new Image();
     await new Promise((resolve, reject) => {
       image.onload = resolve;
       image.onerror = reject;
@@ -41,6 +41,8 @@ export async function shrink(file: Blob): Promise<Shrunk | null> {
     return null;
   } finally {
     URL.revokeObjectURL(url);
+    // Lets go of the full-size picture now, and not when the page is next cleaned up.
+    image.src = "";
     // Safari holds on to a canvas's memory until it is made small.
     canvas.width = canvas.height = 0;
   }

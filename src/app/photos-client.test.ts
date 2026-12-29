@@ -129,7 +129,9 @@ describe("adding a photo", () => {
 
   test("storage that refuses everything ends in an answer, not a loop", async () => {
     uploads = Array(20).fill("link ran out");
-    expect(lost(await client().add(picture(), ENTRY, 1)).error).toBe("unavailable");
+    expect(lost(await client().add(picture(), ENTRY, 1)).error).toBe("not_stored");
+    // Each try sends the whole file.
+    expect(uploads).toHaveLength(18);
   });
 
   test("something that is not a photo never leaves the phone", async () => {
@@ -147,6 +149,88 @@ describe("adding a photo", () => {
     const failure = lost(await client().add(picture(), crypto.randomUUID(), 1));
     expect(failure).toMatchObject({ error: "no_entry", message: "That entry is not here." });
   });
+});
+
+describe("the same photo picked again", () => {
+  const [one, other] = [picture(200_000), picture(200_001)];
+
+  test("asks for the same ID, on any device, and another photo, person or entry for another", async () => {
+    const [id, again] = await Promise.all([client().idFor(one, ENTRY), client().idFor(picture(200_000), ENTRY)]);
+    expect(again).toBe(id);
+    const bob = createPhotosClient({ userId: "bob", fetch: send });
+    const others = await Promise.all([client().idFor(other, ENTRY), bob.idFor(one, ENTRY), client().idFor(one, crypto.randomUUID()), client().idFor(one, ENTRY, 1)]);
+    expect(new Set([id, ...others]).size).toBe(5);
+  });
+
+  test("is there once, and nothing is sent the second time", async () => {
+    const first = must(await client().add(one, ENTRY, 1, undefined, await client().idFor(one, ENTRY))).photo;
+    sent = [];
+    const second = must(await client().add(picture(200_000), ENTRY, 7, undefined, await client().idFor(one, ENTRY))).photo;
+    expect(second).toEqual(first);
+    expect(sent).toEqual([]);
+    expect(must(await client().changes()).photos).toHaveLength(1);
+  });
+
+  test("goes on where a closed page was cut off", async () => {
+    const id = await client().idFor(one, ENTRY);
+    uploads = ["ok", "lost"];
+    lost(await client().add(one, ENTRY, 1, undefined, id));
+    // Another page, which knows nothing of the first.
+    must(await client().add(one, ENTRY, 1, undefined, id));
+    expect(sent).toEqual(["full", "small"]);
+  });
+
+  test("once deleted it can be put there again, under its next ID", async () => {
+    const photos = client();
+    const { photo } = must(await photos.add(one, ENTRY, 1, undefined, await photos.idFor(one, ENTRY)));
+    must(await photos.remove(photo.id));
+    expect(lost(await photos.add(one, ENTRY, 1, undefined, photo.id)).error).toBe("deleted");
+    must(await photos.add(one, ENTRY, 1, undefined, await photos.idFor(one, ENTRY, 1)));
+    expect(must(await photos.changes()).photos).toHaveLength(1);
+  });
+
+  test("two that differ only in the middle are told apart", async () => {
+    const bytes = new Uint8Array(await one.arrayBuffer());
+    bytes[60_000] ^= 1;
+    const twin = new Blob([bytes]);
+    const [a, b] = [must(await client().glance(one)), must(await client().glance(twin))];
+    expect(a.print).toBe(b.print);
+    expect(await client().sameFile(one, twin)).toBe(false);
+    expect(await client().sameFile(one, new Blob([await one.arrayBuffer()]))).toBe(true);
+  });
+
+  test("a large file is read a piece at a time", async () => {
+    const large = picture(9_000_000);
+    const id = await client().idFor(large, ENTRY);
+    let most = 0;
+    const slice = Blob.prototype.slice;
+    const watched = Object.assign(new Blob([large]), { slice(this: Blob, start: number, end: number) {
+      most = Math.max(most, end - start);
+      return slice.call(this, start, end);
+    } });
+    expect(await client().idFor(watched, ENTRY)).toBe(id);
+    expect(most).toBe(4_000_000);
+  });
+});
+
+test("a glance says when and what shape, and opens nothing", async () => {
+  expect(must(await client().glance(picture()))).toMatchObject({ type: "image/png" });
+  expect(shrunk).toBe(0);
+  const video = new Blob([Uint8Array.from("\0\0\0\x14ftypqt  \0\0\0\0qt  ", (char) => char.charCodeAt(0))]);
+  expect(lost(await client().glance(video)).error).toBe("video");
+});
+
+test("pausing stops what is on its way, and it goes on from there", async () => {
+  const photos = client();
+  uploads = ["ok", "hangs"];
+  const adding = photos.add(picture(), ENTRY, 1);
+  while (sent.length === 0 || uploads.length > 0) await Bun.sleep(1);
+  photos.pause();
+  const { error, unsent } = lost(await adding);
+  expect(error).toBe("paused");
+  must(await photos.retry(unsent));
+  expect(sent).toEqual(["full", "small"]);
+  expect(must(await photos.changes()).deleted).toEqual([]);
 });
 
 describe("dropping a photo that is not kept", () => {

@@ -59,7 +59,7 @@ export function useOwnPictures(album: Album): ReadonlyMap<string, OwnPicture> | 
     }
     for (const one of sending) {
       const { key: id, entryId, place, facts } = one;
-      // Until its file has been read there is nothing to show, and no telling where.
+      // Until its file's head has been read there is no telling where.
       if (facts && !pictures.has(id)) pictures.set(id, { id, entryId, taken: facts.taken, place, ratio: facts.width / facts.height, sending: one });
     }
     return pictures;

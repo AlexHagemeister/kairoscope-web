@@ -2,11 +2,13 @@
 // copies that have been loaded. person.ts makes one for whoever is signed in, and stops it when they
 // leave. Nothing of a photo stays on the phone after that.
 
-import { learn, NOTHING_KNOWN, without, type Known } from "@/core/entry";
+import { learn, NOTHING_KNOWN, sameTiming, without, type Known } from "@/core/entry";
 import { placeAfter, type Photo } from "@/core/photo";
-import type { EntryTiming } from "@/core/time";
 import type { Answer } from "../api-client";
-import type { Look, OnProgress, PhotosClient, Unsent } from "../photos-client";
+import { isWorkedOut } from "@/core/photo/identity";
+import { afterMiss, againIn, givesUp, holdsBack, STEADY } from "@/core/photo/sending";
+import type { EntryTiming, GivenDate } from "@/core/time";
+import { NOT_STORED, type OnProgress, type PhotosClient, type Unsent } from "../photos-client";
 
 /** A photo on its way to an entry. */
 export interface Sending {
@@ -14,14 +16,12 @@ export interface Sending {
   entryId: string;
   file: Blob;
   place: number;
-  /** From 0 to 1. */
-  sent: number;
   /** Why it stopped, or null while it is moving or waits for its turn. */
   problem: string | null;
   /** It stopped because of the network, and is tried again without being asked. */
   retries?: boolean;
-  /** What its file says, once it has been read. */
-  facts?: Look["facts"];
+  /** What its file says, once its head has been read. Undefined when it says nothing. */
+  facts?: { taken?: GivenDate; width: number; height: number };
   /** The server knows of it, so its entry is not empty. */
   known?: boolean;
   /**
@@ -42,9 +42,24 @@ export interface Lost {
 /** In place of an entry's ID, for photos by themselves that never arrived and have left nothing behind. */
 export const NO_ENTRY = "";
 
+/**
+ * - on: photos are going up, or there are none to.
+ * - waiting: the network is gone, and it goes on by itself.
+ * - stopped: the person stopped it.
+ * - refused: the server or the storage said no, again and again. Nothing more is sent until the person says so.
+ */
+export type Going = "on" | "waiting" | "stopped" | "refused";
+
 export interface Album {
   photos: ReadonlyMap<string, readonly Photo[]>;
   sending: readonly Sending[];
+  going: Going;
+  /** How much of each has been sent, from 0 to 1, by its key. Apart from the rest, since it changes all the time. */
+  progress: ReadonlyMap<string, number>;
+  /** Photos put aside because nobody has said when they were. They are held only as long as the page is open. */
+  undated: readonly File[];
+  /** How many photos that were by themselves could not be read when their turn came. */
+  unread: number;
   lost: readonly Lost[];
   /** Everything there is has been read once. */
   isRead: boolean;
@@ -67,9 +82,11 @@ export interface BareEntries {
   drop(entryId: string): Promise<"gone" | "kept" | "photo" | "unreachable">;
   /** Something typed for it here is not saved yet. */
   hasDraft(entryId: string): boolean;
+  /** What is known here of an entry: "free" when nothing is, "bare" when it says nothing. */
+  stateOf(entryId: string): "free" | "bare" | "says" | "gone";
 }
 
-type Client = Pick<PhotosClient, "look" | "add" | "retry" | "discard" | "unsent" | "remove" | "changes" | "links">;
+type Client = Pick<PhotosClient, "glance" | "sameFile" | "idFor" | "aloneIdFor" | "pause" | "look" | "add" | "retry" | "discard" | "unsent" | "remove" | "changes" | "links">;
 type PhoneStorage = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
 
 interface Options {
@@ -93,8 +110,16 @@ const COPY = { retries: "Waiting to be added." };
  * that is stuck does not hold up the others.
  */
 const MOST_AT_ONCE = 2;
-/** The network's fault, so it is worth another try without being asked. */
-const PASSING = ["unreachable", "unavailable"];
+/** Worth another try without being asked: no answer came, or a no that may not last. */
+const PASSING = ["unreachable", "unavailable", NOT_STORED];
+/** The file's own fault, so there is nothing to try again. */
+const UNREADABLE = ["photo_unreadable", "photo_type_unknown", "photo_too_large", "video"];
+/** What was sent of each photo is told this often, and not for every piece. */
+const PROGRESS_MS = 250;
+/** Up to this many, the shape of a photo is worth opening it for when its file's head does not say. */
+const FEW = 12;
+/** A photo deleted this often and picked again is no longer looked for among those that are there. */
+const MOST_TIMES = 5;
 /**
  * Small copies held at once. About 100 KB each. Enough for a stack of hundreds to be looked through and
  * back without sending any of them twice.
@@ -103,9 +128,8 @@ const MOST_HELD = 400;
 /** Full-size photos held at once, in bytes. The last one opened stays, however large. */
 const MOST_FULL_BYTES = 100_000_000;
 
-/** After a failure of the network. For photos it doubles each time nothing arrives. */
+/** After reading what is new has failed. */
 const AGAIN_MS = 15_000;
-const MOST_AGAIN_MS = 60_000;
 
 /** Longest with nothing arriving, in ms. A slow photo is fine. A stuck one is not. */
 const STALLED = 30_000;
@@ -146,7 +170,7 @@ export function createAlbum({
   let old: Known<Photo> | null = null;
   let stopped = false;
   let reading: Promise<void> | null = null;
-  let again: ReturnType<typeof setTimeout> | undefined;
+  let readAgain: ReturnType<typeof setTimeout> | undefined;
   const listeners = new Set<() => void>();
   const held = new Map<string, Promise<string>>();
   /** Which small copies are on the screen, and in how many places. */
@@ -157,7 +181,15 @@ export function createAlbum({
   const lists = `kairoscope.photos-sending.${userId}.`;
   const pending = createPending(storage, lists + crypto.randomUUID());
   const closed = new AbortController();
-  let album: Album = { photos: new Map(), sending: [], lost: [], isRead: false, arrived: new Map(), bare: new Map(), awaited: new Set() };
+  let album: Album = { photos: new Map(), sending: [], lost: [], isRead: false, arrived: new Map(), bare: new Map(), awaited: new Set(), going: "on", progress: new Map(), undated: [], unread: 0 };
+
+  let pace = STEADY;
+  /** How many photos have looked whether the network is back since the last one arrived. */
+  let looks = 0;
+  let halted: "stopped" | "refused" | null = null;
+  const isStopped = () => halted === "stopped";
+  const goingWith = (sending: readonly Sending[]): Going =>
+    sending.length === 0 ? "on" : halted ?? (holdsBack(pace) || sending.every(({ retries }) => retries) ? "waiting" : "on");
 
   function set(change: Partial<Album>) {
     if (stopped) return;
@@ -168,6 +200,8 @@ export function createAlbum({
       const awaited = new Set((change.sending ?? []).map(({ entryId }) => entryId));
       if (awaited.size !== album.awaited.size || [...awaited].some((id) => !album.awaited.has(id))) change = { ...change, awaited };
     }
+    const going = goingWith(change.sending ?? album.sending);
+    if (going !== album.going) change = { ...change, going };
     album = { ...album, ...change };
     for (const listener of listeners) listener();
   }
@@ -197,15 +231,32 @@ export function createAlbum({
     set({ sending: album.sending.map((one) => (one.key === key ? { ...one, ...to } : one)) });
   }
   function finish(key: string) {
+    progress.delete(key);
     set({ sending: album.sending.filter((one) => one.key !== key) });
     remember();
   }
+
+  const progress = new Map<string, number>();
+  let telling: ReturnType<typeof setTimeout> | undefined;
+  function progressed(key: string, sent: number) {
+    // The server has answered, so it knows of this photo.
+    if (!find(key)?.known) change(key, { known: true });
+    progress.set(key, sent);
+    telling ??= setTimeout(() => {
+      telling = undefined;
+      set({ progress: new Map(progress) });
+    }, PROGRESS_MS);
+  }
   /** So that the next visit can say what a closed page cut off, and look after what it left. */
   function remember() {
-    const now = groupByEntry(album.sending);
+    // Only an entry that was begun can be left empty. The rest are a number, and the server never hears of them.
+    const isBegun = ({ bare, entryId }: Sending) => !bare || begun.has(entryId);
+    const now = groupByEntry(album.sending.filter(isBegun));
+    const others = album.sending.filter((one) => !isBegun(one)).length + album.undated.length + album.unread;
     pending.write([
       ...album.lost, ...untold, ...Array.from([...emptied, ...[...halfSent].filter((id) => !album.photos.has(id))], (entryId): Lost => ({ entryId, count: 0 })),
       ...[...now].map(([entryId, some]): Lost => ({ entryId, count: some.length, ...(some[0].bare && { bare: true }) })),
+      ...(others > 0 ? [{ entryId: NO_ENTRY, count: others, bare: true as const }] : []),
     ]);
   }
 
@@ -303,56 +354,120 @@ export function createAlbum({
 
   const unsentOf = ({ file, entryId }: Sending) => client.unsent().find((one) => one.file === file && one.entryId === entryId);
 
-  /** Entries of photos by themselves that the server has. */
+  /** Entries of photos by themselves that the server has, and those it may have. */
   const made = new Set<string>();
+  const begun = new Set<string>();
   async function makeEntry({ file, entryId }: Sending, bare: EntryTiming): Promise<Answer<object>> {
     if (!bareEntries || made.has(entryId)) return { ok: true };
     // One that cannot be read gets no entry.
     const looked = await client.look(file);
-    if (!looked.ok || stopped || !album.bare.has(entryId)) return looked;
+    if (!looked.ok || stopped || isStopped() || !album.bare.has(entryId)) return looked;
+    // Before it is sent, so that a page that closes now leaves word of it.
+    begun.add(entryId);
+    remember();
     const answer = await bareEntries.make(entryId, bare);
     if (answer.ok) made.add(entryId);
     return answer;
   }
 
+  /** An entry's ID for a photo by itself: the same for the same photo, unless that one is deleted or in use. */
+  async function aloneId(file: Blob, inUse: ReadonlySet<string>): Promise<string> {
+    const said = await client.glance(file);
+    for (let nth = 0; said.ok; nth++) {
+      const id = await client.aloneIdFor(said, nth);
+      const state = inUse.has(id) ? "gone" : bareEntries?.stateOf(id) ?? "free";
+      // One that says nothing and has no photo is what a closed page left. The photo goes on from there.
+      if (state === "free" || (state === "bare" && !album.photos.has(id))) return id;
+    }
+    return crypto.randomUUID();
+  }
+  /** The same for a photo on its entry. */
+  async function photoId({ file, entryId }: Sending): Promise<string> {
+    for (let nth = 0; ; nth++) {
+      const id = await client.idFor(file, entryId, nth);
+      if (!known.gone.has(id)) return id;
+    }
+  }
+
   /** Tried, and not arrived. */
   const missed = new Set<string>();
+  /** Those that got one more chance: a phone short of memory can fail to open a photo, and an ID can turn out to be used up. */
+  const tried = new Set<string>();
+  const oneMore = (key: string) => !tried.has(key) && !!tried.add(key);
   async function run(one: Sending) {
     const isWanted = () => !stopped && album.sending.some(({ key }) => key === one.key);
-    const onProgress: OnProgress = (sent) => change(one.key, { sent, known: true });
     const entry: Answer<object> = one.bare ? await makeEntry(one, one.bare) : { ok: true };
     if (!isWanted()) return;
-    const before = unsentOf(one);
-    const answer = !entry.ok ? entry : await (before ? client.retry(before, onProgress) : client.add(one.file, one.entryId, one.place, onProgress));
-    if (!isWanted()) return;
+    if (isStopped()) return void queue.add(one.key);
+    if (one.bare && !entry.ok && entry.error === "deleted" && oneMore(one.key)) {
+      // Such an entry was there once, which had not been read here. It gets another ID.
+      const entryId = await aloneId(one.file, new Set([one.entryId, ...album.awaited]));
+      begun.delete(one.entryId);
+      change(one.key, { entryId });
+      return void queue.add(one.key);
+    }
+    let answer: Awaited<ReturnType<Client["add"]>> | Extract<Answer<object>, { ok: false }>;
+    if (!entry.ok) answer = entry;
+    else {
+      const before = unsentOf(one);
+      const id = before?.id ?? await photoId(one);
+      if (!isWanted()) return;
+      if (isStopped()) return void queue.add(one.key);
+      // Picked again for the same entry, and there already.
+      if (known.items.has(id)) return finish(one.key);
+      const onProgress: OnProgress = (sent) => progressed(one.key, sent);
+      answer = await (before ? client.retry(before, onProgress) : client.add(one.file, one.entryId, one.place, onProgress, id));
+      if (!isWanted()) return;
+      if (!answer.ok && answer.error === "deleted" && bareEntries && ["bare", "says"].includes(bareEntries.stateOf(one.entryId)) && oneMore(one.key)) {
+        // The entry is there, so it was this photo that was deleted from it, and now they want it back.
+        known = learn(known, [], [{ id }]);
+        if ("unsent" in answer) await client.discard(answer.unsent);
+        return void queue.add(one.key);
+      }
+    }
     if (answer.ok) {
       // Its small copy was made here, so it need not be loaded.
       const looked = await client.look(one.file);
       if (stopped) return;
       if (looked.ok) holdSmall(answer.photo.id, Promise.resolve(URL.createObjectURL(looked.small)));
-      misses = 0;
+      pace = STEADY;
+      looks = 0;
+      if (halted === "refused") halted = null;
       set({ arrived: new Map(album.arrived).set(answer.photo.id, one.key) });
       takeIn([answer.photo]);
       finish(one.key);
       // One that had failed got through, so the connection is back.
       if (missed.delete(one.key) && album.sending.some(({ retries }) => retries)) retryAll();
+    } else if (answer.error === "paused") {
+      queue.add(one.key);
+    } else if (one.bare && UNREADABLE.includes(answer.error)) {
+      if (oneMore(one.key)) return void queue.add(one.key);
+      set({ unread: album.unread + 1 });
+      finish(one.key);
     } else if (answer.error !== "discarded") {
       const retries = PASSING.includes(answer.error);
       missed.add(one.key);
-      change(one.key, { problem: retries ? COPY.retries : answer.message, retries, sent: 0 });
+      if (retries) pace = afterMiss(pace, answer.error === "unreachable" ? "silence" : "refusal");
+      if (retries && givesUp(pace) && !halted) halted = "refused";
+      change(one.key, { problem: retries ? COPY.retries : answer.message, retries });
       if (answer.error === "deleted") onStale();
     }
   }
 
-  function begin(added: readonly Sending[]) {
+  async function begin(added: readonly Sending[]) {
     set({ sending: [...album.sending, ...added] });
     remember();
     start(added);
     // Together, so that they come onto the line as one.
-    void Promise.all(added.map(({ file }) => client.look(file))).then((answers) => {
-      const facts = new Map(answers.map((answer, i) => [added[i].key, answer.ok ? answer.facts : undefined]));
-      set({ sending: album.sending.map((one) => (facts.has(one.key) ? { ...one, facts: facts.get(one.key) } : one)) });
-    });
+    const facts = new Map(await Promise.all(added.map(async ({ key, file }): Promise<[string, Sending["facts"]]> => {
+      const said = await client.glance(file);
+      if (!said.ok) return [key, undefined];
+      const opened = !said.size && added.length <= FEW ? await client.look(file) : null;
+      // A square is cut from the middle of whatever comes.
+      const { width, height } = said.size ?? (opened?.ok ? opened.facts : { width: 1, height: 1 });
+      return [key, { taken: said.taken, width, height }];
+    })));
+    set({ sending: album.sending.map((one) => (facts.has(one.key) ? { ...one, facts: facts.get(one.key) } : one)) });
   }
 
   // --- a few at a time, in the order they were picked ---
@@ -366,7 +481,7 @@ export function createAlbum({
     pump();
   }
   function pump() {
-    while (running < MOST_AT_ONCE && !stopped) {
+    while (running < MOST_AT_ONCE && !stopped && !halted && !holdsBack(pace)) {
       const next = album.sending.find(({ key }) => queue.has(key));
       if (!next) return;
       send(next);
@@ -382,22 +497,31 @@ export function createAlbum({
     });
   }
 
-  let misses = 0;
   let retrying: ReturnType<typeof setTimeout> | undefined;
   /** Not every lost connection says when it is back. So one photo goes ahead, a different one each time, and the rest follow once one arrives. */
   function retryLater() {
-    if (retrying !== undefined || stopped) return;
+    if (retrying !== undefined || stopped || halted) return;
     retrying = setTimeout(() => {
       retrying = undefined;
       tellLeftOut();
-      const waiting = album.sending.filter(({ retries }) => retries);
-      if (waiting.length > 0) start([waiting[misses % waiting.length]]);
-    }, Math.min(againMs * 2 ** misses++, MOST_AGAIN_MS));
+      goAhead();
+    }, againIn(looks++, againMs));
+  }
+  function goAhead() {
+    const waiting = album.sending.filter(({ retries }) => retries);
+    if (waiting.length === 0 || running >= MOST_AT_ONCE) return;
+    const one = waiting[looks % waiting.length];
+    change(one.key, { problem: null, retries: false });
+    send(one);
   }
   function retryAll() {
     clearTimeout(retrying);
     retrying = undefined;
     tellLeftOut();
+    if (isStopped()) return;
+    // Once each time they come back, since what was full may have room by now.
+    if (halted === "refused") return running === 0 ? goAhead() : undefined;
+    pace = { ...pace, misses: 0 };
     start(album.sending.filter(({ retries }) => retries));
   }
 
@@ -414,6 +538,8 @@ export function createAlbum({
     }
     void tidy();
   }
+  /** What was never asked for is not there, and deleting it would only leave a mark. */
+  const mayBeEmpty = ({ entryId, bare }: Sending) => !album.photos.has(entryId) && (!bare || begun.has(entryId));
   const find = (key: string) => album.sending.find((one) => one.key === key);
 
   function letGo(id: string) {
@@ -465,7 +591,7 @@ export function createAlbum({
     refresh(): Promise<void> {
       if (stopped) return Promise.resolve();
       retryAll();
-      clearTimeout(again);
+      clearTimeout(readAgain);
       const before = closings;
       reading ??= (async () => {
         const answer = await client.changes(next);
@@ -487,7 +613,7 @@ export function createAlbum({
             old = known;
           }
           // Being signed out is for person.ts to notice, and it stops this.
-          again = setTimeout(() => void this.refresh(), againMs);
+          readAgain = setTimeout(() => void this.refresh(), againMs);
         }
       })().finally(() => {
         reading = null;
@@ -503,13 +629,98 @@ export function createAlbum({
       void settleLost();
     },
 
+    /**
+     * Which of these are on the line already, or on their way there, or picked twice. A photo is
+     * opened for it only when one of the same size is there, and then all of it is compared.
+     */
+    async alreadyThere(files: readonly Blob[]): Promise<ReadonlySet<Blob>> {
+      const there = new Set<Blob>();
+      const bySize = groupBy(known.items.values(), ({ bytes }) => bytes);
+      const others = groupBy(album.sending.map(({ file }) => file), ({ size }) => size);
+      for (const file of files) {
+        const said = await client.glance(file);
+        if (!said.ok) continue;
+        const isPhoto = async (photo: Photo) => {
+          // The first ones on the line have IDs that say nothing. The same size to the byte and the same second say enough.
+          if (!isWorkedOut(photo.id)) return photo.taken?.from.second !== undefined && said.taken !== undefined && sameTiming({ start: photo.taken, end: null }, { start: said.taken, end: null });
+          for (let nth = 0; nth < MOST_TIMES; nth++) if ((await client.idFor(file, photo.entryId, nth)) === photo.id) return true;
+          return false;
+        };
+        const twins = others.get(file.size) ?? [];
+        const isTwin = async (other: Blob) => {
+          const its = await client.glance(other);
+          return its.ok && its.print === said.print && client.sameFile(file, other);
+        };
+        if (await some(bySize.get(file.size) ?? [], isPhoto) || await some(twins, isTwin)) there.add(file);
+        else others.set(file.size, [...twins, file]);
+      }
+      return there;
+    },
+
     /** Puts photos on the line by themselves, each when it was. Gives back the entries they will be. */
-    addBare(photos: readonly { file: Blob; timing: EntryTiming }[]): { id: string; timing: EntryTiming }[] {
-      const added = photos.map(({ file, timing }): Sending =>
-        ({ key: crypto.randomUUID(), entryId: crypto.randomUUID(), file, place: 1, sent: 0, problem: null, bare: timing }));
-      if (stopped) pending.write([...pending.read(), ...added.map(({ entryId }): Lost => ({ entryId, count: 1, bare: true }))]);
-      else begin(added);
+    async addBare(photos: readonly { file: Blob; timing: EntryTiming }[]): Promise<{ id: string; timing: EntryTiming }[]> {
+      const inUse = new Set(album.sending.map(({ entryId }) => entryId));
+      const added: Sending[] = [];
+      for (const { file, timing } of photos) {
+        const entryId = await aloneId(file, inUse);
+        inUse.add(entryId);
+        added.push({ key: crypto.randomUUID(), entryId, file, place: 1, problem: null, bare: timing });
+      }
+      if (stopped) pending.write([...pending.read(), { entryId: NO_ENTRY, count: added.length, bare: true }]);
+      else void begin(added);
       return added.map(({ entryId: id, bare }) => ({ id, timing: bare! }));
+    },
+
+    /** Puts photos aside until somebody says when they were. */
+    putAside(files: readonly File[]) {
+      if (stopped) return pending.write([...pending.read(), { entryId: NO_ENTRY, count: files.length, bare: true }]);
+      set({ undated: [...album.undated, ...files] });
+      remember();
+    },
+    /** The ones that were put aside. From here on they are the caller's to look after. */
+    takeUndated(): readonly File[] {
+      const { undated } = album;
+      set({ undated: [] });
+      remember();
+      return undated;
+    },
+    /** The person has read how many could not be read. */
+    forgetUnread() {
+      set({ unread: 0 });
+      remember();
+    },
+
+    /** Sends nothing more until `goOn`. What has arrived stays, and so does what is waiting. */
+    stopSending() {
+      if (album.sending.length === 0) return;
+      halted = "stopped";
+      clearTimeout(retrying);
+      retrying = undefined;
+      client.pause();
+      set({});
+    },
+    goOn() {
+      halted = null;
+      pace = STEADY;
+      looks = 0;
+      // Also those that were not tried yet.
+      start(album.sending.filter(({ key, problem, retries }) => retries || (!problem && queue.has(key))));
+    },
+    /** Drops everything that has not arrived. */
+    leaveOut() {
+      const all = album.sending;
+      for (const one of all) {
+        const unsent = unsentOf(one);
+        if (unsent) leftOut.add(unsent);
+        if (mayBeEmpty(one)) emptied.add(one.entryId);
+      }
+      queue.clear();
+      progress.clear();
+      halted = null;
+      pace = STEADY;
+      set({ sending: [] });
+      remember();
+      tellLeftOut();
     },
 
     /** Adds photos to an entry the server has, after the ones that are there. Gives back their keys. */
@@ -521,13 +732,14 @@ export function createAlbum({
       const there = [...(album.photos.get(entryId) ?? []), ...album.sending.filter((one) => one.entryId === entryId)];
       const first = placeAfter(there.map(({ place }) => place));
       const added = files.map((file, i): Sending =>
-        ({ key: crypto.randomUUID(), entryId, file, place: first + i, sent: 0, problem: null }));
-      begin(added);
+        ({ key: crypto.randomUUID(), entryId, file, place: first + i, problem: null }));
+      void begin(added);
       return added.map(({ key }) => key);
     },
     retry(key: string) {
       const one = find(key);
       if (!one?.problem) return;
+      if (halted || holdsBack(pace)) return this.goOn();
       start([one]);
     },
     /** Drops a photo that has not arrived, at once. */
@@ -536,7 +748,7 @@ export function createAlbum({
       const unsent = one && unsentOf(one);
       finish(key);
       if (unsent) leftOut.add(unsent);
-      if (one && !album.photos.has(one.entryId)) emptied.add(one.entryId);
+      if (one && mayBeEmpty(one)) emptied.add(one.entryId);
       remember();
       tellLeftOut();
     },
@@ -662,17 +874,18 @@ export function createAlbum({
       return one.url.catch(() => null);
     },
 
-    /** The person has read what was cut off from this entry. */
-    forgetLost(entryId: string) {
-      set({ lost: album.lost.filter((one) => one.entryId !== entryId) });
+    /** The person has read what was cut off from these entries. */
+    forgetLost(entryIds: readonly string[]) {
+      set({ lost: album.lost.filter((one) => !entryIds.includes(one.entryId)) });
       remember();
     },
 
     /** Nothing of this person's is held from here on. */
     stop() {
       stopped = true;
-      clearTimeout(again);
+      clearTimeout(readAgain);
       clearTimeout(retrying);
+      clearTimeout(telling);
       closed.abort();
       for (const listener of listeners) listener();
       listeners.clear();
@@ -683,14 +896,21 @@ export function createAlbum({
   };
 }
 
-function groupByEntry<T extends { entryId: string }>(all: Iterable<T>): Map<string, T[]> {
-  const groups = new Map<string, T[]>();
+function groupBy<K, T>(all: Iterable<T>, keyOf: (one: T) => K): Map<K, T[]> {
+  const groups = new Map<K, T[]>();
   for (const one of all) {
-    const group = groups.get(one.entryId);
+    const group = groups.get(keyOf(one));
     if (group) group.push(one);
-    else groups.set(one.entryId, [one]);
+    else groups.set(keyOf(one), [one]);
   }
   return groups;
+}
+const groupByEntry = <T extends { entryId: string }>(all: Iterable<T>) => groupBy(all, ({ entryId }) => entryId);
+
+/** Whether any of them is, asked one after another. */
+async function some<T>(all: readonly T[], is: (one: T) => Promise<boolean>): Promise<boolean> {
+  for (const one of all) if (await is(one)) return true;
+  return false;
 }
 
 /** Calls back once the page that held this name is gone, which is at once if none does. */

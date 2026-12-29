@@ -184,9 +184,10 @@ test("whether an entry is empty is asked of the server, and what it says is take
     placeBare: async () => ({ ok: true, entry: empty }),
     hasUnsaved: () => false,
     removeIfEmpty: async (id) => (asked.push(id), answers[next++]),
-  }, (some) => news.push(some));
+  }, (some) => news.push(some), () => ({ items: new Map([["empty", empty], ["named", named]]), gone: new Set(["gone"]) }));
   const became = [];
   for (let i = 0; i < answers.length; i++) became.push(await bare.drop("a"));
   expect(became).toEqual(["gone", "photo", "kept", "unreachable"]);
+  expect(["empty", "named", "gone", "new"].map(bare.stateOf)).toEqual(["bare", "says", "gone", "free"]);
   expect([asked.length, news]).toEqual([4, [{ entry: undefined, deleted: { id: "a", deletedAt: "" } }, { entry: empty, deleted: undefined }, { entry: named, deleted: undefined }]]);
 });

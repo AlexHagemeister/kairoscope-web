@@ -91,6 +91,8 @@ export interface Rows {
   readonly insets: { readonly groups: Inset; readonly own: readonly Inset[] };
 }
 
+/** The "+" can be touched this far outside its ring. */
+const INTO_REACH_PX = 8;
 const EDGE_TO_EDGE: Inset = { left: 0, right: 0 };
 
 function rowsFor({ height, top, bottom, corner, cornerRise }: Room, hasPhotos: boolean, digitWidth: number): Rows {
@@ -106,12 +108,12 @@ function rowsFor({ height, top, bottom, corner, cornerRise }: Room, hasPhotos: b
   const isSideways = height <= SIDEWAYS_PX;
   const gap = isSideways ? SIDEWAYS_GAP_PX : GROUP_GAP_PX;
   const below = height / 2 - bottom - (isSideways ? 0 : MORE_ROW_PX) - reach - gap - GROUP_ROW_PX;
-  const pictured = hasPhotos && below >= LEAST_PICTURE_PX + PICTURE_ROW_PX + LANE_PX;
+  // A picture is no row to end beside a button, so all of it stands over them. The least one may reach a little into the space around a button that a finger finds it by.
+  const overCorners = isSideways ? height / 2 - cornerRise - reach - gap : Infinity;
+  const pictured = hasPhotos && below >= LEAST_PICTURE_PX + PICTURE_ROW_PX + LANE_PX && overCorners >= LEAST_PICTURE_PX - INTO_REACH_PX;
   const own = pictured && isSideways ? 1 : count(pictured ? Math.max(below / 2, below - MOST_PICTURE_PX - PICTURE_ROW_PX) : below, MAX_OWN_LANES);
   // What is too little for a lane goes to the pictures, and then to the gap under the ticks.
   const spare = Math.max(0, Math.floor(below - own * LANE_PX));
-  // A picture is no row to end beside a button, so all of it stands over them.
-  const overCorners = isSideways ? height / 2 - cornerRise - reach - gap : Infinity;
   const size = pictured ? Math.max(LEAST_PICTURE_PX, Math.min(MOST_PICTURE_PX, spare - PICTURE_ROW_PX, Math.floor(overCorners))) : 0;
   const picturesRow = pictured ? size + PICTURE_ROW_PX : 0;
   const picturesFrom = reach + Math.min(MOST_GROUP_GAP_PX, gap + spare - picturesRow, pictured ? gap + Math.max(0, overCorners - size) : Infinity);

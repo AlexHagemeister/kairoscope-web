@@ -88,17 +88,22 @@ describe("the row", () => {
     });
   });
   test("held sideways, nothing a finger finds is under a button in a corner, and all that is there can be found", () => {
-    for (const room of SIDEWAYS) {
+    // The last is a browser with its bars showing.
+    const widths = [874, 844, 667, 874, 844, 844];
+    for (const [i, room] of [...SIDEWAYS, withInsets({ ...ROOMS[390], height: 310 })].entries()) {
+      const wide = widths[i];
       for (const some of [photos, []]) {
         const prepared = prepareAt(room, life, some);
         for (const zoom of zooms(1.2, 1)) {
           for (const back of [0, 300, (4 * YEAR) / zoom, (20 * YEAR) / zoom]) {
-            const l = layout(prepared, viewAt(zoom, back, NOW, 844), NOW);
-            const [low, high] = [room.corner - 14, 844 - room.corner + 14];
+            const l = layout(prepared, viewAt(zoom, back, NOW, wide), NOW);
+            const [low, high] = [room.corner - 14, wide - room.corner + 14];
             const cornerTop = room.height / 2 - room.cornerRise;
             const clear = (what: string, left: number, right: number, foot: number) => {
               if (foot > cornerTop && (left < low || right > high)) throw new Error(`${what} is under a button at zoom ${zoom}, back ${back}, ${room.height}`);
             };
+            // Pictures go from edge to edge, so they end above the buttons themselves, wherever they are.
+            for (const { y, size } of l.stacks) if (y + size / 2 > cornerTop + (room.height < 320 ? 8 : 1e-6)) throw new Error("a picture is under a button");
             for (const { x, y, width, opacity } of l.groups) if (opacity >= 0.5) clear("a number", x - width / 2, x + width / 2, y + RING_PX / 2);
             for (const { name } of l.stacks) if (name && name.opacity >= 0.5) clear(name.text, name.left, name.left + name.width, name.y);
             for (const { y, left, right, name, opacity, item, dot, center } of l.marks) {
@@ -109,11 +114,12 @@ describe("the row", () => {
               // And "and 3 more" has its place to itself.
               if (l.more && y === prepared.rows.own.at(-1) && left < l.more.left + l.more.width) throw new Error(`${item.name} meets more at zoom ${zoom}`);
             }
-            const there = new Set([...l.marks.map(({ item }) => item.id), ...l.groups.flatMap((group) => membersOf(prepared, group, viewAt(zoom, back, NOW, 844), NOW).map(({ id }) => id)), ...moreItems(prepared, viewAt(zoom, back, NOW, 844), NOW).map(({ id }) => id),
-              ...l.stacks.flatMap((stack) => picturesIn(prepared.pictures!, stack, viewAt(zoom, back, NOW, 844)).map(({ entryId }) => entryId))]);
+            const there = new Set([...l.marks.map(({ item }) => item.id), ...l.groups.flatMap((group) => membersOf(prepared, group, viewAt(zoom, back, NOW, wide), NOW).map(({ id }) => id)), ...moreItems(prepared, viewAt(zoom, back, NOW, wide), NOW).map(({ id }) => id),
+              ...l.stacks.flatMap((stack) => picturesIn(prepared.pictures!, stack, viewAt(zoom, back, NOW, wide)).map(({ entryId }) => entryId))]);
             for (const { item, length, anchor } of prepared.own) {
-              const x = 422 + back + diffSeconds(anchor, NOW) / zoom;
-              if (x < 422 - 150 || x > 422 + 150 || length > 844 * zoom || there.has(item.id)) continue;
+              const x = wide / 2 + back + diffSeconds(anchor, NOW) / zoom;
+              // A number can stand 110 px from what it counts, and is gone within a fade of the row's end.
+              if (x < room.corner + 135 || x > wide - room.corner - 135 || length > wide * zoom || there.has(item.id)) continue;
               throw new Error(`${item.name} is nowhere at zoom ${zoom}, back ${back}, ${room.height}`);
             }
           }

@@ -39,6 +39,7 @@ const ALL = [...UPRIGHT, withInsets(ROOMS[402]), ROOMS[375]].map((room) => {
   const makeHere = makeIn(room);
   return { room, height: room.height, make: makeHere, everything: makeHere([...life, ...historyItems]) };
 });
+/** What is about the edge of the screen, or looks for things all the way to it, runs on these only: held sideways the lowest rows end sooner, and fade there. */
 const SCREENS = ALL.slice(0, UPRIGHT.length);
 test("each side begins at the line: history upward over the ruler's labels, and a person's own downward", () => {
   for (const { height, room, everything: { rows: { history, groups, own, more } } } of ALL) {

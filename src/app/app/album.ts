@@ -369,14 +369,17 @@ export function createAlbum({
     while (running < MOST_AT_ONCE && !stopped) {
       const next = album.sending.find(({ key }) => queue.has(key));
       if (!next) return;
-      queue.delete(next.key);
-      running++;
-      void run(next).finally(() => {
-        running--;
-        if (album.sending.some(({ retries }) => retries)) retryLater();
-        pump();
-      });
+      send(next);
     }
+  }
+  function send(one: Sending) {
+    queue.delete(one.key);
+    running++;
+    void run(one).finally(() => {
+      running--;
+      if (album.sending.some(({ retries }) => retries)) retryLater();
+      pump();
+    });
   }
 
   let misses = 0;
@@ -563,8 +566,10 @@ export function createAlbum({
         setTimeout(() => void tidy());
       };
     },
-    /** Waits until the server knows of a photo of this entry. False when none got that far. */
+    /** Waits until the server knows of a photo of this entry. False when none got that far. The person waits too, so one goes ahead of the queue. */
     hasOne: (entryId: string) => new Promise<boolean>((done) => {
+      const waiting = album.sending.filter((one) => one.entryId === entryId);
+      if (!album.photos.has(entryId) && waiting.length > 0 && waiting.every(({ key }) => queue.has(key))) send(waiting[0]);
       const look = () => {
         const theirs = album.sending.filter((one) => one.entryId === entryId);
         const isThere = album.photos.has(entryId) || theirs.some((one) => one.known);

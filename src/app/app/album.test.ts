@@ -690,4 +690,14 @@ test("one can wait until the server knows of a photo, or that none got there", a
   known = false;
   mine.add("f", [file()]);
   expect(await mine.hasOne("f")).toBe(false);
+  // Others that are stuck do not hold it up, and the rest of its own wait for their turn.
+  fates = ["hangs", "hangs", "hangs"];
+  known = true;
+  const stuck = album();
+  stuck.add("g", [file(), file(), file()]);
+  stuck.add("h", [file(), file()]);
+  await soon();
+  calls = [];
+  expect(await stuck.hasOne("h")).toBe(true);
+  expect(calls).toEqual(["add 1"]);
 });

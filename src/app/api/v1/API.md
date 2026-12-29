@@ -144,7 +144,7 @@ Your device makes a small copy, and it is all the line ever loads: a JPEG, quali
 The entry must be saved first. For a photo that stands by itself, save an entry with `"name": ""`, no words, and the photo's time. Give each such photo an entry of its own.
 
 - Make the entry right before you send the photo. If no answer came, send the same save again. If it answers `changed_elsewhere`, the entry is there and may say something by now: go on with the photo.
-- **If the photo never arrives, your app deletes the entry it made,** once it knows that the person gave up on the photo or the upload was cut off. First read entries and photos anew: leave the entry if it has a photo or says something. The server never deletes it by itself, and until your app does, the rule above keeps it out of sight.
+- **If the photo never arrives, your app clears up the entry it made,** once it knows that the person gave up on the photo or the upload was cut off. Ask with `DELETE /entries/{id}/if-empty`, and let the server decide. It never deletes the entry by itself, and until your app asks, the rule above keeps it out of sight.
 
 ```json
 { "entryId": "…", "place": 1, "taken": { }, "type": "image/heic", "bytes": 2481913, "width": 4032, "height": 3024, "smallBytes": 74210 }

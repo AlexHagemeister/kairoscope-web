@@ -154,17 +154,20 @@ const LIFE_YEARS = 120;
 const FULL_YEAR = "(?<![\\w,.'-])(?:\\d{4}|'\\d{2})(?!\\w|,\\d)";
 const DAY_AND_MONTH = `\\b(?:${MONTH} (?:the )?${DAY}|${DAY} (?:of )?${MONTH})\\b`;
 const YEARED = `${FULL_YEAR}|\\b\\d{1,2}[/.]\\d{1,2}[/.](?:\\d{4}|\\d{2})\\b|\\b\\d{1,2}/\\d{4}\\b|\\b\\d{4}-\\d{1,2}(?:-\\d{1,2})?\\b|\\b(?:${MONTH}|${SEASON}) ${YEAR}(?!\\w)|(?<![\\w'])${DECADE}(?!\\w)`;
-/** Counted from now, so the words would be wrong by next year. "This weekend" and "this spring" may as well be the ones to come. */
-const RECENT = `\\b(?:just now|today|tonight|yesterday|last night|${COUNT} (?:minute|hour|day|week|month|year|decade)s? (?:ago|back)|this (?:month|year|${PART})|last (?:week|weekend|month|year|${PART}|${SEASON}|${HOLIDAY}|${WEEKDAY}))(?!\\w)`;
+/** Counted from now, so the words would be wrong by next year. */
+const RECENT = `\\b(?:just now|today|tonight|yesterday|last night|${COUNT} (?:minute|hour|day|week|month|year|decade)s? (?:ago|back)|(?:this|last) (?:week|weekend|month|year|${PART}|${SEASON}|${MONTH}|${HOLIDAY}|${WEEKDAY}))(?!\\w)`;
 const oneOf = (...patterns: string[]) => new RegExp(inside(patterns.join("|")), "i");
 /**
- * What marks a few words as when. "61" is no year beside "Highway". "In January" and "on Friday" say no
- * year, or no week, and beside "starting a new job" they may be still to come.
+ * What marks a few words as when. "61" is no year beside "Highway", and "may" is no month in "as soon as I
+ * may". "In January" and "on Friday" are the last ones that have been, as they are when said alone.
  */
-const SAYS_WHEN = oneOf(YEARED, RECENT, `^when i was (?:about |around )?(?:\\d{1,3}|${NUMBERS.join("|")})(?: years old)?$`);
+const SAYS_WHEN = oneOf(YEARED, RECENT, DAY_AND_MONTH, `^(?:in|during) ${MONTH}$`, `^on ${WEEKDAY}(?!\\w)`, `^(?:${WEEKDAYS.join("|")}) ${PART}$`, `^(?:on|at) (?:${HOLIDAY})$`,
+  "^at \\d{1,2}(?::\\d{2})? ?[ap]\\.?m\\.?$", "^at (?:noon|midday|midnight)$", `^when i was (?:about |around )?(?:\\d{1,3}|${NUMBERS.join("|")})(?: years old)?$`);
 const MOVED_IN = oneOf(`^(?:in|on) (?:${RECENT})`);
 const HAS_A_YEAR = oneOf(YEARED);
 const IS_RECENT = oneOf(RECENT);
+/** These may begin a name as well: "Friday market", "March 5 miles". A year settles it, or a pause. */
+const MAY_BE_A_NAME = oneOf(`^(?:${MONTH}|${SEASON}|${WEEKDAY}|${HOLIDAY})(?: (?:the )?${DAY})?$`);
 /** In a name these say a time of their own, and nobody can tell which was meant. */
 const ANOTHER_WHEN = oneOf("\\d{4}", "'\\d{2}\\b", "\\d'?s\\b", "\\d[:/]\\d", "\\d ?[ap]\\.?m\\b", `\\b(?:${TENS.join("|")})\\b`, DAY_AND_MONTH, RECENT,
   "\\b(?:tomorrow|noon|midday|midnight)\\b", `^(?:in the |at )?${PART}$`, "^(?:and |it'?s |i'?m )*still\\b");
@@ -174,10 +177,7 @@ const DOUBTED = /n't\b|\b(?:or|not|unknown|forg[eo]t|remember|recall|know|idea)\
 /** "Summers in the 90s" were many times, and no one stretch of ten years. */
 const MANY_TIMES = /^(?:(?:our|my|the|his|her|their|those|all|many) )*\S*[^s\s]s$/i;
 /** A name does not end in these: the words after them were taken away, or they are about when themselves. "Moved in" and "it was over" are whole. */
-const GOES_ON = new RegExp(`(?:^|\\s)(?:${ON_THE_WAY.replace("in|on|", "")}|an?|and|or|to|for|with|from|than|like|as|exactly|just|only|my|our|your|his|her|their|called|named)$`, "i");
-/** "Women's march 2017" and "a bad fall 2009" are no month and no season. */
-const A_THING = /(?:'s|\ban?(?: \S+)?)$/i;
-const THINGS = /^(?:march|fall|spring)\b/i;
+const GOES_ON = new RegExp(`(?:^|\\s)(?:the|an?|of|at|to|for|with|from|than|as|and|or|about|around|sometime|some time|maybe|probably|perhaps|exactly|just|only|early|mid|middle|late|start|beginning|end|week|my|our|your|his|their)$`, "i");
 /** Words that tell of nothing that happened. "It may well have been" is no name, and neither is "the first week of". */
 const TELLS_NOTHING = oneOf(`^(?:[\\d'.:/-]+(?:s|st|nd|rd|th|am|pm)?|${MONTH}|${SEASON}s?|${WEEKDAY}|${PART}s?|${TENS.join("|")}|${NUMBERS.join("|")}|${ON_THE_WAY}|${BESIDE}|${IDLE}|`
   + "a|an|as|so|by|with|then|than|now|still|ago|back|once|again|just|well|very|quite|really|about|roughly|possibly|think|guess|believe|probable|"
@@ -242,12 +242,14 @@ function readApart(words: string[], at: number, to: number, text: string, contex
   const hasYear = HAS_A_YEAR.test(when);
   // "Moved in yesterday" is "moved in".
   if (before && (MOVED_IN.test(when) || /^(?:in|on) (?:in|on) /i.test(when))) return undefined;
+  if (!before && MAY_BE_A_NAME.test(when) && !/[,:]$/.test(words[to - 1])) return undefined;
   // "Fall semester started August 2009": that is what happened, and no stretch.
   if (/^(?:it )?(?:began|started|ended|finished|stopped)\b/i.test(when)) return undefined;
-  // "A bad fall in 2009" was no season.
-  if ((before && new RegExp(`^${SEASON} in `, "i").test(when)) || (A_THING.test(before) && THINGS.test(when))) return undefined;
-  // "Moved back in 2010" was moving back, or long ago.
-  if (before && /^back in\b/i.test(when)) return null;
+  // "A bad fall in 2009" was no season, "women's march 2017" no month, and "a dog called June 2015" is a dog.
+  if (before && new RegExp(`^${SEASON} in `, "i").test(when)) return undefined;
+  if ((/'s$/i.test(before) && /^march\b/i.test(when)) || (/\b(?:called|named)$/i.test(before) && match(when, `(?:${MONTH}|${SEASON}),? ${YEAR}`))) return undefined;
+  // "Moved back in 2010" was moving back.
+  if (before && /^back in\b/i.test(when)) return undefined;
   // "Read 2009 in bed".
   if (before && after && match(when, FULL_YEAR)) return undefined;
 
@@ -282,6 +284,8 @@ function readApart(words: string[], at: number, to: number, text: string, contex
   // "My late twenties" count from a birth.
   if (/\b(?:my|our|your|his|her|their)$/i.test(before) && oneOf(DECADE).test(when)) return null;
   if (MANY_TIMES.test(before) && last.to && last.to.year - last.from.year > 1 && !span) return null;
+  // "Born in March" was hardly this year.
+  if (/\b(?:born|birth)\b/i.test(before + after) && !hasYear && !isRecent) return null;
   // "On Monday March 4 2025" was a Tuesday, so one of the two is wrong. "The sun" is no Sunday.
   const weekday = new RegExp(`(?:(?:^|\\b(?:on|last) )${WEEKDAY}|\\b(${WEEKDAYS.join("|")}))$`, "i").exec(before);
   if (weekday && first.from.day !== undefined
@@ -298,8 +302,8 @@ function readApart(words: string[], at: number, to: number, text: string, contex
   const between = words.slice(until, at).join(" ").replace(/^(?:(?:in|on|at|of|a|about|over|sometime) ?)+/i, "");
   // A stretch has no place for more words about one of its ends: "trip, the first week of June to July 2009".
   if (span && (between.replace(/^the$/i, "") || ANOTHER_TIME.test(before))) return null;
-  // Words counted from now cannot be kept with the date, so nothing can stand beside them.
-  if (isRecent && (between.replace(/^the$/i, "") || ANOTHER_TIME.test(before) || ANOTHER_TIME.test(after))) return null;
+  // Without a year their words cannot be kept with the date, so nothing can stand beside them.
+  if (!hasYear && (between.replace(/^the$/i, "") || ANOTHER_TIME.test(before) || ANOTHER_TIME.test(after))) return null;
   const from = doubt && tidy(before.slice(0, doubt.length)) === doubt ? doubt.split(" ").length : 0;
   const lines = [trimEnd(words.slice(from, until)), trimEnd(words.slice(to)).replace(/^[\s,;:–—-]+/, "")];
   const parts = lines.filter(Boolean).join(" ");
@@ -599,7 +603,7 @@ function joined(first: GivenDate, last: GivenDate): GivenDate {
 
 // --- one date ---
 
-const ROUGHLY = /^(?:about|around|roughly|approximately|circa|ca\.?|c\.|~|maybe|probably|perhaps|i think|i guess)[\s,]*/i;
+const ROUGHLY = /^(?:like|about|around|roughly|approximately|circa|ca\.?|c\.|~|maybe|probably|perhaps|i think|i guess)[\s,]*/i;
 
 /** The words without what says how sure they are of them. */
 function undoubted(input: string): { text: string; about: boolean } {

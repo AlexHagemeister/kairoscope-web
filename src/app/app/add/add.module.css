@@ -242,8 +242,8 @@
 .page[data-asking] .when > .read ~ * {
   order: -4;
 }
-/* Typed and understood, so the sign comes right under it. The steps are back when the keyboard goes. */
-:global([data-typing]) .page[data-said]:has(.said:focus) .when > .read ~ * {
+/* Said and understood, so the sign stands right under it. A tap on the date brings the steps. */
+.page[data-folded] .when > .read ~ * {
   display: none;
 }
 

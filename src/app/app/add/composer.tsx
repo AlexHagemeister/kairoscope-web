@@ -2,7 +2,7 @@ import { Fragment, useEffect, useImperativeHandle, useLayoutEffect, useMemo, use
 import { flushSync } from "react-dom";
 import { ENTRY_PROBLEMS, isBare as isBareEntry, lineName, MAX_WORDS_LENGTH, parseText, parseWhen, sameContent, sameTiming, type Entry, type EntryContent } from "@/core/entry";
 import { formatGiven, formatTiming, fromUnixMs, hasPlace, type EntryTiming, type GivenDate } from "@/core/time";
-import { answerIsOf, covering, ownTime, photoTimes, roughCover, whenTaken, type SaidWhen } from "@/core/photo";
+import { answerIsFor, covering, ownTime, photoTimes, roughCover, whenTaken, type SaidWhen } from "@/core/photo";
 import { intlZones } from "@/core/time/intl-zones";
 import { given, place, say, takeName, told, type Giving } from "@/core/when";
 import type { EntriesClient, SaveAnswer, Unsaved } from "../../entries-client";
@@ -133,6 +133,8 @@ const MANY = 12;
 const TOLD_MS = 150;
 /** Typing is kept on the phone this often at least, and at once when the page is left. */
 const KEEP_MS = 300;
+/** After this long without a date in the words, the steps to tap are back. */
+const UNFOLDS_MS = 700;
 const SHORT_AGAIN = 120;
 
 /** Adding something, or changing it: what it is, when, and anything else that matters to them. */
@@ -158,6 +160,8 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   const [sent, setSent] = useState(start.unsaved?.sent ?? []);
   const unsure = sent.length > 0;
   const [asking, setAsking] = useState(false);
+  /** Their words for when are understood, so the steps to tap are out of the way, until they are asked for. */
+  const [isFolded, setFolded] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<Extract<SaveAnswer, { ok: false }> | null>(null);
@@ -213,9 +217,10 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   const ahead = readable.filter(({ taken }, i) => taken && !ownTimes[i]).length;
   /** A place on the line was held, and nothing they say after that is only about some of the photos. */
   const [isHeld, setHeld] = useState(start.chosen && !base);
-  /** Which photos their answer was about, or null when it was said of one thing with a title. A title comes and goes with a letter ("yesterday evenin"). */
+  /** Which photos their answer was about, or null while that cannot be told. */
   const [askedOf, setAskedOf] = useState<SaidWhen["of"] | null>(null);
-  if (isBare && isRead && answer.chosen && askedOf === null) setAskedOf(answerIsOf(ownTimes, isHeld));
+  const isFor = (held: boolean) => answerIsFor({ own: ownTimes, isOneThing: !isBare, isRead }, held);
+  if (answer.chosen && askedOf === null && isFor(isHeld)) setAskedOf(isFor(isHeld));
   const isOf = askedOf ?? "all";
   // The photos it was about have been left out, and it goes with them.
   if (!base && !says && isRead && undated === 0 && askedOf === "undated") {
@@ -238,7 +243,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     setAnswer(isUndone ? given(start.timing, false) : next);
     const held = !isUndone && next.chosen && (isHeld || points);
     setHeld(held);
-    setAskedOf(isBare && isRead ? answerIsOf(ownTimes, held) : null);
+    setAskedOf(isFor(held));
   }
   // Asked once, without being asked for.
   const [hasAsked, setHasAsked] = useState(false);
@@ -282,6 +287,14 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
       for (const { key, file } of some) if (there.has(file)) find(key, { there: true });
     });
   }
+
+  const isUnderstood = isUnderstoodIn(giving);
+  // "Ma" and "Marc" are on their way from one date to the next, so only a pause without one brings the steps.
+  useEffect(() => {
+    if (!isFolded || isUnderstood) return;
+    const timer = setTimeout(() => setFolded(false), UNFOLDS_MS);
+    return () => clearTimeout(timer);
+  }, [isFolded, isUnderstood, giving.words]);
 
   // --- what is typed is on the phone before anything can go wrong ---
 
@@ -518,6 +531,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     // The keyboard stands where the answers come.
     if (open) (document.activeElement as HTMLElement | null)?.blur?.();
     if (open) page.current?.scrollTo({ top: 0 });
+    setFolded(false);
     setAsking(open);
   }
 
@@ -791,16 +805,16 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   return (
     <section role="dialog" aria-label={base ? "Change this" : "Add to the line"} data-moves={hasMoved || undefined} className={styles.composer}>
       <div className={styles.room} />
-      <div ref={page} className={styles.page} data-asking={asking || undefined} data-said={(asking && giving.chosen && !giving.unplaced && giving.words !== "") || undefined} inert={saving} onFocus={() => setLeaving(false)} {...room}>
+      <div ref={page} className={styles.page} data-asking={asking || undefined} data-folded={(asking && isFolded) || undefined} inert={saving} onFocus={() => setLeaving(false)} {...room}>
         <button
           type="button"
           className={styles.whenLine}
-          aria-expanded={asking}
+          aria-expanded={asking && !isFolded}
           aria-label={`when: ${whenSays}`}
           onClick={() => {
             setNow(Date.now());
             setMessage(null);
-            openWhen(!asking);
+            openWhen(!asking || isFolded);
           }}
         >
           <span className={giving.unplaced && !asking ? styles.waiting : ""}>{whenSays}</span>
@@ -825,6 +839,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
             onChange={(next) => {
               setMessage(null);
               setFailure(null);
+              if (next.words !== giving.words && isUnderstoodIn(next)) setFolded(true);
               setGiving(next);
             }}
           />
@@ -982,6 +997,7 @@ function coverWords(cover: EntryTiming, clock: Parameters<typeof roughCover>[1])
   const rough = roughCover(cover, clock);
   return rough && `${formatGiven(rough.from, locale)} to ${rough.to === "now" ? "now" : formatGiven(rough.to, locale)}`;
 }
+const isUnderstoodIn = ({ words, chosen, unplaced, unread }: Giving) => words !== "" && chosen && !unplaced && unread === null;
 const clockAt = (ms: number) => ({ zones: intlZones, now: fromUnixMs(ms) });
 const clockNow = () => clockAt(Date.now());
 

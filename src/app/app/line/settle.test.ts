@@ -7,7 +7,7 @@ const mark = (id: string, y: number, center = 100): Mark => ({
   span: false, lane: 0, y, left: center - 3, right: center + 3, stops: [], dot: 1, center, opacity: 1,
   name: { text: id, left: center, width: 40, opacity: 1 },
 });
-const group = (count: number, x: number): Group => ({ count, passing: false, x, y: -90, width: 10, left: x, right: x, opacity: 1, ranges: [[0, count]] });
+const group = (count: number, x: number): Group => ({ count, passing: false, x, y: -90, width: 22, height: 22, left: x, right: x, opacity: 1, ranges: [[0, count]] });
 const of = (marks: Mark[], groups: Group[] = []): Layout => ({ marks, groups, more: null });
 const seen = (l: Layout) => Object.fromEntries(l.marks.map((m) => [m.item.id, [m.y, m.opacity]]));
 

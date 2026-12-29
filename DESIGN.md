@@ -157,7 +157,7 @@ Where things go is worked out in `src/core/layout`. Its header explains the rule
 
 - **A person's own things stand below the ruler, and history above it.** *Alex's direction, 2026-12-28:* "shift it so that all of your events and photos and things end up on the bottom, and like all the historical stuff ends up on the top." His reason, the same day: "it's closer to where your thumb is. It's easier to reach. So it's actually easier to tap on it." So what a person taps of their own belongs in the lower part of the screen, and clear of the "+", the "?", and the edge where a swipe goes home.
 - **Nothing ever changes sides,** at any zoom or place. *Settled with the direction above (Alex, 2026-12-28).* A side goes by whose a thing is, and by nothing else. He thought of alternating top and bottom to win room, and was against anything "flipping top and bottom" while zooming. The one kind that cannot flip, each thing keeping a side for good, was tried with a full life and dropped: the side then says nothing, history is pushed further from its line, and half of a person's things are out of the thumb's reach.
-- **The numbers stand right under the ruler's labels** *(to judge; the other answer: under the lanes, nearer the thumb, since "300" under "2000" can look like a second row of the ruler)*.
+- **A number stands in a thin dim ring, right under the ruler's labels** *(to judge; the other answer: under the lanes, nearer the thumb, but then a whole life's number hangs far below its place on the line)*. The ring is the one around the "?". It says that the number holds something, and keeps it from reading as a second row of the ruler. One thing alone is a plain dot with no ring. What holds photos should look related.
 - **On both sides the first lane is the one nearest the line** *(to judge; the other answer: fill from the thumb upward)*. Down from the line come the ruler's labels, which do not move, then the numbers, then a person's lanes, then "and 3 more". Up from it comes history. A person's shapes are the dot's bright gold, with names in champagne gold. History is in the labels' muted gold, with thinner shapes. The names are the same size, and stand over their shapes on both sides *(to judge; the other answer: under them, on the lower side)*.
 - **An event is a small dot, and a span is a thin line** *(to judge; the other answer: photos or cards on the line)*. A loose date is never an edge: a loose event is a soft stretch, strongest in the middle, and a span's vague end fades out. A span still being lived runs into the dot. Nothing is drawn to the right of the dot.
 - **Traveling never changes what shows, only zooming does** *(to judge; the other answer: fill whatever room is on the screen)*. An entry has one lane, and at a zoom it shows there wherever you are, so nothing comes or goes under a drag. The cost is that a lane can look free while something is missing.
@@ -172,6 +172,7 @@ Where things go is worked out in `src/core/layout`. Its header explains the rule
 - **A person's own things make room while something is open or being added** *(to judge; the other answer: they stay, dimmed, behind the words)*. They fade out altogether, and a tap where they were closes. History stays above, dimmed, and can be tapped to go from one thing to the next. While something is being added, the line stands too near the top for history, so it goes too. While a finger only rests on the line, both stay and dim, since they help to find the place.
 - **Tapping anywhere closes it,** and the guidance row says so. The line still moves under the fingers, and carrying the thing off the screen closes it too *(to judge; the other answer: a "close" of its own)*.
 - **Long words scroll up over the line,** and the line dims to make way *(to judge; the other answer: they scroll inside the space under the ruler)*.
+- **A tap means what was under the finger when it landed,** and what was open then. What comes back into view while the tap is still being told from a double-tap is not meant.
 - **A touched thing glows at once and opens 300 ms later,** once it is clear that no second tap is coming *(to judge; the other answer: open at once, and return some other way than by a double-tap)*.
 - **When a tap could mean two things about equally near,** both light up and their names are listed to choose from *(to judge; the other answer: open the nearest)*.
 - **When something was is said exactly as loosely as it was given,** or in the person's own words. That follows VISION invariant 4. The phrasing is *to judge; the other answer: "2007 to unknown"*: a span still going is "since August 2017", and an end nobody knows is left out, "from 2007", "until 1999".
@@ -296,7 +297,7 @@ Read from the code. *Smooth* between a and b means t²(3 − 2t), with t running
 | guidance row, "?", bottom | 5% of h, or 24 above the safe area, whichever is higher |
 | guidance row, sides | 64 in, clear of the corners. Two lines, 0.5 em apart. |
 | sound, "?", sides | 20 from the right. The sound icon is 19 wide in 6 of padding, and the 20 is to the padding. |
-| planet | 14 under the sound control, the same size and as far from the right. Another 24 down on a screen up to 380 wide, clear of a long caption. "history off" is 26 under it. |
+| planet | 14 under the sound control, the same size and as far from the right. Another 24 down on a screen up to 380 wide, clear of a long caption. "history off" is 36 under it. |
 | "+" | 18 from the left, its bottom 3 below the row's, a ring 33 wide, gold in a label gold ring |
 | "Sign in" | 20 from the left, level with the sound icon |
 | the name of the time in view | 0.7 em under the caption |
@@ -393,10 +394,10 @@ The Big Bang is 13.787 billion years ago. All of it is laid over the ground at i
 
 | What | Value |
 |---|---|
-| lanes, yours | as many as fit, at most 6. The shape in lane k stands R + 84 + 28 k below the line, k from 0. |
+| lanes, yours | as many as fit, at most 6. The shape in lane k stands R + 86 + 28 k below the line, k from 0. |
 | lanes, history | as many as fit, at most 4. The shape in lane k stands R + 12 + 28 k above the line. |
 | name | baseline 7 above its shape, starting at the shape's left end, cut at 170 with "…". It stays 16 from the screen's edge while its shape runs off, and never passes the dot. |
-| row of numbers | R + 46 below the line, a number's baseline 2.5 below that |
+| row of numbers | the middle of the ring is R + 49 below the line. The ring is 22 tall and 13 wider than the number, at least 22, 1 px, in dim. The number's baseline is 4.5 below the middle. |
 | "and 3 more" | 16 from the left, its baseline 20 below the last lane's shape. On a screen too short for a row of its own, such as a phone held sideways, 14 to the right of the "+". |
 | room | from 14 below the name of the time in view to 14 above the guidance row. On 390 by 844 that is 6 lanes and 4 of history, and on 375 by 667 it is 3 and 4. |
 | your shapes | bright gold, strength 0.92, dot radius 3, span 2 thick |
@@ -405,17 +406,17 @@ The Big Bang is 13.787 billion years ago. All of it is laid over the ground at i
 | least gap in a lane | 14 |
 | an unknown end | fades out over 70 |
 | numbers | gold, strength 0.85. They join when closer than 44. A plain dot has radius 2.5. |
-| whole life | one number once the life, counted as 30 years at least, is under 80 wide. The stretch under it is bright gold, 3 thick, at least 5 wide, 7 below the number's place, and comes in from 80 to 65. |
+| whole life | one number once the life, counted as 30 years at least, is under 80 wide. The stretch under it is bright gold, 3 thick, at least 5 wide, 4 below the ring, and comes in from 80 to 65. |
 | fading in and out | over a factor of 1.5 in zoom. Nothing shows for less than a factor of 3. |
 | chapters | from 20 years across 390 px. The further lanes change a factor of 1.5 apart. One lane is for moments first. |
 | a loose moment | gives way at 1 screen, leaves at 2. Loose is more than 25 hours long. |
 | a span | gives way at 3 screens, at 6 when it is over and in a further lane. The nearer lanes give way a factor of 2.25 apart. |
 | history | leaves at 30 screens wide, within 8 px of the dot, and within 8 px of the light |
 | a finger | reaches 22. Two things within 8 of equally near are both meant. |
-| while something is open | history at 0.3, a person's own things gone. While adding, both gone. While a finger rests on the line, both at 0.3. Easing by a factor of e every 160 ms. |
+| while something is open | history at 0.3, a person's own things gone. While adding, both gone. While a finger rests on the line, both at 0.3. Easing by a factor of e every 160 ms, and every 50 ms for a person's own things as they go, so that no words print over them. |
 | an opened thing's mark | on the line itself, bright gold, 3 thick or a dot of radius 3.5, with a glow reaching 14: twelve layers from 14 down to 3, each at 0.025 |
 | its words | from R + 44 below the line, 28 in from the sides. Centered, or from a straight left edge past 160 letters. They fade over 0.45 s, name first. |
-| slide to a new lane | 700 ms, smooth. What was just placed stays lit for 1.6 s. |
+| slide to a new lane | 700 ms, smooth. What was just placed stays lit for 1.6 s, and gets its name over the last quarter of its way. |
 
 ### Adding
 

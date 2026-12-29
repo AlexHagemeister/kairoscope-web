@@ -6,7 +6,7 @@ import { gather, type Range } from "./groups";
 import type { Window } from "./lanes";
 import type { Entry, Item, Prepared } from "./prepare";
 import { SEEN, type Profile } from "./profile";
-import { EVENT_LEAVES_SCREENS, FADE_ZOOM, GROUP_SPACING_PX, MIN_SHAPE_PX, NAME_INSET_PX, OVER_YIELDS_SCREENS, PHONE_PX, SPAN_YIELDS_SCREENS, UNKNOWN_FADE_PX } from "./tuning";
+import { EVENT_LEAVES_SCREENS, FADE_ZOOM, GROUP_SPACING_PX, MIN_SHAPE_PX, NAME_INSET_PX, OVER_YIELDS_SCREENS, PHONE_PX, RING_PAD_PX, RING_PX, SPAN_YIELDS_SCREENS, UNKNOWN_FADE_PX } from "./tuning";
 
 export interface ShapeStop {
   readonly x: number;
@@ -44,7 +44,9 @@ export interface Group {
   /** The middle of the number, or of a plain dot when it holds one. */
   readonly x: number;
   readonly y: number;
+  /** Of the ring around the number, or of the dot. */
   readonly width: number;
+  readonly height: number;
   /** From the first to the last of what it holds. */
   readonly left: number;
   readonly right: number;
@@ -184,13 +186,13 @@ export function layout(prepared: Prepared, view: View, now: Moment): Layout {
     const holds = countIn(g.ranges);
     const count = holds || countIn(g.passing);
     if (count === 0 || (holds === 0 && g.opacity < FAINT)) continue;
-    const groupWidth = Math.max(MIN_SHAPE_PX, String(count).length * prepared.digitWidth);
+    const groupWidth = count === 1 ? MIN_SHAPE_PX : Math.max(RING_PX, String(count).length * prepared.digitWidth + RING_PAD_PX);
     const x = Math.min(xOf(g.center), dotX - groupWidth / 2);
     if (x < -EDGE_PX || x > width + EDGE_PX) continue;
     const [left, right] = reachOf(holds === 0 ? g.passing : g.ranges, state).map((i) => xOf(own[i].anchor));
     groups.push({
       left: Math.min(left, dotX), right: Math.min(right, dotX),
-      count, passing: holds === 0, x, y: rows.groups, width: groupWidth, opacity: g.opacity,
+      count, passing: holds === 0, x, y: rows.groups, width: groupWidth, height: count === 1 ? MIN_SHAPE_PX : RING_PX, opacity: g.opacity,
       ranges: holds === 0 ? [] : g.ranges,
     });
   }

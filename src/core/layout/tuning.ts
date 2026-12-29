@@ -11,10 +11,14 @@ export const MAX_HISTORY_LANES = 4;
 
 /** From the tallest tick up to history's first shape. */
 export const HISTORY_GAP_PX = 12;
-/** From the tallest tick down to the bottom of the ruler's label row. */
-export const LABEL_ROW_PX = 32;
+/** From the tallest tick down past the ruler's labels, with clear space under them. */
+export const LABEL_ROW_PX = 38;
 /** The row for groups, between the ruler's labels and a person's first lane. */
-export const GROUP_ROW_PX = 28;
+export const GROUP_ROW_PX = 24;
+/** A number stands in a ring this tall, wider when it needs to be. The ring says that it holds something, and is not the ruler's. */
+export const RING_PX = 22;
+/** Between the digits and the ring's ends, both together. */
+export const RING_PAD_PX = 13;
 /** The row for what is only counted, below the last lane. Smaller, and a thumb meant for it finds what is under it. */
 export const MORE_ROW_PX = 28;
 

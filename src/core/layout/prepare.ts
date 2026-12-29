@@ -6,7 +6,7 @@ import { assignLanes, stayWhenClose, stayWhenFar, type Lane, type Place, type Pl
 import { profileOf, SEEN, type Profile } from "./profile";
 import {
   CHAPTERS_YEARS, EARLIEST_SEC_PER_PX, EVENT_LANES, EVENT_LEAVES_SCREENS, EVENT_YIELDS_SCREENS, FADE_ZOOM, GROUP_ROW_PX, GROUP_SPACING_PX, HISTORY_GAP_PX, HISTORY_FROM_BIG_BANG_PX, HISTORY_FROM_DOT_PX, HISTORY_LEAVES_SCREENS, LABEL_ROW_PX, LANE_PX,
-  LEAST_LIFE_YEARS, LIFE_PX, LOOSE_SECONDS, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MIN_SHAPE_PX, MORE_ROW_PX, NAME_INSET_PX, OVER_YIELDS_SCREENS, PHONE_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS,
+  LEAST_LIFE_YEARS, LIFE_PX, LOOSE_SECONDS, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MIN_SHAPE_PX, MORE_ROW_PX, NAME_INSET_PX, OVER_YIELDS_SCREENS, PHONE_PX, RING_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS,
   UNKNOWN_FADE_PX,
 } from "./tuning";
 
@@ -82,7 +82,7 @@ function rowsFor({ height, top, bottom, corner }: Room): Rows {
   const own = count(ownRoom, MAX_OWN_LANES);
   return {
     history: Array.from({ length: history }, (_, k) => -(historyFrom + k * LANE_PX)),
-    groups: groupsFrom + GROUP_ROW_PX / 2,
+    groups: groupsFrom + RING_PX / 2,
     own: Array.from({ length: own }, (_, k) => ownFrom + (k + 1) * LANE_PX - 4),
     more: ownFrom + own * LANE_PX + 16,
     moreLeft: ownRoom < LANE_PX ? Math.max(corner, NAME_INSET_PX) : NAME_INSET_PX,

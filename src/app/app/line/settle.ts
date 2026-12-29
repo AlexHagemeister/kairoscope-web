@@ -5,6 +5,8 @@ export const NO_LAYOUT: Layout = { marks: [], groups: [], more: null };
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 /** Closer than this, two things are in the same place. */
 const SAME_PX = 2;
+/** What was just placed gets its name over the last part of its way, past the other names. */
+const NAMED_FROM = 0.75;
 
 /**
  * Part of the way from one layout to another of the same view, after an entry was added, changed, or
@@ -19,7 +21,11 @@ export function between(from: Layout, to: Layout, t: number, placed: string | nu
   const marks = to.marks.map((mark): Mark => {
     const was = before.get(mark.item.id);
     // One whose date has changed is somewhere else in time, and does not slide through the years.
-    if (!was || Math.abs(was.center - mark.center) > SAME_PX) return { ...fade(mark, t), y: mark.item.id === placed ? mark.y * t : mark.y };
+    if (!was || Math.abs(was.center - mark.center) > SAME_PX) {
+      if (mark.item.id !== placed) return fade(mark, t);
+      const named = Math.max(0, (t - NAMED_FROM) / (1 - NAMED_FROM));
+      return { ...fade(mark, t), y: mark.y * t, name: mark.name && fade(mark.name, named) };
+    }
     before.delete(mark.item.id);
     return { ...mark, y: mix(was.y, mark.y, t), opacity: mix(was.opacity, mark.opacity, t), name: nameBetween(was.name, mark.name, t) };
   });

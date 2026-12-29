@@ -291,7 +291,7 @@
 .said {
   position: absolute;
   /* Under the planet, and clear of the caption and of the name of the time in view. */
-  top: calc(var(--edge-top) + 31px + 14px + 31px + 26px);
+  top: calc(var(--edge-top) + 31px + 14px + 31px + 36px);
   right: max(24px, env(safe-area-inset-right, 0px) + 18px);
   margin: 0;
   font-size: 11px;

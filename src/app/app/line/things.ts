@@ -20,6 +20,8 @@ import { between, NO_LAYOUT } from "./settle";
 const SETTLE_MS = 700;
 /** Lights, dimming, and history come and go at about this pace. */
 const EASE_MS = 160;
+/** A person's own things are gone before the words that take their place can be read. */
+const CLEAR_MS = 50;
 /** A touched thing glows at once, before the wait that tells a tap from a double-tap is over. */
 const PRESS_MS = 450;
 /** Everything else, while something is open. */
@@ -103,6 +105,8 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   let message = { on: false, bottom: 0 };
   let messageShown = 0;
   let pressed: { id: string; until: number } | null = null;
+  /** What the finger was on, and what was open, when it tapped. By the time the tap is sure, both may have changed. */
+  let tapped: { found: Hit[]; view: View; now: Moment; open: readonly string[]; own: Prepared | null } | null = null;
   const lights = new Map<string, number>();
 
   /** What is being added or changed, shown on the line itself while it has no lane. */
@@ -224,8 +228,8 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   function draw(ctx: CanvasRenderingContext2D, view: View, now: Moment, height: number, beginning: Beginning) {
     const time = performance.now();
     const elapsed = last ? Math.min(100, time - last.time) : 0;
-    const ease = (from: number, to: number) => {
-      const eased = to + (from - to) * Math.exp(-elapsed / EASE_MS);
+    const ease = (from: number, to: number, pace = EASE_MS) => {
+      const eased = to + (from - to) * Math.exp(-elapsed / pace);
       return Math.abs(eased - to) < 0.004 ? to : eased;
     };
     // A clock set back would leave things standing after now.
@@ -240,7 +244,8 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     historyShown = past ? ease(historyShown, historyOn ? 1 : 0) : 0;
     // Words, and what is being added, come up under the ruler, where a person's own things are. Those
     // leave altogether, for a finger too. While adding, the line stands too near the top for history.
-    ownAway = ease(ownAway, open.length > 0 || composing ? 1 : 0);
+    const makesRoom = open.length > 0 || composing;
+    ownAway = ease(ownAway, makesRoom ? 1 : 0, makesRoom ? CLEAR_MS : EASE_MS);
     worldAway = ease(worldAway, composing ? 1 : 0);
     moreAway = ease(moreAway, noted ? 1 : 0);
     messageShown = ease(messageShown, message.on ? 1 : 0);
@@ -392,27 +397,34 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     },
 
     press(x: number, y: number) {
-      if (composing) return;
-      const [first, ...others] = at(x, y);
+      tapped = null;
+      if (composing || !last) return;
+      const found = at(x, y);
+      tapped = { found, view: last.view, now: last.now, open, own };
+      const [first, ...others] = found;
       if (first && "mark" in first && others.length === 0) {
         pressed = { id: first.mark.item.id, until: performance.now() + PRESS_MS };
       }
     },
 
-    tap(x: number, y: number) {
+    tap(x: number) {
       if (composing) {
         const date = pointed(x);
         if (date) events.onSay(date);
         return;
       }
-      const found = at(x, y);
-      if (!last || found.length === 0) return events.onClose();
-      const { view, now } = last;
+      if (!tapped) return;
+      const { found, view, now, open: wasOpen, own } = tapped;
+      if (found.length === 0) {
+        // It meant to close what was open. A phone may have given the same touch to the words beside it, and they did.
+        if (wasOpen.join() === open.join()) events.onClose();
+        return;
+      }
       const [first] = found;
       if ("mark" in first) {
         const ids = found.flatMap((hit) => ("mark" in hit ? hit.mark.item.id : []));
         // The one that is open already: the second tap puts it away.
-        if (ids.length === 1 && open.length === 1 && ids[0] === open[0]) events.onClose();
+        if (ids.length === 1 && wasOpen.length === 1 && ids[0] === wasOpen[0]) events.onClose();
         else events.onOpen(ids);
       } else if (!own) {
         events.onClose();

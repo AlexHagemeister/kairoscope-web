@@ -1,6 +1,6 @@
 // Draws what is on the line. Where everything goes is worked out in core/layout.
 
-import { COUNT_OVER_PX, NAME_RISE_PX, type Group, type Layout, type Mark, type ShapeStop, type Stack } from "@/core/layout";
+import { NAME_RISE_PX, type Group, type Layout, type Mark, type ShapeStop, type Stack } from "@/core/layout";
 import type { Beginning } from "./beginning";
 import { BIG_BANG_ID } from "./describe";
 import { litFrom } from "./draw";
@@ -117,7 +117,7 @@ function fillFor(ctx: CanvasRenderingContext2D, left: number, right: number, sto
   return fill;
 }
 
-export function drawCounts({ ctx, cy }: Brush, groups: readonly Group[], more: Layout["more"], total: number, opacity: number) {
+export function drawCounts({ ctx, cy }: Brush, groups: readonly Group[], more: Layout["more"], total: number, underPhotos: boolean, opacity: number) {
   ctx.textAlign = "center";
   for (const { count, x, y, width, height, left, right, opacity: strength } of groups) {
     ctx.fillStyle = `rgb(${GOLD})`;
@@ -139,7 +139,7 @@ export function drawCounts({ ctx, cy }: Brush, groups: readonly Group[], more: L
     ctx.globalAlpha = opacity * strength * Math.min(1, Math.max(0, (WHOLE_LIFE_PX - (right - left)) / 15));
     ctx.fillStyle = `rgb(${GOLD_BRIGHT})`;
     ctx.beginPath();
-    ctx.roundRect(from, cy + y - height / 2 - 4.5, right - from, 3, 1.5);
+    ctx.roundRect(from, cy + y + (underPhotos ? height / 2 + 1.5 : -height / 2 - 4.5), right - from, 3, 1.5);
     ctx.fill();
   }
   if (more) {
@@ -152,11 +152,14 @@ export function drawCounts({ ctx, cy }: Brush, groups: readonly Group[], more: L
 
 const GROUND = "5,4,3";
 /** How bright a picture is until it is touched. The dot stays the brightest thing there is. */
-const PICTURE_STRENGTH = 0.86;
-/** How the pictures of a stack lie: turned, and moved, by how many lie on each. Always the same. */
-const FAN = [{ turn: 0, x: 0, y: 0 }, { turn: -6, x: -3, y: -0.5 }, { turn: 5, x: 3.5, y: 0 }, { turn: 0, x: 0, y: 0 }];
-const COUNT_FONT_PX = 11;
-const COUNT_PX = 16;
+const PICTURE_STRENGTH = 0.8;
+/** How the pictures of a stack lie: turned, and moved by a share of their height, by how many lie on each. Always the same. */
+const FAN = [{ turn: 0, x: 0, y: 0 }, { turn: -5, x: -0.06, y: -0.01 }, { turn: 4, x: 0.065, y: 0 }, { turn: 0, x: 0, y: 0 }];
+const ROUND_PX = 4;
+const COUNT_FONT_PX = 12;
+const COUNT_PX = 18;
+/** In the picture's corner, and not past it, where a name begins. */
+const COUNT_IN_PX = 5;
 
 /** `lit` says how strongly one of its pictures is lit, 0 to 1, and `picture` gives what has come of it. */
 export function drawStack({ ctx, cy }: Brush, { x, y, size, sheets, cover }: Stack, opacity: number,
@@ -166,28 +169,32 @@ export function drawStack({ ctx, cy }: Brush, { x, y, size, sheets, cover }: Sta
     const [over, under] = [FAN[Math.floor(depth)], FAN[Math.ceil(depth)]];
     const mix = (of: "turn" | "x" | "y") => over[of] + (under[of] - over[of]) * (depth % 1);
     // A narrow one shows as much from under a wide one.
-    const aside = Math.sign(mix("x")) * Math.min(1, Math.abs(mix("x"))) * Math.max(0, (cover - width) / 2);
+    const aside = Math.sign(mix("x")) * Math.min(1, Math.abs(mix("x")) / 0.02) * Math.max(0, (cover - width) / 2);
     const share = opacity * strength;
     ctx.save();
-    ctx.translate(x + mix("x") + aside, middle + mix("y"));
+    ctx.translate(x + mix("x") * size + aside, middle + mix("y") * size);
     ctx.rotate((mix("turn") * Math.PI) / 180);
     const small = 1 - 0.07 * Math.min(1, depth);
     ctx.scale(small, small);
     // A dark edge, so that one lies apart from the next.
     ctx.globalAlpha = share;
     ctx.fillStyle = `rgb(${GROUND})`;
-    box(ctx, 0, 0, width + 3, size + 3, 4.5);
+    box(ctx, 0, 0, width + 3, size + 3, ROUND_PX + 1.5);
     ctx.fill();
     const shown = picture(id);
     if (!shown || shown.strength < 1) {
       ctx.fillStyle = `rgb(${DIM})`;
       ctx.globalAlpha = share * 0.35;
-      box(ctx, 0, 0, width, size, 3);
+      box(ctx, 0, 0, width, size, ROUND_PX);
       ctx.fill();
     }
     if (shown) {
+      ctx.save();
+      box(ctx, 0, 0, width, size, ROUND_PX);
+      ctx.clip();
       ctx.globalAlpha = share * shown.strength * (PICTURE_STRENGTH + (1 - PICTURE_STRENGTH) * lit(entryId));
       ctx.drawImage(shown.image, -width / 2, -size / 2, width, size);
+      ctx.restore();
     }
     // A picture taken at night still has an end.
     const light = lit(entryId);
@@ -195,23 +202,32 @@ export function drawStack({ ctx, cy }: Brush, { x, y, size, sheets, cover }: Sta
       ctx.globalAlpha = share * alpha;
       ctx.strokeStyle = `rgb(${color})`;
       ctx.lineWidth = line;
-      box(ctx, 0, 0, width - 0.75, size - 0.75, 3);
+      box(ctx, 0, 0, width - 0.75, size - 0.75, ROUND_PX);
       ctx.stroke();
     }
     ctx.restore();
   }
 }
 
-/** How many photos lie there. Over every picture, and without the ring that a number of entries has. */
+/** What the moment under a stack is called. It lights up with it. */
+export function drawPhotoName({ ctx, cy, beginning }: Brush, { name }: Stack, opacity: number, lit: number) {
+  if (!name) return;
+  ctx.textAlign = "left";
+  ctx.globalAlpha = opacity * name.opacity * (LOOKS.own.strength + (1 - LOOKS.own.strength) * lit);
+  ctx.fillStyle = litFrom(lit > 0.5 ? GOLD_BRIGHT : LOOKS.own.name, beginning.litAt(name.left + name.width / 2));
+  ctx.fillText(name.text, name.left, cy + name.y);
+}
+
+/** How many photos lie there. Without the ring that a number of entries has. */
 export function drawPhotoCount({ ctx, cy }: Brush, { x, y, size, sheets, count, counted }: Stack, opacity: number, family: string) {
   if (counted === 0) return;
   ctx.save();
   ctx.font = `400 ${COUNT_FONT_PX}px ${family}`;
   ctx.textAlign = "center";
   const text = String(count);
-  const width = Math.max(COUNT_PX, ctx.measureText(text).width + 9);
-  const right = x + sheets[0].width / 2 + COUNT_OVER_PX;
-  const [left, top] = [right - width / 2, cy + y + size / 2 + 1 - COUNT_PX / 2];
+  const width = Math.max(COUNT_PX, ctx.measureText(text).width + 10);
+  const right = x + sheets[0].width / 2 - COUNT_IN_PX;
+  const [left, top] = [right - width / 2, cy + y + size / 2 - COUNT_IN_PX - COUNT_PX];
   ctx.globalAlpha = opacity * counted;
   ctx.fillStyle = `rgb(${GROUND})`;
   box(ctx, left, top, width, COUNT_PX, COUNT_PX / 2);

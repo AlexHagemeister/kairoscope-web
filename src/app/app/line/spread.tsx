@@ -76,7 +76,7 @@ export function Spread({ pictures, entries, from, isOpen, mine, held, onPick }: 
       // What lay in the stack is seen leaving it, also when its place is further down.
       if ((top > screen || top + height < 0) && !(isOpen && sheet >= 0)) return [];
       const [x, y] = [from.x - (left + width / 2), from.y - (top + height / 2)];
-      const lying = { transform: `translate(${x}px, ${y}px) scale(${from.size / height}) rotate(${[0, -6, 5][Math.max(0, sheet)]}deg)`, opacity: sheet >= 0 ? 1 : 0 };
+      const lying = { transform: `translate(${x}px, ${y}px) scale(${from.size / height}) rotate(${[0, -5, 4][Math.max(0, sheet)]}deg)`, opacity: sheet >= 0 ? 1 : 0 };
       const there = { transform: "none", opacity: 1 };
       // An empty frame does not fly. It waits in its place.
       const isEmpty = !tile.querySelector("canvas, img");

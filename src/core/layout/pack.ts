@@ -4,7 +4,7 @@
 
 import type { Moment, Zones } from "../time";
 import type { Node, Tree } from "./groups";
-import { inOrder, type Picture, type PlacedPicture } from "./pictures";
+import { inOrder, momentOf, type Picture, type PlacedPicture } from "./pictures";
 import type { Entry, Item, Prepared, Rows } from "./prepare";
 import type { Window } from "./lanes";
 import { profileOf, type Profile } from "./profile";
@@ -23,7 +23,7 @@ export interface Packed {
   readonly pictures: { readonly placed: Float64Array<ArrayBuffer>; readonly tree: Float64Array<ArrayBuffer> } | null;
 }
 
-const ENTRY = 14; // item, from, to, and anchor in days and seconds, length, name width, lane, shape's closest and widest, name's closest and widest
+const ENTRY = 15; // item, from, to, and anchor in days and seconds, length, name width, lane, shape's closest and widest, name's closest and widest, pictured
 const PICTURE = 4; // photo, anchor in days and seconds, closest
 const NODE = 7; // first, end, center in days and seconds, joins, and the indexes of its two parts
 const NONE = -1;
@@ -32,11 +32,11 @@ export function pack({ rows, digitWidth, own, tree, pictures }: Prepared, items:
   const indexOf = new Map(items.map((item, i) => [item, i]));
   const entries = new Float64Array(own.length * ENTRY);
   const cut = new Map<number, string>();
-  own.forEach(({ item, from, to, anchor, length, nameWidth, text, place }, i) => {
+  own.forEach(({ item, from, to, anchor, length, nameWidth, text, place, pictured }, i) => {
     const { shape, name } = place ?? { shape: null, name: null };
     entries.set([
       indexOf.get(item)!, from.day, from.sec, to.day, to.sec, anchor.day, anchor.sec, length, nameWidth, place?.lane ?? NONE,
-      shape?.closest ?? NONE, shape?.widest ?? NONE, name?.closest ?? NONE, name?.widest ?? NONE,
+      shape?.closest ?? NONE, shape?.widest ?? NONE, name?.closest ?? NONE, name?.widest ?? NONE, pictured ?? NONE,
     ], i * ENTRY);
     if (text !== item.name) cut.set(i, text);
   });
@@ -73,16 +73,18 @@ export function unpack({ rows, digitWidth, entries, cut, tree, pictures }: Packe
       length: entries[at + 7],
       nameWidth: entries[at + 8],
       text: cut.get(i) ?? item.name,
+      pictured: entries[at + 14] === NONE ? null : entries[at + 14],
       place: shape && { lane: entries[at + 9], shape, name: window(at + 12) },
     };
   });
-  return { rows, digitWidth, own, tree: unpackTree(tree), history: [], pictures: pictures && unpackPictures(pictures, photos) };
+  return { rows, digitWidth, own, tree: unpackTree(tree), history: [], pictures: pictures && unpackPictures(pictures, own, photos) };
 }
 
-function unpackPictures({ placed, tree }: NonNullable<Packed["pictures"]>, photos: readonly Picture[]) {
+function unpackPictures({ placed, tree }: NonNullable<Packed["pictures"]>, own: readonly Entry[], photos: readonly Picture[]) {
+  const moments = new Map(own.filter(({ pictured }) => pictured !== null).map((entry) => [entry.item.id, momentOf(entry)]));
   return inOrder(Array.from({ length: placed.length / PICTURE }, (_, i): PlacedPicture => {
     const [photo, day, sec, closest] = placed.subarray(i * PICTURE);
-    return { picture: photos[photo], anchor: { day, sec }, closest };
+    return { picture: photos[photo], anchor: { day, sec }, closest, moment: moments.get(photos[photo].entryId) ?? null };
   }), unpackTree(tree));
 }
 

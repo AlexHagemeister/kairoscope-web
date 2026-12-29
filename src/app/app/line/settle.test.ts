@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { Group, Layout, Mark } from "@/core/layout";
+import type { Group, Layout, Mark, Stack } from "@/core/layout";
 import { between, NO_LAYOUT } from "./settle";
 
 const mark = (id: string, y: number, center = 100): Mark => ({
@@ -30,4 +30,15 @@ test("a number that did not change does not blink", () => {
 
 test("a first look comes in from nothing", () => {
   expect(seen(between(NO_LAYOUT, of([mark("a", -100)]), 0.5))).toEqual({ a: [-100, 0.5] });
+});
+
+test("a moment that was just placed with its photo sinks from the line, name and all", () => {
+  const picture = { id: "p", entryId: "lunch", place: 1, ratio: 1 };
+  const stack: Stack = {
+    count: 1, passing: false, x: 100, y: 130, size: 80, sheets: [{ picture, width: 80, depth: 0, opacity: 1 }], cover: 80, counted: 0, ranges: [[0, 1]],
+    name: { text: "lunch", left: 80, width: 40, y: 190, opacity: 1 },
+  };
+  const { stacks: [half] } = between(NO_LAYOUT, { ...NO_LAYOUT, stacks: [stack] }, 0.5, "lunch");
+  expect([half.y, half.sheets[0].opacity, half.name!.opacity]).toEqual([65, 0.5, 0]);
+  expect(between(NO_LAYOUT, { ...NO_LAYOUT, stacks: [stack] }, 0.5).stacks[0].y).toBe(130);
 });

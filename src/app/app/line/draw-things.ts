@@ -135,7 +135,7 @@ export function drawCounts({ ctx, cy }: Brush, groups: readonly Group[], more: L
     ctx.textAlign = "left";
     ctx.fillStyle = `rgb(${LABEL})`;
     ctx.globalAlpha = opacity * more.opacity;
-    ctx.fillText(more.name === null ? `and ${more.count} more` : `and ${more.name}`, 16, cy + more.y);
+    ctx.fillText(more.name === null ? `and ${more.count} more` : `and ${more.name}`, more.left, cy + more.y);
   }
 }
 

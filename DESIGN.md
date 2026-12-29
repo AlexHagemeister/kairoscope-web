@@ -156,7 +156,8 @@ The first version was a haze over the far end. Alex, 2026-12-27: "It doesn't loo
 Where things go is worked out in `src/core/layout`. Its header explains the rules, and `tuning.ts` holds the numbers.
 
 - **A person's own things stand below the ruler, and history above it.** *Alex's direction, 2026-12-28:* "shift it so that all of your events and photos and things end up on the bottom, and like all the historical stuff ends up on the top." His reason, the same day: "it's closer to where your thumb is. It's easier to reach. So it's actually easier to tap on it." So what a person taps of their own belongs in the lower part of the screen, and clear of the "+", the "?", and the edge where a swipe goes home.
-- **Nothing ever changes sides,** at any zoom or place. A side goes by whose a thing is, and by nothing else. He thought of alternating top and bottom to win room, and was against anything "flipping top and bottom" while zooming. The one kind that cannot flip, each thing keeping a side for good, was tried with a full life and dropped: the side then says nothing, history is pushed further from its line, and half of a person's things are out of the thumb's reach.
+- **Nothing ever changes sides,** at any zoom or place. *Settled with the direction above (Alex, 2026-12-28).* A side goes by whose a thing is, and by nothing else. He thought of alternating top and bottom to win room, and was against anything "flipping top and bottom" while zooming. The one kind that cannot flip, each thing keeping a side for good, was tried with a full life and dropped: the side then says nothing, history is pushed further from its line, and half of a person's things are out of the thumb's reach.
+- **The numbers stand right under the ruler's labels** *(to judge; the other answer: under the lanes, nearer the thumb, since "300" under "2000" can look like a second row of the ruler)*.
 - **On both sides the first lane is the one nearest the line** *(to judge; the other answer: fill from the thumb upward)*. Down from the line come the ruler's labels, which do not move, then the numbers, then a person's lanes, then "and 3 more". Up from it comes history. A person's shapes are the dot's bright gold, with names in champagne gold. History is in the labels' muted gold, with thinner shapes. The names are the same size, and stand over their shapes on both sides *(to judge; the other answer: under them, on the lower side)*.
 - **An event is a small dot, and a span is a thin line** *(to judge; the other answer: photos or cards on the line)*. A loose date is never an edge: a loose event is a soft stretch, strongest in the middle, and a span's vague end fades out. A span still being lived runs into the dot. Nothing is drawn to the right of the dot.
 - **Traveling never changes what shows, only zooming does** *(to judge; the other answer: fill whatever room is on the screen)*. An entry has one lane, and at a zoom it shows there wherever you are, so nothing comes or goes under a drag. The cost is that a lane can look free while something is missing.
@@ -295,7 +296,7 @@ Read from the code. *Smooth* between a and b means t²(3 − 2t), with t running
 | guidance row, "?", bottom | 5% of h, or 24 above the safe area, whichever is higher |
 | guidance row, sides | 64 in, clear of the corners. Two lines, 0.5 em apart. |
 | sound, "?", sides | 20 from the right. The sound icon is 19 wide in 6 of padding, and the 20 is to the padding. |
-| planet | 14 under the sound control, the same size and as far from the right. Another 24 down on a screen under 375 wide, clear of a long caption. "history off" is 26 under it. |
+| planet | 14 under the sound control, the same size and as far from the right. Another 24 down on a screen up to 380 wide, clear of a long caption. "history off" is 26 under it. |
 | "+" | 18 from the left, its bottom 3 below the row's, a ring 33 wide, gold in a label gold ring |
 | "Sign in" | 20 from the left, level with the sound icon |
 | the name of the time in view | 0.7 em under the caption |
@@ -396,7 +397,7 @@ The Big Bang is 13.787 billion years ago. All of it is laid over the ground at i
 | lanes, history | as many as fit, at most 4. The shape in lane k stands R + 12 + 28 k above the line. |
 | name | baseline 7 above its shape, starting at the shape's left end, cut at 170 with "…". It stays 16 from the screen's edge while its shape runs off, and never passes the dot. |
 | row of numbers | R + 46 below the line, a number's baseline 2.5 below that |
-| "and 3 more" | 16 from the left, its baseline 20 below the last lane's shape |
+| "and 3 more" | 16 from the left, its baseline 20 below the last lane's shape. On a screen too short for a row of its own, such as a phone held sideways, 64 from the left, clear of the "+". |
 | room | from 14 below the name of the time in view to 14 above the guidance row. On 390 by 844 that is 6 lanes and 4 of history, and on 375 by 667 it is 3 and 4. |
 | your shapes | bright gold, strength 0.92, dot radius 3, span 2 thick |
 | history's shapes | label gold, strength 0.85, dot radius 2.5, span 1.5 thick |

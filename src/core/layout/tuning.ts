@@ -17,6 +17,8 @@ export const LABEL_ROW_PX = 32;
 export const GROUP_ROW_PX = 28;
 /** The row for what is only counted, below the last lane. Smaller, and a thumb meant for it finds what is under it. */
 export const MORE_ROW_PX = 28;
+/** The bottom corners belong to the buttons, this far in. */
+export const CORNER_PX = 64;
 
 /** Nothing on the line is drawn narrower than this. */
 export const MIN_SHAPE_PX = 6;

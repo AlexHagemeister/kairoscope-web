@@ -271,7 +271,7 @@
   transition: color 0.35s ease, opacity 0.35s ease;
 }
 /* A long caption reaches this far on a narrow screen, so it goes under it. */
-@media (max-width: 374px) {
+@media (max-width: 380px) {
   .history {
     margin-top: 24px;
   }
@@ -300,7 +300,7 @@
   pointer-events: none;
   opacity: 0;
 }
-@media (max-width: 374px) {
+@media (max-width: 380px) {
   .said {
     margin-top: 24px;
   }

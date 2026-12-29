@@ -5,8 +5,8 @@ import { buildTree, type Tree } from "./groups";
 import { assignLanes, stayWhenClose, stayWhenFar, type Lane, type Place, type Placed, type Request, type Window } from "./lanes";
 import { profileOf, SEEN, type Profile } from "./profile";
 import {
-  CHAPTERS_YEARS, EARLIEST_SEC_PER_PX, EVENT_LANES, EVENT_LEAVES_SCREENS, EVENT_YIELDS_SCREENS, FADE_ZOOM, GROUP_ROW_PX, GROUP_SPACING_PX, HISTORY_GAP_PX, HISTORY_FROM_BIG_BANG_PX, HISTORY_FROM_DOT_PX, HISTORY_LEAVES_SCREENS, LABEL_ROW_PX, LANE_PX,
-  LEAST_LIFE_YEARS, LIFE_PX, LOOSE_SECONDS, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MIN_SHAPE_PX, MORE_ROW_PX, OVER_YIELDS_SCREENS, PHONE_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS,
+  CHAPTERS_YEARS, CORNER_PX, EARLIEST_SEC_PER_PX, EVENT_LANES, EVENT_LEAVES_SCREENS, EVENT_YIELDS_SCREENS, FADE_ZOOM, GROUP_ROW_PX, GROUP_SPACING_PX, HISTORY_GAP_PX, HISTORY_FROM_BIG_BANG_PX, HISTORY_FROM_DOT_PX, HISTORY_LEAVES_SCREENS, LABEL_ROW_PX, LANE_PX,
+  LEAST_LIFE_YEARS, LIFE_PX, LOOSE_SECONDS, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MIN_SHAPE_PX, MORE_ROW_PX, NAME_INSET_PX, OVER_YIELDS_SCREENS, PHONE_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS,
   UNKNOWN_FADE_PX,
 } from "./tuning";
 
@@ -64,6 +64,8 @@ export interface Rows {
   readonly own: readonly number[];
   /** Below the last lane, for the words that say how much more is here. A baseline. */
   readonly more: number;
+  /** Where those words begin. On a screen too short for a row of their own, clear of the button in the corner. */
+  readonly moreLeft: number;
 }
 
 function rowsFor({ height, top, bottom }: Room): Rows {
@@ -74,12 +76,14 @@ function rowsFor({ height, top, bottom }: Room): Rows {
   const groupsFrom = reach + LABEL_ROW_PX;
   const ownFrom = groupsFrom + GROUP_ROW_PX;
   const history = count(height / 2 - top - historyFrom, MAX_HISTORY_LANES);
-  const own = count(height / 2 - bottom - ownFrom - MORE_ROW_PX, MAX_OWN_LANES);
+  const ownRoom = height / 2 - bottom - ownFrom - MORE_ROW_PX;
+  const own = count(ownRoom, MAX_OWN_LANES);
   return {
     history: Array.from({ length: history }, (_, k) => -(historyFrom + k * LANE_PX)),
     groups: groupsFrom + GROUP_ROW_PX / 2,
     own: Array.from({ length: own }, (_, k) => ownFrom + (k + 1) * LANE_PX - 4),
     more: ownFrom + own * LANE_PX + 16,
+    moreLeft: ownRoom < LANE_PX ? CORNER_PX : NAME_INSET_PX,
   };
 }
 

@@ -7,7 +7,7 @@ import {
 import { viewOf } from "../view";
 import { around, event, historyItems, inventedLife, measure, NOW, on, random, ROOM, span, zones } from "./invented-life.fixture";
 import {
-  EVENT_LEAVES_SCREENS, FADE_ZOOM, GROUP_SPACING_PX, LABEL_ROW_PX, MAX_NAME_PX, MAX_OWN_LANES, MIN_SHAPE_PX, NAME_INSET_PX, NAME_RISE_PX, UNKNOWN_FADE_PX,
+  CORNER_PX, EVENT_LEAVES_SCREENS, FADE_ZOOM, GROUP_SPACING_PX, LABEL_ROW_PX, MAX_NAME_PX, MAX_OWN_LANES, MIN_SHAPE_PX, NAME_INSET_PX, NAME_RISE_PX, UNKNOWN_FADE_PX,
 } from "./tuning";
 
 const WIDTH = 390;
@@ -47,6 +47,14 @@ test("each side begins at the line: history upward, and a person's own downward 
     // The name of the lowest lane, and what stands under it, clear the row at the foot of the screen.
     if (own.length > 1) expect(more).toBeLessThanOrEqual(height / 2 - ROOM.bottom - 8);
     if (history.length > 1) expect(history.at(-1)! - NAME_RISE_PX - 10).toBeGreaterThanOrEqual(ROOM.top - height / 2);
+  }
+});
+test("on a screen too short for it, 'and 3 more' keeps clear of the corner, and a finger finds it there", () => {
+  const many = Array.from({ length: 24 }, (_, i) => span(`Span ${i}`, on(2026 - i), "ongoing"));
+  for (const [height, left] of [[ROOM.height, NAME_INSET_PX], [390, CORNER_PX]]) {
+    const l = layout(makeAt(height)(many), viewAt(1), NOW);
+    expect(l.more!.left).toBe(left);
+    expect(hits(l, left + 20, l.more!.y + 4)).toEqual([{ more: true }]);
   }
 });
 test("the screens differ in how many lanes they have", () => {

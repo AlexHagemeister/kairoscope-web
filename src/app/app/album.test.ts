@@ -396,3 +396,14 @@ test("photos picked together learn what their files say together, and each keeps
   await mine.refresh();
   expect(mine.get().isRead).toBe(true);
 });
+
+test("a photo that is read from the server before its own answer comes keeps its key, so it is not there twice", async () => {
+  fates = ["hangs"];
+  there = [photo("p1", "e", 1)];
+  const mine = album();
+  mine.add("e", [file()]);
+  const [{ key }] = mine.get().sending;
+  await mine.refresh();
+  expect(mine.get().sending).toHaveLength(1);
+  expect([...mine.get().arrived]).toEqual([["p1", key]]);
+});

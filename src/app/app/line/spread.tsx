@@ -21,6 +21,8 @@ export const STIRS_PX = 4;
 const CLEAR_PX = 20;
 /** Between two tiles, a finger means the nearest. */
 const NEAR_MISS_PX = 10;
+/** Loaded ahead, for when it is scrolled up: a screen of them. */
+const ABOVE = 20;
 /** Names said above the photos. Those of the rest are a number. */
 const NAMED = 2;
 
@@ -99,6 +101,15 @@ export function Spread({ pictures, entries, from, isOpen, mine, held, onPick }: 
     });
     return () => moving.forEach((one) => one.cancel());
   }, [isOpen, from, opensAt]);
+
+  // Those just above are clipped away, so nothing sees that they are near.
+  const { count: hidden } = earlier;
+  const [above] = useState(() => pictures.slice(Math.max(0, opensAt - ABOVE), opensAt).flatMap(({ photo }) => photo?.id ?? []));
+  useEffect(() => {
+    if (hidden === 0) return;
+    const timer = setTimeout(() => above.forEach((id) => void mine.album.small(id).catch(() => {})), OUT_MS);
+    return () => clearTimeout(timer);
+  }, [hidden, above, mine]);
 
   const locale = new Intl.DateTimeFormat().resolvedOptions().locale;
   const counts = new Map<string, number>();

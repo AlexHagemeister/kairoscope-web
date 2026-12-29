@@ -39,10 +39,13 @@ export function hits({ marks, groups, stacks, more }: Layout, x: number, y: numb
   }
   // Backwards, because the one that lies over another comes after it.
   for (const stack of stacks.toReversed()) {
-    // What holds a photo can be touched, also while a faint one lies on it, or it has slid under one.
-    if (stack.passing) continue;
-    const { width } = stack.sheets.reduce((most, sheet) => (sheet.opacity > most.opacity ? sheet : most));
-    consider({ stack }, awayFrom(stack.x - width / 2, stack.x + width / 2, stack.y - stack.size / 2, stack.y + stack.size / 2));
+    // The one that shows most, since a faint one may lie on it.
+    const { width, opacity } = stack.sheets.reduce((most, sheet) => (sheet.opacity > most.opacity ? sheet : most));
+    // What holds a photo can be touched. What has slid halfway into another means that one, as long as it shows.
+    const holder = !stack.passing ? stack : opacity < TOUCHABLE ? undefined : stacks
+      .filter((other) => !other.passing && Math.abs(other.x - stack.x) < stack.size)
+      .sort((a, b) => Math.abs(a.x - stack.x) - Math.abs(b.x - stack.x))[0];
+    if (holder) consider({ stack: holder }, awayFrom(stack.x - width / 2, stack.x + width / 2, stack.y - stack.size / 2, stack.y + stack.size / 2));
   }
   if (more && more.opacity >= TOUCHABLE) consider({ more: true }, awayFrom(more.left, more.left + more.width, more.y - LANE_PX / 2, more.y));
 

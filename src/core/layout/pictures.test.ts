@@ -264,7 +264,11 @@ test("undated photos come in under what already shows, and a finger finds the st
       // Under a stack of others that was there to be seen, it can be too deep to show.
       if (!stack && !joinsUnseen) continue;
       if (joinsUnseen && topOf(stack!) !== timed.id) throw new Error(`covered at zoom ${zoom}`);
-      expect(hits(l, stack!.x, stack!.y).map((hit) => "stack" in hit)).toEqual([true]);
+      const half = stack!.sheets.find(({ picture }) => picture === timed)!.width / 2;
+      for (const x of [stack!.x - half + 1, stack!.x, stack!.x + half - 1]) {
+        const [hit, ...others] = hits(l, x, stack!.y);
+        if (!hit || !("stack" in hit) || hit.stack.passing || others.length > 0) throw new Error(`missed at zoom ${zoom}, ${x - stack!.x}`);
+      }
     }
   }
 });

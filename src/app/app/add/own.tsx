@@ -28,6 +28,7 @@ export function OwnPhotos({ entry, chosen, onOpenPhoto }: { entry: Entry; chosen
     <Strip
       photos={album.photos.get(entry.id) ?? []}
       sending={album.sending.filter(({ entryId }) => entryId === entry.id)}
+      progress={album.progress}
       album={mine.album}
       client={mine.photos}
       chosen={chosen}

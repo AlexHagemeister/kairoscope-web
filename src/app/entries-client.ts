@@ -31,6 +31,8 @@ export interface Unsaved {
   when?: string;
   /** How many photos they had chosen for it. The photos themselves do not outlive the page. */
   photos?: number;
+  /** What those are known by when they are picked again (`markOf`), as far as they could be read. */
+  marks?: string[];
   /** Whether they said when themselves. Drafts from before this was kept do not say, and then they did. */
   chosen?: boolean;
 }
@@ -125,7 +127,7 @@ export function createEntriesClient({
      * Keeps what the person is typing, without sending it, so that closing the page loses nothing.
      * Pass what this returned the last time to keep on with the same draft. Save it with `retry`.
      */
-    keep(typed: Pick<Unsaved, "id" | "content" | "base" | "when" | "photos" | "chosen">, before?: Unsaved): Unsaved {
+    keep(typed: Pick<Unsaved, "id" | "content" | "base" | "when" | "photos" | "marks" | "chosen">, before?: Unsaved): Unsaved {
       const unsaved = { sent: [], draft: crypto.randomUUID(), attempt: crypto.randomUUID(), ...before, ...typed };
       keep(unsaved);
       return unsaved;
@@ -153,9 +155,10 @@ export function createEntriesClient({
     /**
      * Makes the entry that a photo by itself stands on. Nobody typed anything, so nothing is kept here:
      * whoever holds the photo asks again, with the same ID. One that is there already is fine, whatever it says by now.
+     * With its `version` it gets this date instead of its own, unless it has changed since.
      */
-    async placeBare(id: string, timing: EntryTiming): Promise<Answer<{ entry: Entry }>> {
-      const answer = await ask<{ entry: Entry }>("PUT", pathOf(id), "entry", { name: "", timing, version: null });
+    async placeBare(id: string, timing: EntryTiming, version: number | null = null): Promise<Answer<{ entry: Entry }>> {
+      const answer = await ask<{ entry: Entry }>("PUT", pathOf(id), "entry", { name: "", timing, version });
       return !answer.ok && answer.error === "changed_elsewhere" && answer.entry ? { ok: true, entry: answer.entry } : answer;
     },
 

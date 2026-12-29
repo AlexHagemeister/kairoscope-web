@@ -8,7 +8,7 @@ import { emptyDatabase } from "@/server/db/test-database";
 import { handleChanges, handleDelete, handleDeleteIfEmpty, handleSave } from "@/server/entries/handler";
 import type { UploadLink } from "./files";
 import {
-  handleAddPhoto, handleDailyErase, handleDeletePhoto, handleMovePhoto, handlePhotoChanges, handlePhotoLinks,
+  handleAddPhoto, handleDailyErase, handleDeleteIfUnfinished, handleDeletePhoto, handleMovePhoto, handlePhotoChanges, handlePhotoLinks,
 } from "./handler";
 import { PAGE_ROWS } from "./store";
 import { testBucket } from "./test-files";
@@ -77,6 +77,8 @@ const move = async (user: string | null, id: string, body: unknown) =>
   reply(await handleMovePhoto(request("PATCH", `photos/${id}`, body), id, backend(user)));
 const remove = async (user: string | null, id: string) =>
   reply(await handleDeletePhoto(request("DELETE", `photos/${id}`), id, backend(user)));
+const giveUp = async (user: string | null, id: string) =>
+  reply<Omit<Reply, "deleted"> & { deleted?: DeletedPhoto | null }>(await handleDeleteIfUnfinished(request("DELETE", `photos/${id}/if-unfinished`), id, backend(user)));
 const read = async (user: string | null, since?: string) =>
   reply<Page>(await handlePhotoChanges(request("GET", `photos${since === undefined ? "" : `?since=${since}`}`), backend(user)));
 const links = async (user: string | null, ids: unknown, copy: unknown = "small") =>
@@ -286,6 +288,47 @@ describe("deleting", () => {
   test("the database refuses a deleted photo that still holds something", async () => {
     await add("ada", ID);
     await expect((async () => db.update(photos).set({ stage: "deleted" }))()).rejects.toThrow();
+  });
+});
+
+describe("giving up on an upload", () => {
+  test("never deletes a photo that is kept, whoever finished it, and says so", async () => {
+    const photo = await add("ada", ID);
+    const { next } = await read("ada");
+    expect(await giveUp("ada", ID.toUpperCase())).toEqual({ status: 200, deleted: null, photo });
+    expect(bucket.stored.size).toBe(2);
+    expect(await read("ada", next)).toMatchObject({ photos: [], deleted: [] });
+    expect(Object.keys((await links("ada", [ID])).links!)).toEqual([ID]);
+  });
+
+  test("deletes one that is not finished, with what had arrived, and its ID stays used", async () => {
+    send(await ask("ada", ID));
+    const gone = await giveUp("ada", ID);
+    expect(gone).toMatchObject({ status: 200, deleted: { id: ID } });
+    expect(gone).not.toHaveProperty("photo");
+    expect(bucket.stored.size).toBe(0);
+    expect((await read("ada")).deleted).toEqual([gone.deleted!]);
+    expect(await giveUp("ada", ID)).toEqual(gone);
+    // The last request of that upload comes late, and says what is deleted.
+    expect(await ask("ada", ID)).toMatchObject({ status: 410, error: "deleted", id: ID });
+  });
+
+  test("one whose first request is still on its way cannot come late", async () => {
+    expect(await giveUp("ada", ID)).toMatchObject({ deleted: { id: ID } });
+    expect(await ask("ada", ID)).toMatchObject({ status: 410, id: ID });
+  });
+
+  test("reaches only their own, and takes only an ID", async () => {
+    await ask("ada", ID);
+    expect(await giveUp("grace", ID)).toMatchObject({ deleted: { id: ID } });
+    expect((await rowOf(ID))).toMatchObject({ stage: "uploading" });
+    expect(await giveUp("ada", "7")).toMatchObject({ status: 400 });
+    expect(await giveUp(null, ID)).toMatchObject({ status: 401 });
+  });
+
+  test("a photo refused because its entry is deleted names the entry", async () => {
+    await removeEntry("ada", ENTRY);
+    expect(await ask("ada", ID)).toMatchObject({ status: 410, error: "deleted", id: ENTRY });
   });
 });
 

@@ -119,7 +119,7 @@ A photo whose upload was cut off counts as on its way for about a day. So when t
 }
 ```
 
-- `id`: a UUID your device makes, one for each photo the person picks.
+- `id`: a UUID your device works out from the file and the entry, so that the same photo sent twice stays one photo, also from another device. See [the ID of a photo](#the-id-of-a-photo).
 - `place`: any number up to a billion either way. An entry's photos go from the lowest to the highest, and two with the same place go by `id`. To put one between two others, give it a number between theirs.
 - `taken`: when the file says it was taken, as a given date. Absent when the file does not say.
 - `type`, `bytes`: of the full-size file. It is kept exactly as you send it.
@@ -135,6 +135,25 @@ Read both from the original, before anything converts it. `src/core/photo` has t
 - **`taken`** is EXIF's `DateTimeOriginal`, with `SubSecTimeOriginal` as `ms` and `OffsetTimeOriginal` as `offsetMin` when the file has them. In Swift: `CGImageSourceCopyPropertiesAtIndex`, then `kCGImagePropertyExifDictionary`. Split the text into its parts yourself. A `Date` or `PHAsset.creationDate` would need a time zone the file did not give. Never add a zone, and never use the time of the upload or the file's own date. If the file has no `DateTimeOriginal`, leave `taken` out.
 - **`type`** goes by the bytes of the file, not its name. One of `image/jpeg`, `image/heic`, `image/heif`, `image/png`, `image/webp`, `image/avif`, `image/gif`. At most 100,000,000 bytes.
 
+### The ID of a photo
+
+Every app has to work it out in the same way, or a photo picked again stands on the line twice. The server takes any UUID, and the first photos here have random ones (version 4). `src/core/photo/identity.ts` is the rule, and `identity.test.ts` beside it has IDs to check yours against. Hashes are SHA-256, written as 64 lowercase hex digits. The texts are ASCII.
+
+1. **The hash of the file.** Cut the file into pieces of 4,000,000 bytes, the last one shorter. Hash each piece. Put the 32-byte digests one after another, in order, and hash that. So no large file is ever in memory whole. A small file is one piece, and is hashed twice too.
+2. **The seed** is `photo {person} {entry} {hash} {n}`, with one space between: the person's user ID, the entry's ID in lowercase, the hash in hex, and a count that starts at 0.
+3. **The ID** is the first 16 bytes of the seed's SHA-256, with the first four bits of the 7th byte set to 8 and the first two of the 9th to binary 10. That is a UUID of version 8.
+
+A deleted ID stays deleted. So when a person adds a photo again that was deleted, count `n` up to the first ID that is not deleted. You know the deleted ones from `GET /photos`. When you have not heard yet, the `PUT` answers `deleted` with the photo's ID as `id`, and you try the next.
+
+**The entry of a photo that stands by itself** is worked out too, from the head of the file only, so that hundreds are quick:
+
+1. **The print** is the file's size in bytes, a space, and a hash in hex. This is a plain SHA-256, hashed once, and not the hash of the file from above. For a file of up to 98,304 bytes it is over all of its bytes. For a larger one it is over three parts, one after another: the first 32,768 bytes, the 32,768 that begin at (size − 32,768) ÷ 2, rounded down, and the last 32,768.
+2. The seed is `alone {person} {print} {n}`, and the ID comes from it as above.
+
+Count `n` up while the entry is deleted, says something by now, or has a photo already. One that says nothing and has no photo is what an earlier try left: use it. If its date is not the one the person gives now, read the photos first, and if it still has none, save it with the new date.
+
+**A photo with a random ID** can only be recognised by what is known of it: the same `type`, `bytes`, `width`, `height` and `taken`. Without a `taken` in both, add it as a new photo: one that is there twice can be deleted, and one wrongly refused may never be missed.
+
 ### The small copy
 
 Your device makes a small copy, and it is all the line ever loads: a JPEG, quality 0.8, 640 pixels on its longest side or the photo's own size if that is less, turned the right way up, on white if the photo has clear parts, with nothing copied over from the original's EXIF. At most 1,000,000 bytes. In Swift, `CGImageSourceCreateThumbnailAtIndex` with `kCGImageSourceCreateThumbnailWithTransform` does it without opening the full-size photo in memory. If you cannot make one, the photo cannot be added.
@@ -144,7 +163,7 @@ Your device makes a small copy, and it is all the line ever loads: a JPEG, quali
 The entry must be saved first. For a photo that stands by itself, save an entry with `"name": ""`, no words, and the photo's time. Give each such photo an entry of its own.
 
 - Make the entry right before you send the photo. If no answer came, send the same save again. If it answers `changed_elsewhere`, the entry is there and may say something by now: go on with the photo.
-- **If the photo never arrives, your app clears up the entry it made,** once it knows that the person gave up on the photo or the upload was cut off. Ask with `DELETE /entries/{id}/if-empty`, and let the server decide. It never deletes the entry by itself, and until your app asks, the rule above keeps it out of sight.
+- **If the photo never arrives, your app clears up the entry it made,** once it knows that the person gave up on the photo or the upload was cut off. Give up on the photo first, as below, and then ask with `DELETE /entries/{id}/if-empty`, and let the server decide. It never deletes the entry by itself, and until your app asks, the rule above keeps it out of sight.
 
 ```json
 { "entryId": "…", "place": 1, "taken": { }, "type": "image/heic", "bytes": 2481913, "width": 4032, "height": 3024, "smallBytes": 74210 }
@@ -164,6 +183,7 @@ The entry must be saved first. For a photo that stands by itself, save an entry 
 - A url works for an hour, for that one file, at the size and type you gave. Any other answers 403. Ask again for a new one.
 - 412 from a url means the file is there already, from an earlier try. Go on.
 - The url is the key to the file. Do not log it, and do not send your session or token with it.
+- `deleted` comes with the `id` of what is deleted: the photo, or the entry it was for.
 - The same ID for a different photo is refused with `photo_differs`. A different `place` or `smallBytes` is fine, and once the photo exists its `place` changes only with `PATCH`.
 - An upload nobody finishes is erased between one and two days after its last url ran out. The ID can then be used again.
 
@@ -195,11 +215,22 @@ It works like `GET /entries`, with a `next` of its own. Never use one's `next` f
 
 Answers `{ "deleted": { "id": "…", "deletedAt": "…" } }`. Its entry stays, also when that was all it had. To clear such an entry up, ask for `DELETE /entries/{id}/if-empty` next.
 
-Like an entry: it needs no version, twice is the same as once, and a request to add it that arrives late is refused. It also cancels an upload.
+Like an entry: it needs no version, twice is the same as once, and a request to add it that arrives late is refused.
+
+This is for a person who deletes a photo, and for nothing else. To give up on an upload, use the next one.
 
 From that moment no url is given out for it. Both files are deleted from storage at once. If storage fails, or an upload is still under way, a daily run deletes them. Deleting an entry does the same for all of its photos.
 
 The storage company marks a deleted file as deleted and stops serving it. It does not say when the bytes leave its disks, so do not promise a person that.
+
+## Giving up on an upload: `DELETE /photos/{id}/if-unfinished`
+
+For a photo that never arrived and is not wanted any more. An ID is worked out from the file, so the photo may be on the line already, from another device or from a try whose last answer was lost. The server looks at that itself, and a photo that is kept is never deleted here.
+
+- **It was not finished:** `{ "deleted": { "id": "…", "deletedAt": "…" } }`, as when deleting a photo, and what had arrived is erased. An ID the server never had answers the same, and a request that arrives late is then refused.
+- **It is kept:** `{ "deleted": null, "photo": { … } }`. Nothing has changed, and it is on the line.
+
+If the person has picked the same photo again meanwhile, it goes up under the next ID.
 
 ## Errors
 
@@ -216,7 +247,7 @@ Every error is `{ "error": code, "message": sentence }`. The sentence can be sho
 | 404 | `no_photo` | |
 | 409 | `changed_elsewhere` | Comes with `entry`, or with `photo`. |
 | 409 | `photo_differs` | This ID is already a different photo. A bug in the app. |
-| 410 | `deleted` | |
+| 410 | `deleted` | For a photo it comes with the `id` of what is deleted: the photo or its entry. |
 | 422 | `name_missing` | `name` was not sent, or the save would leave an entry with no name, no words, and no photo. |
 | 422 | `name_too_long` | |
 | 422 | `words_too_long` | |

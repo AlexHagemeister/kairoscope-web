@@ -12,7 +12,9 @@ import {
   forgetIntent, forgetNote, leaveIntent, likelyPerson, notes as notesHere, rememberIntent, takeIntent, type Note, type Typed,
 } from "../typed-early";
 import styles from "./add.module.css";
-import { DOUBLE_TAP_MS, isRepeat } from "./deliberate";
+import { Deliberate, DOUBLE_TAP_MS, isRepeat } from "./deliberate";
+import { cannotWords, countOf } from "./counts";
+import { onlyPhotos } from "./on-its-way";
 import { Composer, type ComposerHandle, type Early, type Start } from "./composer";
 
 const COPY = {
@@ -25,6 +27,14 @@ const COPY = {
   notMine: "it is not mine",
   someones: "something is not kept yet. Is it yours?",
   waits: "words wait here until you sign in",
+  stop: "stop",
+  goOn: "go on",
+  again: "try again",
+  leaveOut: "leave them out",
+  leaveItOut: "leave it out",
+  notStored: (one: boolean) => (one ? "It cannot be stored right now." : "They cannot be stored right now."),
+  notWorking: "Kairoscope is not working right now.",
+  undated: (one: boolean) => (one ? "has no date" : "have no date"),
 };
 /**
  * What the "+" means while the person is looking at the past: always just now, since holding the line
@@ -47,7 +57,7 @@ interface Props {
   /** When the person is looking at, or null at the present. */
   looking(): GivenDate | null;
   onComposing(on: boolean): void;
-  onTiming(timing: EntryTiming | null): void;
+  onTiming(timing: EntryTiming | null, each?: readonly EntryTiming[]): void;
   /** The corner says something, or no longer does. */
   onNoted(on: boolean): void;
   /** Several when photos were put there by themselves. */
@@ -207,28 +217,50 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
   }
 
   // One thing at a time in the corner, the most pressing first.
-  const stuck = album.sending.find((one) => one.problem && !one.retries);
-  const moving = album.sending.length;
-  const lost = album.lost.find(({ entryId }) => (entryId === NO_ENTRY || entries.has(entryId)));
+  const { going, about } = album;
+  const stuck = album.sending.find(({ turn }) => turn === "failed");
+  const moving = about.length;
+  useAwake(moving > 0 && going === "on");
+  // Photos by themselves are one number, wherever each was going.
+  const lostAlone = album.lost.filter(({ entryId, count }) => count > 0 && (entryId === NO_ENTRY || isBare(entries.get(entryId) ?? { name: "?" })));
+  const lostCount = lostAlone.reduce((sum, { count }) => sum + count, 0);
+  const lost = album.lost.find(({ entryId }) => entries.has(entryId) && !isBare(entries.get(entryId)!));
   const lostFrom = lost && entries.get(lost.entryId);
   const [draft, ...others] = waiting;
-  const corner: { text: string; opens?: string; forgets?: string; resumes?: Unsaved; claims?: Note } | null =
-    stuck ? { text: "a photo was not added", opens: stuck.entryId }
-    : moving && album.sending.every((one) => one.retries) ? { text: `${countOf(moving)} waiting, stay here`, opens: album.sending[0].entryId }
-    : moving ? { text: `adding ${countOf(moving)}, stay here`, opens: album.sending[0].entryId }
-    : lost ? { text: `${countOf(lost.count)} not added${lostFrom && !isBare(lostFrom) ? ` to “${short(lineName(lostFrom))}”` : ""}`, forgets: lost.entryId, opens: lostFrom && !isBare(lostFrom) ? lostFrom.id : undefined }
-    : draft ? { text: notKept({ ...draft.content, when: draft.when, photos: draft.photos }, others.length), resumes: draft }
+  // Where several photos by themselves are going is all over the line, so there is nowhere to go to.
+  const opens = moving > 0 && (moving === 1 || !about[0].bare) ? about[0].entryId : undefined;
+  const left = countOf(moving);
+  const corner: { text: string; opens?: string; does?: "read" | "pick again"; resumes?: Unsaved; claims?: Note; actions?: "stop" | "go on" | "again" } | null =
+    going === "refused" ? { text: `${left} not added. ${album.no === "not_stored" ? COPY.notStored(moving === 1) : COPY.notWorking}`, opens, actions: "again" }
+    : going === "stopped" ? { text: `${left} waiting`, opens, actions: "go on" }
+    : going === "waiting" ? { text: `${left} waiting, stay here`, opens, actions: moving > 1 ? "stop" : undefined }
+    : moving ? { text: `adding ${left}, stay here`, opens, actions: moving > 1 ? "stop" : undefined }
+    : stuck ? { text: "a photo was not added", opens: stuck.entryId }
+    : album.cannot.length > 0 ? { text: cannotWords(album.cannot), does: "read" }
+    : lostCount > 0 ? { text: `${countOf(lostCount)} not added`, does: "pick again" }
+    : lost && lostFrom ? { text: `${countOf(lost.count)} not added to “${short(lineName(lostFrom))}”`, does: "read", opens: lostFrom.id }
+    : draft ? { text: draftWords(draft, others.length), resumes: draft }
     : !mine && early.length > 0 ? { text: notKept(early[0], early.length - 1) }
     : where === "out" && ownerless.length > 0 ? { text: COPY.waits }
-    : saidSaved && entries.has(saidSaved) ? { text: COPY.saved }
+    : saidSaved && entries.has(saidSaved) && (album.photos.has(saidSaved) || !isBare(entries.get(saidSaved)!)) ? { text: COPY.saved }
     : mine && ownerless.length > 0 ? { text: COPY.someones, claims: ownerless[0] }
     : null;
   const isNoted = corner !== null;
   useEffect(() => onNoted(isNoted), [isNoted, onNoted]);
+  /** Photos do not outlive a page, so what never came has to be picked again. What did come is not added twice. */
+  function pickAgain() {
+    const marks = lostAlone.flatMap(({ marks }) => marks ?? []);
+    mine?.album.forgetLost(lostAlone.map(({ entryId }) => entryId));
+    begin({ base: null, timing: { start: now(), end: null }, chosen: false, now: true, gone: lostCount, marks }, false);
+  }
   function follow() {
     if (corner?.resumes) resume(corner.resumes);
     if (corner?.claims) setClaiming(corner.claims);
-    if (corner?.forgets !== undefined) mine?.album.forgetLost(corner.forgets);
+    if (corner?.does === "pick again") pickAgain();
+    if (corner?.does === "read") {
+      if (album.cannot.length > 0) mine?.album.forgetCannot();
+      else if (lost) mine?.album.forgetLost([lost.entryId]);
+    }
     if (corner?.opens) onOpen(corner.opens);
   }
 
@@ -236,9 +268,18 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
     <div ref={holder} tabIndex={-1} className={styles.holder}>
       {(where === "in" || where === "out" || where === "asking") && (
         <div className={`${styles.corner} ${hidden || isOpen ? styles.away : ""}`} inert={hidden || isOpen}>
-          <p role="status">
-            {corner && (corner.opens || corner.forgets !== undefined || corner.resumes || corner.claims ? <button type="button" onClick={follow}><span>{corner.text}</span></button> : <span>{corner.text}</span>)}
-          </p>
+          {/* A voice says what comes into it, but not every step of a count. */}
+          <div role="status" aria-live={moving > 0 && going === "on" ? "off" : "polite"} className={styles.tells}>
+            {corner && (corner.opens || corner.does || corner.resumes || corner.claims ? <button type="button" onClick={follow}><span>{corner.text}</span></button> : <span>{corner.text}</span>)}
+            {corner?.actions && (
+              <div key={corner.actions}>
+                <button type="button" onClick={() => (corner.actions === "stop" ? mine?.album.stopSending() : mine?.album.goOn())}>
+                  <span>{corner.actions === "stop" ? COPY.stop : corner.actions === "go on" ? COPY.goOn : COPY.again}</span>
+                </button>
+                {corner.actions !== "stop" && <Deliberate onClick={() => { setSaidSaved(null); mine?.album.leaveOut(); }}><span>{moving === 1 ? COPY.leaveItOut : COPY.leaveOut}</span></Deliberate>}
+              </div>
+            )}
+          </div>
           <button
             ref={button}
             type="button"
@@ -295,6 +336,33 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
   );
 }
 
+/** Hundreds of photos take a while, and a phone that goes to sleep stops sending them. */
+function useAwake(isWanted: boolean) {
+  useEffect(() => {
+    if (!isWanted || !("wakeLock" in navigator)) return;
+    let lock: WakeLockSentinel | undefined;
+    let isOver = false;
+    const ask = async () => {
+      if (document.hidden) return;
+      try {
+        const got = await navigator.wakeLock.request("screen");
+        if (isOver) void got.release();
+        else lock = got;
+      } catch {
+        // Such as with little battery left. Then it sends for as long as the screen is on.
+      }
+    };
+    void ask();
+    // The phone takes it back whenever the page is left.
+    document.addEventListener("visibilitychange", ask);
+    return () => {
+      isOver = true;
+      document.removeEventListener("visibilitychange", ask);
+      void lock?.release();
+    };
+  }, [isWanted]);
+}
+
 /** What was typed before it was known whose it is becomes a draft of this person's. */
 function adopt(mine: Mine, { name = "", words, timing, ...typed }: Typed): Unsaved {
   const content = { name, timing, ...(words?.trim() && { words }) };
@@ -302,7 +370,12 @@ function adopt(mine: Mine, { name = "", words, timing, ...typed }: Typed): Unsav
 }
 const whenWritten = ({ at }: Note) =>
   new Intl.DateTimeFormat(undefined, { month: "long", day: "numeric", hour: "numeric", minute: "2-digit" }).format(at);
-const countOf = (photos: number) => (photos === 1 ? "1 photo" : `${photos} photos`);
 const short = (text: string) => (text.length > 24 ? `${text.slice(0, 22).trimEnd()}…` : text);
+/** Photos that only wait for a date are still here, and that is what there is to say of them. */
+const draftWords = (draft: Unsaved, others: number) => {
+  const waiting = onlyPhotos(draft);
+  return waiting ? `${countOf(waiting)} ${COPY.undated(waiting === 1)}${more(others)}` : notKept({ ...draft.content, when: draft.when, photos: draft.photos }, others);
+};
+const more = (others: number) => (others > 0 ? `, and ${others} more` : "");
 const notKept = ({ name, words, when, photos = 0 }: { name?: string; words?: string; when?: string; photos?: number }, others: number) =>
-  `not kept yet: “${short(name?.trim() || words?.trim() || when || (photos > 0 ? countOf(photos) : "no name"))}”${others > 0 ? `, and ${others} more` : ""}`;
+  `not kept yet: “${short(name?.trim() || words?.trim() || when || (photos > 0 ? countOf(photos) : "no name"))}”${more(others)}`;

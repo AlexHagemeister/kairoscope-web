@@ -7,7 +7,8 @@ import { useSyncExternalStore } from "react";
 import { isBare, learn, NOTHING_KNOWN, without, type DeletedEntry, type Entry, type Known } from "@/core/entry";
 import { createEntriesClient, type EntriesClient } from "../entries-client";
 import { createPhotosClient, type PhotosClient } from "../photos-client";
-import { createAlbum, type Album, type AlbumStore, type BareEntries } from "./album";
+import { settled } from "./add/on-its-way";
+import { createAlbum, NO_ALBUM, type Album, type AlbumStore, type BareEntries } from "./album";
 import { rememberPerson } from "./typed-early";
 
 const COPY = {
@@ -166,6 +167,8 @@ export function createPerson({ ask, clientFor, mineFor, tryAgainMs = TRY_AGAIN_M
 
   return {
     get: () => person,
+    /** With what is deleted, which nobody is shown. */
+    known: () => known,
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => void listeners.delete(listener);
@@ -212,13 +215,19 @@ async function whoIsThere(): Promise<Who> {
 export const bareEntriesOf = (
   client: Pick<EntriesClient, "placeBare" | "hasUnsaved" | "removeIfEmpty">,
   takeIn: (news: { entry?: Entry; deleted?: DeletedEntry }) => void,
+  known: () => Known<Entry>,
 ): BareEntries => ({
-  async make(id, timing) {
-    const answer = await client.placeBare(id, timing);
+  async make(id, timing, version) {
+    const answer = await client.placeBare(id, timing, version);
     if (answer.ok) takeIn({ entry: answer.entry });
     return answer;
   },
   hasDraft: client.hasUnsaved,
+  stateOf(id) {
+    const { items, gone } = known();
+    const entry = items.get(id);
+    return gone.has(id) ? "gone" : !entry ? "free" : isBare(entry) ? "bare" : "says";
+  },
   async drop(id) {
     const answer = await client.removeIfEmpty(id);
     if (!answer.ok) return "unreachable";
@@ -235,10 +244,11 @@ const shared = createPerson({
   mineFor(userId, entries) {
     const photos = createPhotosClient({ userId });
     const client = entries as EntriesClient;
-    const bareEntries = bareEntriesOf(client, (news) => shared.takeIn(mine, news));
+    const bareEntries = bareEntriesOf(client, (news) => shared.takeIn(mine, news), shared.known);
     const album = createAlbum({
       userId, client: photos, bareEntries,
       onStale: () => void shared.refresh(),
+      onSettled: (marks) => settled(client, marks),
     });
     const mine: Mine = { entries: client, photos, album };
     return mine;
@@ -271,7 +281,6 @@ export const takeIn = shared.takeIn;
 /** Reads what is new now, without waiting for the next time the page is looked at. */
 export const readNow = () => void shared.refresh();
 
-const EMPTY_ALBUM: Album = { photos: new Map(), sending: [], lost: [], isRead: false, arrived: new Map(), bare: new Map(), awaited: new Set() };
 const nothing = () => () => {};
 export const useAlbum = (album: AlbumStore | undefined): Album =>
-  useSyncExternalStore(album?.subscribe ?? nothing, album?.get ?? (() => EMPTY_ALBUM), () => EMPTY_ALBUM);
+  useSyncExternalStore(album?.subscribe ?? nothing, album?.get ?? (() => NO_ALBUM), () => NO_ALBUM);

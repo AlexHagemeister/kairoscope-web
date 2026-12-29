@@ -30,7 +30,9 @@ export function createPictures() {
   let load: LoadPicture | null = null;
   /** Goes up with every person, so nothing on its way for one is let in for the next. */
   let visit = 0;
-  const held = new Map<string, { image: HTMLCanvasElement; since: number }>();
+  const held = new Map<string, { image: HTMLCanvasElement; ratio: number; since: number }>();
+  /** Of a photo on its way the shape can turn out later, and then it is drawn anew. */
+  const has = (id: string, ratio: number) => Math.abs((held.get(id)?.ratio ?? Infinity) / ratio - 1) < 0.01;
   const busy = new Set<string>();
   const failed = new Map<string, { times: number; until: number }>();
   /** What is on the screen, and since when. */
@@ -43,7 +45,9 @@ export function createPictures() {
       const image = await drawSmall(await from(id), ratio);
       if (mine !== visit) return letGo(image);
       failed.delete(id);
-      held.set(id, { image, since: performance.now() });
+      const old = held.get(id);
+      if (old) letGo(old.image);
+      held.set(id, { image, ratio, since: old?.since ?? performance.now() });
       for (const old of held.keys()) {
         if (held.size <= MOST_HELD) break;
         if (seen.has(old)) continue;
@@ -64,7 +68,7 @@ export function createPictures() {
     hurry(ones: Iterable<{ id: string; ratio: number }>) {
       const now = performance.now();
       for (const { id, ratio } of ones) {
-        if (load && !held.has(id) && !busy.has(id) && now >= (failed.get(id)?.until ?? 0)) void bring(id, ratio, load);
+        if (load && !has(id, ratio) && !busy.has(id) && now >= (failed.get(id)?.until ?? 0)) void bring(id, ratio, load);
       }
     },
     /** What to draw now, and what to load before long. Call it in every frame. */
@@ -73,7 +77,7 @@ export function createPictures() {
       for (const { id, ratio } of pictures) {
         const since = seen.get(id) ?? time;
         now.set(id, since);
-        if (!load || held.has(id) || busy.has(id) || busy.size >= MOST_AT_ONCE) continue;
+        if (!load || has(id, ratio) || busy.has(id) || busy.size >= MOST_AT_ONCE) continue;
         if (time - since >= LINGER_MS && time >= (failed.get(id)?.until ?? 0)) void bring(id, ratio, load);
       }
       seen = now;

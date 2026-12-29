@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from "bun:test";
 import type { Entry, EntryContent } from "@/core/entry";
 import type { SaveAnswer, Unsaved } from "../../entries-client";
-import { arrive, standHere, ways, type Chosen, type Way } from "./on-its-way";
+import { arrive, settled, standHere, wait, ways, type Chosen, type Way } from "./on-its-way";
 
 const content: EntryContent = { name: "Slow boat", timing: { start: { v: 1, from: { year: 2009 }, about: true }, end: null } };
 const entry = { id: "a", ...content, version: 1 } as Entry;
@@ -14,7 +14,10 @@ let added: string[];
 const owner = {
   entries: {
     unsaved: () => drafts,
-    keep: (one: Unsaved) => ((drafts = [...drafts.filter(({ draft }) => draft !== one.draft), one]), one),
+    keep: (typed: Unsaved) => {
+      const one = { ...typed, sent: typed.sent ?? [], draft: typed.draft ?? "new" };
+      return (drafts = [...drafts.filter(({ draft }) => draft !== one.draft), one]), one;
+    },
     discard: ({ draft }: { draft: string }) => void (drafts = drafts.filter((one) => one.draft !== draft)),
   } as unknown as Parameters<typeof arrive>[0]["entries"],
   album: { add: (_: string, files: readonly File[]) => added.push(...files.map(({ name }) => name)) },
@@ -98,4 +101,44 @@ test("refused, it is still kept with its photos, and is no longer said to be on 
   expect(drafts).toMatchObject([{ sent: [] }]);
   expect(ways.get("d")!.files).toEqual([boat]);
   expect(added).toEqual([]);
+});
+
+test("photos without a date wait in one pile, each once, however often some are left, and leave it when they go up", async () => {
+  const [sky, sea, rain] = [photo("sky"), photo("sea"), photo("rain")];
+  const isSame = async (a: File, b: File) => (await a.text()) === (await b.text());
+  const pile = () => drafts.filter(({ draft }) => draft !== "d").map(({ draft, photos }) => [photos, ways.get(draft)!.files.map(({ key }) => key)]);
+  await wait(owner.entries, [sky, sea], [], content.timing, isSame);
+  expect(pile()).toEqual([[2, ["sky", "sea"]]]);
+  expect(drafts.at(-1)).toMatchObject({ content: { name: "" }, base: null, chosen: false });
+  // The same photo again, picked anew.
+  await wait(owner.entries, [photo("sky"), rain], [], content.timing, isSame);
+  expect(pile()).toEqual([[3, ["sky", "sea", "rain"]]]);
+  await wait(owner.entries, [], [photo("sea").file], content.timing, isSame);
+  expect(pile()).toEqual([[2, ["sky", "rain"]]]);
+  await wait(owner.entries, [], [sky.file, rain.file], content.timing, isSame);
+  expect([pile(), drafts.length]).toEqual([[], 1]);
+});
+
+test("photos whose files went with an earlier page are no longer waited for once they were picked again, and the others are", async () => {
+  const left = (count: number, marks: string[], change: Partial<Unsaved> = {}): Unsaved =>
+    ({ id: "p", content: { name: "", timing: content.timing }, base: null, sent: [], draft: "p", attempt: "1", photos: count, marks, chosen: false, ...change });
+  const after = (one: Unsaved, ...marks: string[]) => {
+    drafts = [one];
+    settled(owner.entries, new Set(marks));
+    return drafts.map(({ photos }) => photos);
+  };
+  expect(after(left(2, ["sky", "sea"]), "sky", "rain")).toEqual([1]);
+  expect(after(drafts[0], "sea")).toEqual([]);
+  // One of them could not be read, so nobody can say that it was picked again.
+  expect(after(left(3, ["sky", "sea"]), "sky", "sea")).toEqual([1]);
+  expect(after(left(2, []), "sky")).toEqual([2]);
+  // Something was said, or may have landed.
+  for (const change of [{ content }, { when: "that summer" }, { base: entry }, { sent: [content] }]) expect(after(left(1, ["sky"], change), "sky")).toEqual([1]);
+  // Left without a date once more: one pile, and not two.
+  drafts = [left(2, ["sky", "sea"])];
+  await wait(owner.entries, [{ ...photo("sky"), mark: "sky" }], [], content.timing, async () => false);
+  expect(drafts.map(({ photos, marks }) => [photos, marks])).toEqual([[1, ["sky"]], [1, ["sea"]]]);
+  // The files of that one are here, and it answers for itself.
+  settled(owner.entries, new Set(["sky", "sea"]));
+  expect(drafts.map(({ marks }) => marks)).toEqual([["sky"]]);
 });

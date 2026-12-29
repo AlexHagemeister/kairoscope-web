@@ -4,7 +4,7 @@ import { parseEntryId } from "@/core/entry";
 import { isPlace, parseNewPhoto, SMALL_TYPE, type PhotoCopy } from "@/core/photo";
 import { answer, answerFor, isVersion, LIVE, readBody, readSince, refuse, writeNext } from "@/server/api";
 import { abandonOldUploads, eraseFiles } from "./erase";
-import { deletePhoto, keepPhoto, movePhoto, photosSince, photosToShow, placePhoto } from "./store";
+import { deleteIfUnfinished, deletePhoto, keepPhoto, movePhoto, photosSince, photosToShow, placePhoto } from "./store";
 
 /** GET /api/v1/photos?since= */
 export const handlePhotoChanges = (request: Request, backend = LIVE) =>
@@ -31,6 +31,7 @@ export const handleAddPhoto = (request: Request, rawId: string, backend = LIVE) 
     const placed = await placePhoto(db, ownerId, id, facts);
     if (placed.kind === "kept") return answer({ photo: placed.photo, uploads: [] });
     if (placed.kind === "busy") return refuse("unavailable");
+    if (placed.kind === "deleted") return refuse("deleted", { id: placed.id });
     if (placed.kind !== "uploading") return refuse(placed.kind);
 
     const files = backend.files();
@@ -47,7 +48,7 @@ export const handleAddPhoto = (request: Request, rawId: string, backend = LIVE) 
     // A link takes only the size it was made for, so this would be a bug of ours.
     if (sizes[0] !== facts.bytes) throw new Error("A stored photo is not the size it should be");
     const photo = await keepPhoto(db, ownerId, id);
-    return photo ? answer({ photo, uploads: [] }) : refuse("deleted");
+    return photo ? answer({ photo, uploads: [] }) : refuse("deleted", { id });
   });
 
 /** PATCH /api/v1/photos/{id} */
@@ -69,6 +70,16 @@ export const handleDeletePhoto = (request: Request, rawId: string, backend = LIV
     const deleted = await deletePhoto(db, ownerId, id);
     await eraseFiles(db, backend.files, { ownerId, ids: [id] });
     return answer({ deleted });
+  });
+
+/** DELETE /api/v1/photos/{id}/if-unfinished */
+export const handleDeleteIfUnfinished = (request: Request, rawId: string, backend = LIVE) =>
+  answerFor("photos", request, backend, async (db, ownerId) => {
+    const id = parseEntryId(rawId);
+    if (!id) return refuse("invalid_request");
+    const gone = await deleteIfUnfinished(db, ownerId, id);
+    if (gone.deleted) await eraseFiles(db, backend.files, { ownerId, ids: [id] });
+    return answer(gone);
   });
 
 export const MOST_LINKS = 100;

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { fixedZone, fromUnixMs, UTC, type EntryTiming, type GivenDate } from "../time";
-import { answerIsOf, covering, ownTime, photoTimes, placeAfter, toMinute, whenTaken } from "./index";
+import { answerIsOf, covering, ownTime, photoTimes, placeAfter, roughCover, toMinute, whenTaken } from "./index";
 
 const date = (from: GivenDate["from"]): GivenDate => ({ v: 1, from, about: false });
 const taken = date({ year: 2009, month: 6, day: 14, hour: 15, minute: 32, second: 10, ms: 250 });
@@ -104,4 +104,17 @@ test("an answer is for the photos without a date, and a held place or a change o
   expect(answered([a, null], true)).toEqual([said, said]);
   // Held or said before any was picked.
   expect(answered([], false, [a, null])).toEqual([said, said]);
+});
+
+test("hundreds are said from when to when as someone would say it, and up to today is up to now", () => {
+  const cover = (a: GivenDate["from"], b: GivenDate["from"]) => roughCover({ start: date(a), end: date(b) }, check);
+  const today = roughCover({ start: date({ year: 2009, month: 6, day: 14 }), end: "ongoing" }, check);
+  expect(today).toEqual({ from: date({ year: 2009, month: 6 }), to: "now" });
+  expect(cover({ year: 2009, month: 6, day: 14 }, { year: 2012, month: 3, day: 2 })).toEqual({ from: date({ year: 2009, month: 6 }), to: date({ year: 2012, month: 3 }) });
+  // Within about a year the days still say something.
+  const [a, b] = [{ year: 2009, month: 12, day: 28 }, { year: 2010, month: 1, day: 3 }];
+  expect(cover(a, b)).toEqual({ from: date(a), to: date(b) });
+  expect(cover({ year: 2009 }, { year: 2012 })).toEqual({ from: date({ year: 2009 }), to: date({ year: 2012 }) });
+  expect(roughCover({ start: date(a), end: null }, check)).toBeNull();
+  expect(roughCover({ start: date(a), end: "unknown" }, check)).toBeNull();
 });

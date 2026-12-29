@@ -5,7 +5,7 @@
 // Every write is a batch that takes the person's turn first. Deleting an entry
 // takes the same turn, so a photo cannot slip onto an entry as it is deleted.
 
-import { and, asc, eq, exists, gt, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, exists, gt, inArray, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DeletedPhoto, Photo, PhotoFacts } from "@/core/photo";
 import type { Db } from "@/server/db/client";
@@ -44,7 +44,9 @@ export type Placed =
   | { kind: "uploading" }
   | { kind: "kept"; photo: Photo }
   /** The ID is in use for a photo that is not this one. */
-  | { kind: "photo_differs" | "no_entry" | "deleted" }
+  | { kind: "photo_differs" | "no_entry" }
+  /** `id` is what was deleted: this photo, or the entry it was for. */
+  | { kind: "deleted"; id: string }
   /** Files from an upload nobody finished are being erased under this ID. */
   | { kind: "busy" };
 
@@ -93,10 +95,10 @@ export async function placePhoto(db: Db, ownerId: string, id: string, facts: Pho
   );
   if (!row) {
     if (entry && !entry.deleted) throw new Error("A photo was neither placed nor found");
-    return { kind: entry ? "deleted" : "no_entry" };
+    return entry ? { kind: "deleted", id: entryId } : { kind: "no_entry" };
   }
   const { photo } = row;
-  if (photo.stage === "deleted") return { kind: "deleted" };
+  if (photo.stage === "deleted") return { kind: "deleted", id };
   if (photo.stage === "abandoned") return { kind: "busy" };
   if (!row.same) return { kind: "photo_differs" };
   return photo.stage === "kept" ? { kind: "kept", photo: toPhoto(photo) } : { kind: "uploading" };
@@ -158,7 +160,21 @@ export const hasPhotos = (db: Db) => {
  * An ID that was never used gets the mark too: its first request may still be
  * on the way.
  */
-export async function deletePhoto(db: Db, ownerId: string, id: string): Promise<DeletedPhoto> {
+export const deletePhoto = async (db: Db, ownerId: string, id: string): Promise<DeletedPhoto> =>
+  toDeleted(await markDeleted(db, ownerId, id, sql`${photos.stage} <> 'deleted'`));
+
+/**
+ * The same for an upload somebody gave up on. A photo that is kept stays, and is the answer: a device
+ * cannot know whether another one, or an earlier try of its own, has finished it. That is looked at
+ * here, in this person's turn.
+ */
+export async function deleteIfUnfinished(db: Db, ownerId: string, id: string): Promise<{ deleted: DeletedPhoto | null; photo?: Photo }> {
+  const row = await markDeleted(db, ownerId, id, sql`${photos.stage} in ('uploading', 'abandoned')`);
+  return row.stage === "kept" ? { deleted: null, photo: toPhoto(row) } : { deleted: toDeleted(row) };
+}
+
+/** Marks it, if it is there and `onlyIf` holds or it is not there at all. Answers with how it stands then. */
+async function markDeleted(db: Db, ownerId: string, id: string, onlyIf: SQL): Promise<Row> {
   const mark = { stage: "deleted" as const, version: numberTaken(db, ownerId), changedAt: serverTime };
   const [, , [row]] = await withoutValues(async () =>
     db.batch([
@@ -169,12 +185,12 @@ export async function deletePhoto(db: Db, ownerId: string, id: string): Promise<
         .onConflictDoUpdate({
           target: [photos.ownerId, photos.id],
           set: { ...EMPTY, ...mark, filesToErase: true },
-          setWhere: sql`${photos.stage} <> 'deleted'`,
+          setWhere: onlyIf,
         }),
       db.select().from(photos).where(isPhoto(ownerId, id)),
     ]),
   );
-  return toDeleted(row);
+  return row;
 }
 
 /**

@@ -11,6 +11,13 @@ html,
 body {
   height: 100%;
 }
+/* Opened from the home screen, an iPhone makes the page too short by the height of its status bar, and
+   what is fixed to the screen with it (WebKit bug 254868). 100vh has the whole screen, and others report
+   that a page this tall makes the phone give the rest back. Not in Safari, where 100vh reaches under its bars. */
+html[data-home-screen],
+html[data-home-screen] body {
+  height: 100vh;
+}
 
 body {
   margin: 0;

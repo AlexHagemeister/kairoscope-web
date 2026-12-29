@@ -49,7 +49,7 @@ Each invariant carries its reason. Work items cite them by number.
 2. **Only the past is drawn. The dot is the pen.** Reason: the present is what writes the past.
 3. **It feels the way it feels in your memory.** Reason: a life rarely has clean dates, and the line does not impose them.
 4. **Dates are as precise as the person makes them.** An exact start or end is there for anyone who wants one, and a vague date stays vague however far you zoom in. Reason: some things have a real start and end, and others do not.
-5. **You place something and say what it is. Everything else is optional.** Reason: how much detail matters is up to the person.
+5. **You place something. Everything else is optional.** Reason: how much detail matters is up to the person.
 6. **Anything you add can be deleted, including anything a sync added.** Reason: it is your timeline, and you decide what stays.
 7. **Syncing is a choice.** Photos can arrive automatically or be picked by hand. Reason: people use the line in different ways.
 8. **The social side stays out of sight until you want it.** Reason: the interface stays clean.

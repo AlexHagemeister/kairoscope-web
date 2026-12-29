@@ -1,13 +1,22 @@
-import { beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { Photo } from "@/core/photo";
 import type { EntryTiming } from "@/core/time";
 import type { Outgoing } from "../photos-client";
-import { type AlbumStore, createAlbum, NO_ENTRY } from "./album";
+import { type AlbumStore, type BareEntries, createAlbum, NO_ENTRY } from "./album";
+import { createTestClock } from "./test-clock";
 
 const photo = (id: string, entryId: string, place: number, version = 1): Photo =>
   ({ id, entryId, place, version, type: "image/jpeg", bytes: 1, width: 4, height: 3, changedAt: "" });
 const failure = (error: string) => ({ ok: false as const, error, message: error });
-const soon = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms));
+const clock = createTestClock();
+const soon = (ms = 5) => clock.pass(ms);
+type Client = Parameters<typeof createAlbum>[0]["client"];
+/** Every album of this test. */
+const albums: AlbumStore[] = [];
+afterEach(async () => {
+  for (const one of albums.splice(0)) one.stop();
+  await clock.stop();
+});
 
 let items: Map<string, string>;
 /** What happens to each photo sent, in turn. */
@@ -49,6 +58,7 @@ let erased: Set<string>;
 let awaited: Set<string>;
 const moment: EntryTiming = { start: { v: 1, from: { year: 2009, month: 6, day: 14 }, about: false }, end: null };
 beforeEach(() => {
+  clock.start();
   [bare, named, drafts, awaited, erased] = [new Set(), new Set(), new Set(), new Set(), new Set()];
   files = 0;
   settled = [];
@@ -66,8 +76,8 @@ function album(userId = "ada", againMs = 60_000) {
   const send = async ({ id, entryId, place, file }: Outgoing, signal?: AbortSignal) => {
     const fate = fates.shift() ?? "ok";
     most = Math.max(most, ++busy);
-    if (fate === "hangs") await new Promise((stop) => signal?.addEventListener("abort", stop));
-    await soon(slowly ? 5 : 0);
+    if (fate === "hangs") await clock.held(new Promise((stop) => signal?.addEventListener("abort", stop)));
+    await clock.held(new Promise((done) => setTimeout(done, slowly ? 5 : 0)));
     busy--;
     if (signal?.aborted) return failure("stopped");
     if (fate !== "ok") return failure(fate);
@@ -82,7 +92,7 @@ function album(userId = "ada", againMs = 60_000) {
     onSettled: (marks) => settled.push(...marks),
     mostHeld: 150,
     onStale: () => refused++,
-    bareEntries: {
+    bareEntries: clock.watched<BareEntries>({
       hasDraft: (id) => drafts.has(id),
       stateOf: (id) => forgetful ? "free" : erased.has(id) ? "gone" : named.has(id) ? "says" : bare.has(id) ? "bare" : "free",
       async make(id, timing) {
@@ -103,7 +113,7 @@ function album(userId = "ada", againMs = 60_000) {
         mine.entryGone(id);
         return "gone";
       },
-    },
+    }),
     storage: {
       getItem: (key) => items.get(key) ?? null,
       setItem: (key, value) => void items.set(key, value),
@@ -124,7 +134,7 @@ function album(userId = "ada", againMs = 60_000) {
       if (slow) await new Promise((_, stop) => signal!.addEventListener("abort", stop));
       return new Blob([url]);
     },
-    client: {
+    client: clock.watched<Client>({
       look: async (file) => file.size === 0 ? failure("photo_unreadable") : ({ ok: true, small: new Blob(["small"]), facts: { type: "image/jpeg", bytes: 1, width: 4, height: 3 } }),
       glance: async (file) => file.size === 0 ? failure("photo_unreadable") : ({ ok: true, type: "image/jpeg", size: { width: 4, height: 3 }, print: await file.text() }),
       sameFile: async (a, b) => (await a.text()) === (await b.text()),
@@ -152,8 +162,9 @@ function album(userId = "ada", againMs = 60_000) {
         calls.push(`links ${ids.join()}`);
         return { ok: true, links: Object.fromEntries(ids.map((id) => [id, { url: id, until: "" }])) };
       },
-    },
+    }),
   });
+  albums.push(mine);
   return mine;
 }
 /** Every page is closed, without a word to any of them. */
@@ -225,6 +236,19 @@ test("while the connection is down one photo at a time looks whether it is back,
   await soon(1000);
   expect(calls.length).toBe(14);
   expect(mine.get().sending).toEqual([]);
+});
+
+test("one that is due while two others are on their way waits for a place, and nothing runs until there is one", async () => {
+  fates = ["unreachable", "ok", "hangs", "hangs"];
+  const mine = album("ada", 100);
+  mine.add("e", Array.from({ length: 4 }, file));
+  // Time cannot pass while a timer calls itself without end.
+  await soon(500);
+  expect(mine.get().sending.map(({ turn }) => turn)).toEqual(["missed", "going", "going"]);
+  mine.drop(mine.get().sending[1].key);
+  await soon();
+  expect(calls.filter((call) => call.startsWith("add"))).toEqual(["add 1", "add 2", "add 3", "add 4", "add 1"]);
+  expect(idsOf(mine, "e")).toEqual(["p1", "p2"]);
 });
 
 test("leaving out the one that goes ahead does not strand the rest", async () => {

@@ -1,5 +1,5 @@
 // The album with the real clients and the real server code. Only the network and the bucket are made up.
-import { beforeAll, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { NOTHING_KNOWN, learn, type Entry, type Known } from "@/core/entry";
 import type { EntryTiming } from "@/core/time";
@@ -13,11 +13,20 @@ import { createEntriesClient, type PhoneStorage } from "../entries-client";
 import { createPhotosClient } from "../photos-client";
 import { createAlbum, type AlbumStore } from "./album";
 import { bareEntriesOf } from "./person";
+import { createTestClock } from "./test-clock";
 
 let db: Db;
 let bucket: ReturnType<typeof testBucket>;
 beforeAll(async () => void (await emptyDatabase()), 60_000);
+const clock = createTestClock();
+/** Every album of this test. The next one empties the database, so by then nothing may be on its way there. */
+const albums: AlbumStore[] = [];
+afterEach(async () => {
+  for (const one of albums.splice(0)) one.stop();
+  await clock.stop();
+});
 beforeEach(async () => {
+  clock.start();
   db = await emptyDatabase();
   bucket = testBucket();
   await db.insert(users).values({ id: "ada", name: "ada", email: "ada@example.com" });
@@ -33,7 +42,7 @@ const dated = (second: string, says: string) => {
   return new Blob([Uint8Array.from(png, (char) => char.charCodeAt(0)), says.padEnd(100)]);
 };
 const picture = (says: string) => new Blob([Uint8Array.from("\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x04\0\0\0\x03", (char) => char.charCodeAt(0)), says.padEnd(100)]);
-const soon = (ms = 60) => Bun.sleep(ms);
+const soon = (ms = 60) => clock.pass(ms);
 const memory = (): PhoneStorage => {
   const items = new Map<string, string>();
   return {
@@ -51,7 +60,7 @@ function page(storage = memory()) {
     net.asked.push(`${init.method} ${kind}${only ? ` ${only}` : ""}`);
     const fate = net.fate(init.method!, `${kind}${only ? `/${only}` : ""}`);
     if (fate === "lost") throw new TypeError("Load failed");
-    if (fate instanceof Promise) await fate;
+    if (fate instanceof Promise) await clock.held(fate);
     const request = new Request(`https://kairoscope.test${path}`, init);
     const answer = await (kind === "entries"
       ? init.method === "PUT" ? handleSave(request, id, backend) : only ? handleDeleteIfEmpty(request, id, backend) : handleDelete(request, id, backend)
@@ -68,11 +77,12 @@ function page(storage = memory()) {
   });
   let known: Known<Entry> = NOTHING_KNOWN;
   // As person.ts does.
-  const bareEntries = bareEntriesOf(entries, ({ entry, deleted }) => {
+  const bareEntries = clock.watched(bareEntriesOf(entries, ({ entry, deleted }) => {
     known = learn(known, entry ? [entry] : [], deleted ? [deleted] : []);
     if (deleted) album.entryGone(deleted.id);
-  }, () => known);
-  const album: AlbumStore = createAlbum({ userId: "ada", client: photos, bareEntries, storage, againMs: 20, hold: () => {}, whenFree: () => {} });
+  }, () => known));
+  const album: AlbumStore = createAlbum({ userId: "ada", client: clock.watched(photos), bareEntries, storage, againMs: 20, hold: () => {}, whenFree: () => {} });
+  albums.push(album);
   return { net, album, entries, photos, put: (file: Blob, year = 2009) => album.addBare([{ file, timing: at(year) }]) };
 }
 /** What anybody who opens the line sees: each photo, and the year it stands at. */
@@ -105,9 +115,15 @@ test("a photo another page has put there stays, when this one never heard of it 
   // It has learned of it, and shows it.
   expect([...late.album.get().photos.values()].flat()).toHaveLength(1);
   // Signing out in the middle deletes nothing either.
-  void late.put(picture("sky"));
-  await soon(5);
-  late.album.stop();
+  const leaving = page();
+  let release = () => {};
+  const slow = new Promise<void>((done) => (release = done));
+  leaving.net.fate = (method, kind) => (method === "PUT" && kind === "photos" ? slow : "ok");
+  await leaving.put(picture("sky"));
+  await soon();
+  expect(leaving.net.asked.at(-1)).toBe("PUT photos");
+  leaving.album.stop();
+  release();
   await soon();
   expect(await line()).toEqual([2009]);
 });

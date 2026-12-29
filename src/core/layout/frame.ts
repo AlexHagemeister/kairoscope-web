@@ -4,11 +4,12 @@
 import { compare, diffSeconds, earliest, type Moment, type View } from "../time";
 import { gather, type Range } from "./groups";
 import type { Window } from "./lanes";
-import { stacksAt, strengthAt, type Stack, type Taken } from "./pictures";
+import { stacksAt, strengthAt, type Stack, type TakenByNumber } from "./pictures";
 import { shareInside } from "./inside";
 import { canBeCounted, MORE_DIGITS, type Entry, type Inset, type Item, type Prepared } from "./prepare";
 import { SEEN, type Profile } from "./profile";
-import { CORNER_FADE_PX, EVENT_LEAVES_SCREENS, FADE_ZOOM, GAP_PX, GROUP_SPACING_PX, LOOSE_SECONDS, MIN_SHAPE_PX, MORE_GAP_PX, NAME_INSET_PX, OVER_YIELDS_SCREENS, PHONE_PX, RING_PAD_PX, RING_PX, SPAN_YIELDS_SCREENS, UNKNOWN_FADE_PX } from "./tuning";
+import { sizeAt, statureOf } from "./size";
+import { ARRIVES_EARLY, CORNER_FADE_PX, EVENT_LEAVES_SCREENS, FADE_ZOOM, GAP_PX, GROUP_SPACING_PX, LOOSE_SECONDS, MIN_SHAPE_PX, MORE_GAP_PX, NAME_INSET_PX, OVER_YIELDS_SCREENS, PHONE_PX, RING_PAD_PX, RING_PX, SPAN_YIELDS_SCREENS, UNKNOWN_FADE_PX } from "./tuning";
 
 export interface ShapeStop {
   readonly x: number;
@@ -20,7 +21,7 @@ export interface Mark {
   readonly item: Item;
   readonly span: boolean;
   readonly lane: number;
-  /** Px from the line: below it for a person's own, and negative, above it, for history. The name's baseline is NAME_RISE_PX above it on either side. */
+  /** Px from the line: below it for a person's own, and negative, above it, for history. The name's baseline is `nameRise` of its size above it on either side. */
   readonly y: number;
   /** The shape's ends. */
   readonly left: number;
@@ -35,9 +36,19 @@ export interface Mark {
    */
   readonly dot: number;
   readonly center: number;
+  /** How thick to draw it, as a share of what it is elsewhere. Its place and length are what they are. */
+  readonly size: number;
   /** For all of it, name included. */
   readonly opacity: number;
-  readonly name: { readonly text: string; readonly left: number; readonly width: number; readonly opacity: number } | null;
+  readonly name: {
+    readonly text: string;
+    readonly left: number;
+    /** At its size. */
+    readonly width: number;
+    readonly opacity: number;
+    /** Of its letters, as a share of what they are elsewhere. */
+    readonly size: number;
+  } | null;
 }
 
 export interface Group {
@@ -51,6 +62,8 @@ export interface Group {
   /** Of the ring around the number, or of the dot. */
   readonly width: number;
   readonly height: number;
+  /** Of the digits, the ring, and the dot, as a share of what they are elsewhere. */
+  readonly size: number;
   /** From the first to the last of what it holds. */
   readonly left: number;
   readonly right: number;
@@ -88,9 +101,15 @@ const clamp = (value: number, low: number, high: number) => Math.min(high, Math.
 /** Runs for every entry in every frame, and nearly all are past one end of the fade or the other. */
 const ramp = (ratio: number) => (ratio <= 1 ? 0 : ratio >= FADE_ZOOM ? 1 : Math.log(ratio) / Math.log(FADE_ZOOM));
 
-/** Fades in and out inside the window, so nothing is ever drawn where it would not fit. */
-const strength = (window: Window | null, zoom: number) =>
-  window ? Math.min(ramp(zoom / window.closest), ramp(window.widest / zoom)) : 0;
+/** Most of its strength comes early, while it is small, so that one sees it swell and not fade in. */
+const arriving = (share: number) => (share === 0 || share === 1 ? share : 1 - (1 - share) ** ARRIVES_EARLY);
+
+/** Fades in and out inside the window, so nothing is ever drawn where it would not fit. What comes `evenly` does so as something else goes. */
+const strength = (window: Window | null, zoom: number, evenly = false) => {
+  if (!window) return 0;
+  const come = ramp(window.widest / zoom);
+  return Math.min(ramp(zoom / window.closest), evenly ? come : arriving(come));
+};
 
 /** Where each own item is at a zoom. 0 when it shows, and otherwise one of these. */
 const IN_GROUP = 1;
@@ -126,7 +145,7 @@ function whereabouts(own: readonly Entry[], zoom: number, now: Moment): Whereabo
   // A plain loop, here and in `layout`: with thousands of entries in every frame it is worth it.
   for (let i = 0; i < own.length; i++) {
     const { place, from, to, anchor, pictured } = own[i];
-    shown[i] = strength(place && place.shape, zoom);
+    shown[i] = strength(place && place.shape, zoom, pictured !== null);
     const hidden = 2 * (1 - shown[i] - (pictured === null ? 0 : strengthAt(zoom, { closest: pictured }))) - 1;
     if (hidden <= 0) continue;
     // What stands at the dot leaves its group behind as now moves on.
@@ -147,7 +166,7 @@ function pxOnScreen({ from, to }: Entry, { center, secPerPx, width }: View, now:
 }
 
 export function layout(prepared: Prepared, view: View, now: Moment): Layout {
-  const { own, counted, history, rows } = prepared;
+  const { own, counted, history, rows, growth } = prepared;
   const { center, secPerPx: zoom, width } = view;
   const xOf = (at: Moment) => width / 2 + diffSeconds(at, center) / zoom;
   const dotX = xOf(now);
@@ -157,10 +176,15 @@ export function layout(prepared: Prepared, view: View, now: Moment): Layout {
   const show = (entry: Entry, laneRows: readonly number[], opacity: number, nameInset = NAME_INSET_PX) => {
     const { place } = entry;
     if (!place || opacity < FAINT) return;
+    const stature = statureOf(entry.item, entry.length);
+    const sizeIn = ({ widest, closest }: Window) => sizeAt(zoom, { from: widest, gone: closest }, stature, growth);
+    const nameSize = place.name ? sizeIn(place.name) : 1;
     // `markOf` drops what is off the screen, by its exact place. Thousands are worth a quick look first.
-    const past = reach + entry.nameWidth * zoom;
+    const past = reach + entry.nameWidth * nameSize * zoom;
     if (diffSeconds(center, entry.to) > past || diffSeconds(earliest(entry.from, now), center) > past) return;
-    const mark = markOf(entry, xOf, dotX, width, opacity, place.lane, laneRows[place.lane], strength(place.name, zoom), nameInset);
+    // The mark's own strength is on it too. Both at once, and it would come in twice as fast.
+    const nameOpacity = Math.min(1, strength(place.name, zoom, entry.pictured !== null) / opacity);
+    const mark = markOf(entry, xOf, dotX, width, opacity, place.lane, laneRows[place.lane], nameOpacity, nameInset, sizeIn(place.shape), nameSize);
     if (mark) marks.push(mark);
   };
   for (const entry of history) show(entry, rows.history, strength(entry.place && entry.place.shape, zoom));
@@ -194,22 +218,22 @@ export function layout(prepared: Prepared, view: View, now: Moment): Layout {
   const countIn = (ranges: readonly Range[]) =>
     ranges.reduce((sum, [first, end]) => sum + counts[end] - counts[first], 0);
   const groups: Group[] = [];
-  const numbers: Taken[] = [];
+  const numbers: TakenByNumber[] = [];
   const half = (width / 2 + EDGE_PX) * zoom;
   const weight = (first: number, end: number) => weights[end] - weights[first];
-  for (const g of gather(prepared.tree, zoom, center, half, counted, weight)) {
+  for (const g of gather(prepared.tree, zoom, center, half, counted, weight, growth)) {
     const holds = countIn(g.ranges);
     const count = holds || countIn(g.passing);
     if (count === 0 || (holds === 0 && g.opacity < FAINT)) continue;
-    const groupWidth = count === 1 ? MIN_SHAPE_PX : Math.max(RING_PX, String(count).length * prepared.digitWidth + RING_PAD_PX);
+    const groupWidth = count === 1 ? MIN_SHAPE_PX : g.size * Math.max(RING_PX, String(count).length * prepared.digitWidth + RING_PAD_PX);
     const x = xOf(g.center);
     const opacity = g.opacity * shareInside(rows.insets.groups, width, x - groupWidth / 2, x + groupWidth / 2);
-    numbers.push({ left: x - groupWidth / 2, right: x + groupWidth / 2, opacity });
+    numbers.push({ left: x - groupWidth / 2, right: x + groupWidth / 2, opacity, anywhere: g.opacity });
     if (x < -EDGE_PX || x > width + EDGE_PX || opacity < Math.min(FAINT, g.opacity)) continue;
     const [left, right] = reachOf(holds === 0 ? g.passing : g.ranges, counts).map((i) => xOf(counted[i].anchor));
     groups.push({
       left: Math.min(left, dotX), right: Math.min(right, dotX),
-      count, passing: holds === 0, x, y: rows.groups, width: groupWidth, height: count === 1 ? MIN_SHAPE_PX : RING_PX, opacity,
+      count, passing: holds === 0, x, y: rows.groups, width: groupWidth, height: count === 1 ? MIN_SHAPE_PX : g.size * RING_PX, size: g.size, opacity,
       ranges: holds === 0 ? [] : g.ranges,
     });
   }
@@ -224,7 +248,7 @@ export function layout(prepared: Prepared, view: View, now: Moment): Layout {
   return {
     marks: marks.filter(({ opacity }) => opacity >= FAINT),
     groups,
-    stacks: rows.pictures && prepared.pictures ? stacksAt(prepared.pictures, view, rows.pictures, numbers, rows.insets.groups) : [],
+    stacks: rows.pictures && prepared.pictures ? stacksAt(prepared.pictures, view, rows.pictures, numbers, rows.insets.groups, growth) : [],
     more,
   };
 }
@@ -284,7 +308,7 @@ export function trace(entry: Entry, view: View, now: Moment): Mark | null {
 }
 
 function markOf(
-  { item, profile, text, nameWidth }: Entry,
+  { item, profile, text, nameWidth: whole }: Entry,
   xOf: (at: Moment) => number,
   dotX: number,
   width: number,
@@ -293,7 +317,10 @@ function markOf(
   y: number,
   nameOpacity: number,
   nameInset = NAME_INSET_PX,
+  size = 1,
+  nameSize = 1,
 ): Mark | null {
+  const nameWidth = whole * nameSize;
   const points = pointsOf(profile, xOf, dotX);
   let left = points[0].x;
   let right = Math.min(dotX, points[points.length - 1].x);
@@ -335,8 +362,9 @@ function markOf(
       : cut(profile.span && !profile.fadesBefore && !profile.fadesAfter ? firmed(points, small) : points, from, to),
     dot,
     center: onScreen((left + right) / 2),
+    size,
     opacity,
-    name: named ? { text, left: nameLeft, width: nameWidth, opacity: nameOpacity } : null,
+    name: named ? { text, left: nameLeft, width: nameWidth, opacity: nameOpacity, size: nameSize } : null,
   };
 }
 

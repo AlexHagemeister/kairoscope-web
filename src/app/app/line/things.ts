@@ -4,7 +4,7 @@
 // The two are laid out apart, so history waits for nobody and leaves without moving an entry.
 
 import {
-  clearOf, hits, layout, moreItems, NAME_RISE_PX, openGroup, picturesIn, prepare, SHEETS, SIDEWAYS_PX, trace, widthOf,
+  clearOf, GROWS_LESS, GROWS_MORE, GROWTH, hits, largestOf, layout, moreItems, NAME_TALL_PX, nameRise, openGroup, picturesIn, prepare, SHEETS, SIDEWAYS_PX, trace, widthOf,
   type Box, type Entry, type Hit, type Item, type Layout, type Mark, type Picture, type Prepared, type Room, type Stack,
 } from "@/core/layout";
 import { diffSeconds, earliest, hasPlace, labelBaseline, type EntryTiming, type GivenDate, type Moment, type View } from "@/core/time";
@@ -12,7 +12,7 @@ import { intlZones } from "@/core/time/intl-zones";
 import { momentAt, rest, viewOf, type Gaze } from "@/core/view";
 import { lookAt, lookAtPlaced, lookedAt, pointedAt } from "@/core/when";
 import type { Beginning } from "./beginning";
-import { drawCounts, drawMark, drawMarks, drawPhotoCount, drawPhotoName, drawStack, drawTrace, NAME_PX, nameFont, type Brush } from "./draw-things";
+import { drawCounts, drawMark, drawMarks, drawPhotoCount, drawPhotoName, drawStack, drawTrace, nameFont, type Brush } from "./draw-things";
 import { createPictures, type LoadPicture } from "./pictures";
 import { createPreparer } from "./preparer";
 import { between, NO_LAYOUT } from "./settle";
@@ -100,6 +100,7 @@ export type Things = ReturnType<typeof createThings>;
 export function createThings(canvas: HTMLCanvasElement, history: readonly Item[], events: ThingsEvents) {
   const { fontFamily } = getComputedStyle(canvas);
   const ruler = document.createElement("canvas").getContext("2d")!;
+  const growth = growthFrom(new URLSearchParams(location.search).get("grows"));
   let widths = new Map<string, number>();
   const measure = (text: string) => {
     let width = widths.get(text);
@@ -195,7 +196,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
       ownNext = null;
       if (own) settleTo(null);
     } else {
-      preparer.ask({ items, photos: photos ?? [], now, room: events.room(), measure });
+      preparer.ask({ items, photos: photos ?? [], now, room: events.room(), measure, growth });
     }
   }
 
@@ -204,8 +205,8 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     askedAt = now;
     zone = zoneName();
     const room = events.room();
-    past = prepare(history, { zones: intlZones, now, room, measure });
-    pastIsHigh = room.height / 2 + Math.min(...past.rows.history) - NAME_RISE_PX - NAME_PX < room.top;
+    past = prepare(history, { zones: intlZones, now, room, measure, growth });
+    pastIsHigh = room.height / 2 + Math.min(...past.rows.history) - topOf(largestOf(growth)) < room.top;
     prepareOwn(now);
   }
 
@@ -264,7 +265,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     const xAt = (at: Moment) => Math.max(-40, Math.min(view.width + 40, view.width / 2 + diffSeconds(earliest(at, now), view.center) / view.secPerPx));
     const [left, right] = [xAt(theirs[0].anchor), xAt(theirs[theirs.length - 1].anchor)];
     return {
-      item: SPREAD, span: false, lane: -1, y: 0, left, right, stops: [{ x: left, alpha: 1 }, { x: right, alpha: 1 }],
+      item: SPREAD, span: false, lane: -1, y: 0, left, right, size: 1, stops: [{ x: left, alpha: 1 }, { x: right, alpha: 1 }],
       dot: right - left < 6 ? 1 : 0, center: (left + right) / 2, opacity: 1, name: null,
     };
   }
@@ -325,7 +326,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     worldAway = ease(worldAway, composing ? 1 : 0);
     moreAway = ease(moreAway, noted ? 1 : 0);
     messageShown = ease(messageShown, message.on ? 1 : 0);
-    const isUnderMessage = ({ y }: Mark) => height / 2 + y - NAME_RISE_PX - NAME_PX < message.bottom;
+    const isUnderMessage = ({ y }: Mark) => height / 2 + y - topOf(largestOf(growth)) < message.bottom;
     const historyOpacity = historyShown * (1 - worldAway);
     const ownOpacity = 1 - ownAway;
     let world = past && historyOpacity > 0 ? layout(past, view, now) : NO_LAYOUT;
@@ -653,4 +654,8 @@ const SPREAD: Item = { id: "spread", kind: "own", name: "", timing: { start: "un
 
 const fade = <T extends { readonly opacity: number }>(things: readonly T[], share: number): readonly T[] =>
   share === 1 ? things : share === 0 ? [] : things.map((thing) => ({ ...thing, opacity: thing.opacity * share }));
+/** How far a name of that size reaches over its shape, with a little room. */
+const topOf = (size: number) => nameRise(size) + NAME_TALL_PX * size + 2;
+/** The other answers for how much things grow (DESIGN.md). To remove them, delete this, GROWS_MORE, and GROWS_LESS. */
+const growthFrom = (link: string | null) => (link === "more" ? GROWS_MORE : link === "less" ? GROWS_LESS : GROWTH);
 const zoneName = () => Intl.DateTimeFormat().resolvedOptions().timeZone;

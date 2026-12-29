@@ -6,7 +6,8 @@
 // Photos gather by the same tree, into stacks (pictures.ts).
 
 import { add, diffSeconds, type Moment } from "../time";
-import { FADE_ZOOM, GROUP_SPACING_PX } from "./tuning";
+import { fittedAt, ofMoment, swelling } from "./size";
+import { FADE_ZOOM, GROUP_SPACING_PX, GROWTH, LARGEST_NUMBER, type Growth } from "./tuning";
 
 export interface Node {
   /** The members, as a range in time order: first <= i < end. */
@@ -139,6 +140,8 @@ export interface Gathering {
   passing: Range[];
   center: Moment;
   opacity: number;
+  /** It grows from where it parts from its neighbor. The one that never did is always the largest. */
+  size: number;
 }
 
 /** The larger part of every branch carries its name on. A smaller part starts a line that ends in the larger's. */
@@ -146,6 +149,8 @@ interface Line {
   readonly into: Line | null;
   /** 0 to 1: how much of this line's weight the other one has taken over. */
   readonly given: number;
+  /** The zoom at which it parts from that one. */
+  readonly from: number;
   leaf: Gathering | null;
   weight: number;
 }
@@ -166,10 +171,14 @@ export function gather(
   reach: number,
   members: Members,
   weight: (first: number, end: number) => number,
+  growth: Growth = GROWTH,
 ): Gathering[] {
   if (!tree) return [];
   const far = reach + SLACK_PX * zoom;
-  const lines: Line[] = [{ into: null, given: 0, leaf: null, weight: 0 }];
+  const lines: Line[] = [{ into: null, given: 0, from: Infinity, leaf: null, weight: 0 }];
+  const numbers = { ...growth, largest: LARGEST_NUMBER };
+  // It swells as it fades in, and is there by the time the larger one slides.
+  const sizeOf = ({ from, given }: Line) => (from === Infinity ? LARGEST_NUMBER : fittedAt(zoom, { from, gone: 0 }, ofMoment(from), numbers) * swelling(1 - given, numbers));
   // A loop and not recursion: a tree of evenly spaced days can be thousands deep.
   const stack = [{ node: tree, center: tree.center, opacity: 1, line: lines[0] }];
   while (stack.length > 0) {
@@ -177,7 +186,7 @@ export function gather(
     if (diffSeconds(members[node.end - 1].anchor, middle) < -far || diffSeconds(members[node.first].anchor, middle) > far) continue;
     if (!node.parts || node.joins <= zoom) {
       line.weight = weight(node.first, node.end);
-      line.leaf = { ranges: [[node.first, node.end]], passing: [], center, opacity };
+      line.leaf = { ranges: [[node.first, node.end]], passing: [], center, opacity, size: sizeOf(line) };
       continue;
     }
     // Nothing hidden in either part, so there is nothing to say about it.
@@ -190,7 +199,7 @@ export function gather(
     const [large, small] = b.end - b.first > a.end - a.first ? [b, a] : [a, b];
     stack.push({ node: large, center: at(large), opacity, line });
     if (weight(small.first, small.end) < NOTHING) continue;
-    const joining: Line = { into: line, given, leaf: null, weight: 0 };
+    const joining: Line = { into: line, given, from: node.joins, leaf: null, weight: 0 };
     lines.push(joining);
     stack.push({ node: small, center: at(small), opacity: opacity * (1 - given), line: joining });
   }

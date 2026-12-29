@@ -1,6 +1,6 @@
 import type { Group, Layout, Mark } from "./frame";
 import type { Stack } from "./pictures";
-import { FINGER_PX, LANE_PX, NAME_TALL_PX } from "./tuning";
+import { FINGER_PX, LANE_PX, NAME_TALL_PX, nameRise } from "./tuning";
 
 export type Hit = { readonly mark: Mark } | { readonly group: Group } | { readonly stack: Stack } | { readonly more: true };
 
@@ -27,7 +27,7 @@ export function hits({ marks, groups, stacks, more }: Layout, x: number, y: numb
   for (const mark of marks.toReversed()) {
     if (mark.opacity < TOUCHABLE) continue;
     const name = mark.name && mark.name.opacity >= TOUCHABLE ? mark.name : null;
-    const top = mark.y - LANE_PX * 0.7;
+    const top = mark.y - Math.max(LANE_PX * 0.7, name ? nameRise(name.size) + NAME_TALL_PX * name.size : 0);
     const [left, right] = mark.touch ?? [mark.left, mark.right];
     const shape = left > right ? Infinity : awayFrom(left, right, name ? top : mark.y, mark.y);
     consider({ mark }, name ? Math.min(shape, awayFrom(name.left, name.left + name.width, top, mark.y)) : shape);
@@ -47,7 +47,7 @@ export function hits({ marks, groups, stacks, more }: Layout, x: number, y: numb
     if (!holder) continue;
     consider({ stack: holder }, awayFrom(stack.x - width / 2, stack.x + width / 2, stack.y - stack.size / 2, stack.y + stack.size / 2));
     const { name } = stack;
-    if (name && name.opacity >= TOUCHABLE) consider({ stack: holder }, awayFrom(name.left, name.left + name.width, name.y - NAME_TALL_PX, name.y));
+    if (name && name.opacity >= TOUCHABLE) consider({ stack: holder }, awayFrom(name.left, name.left + name.width, name.y - NAME_TALL_PX * name.size, name.y));
   }
   if (more && more.opacity >= TOUCHABLE) consider({ more: true }, awayFrom(more.left, more.left + more.width, more.y - LANE_PX / 2, more.y));
 

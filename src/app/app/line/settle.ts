@@ -27,7 +27,7 @@ export function between(from: Layout, to: Layout, t: number, placed: string | nu
       return { ...fade(mark, t), y: mark.y * t, name: mark.name && fade(mark.name, lateFrom(t)) };
     }
     before.delete(mark.item.id);
-    return { ...mark, y: mix(was.y, mark.y, t), opacity: mix(was.opacity, mark.opacity, t), name: nameBetween(was.name, mark.name, t) };
+    return { ...mark, y: mix(was.y, mark.y, t), opacity: mix(was.opacity, mark.opacity, t), size: mix(was.size, mark.size, t), name: nameBetween(was.name, mark.name, t) };
   });
 
   const old = [...from.groups];
@@ -35,7 +35,7 @@ export function between(from: Layout, to: Layout, t: number, placed: string | nu
     const i = old.findIndex((was) => was.count === group.count && Math.abs(was.x - group.x) < SAME_PX);
     if (i < 0) return fade(group, t);
     const [was] = old.splice(i, 1);
-    return { ...group, y: mix(was.y, group.y, t), opacity: mix(was.opacity, group.opacity, t) };
+    return { ...group, y: mix(was.y, group.y, t), size: mix(was.size, group.size, t), width: mix(was.width, group.width, t), height: mix(was.height, group.height, t), opacity: mix(was.opacity, group.opacity, t) };
   });
 
   const lying = [...from.stacks];
@@ -66,5 +66,5 @@ function nameBetween<T extends NonNullable<Mark["name"]>>(was: T | null, is: T |
     const name = is ?? was;
     return name && { ...name, opacity: name.opacity * (is ? t : 1 - t) };
   }
-  return { ...is, left: mix(was.left, is.left, t), opacity: mix(was.opacity, is.opacity, t) };
+  return { ...is, left: mix(was.left, is.left, t), width: mix(was.width, is.width, t), size: mix(was.size, is.size, t), opacity: mix(was.opacity, is.opacity, t) };
 }

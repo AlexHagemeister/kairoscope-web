@@ -63,7 +63,7 @@ const topOf = ({ sheets }: Stack) => sheets[0].picture.id;
 describe("the row", () => {
   test("lanes are left for the entries, and pictures grow only where that costs none", () => {
     const rows = [ROOMS[844], ROOMS[667], ROOMS[664]].map((room) => prepareAt(room, life, photos).rows);
-    expect(rows.map(({ own }) => own.length)).toEqual([4, 2, 2]);
+    expect(rows.map(({ own }) => own.length)).toEqual([5, 3, 3]);
     expect(rows.map(({ pictures }) => pictures!.size)).toEqual([MOST_PICTURE_PX, PICTURE_PX + 1, PICTURE_PX]);
   });
   test("is there only with photos of entries that are there", () => {

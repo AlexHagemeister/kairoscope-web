@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { add, BIG_BANG, diffSeconds, fromUnixMs, moment, tickReach, type Moment, type View } from "../time";
+import { add, BIG_BANG, diffSeconds, fromUnixMs, labelBaseline, moment, tickReach, ticks, UTC, type Moment, type View } from "../time";
 import {
   hits, layout, membersOf, moreItems, openGroup, pack, prepare, trace, unpack, widthsOf,
   type Item, type Layout, type Prepared,
@@ -7,7 +7,7 @@ import {
 import { viewOf } from "../view";
 import { around, event, historyItems, inventedLife, measure, NOW, on, random, ROOM, span, zones } from "./invented-life.fixture";
 import {
-  EVENT_LEAVES_SCREENS, FADE_ZOOM, GROUP_SPACING_PX, LABEL_ROW_PX, MAX_NAME_PX, MAX_OWN_LANES, MIN_SHAPE_PX, NAME_INSET_PX, NAME_RISE_PX, UNKNOWN_FADE_PX,
+  EVENT_LEAVES_SCREENS, FADE_ZOOM, GROUP_SPACING_PX, LANE_PX, MAX_NAME_PX, MAX_OWN_LANES, MIN_SHAPE_PX, NAME_INSET_PX, NAME_RISE_PX, RING_PX, UNKNOWN_FADE_PX,
 } from "./tuning";
 
 const WIDTH = 390;
@@ -32,21 +32,43 @@ function* zooms(step: number, from = 0.001 / 40, to = 2.7e15) {
 const life = inventedLife(300);
 const everything = make([...life, ...historyItems]);
 
-/** Screens with room for six lanes of a person's own, for three, and for one. What must always hold, holds on each. */
-const SCREENS = [ROOM.height, 667, 568].map((height) => {
+/** Screens with room for six lanes of a person's own, for four, for two, and for one. What must always hold, holds on each. */
+const SCREENS = [ROOM.height, 667, 568, 520].map((height) => {
   const makeHere = makeAt(height);
   return { height, make: makeHere, everything: makeHere([...life, ...historyItems]) };
 });
-test("each side begins at the line: history upward, and a person's own downward under the ruler's labels", () => {
+test("each side begins at the line: history upward over the ruler's labels, and a person's own downward", () => {
   for (const { height, everything: { rows: { history, groups, own, more } } } of SCREENS) {
     const reach = tickReach(1, height);
-    const down = [reach + LABEL_ROW_PX, groups, ...own, more];
-    const up = [-reach, ...history];
+    const down = [reach, groups - RING_PX / 2, groups + RING_PX / 2, ...own, more];
+    const up = [-reach, labelBaseline(1, height), ...history];
     expect(down).toEqual(down.toSorted((a, b) => a - b));
     expect(up).toEqual(up.toSorted((a, b) => b - a));
     // The name of the lowest lane, and what stands under it, clear the row at the foot of the screen.
     if (own.length > 1) expect(more).toBeLessThanOrEqual(height / 2 - ROOM.bottom - 8);
     if (history.length > 1) expect(history.at(-1)! - NAME_RISE_PX - 10).toBeGreaterThanOrEqual(ROOM.top - height / 2);
+  }
+});
+test("nothing overlaps the ruler's labels or a tick at any zoom, and names stand further from dates than from each other", () => {
+  for (const { height, everything } of SCREENS) {
+    const reach = tickReach(1, height);
+    for (const zoom of zooms(1.3)) {
+      for (const back of [0, 900, diffSeconds(NOW, BIG_BANG) / zoom - 100]) {
+        const view = viewAt(zoom, back);
+        const { topRank } = ticks(view, UTC, "en-US");
+        const row = labelBaseline(topRank, height);
+        const { marks, groups, more } = layout(everything, view, NOW);
+        const mine = marks.filter(({ item }) => item.kind === "own").map(({ y }) => y - NAME_RISE_PX - 10);
+        const past = marks.filter(({ item }) => item.kind === "history").map(({ y }) => y);
+        // Some letters reach 4 px under the baseline, and digits are 11 tall.
+        if (row + 4 > -tickReach(topRank, height) - 8) throw new Error(`a tick reaches the labels at ${zoom}`);
+        if (Math.min(...mine, more ? more.y - 10 : Infinity) <= reach) throw new Error(`a name is among the ticks at ${zoom}`);
+        // With the whole life's stretch, 4.5 px over the ring.
+        if (Math.min(...groups.map(({ y, height: tall }) => y - tall / 2 - 4.5)) < reach + 5) throw new Error(`a number is among the ticks at ${zoom}`);
+        if (Math.max(...past) + 3 > row - 11 - 8) throw new Error(`history reaches the labels at ${zoom}`);
+        if (row - (Math.max(...past) - NAME_RISE_PX) <= LANE_PX) throw new Error(`a name and a date are one list at ${zoom}`);
+      }
+    }
   }
 });
 test("on a screen too short for it, 'and 3 more' keeps clear of the corner, and a finger finds it there", () => {
@@ -58,7 +80,7 @@ test("on a screen too short for it, 'and 3 more' keeps clear of the corner, and 
   }
 });
 test("the screens differ in how many lanes they have", () => {
-  expect(SCREENS.map(({ everything: { rows } }) => rows.own.length)).toEqual([MAX_OWN_LANES, 3, 1]);
+  expect(SCREENS.map(({ everything: { rows } }) => rows.own.length)).toEqual([MAX_OWN_LANES, 4, 2, 1]);
 });
 
 /** What must hold in every frame, whatever is in it. */
@@ -258,8 +280,8 @@ describe.each(SCREENS)("a person's own never disappears, $height px tall", ({ he
   });
 
   test("the lanes of long spans are never all handed over at once", () => {
-    // The one lane of the shortest screen is, since it has none to take turns with.
-    if (everything.rows.own.length === 1) return;
+    // With events in the furthest lane, spans have one at most on the shortest screens, and none to take turns with.
+    if (everything.rows.own.length <= 2) return;
     for (const back of [60, 150]) {
       for (const zoom of zooms(1.02, DAY / 100, YEAR / 15)) {
         const spans = layout(everything, viewAt(zoom, back), NOW).marks.filter((m) => m.span && m.right > WIDTH / 2);
@@ -392,7 +414,7 @@ describe.each(SCREENS)("zooming never makes anything hop or pop, $height px tall
       }
     }
     // Enough of them showed to mean something, with a lane or two on the smallest screen.
-    expect(lanes.size).toBeGreaterThan(height === ROOM.height ? 150 : height === 667 ? 80 : 60);
+    expect(lanes.size).toBeGreaterThan(height === ROOM.height ? 150 : height === 667 ? 80 : height === 568 ? 60 : 50);
   });
 
   test("the words for how many more fade too", () => {

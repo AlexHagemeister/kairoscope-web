@@ -8,6 +8,8 @@ export interface Chosen {
   file: File;
   /** The head of its file has been read. */
   looked?: boolean;
+  /** What it is known by when it is picked again on a later visit. */
+  mark?: string;
   taken?: GivenDate;
   /** Why it cannot be added, in words and as a code. */
   problem?: string;
@@ -37,6 +39,22 @@ export const onlyPhotos = ({ base, content, when, draft }: Unsaved): number =>
   base || content.name || content.words || when ? 0 : ways.get(draft)?.files.length ?? 0;
 
 /**
+ * These were picked again, and are looked after now. So something not kept yet that is only photos, whose files went with
+ * an earlier page, no longer counts them. It is gone with the last of them, and keeps those that are still missing.
+ */
+export function settled(entries: Pick<EntriesClient, "keep" | "unsaved" | "discard">, marks: ReadonlySet<string>): void {
+  for (const one of entries.unsaved()) {
+    const { base, content, when, sent, draft, photos = 0 } = one;
+    if (base || content.name || content.words || when || sent.length > 0 || ways.has(draft)) continue;
+    const left = one.marks?.filter((mark) => !marks.has(mark)) ?? [];
+    const count = photos - ((one.marks?.length ?? 0) - left.length);
+    if (count === photos) continue;
+    if (count > 0) entries.keep({ ...one, photos: count, marks: left }, one);
+    else entries.discard(one);
+  }
+}
+
+/**
  * Photos that nobody has said a date for stay as something not kept yet, and hold up none of the others. However often
  * some are left, they are one pile with one answer, each in it once, and without those in `went`, which go up now.
  */
@@ -60,8 +78,10 @@ export async function wait(
   }
   if (all.length === 0) return;
   const content: EntryContent = { name: "", timing };
-  const { draft } = entries.keep({ id: crypto.randomUUID(), content, base: null, photos: all.length, chosen: false });
+  const marks = all.flatMap(({ mark }) => mark ?? []);
+  const { draft } = entries.keep({ id: crypto.randomUUID(), content, base: null, photos: all.length, marks, chosen: false });
   ways.set(draft, { content, sent: new Set(), files: all, isApart: true, here: null });
+  settled(entries, new Set(marks));
 }
 
 /** A screen is open for it, until what this returns is called with what is picked by then. */

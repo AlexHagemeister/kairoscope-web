@@ -50,15 +50,15 @@ describe("a photo whose ID says nothing", () => {
   const facts = { type: "image/jpeg", bytes: 2_481_913, width: 4032, height: 3024 } as const;
   const photo: Photo = { ...facts, id: "7f0c1d8e-93f7-4a7b-8f41-1c4a5b6d7e8f", entryId: ENTRY, place: 1, version: 1, changedAt: "" };
 
-  test("is told by everything the line knows of it, dated or not", () => {
+  test("is told by everything the line knows of it, and never without a time", () => {
     expect(isWorkedOut(photo.id)).toBe(false);
-    expect(looksLike(photo, facts)).toBe(true);
+    expect(looksLike(photo, facts)).toBe(false);
     expect(looksLike({ ...photo, taken: { about: false, from: { ...taken.from }, v: 1 } }, { ...facts, taken })).toBe(true);
   });
 
   test("and one thing that differs is enough to be another", () => {
-    const others = [{ bytes: 2_481_914 }, { type: "image/png" as const }, { width: 3024, height: 4032 }, { taken }];
-    for (const other of others) expect(looksLike(photo, { ...facts, ...other })).toBe(false);
+    const others = [{ bytes: 2_481_914 }, { type: "image/png" as const }, { width: 3024, height: 4032 }, { taken: undefined }];
+    for (const other of others) expect(looksLike({ ...photo, taken }, { ...facts, taken, ...other })).toBe(false);
     expect(looksLike({ ...photo, taken }, { ...facts, taken: { ...taken, from: { ...taken.from, second: 11 } } })).toBe(false);
   });
 });

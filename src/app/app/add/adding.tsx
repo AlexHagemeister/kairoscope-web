@@ -31,6 +31,7 @@ const COPY = {
   goOn: "go on",
   again: "try again",
   leaveOut: "leave them out",
+  leaveItOut: "leave it out",
   notStored: (one: boolean) => (one ? "It cannot be stored right now." : "They cannot be stored right now."),
   notWorking: "Kairoscope is not working right now.",
   undated: (one: boolean) => (one ? "has no date" : "have no date"),
@@ -241,15 +242,16 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
     : draft ? { text: draftWords(draft, others.length), resumes: draft }
     : !mine && early.length > 0 ? { text: notKept(early[0], early.length - 1) }
     : where === "out" && ownerless.length > 0 ? { text: COPY.waits }
-    : saidSaved && entries.has(saidSaved) ? { text: COPY.saved }
+    : saidSaved && entries.has(saidSaved) && (album.photos.has(saidSaved) || !isBare(entries.get(saidSaved)!)) ? { text: COPY.saved }
     : mine && ownerless.length > 0 ? { text: COPY.someones, claims: ownerless[0] }
     : null;
   const isNoted = corner !== null;
   useEffect(() => onNoted(isNoted), [isNoted, onNoted]);
   /** Photos do not outlive a page, so what never came has to be picked again. What did come is not added twice. */
   function pickAgain() {
+    const marks = lostAlone.flatMap(({ marks }) => marks ?? []);
     mine?.album.forgetLost(lostAlone.map(({ entryId }) => entryId));
-    begin({ base: null, timing: { start: now(), end: null }, chosen: false, now: true, gone: lostCount }, false);
+    begin({ base: null, timing: { start: now(), end: null }, chosen: false, now: true, gone: lostCount, marks }, false);
   }
   function follow() {
     if (corner?.resumes) resume(corner.resumes);
@@ -274,7 +276,7 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
                 <button type="button" onClick={() => (corner.actions === "stop" ? mine?.album.stopSending() : mine?.album.goOn())}>
                   <span>{corner.actions === "stop" ? COPY.stop : corner.actions === "go on" ? COPY.goOn : COPY.again}</span>
                 </button>
-                {corner.actions !== "stop" && <Deliberate onClick={() => mine?.album.leaveOut()}><span>{COPY.leaveOut}</span></Deliberate>}
+                {corner.actions !== "stop" && <Deliberate onClick={() => { setSaidSaved(null); mine?.album.leaveOut(); }}><span>{moving === 1 ? COPY.leaveItOut : COPY.leaveOut}</span></Deliberate>}
               </div>
             )}
           </div>

@@ -197,6 +197,12 @@ export function createPhotosClient({
     /** The same for the entry of a photo that stands by itself. It takes only a glance. */
     aloneIdFor: ({ print }: Glance, nth = 0) => aloneIdOf(userId, print, nth, sha256),
 
+    /** A few letters to know a file by on a later visit, when it is picked again. Null when it cannot be read. */
+    async markOf(file: Blob): Promise<string | null> {
+      const said = await glance(file);
+      return said.ok ? (await aloneIdOf(userId, said.print, 0, sha256)).slice(0, 8) : null;
+    },
+
     /** Reads a photo before it is added: when it was taken, and a small copy to show. Adding it then does not read it again. */
     look,
 

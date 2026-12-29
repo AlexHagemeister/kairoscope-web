@@ -66,8 +66,9 @@ function joined(parts: readonly Uint8Array[]): Bytes {
 export const isWorkedOut = (id: string) => id[14] === "8";
 /**
  * Whether a file is a photo whose ID says nothing, by what the line knows of it: the same kind, the same size to
- * the byte and to the pixel, and the same time taken, or none in both.
+ * the byte and to the pixel, and the same time taken. Without a time that is not enough. A photo that is there twice
+ * can be deleted, and one that was wrongly taken for another may never be missed.
  */
 export const looksLike = (photo: Photo, file: Pick<Photo, "type" | "bytes" | "width" | "height" | "taken">) =>
   photo.type === file.type && photo.bytes === file.bytes && photo.width === file.width && photo.height === file.height
-  && (photo.taken && file.taken ? sameTiming({ start: photo.taken, end: null }, { start: file.taken, end: null }) : photo.taken === file.taken);
+  && photo.taken !== undefined && file.taken !== undefined && sameTiming({ start: photo.taken, end: null }, { start: file.taken, end: null });

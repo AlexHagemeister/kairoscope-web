@@ -152,7 +152,7 @@ A deleted ID stays deleted. So when a person adds a photo again that was deleted
 
 Count `n` up while the entry is deleted, says something by now, or has a photo already. One that says nothing and has no photo is what an earlier try left: use it. If its date is not the one the person gives now, read the photos first, and if it still has none, save it with the new date.
 
-**A photo with a random ID** can only be recognised by what is known of it: the same `type`, `bytes`, `width`, `height` and `taken`, or no `taken` in both.
+**A photo with a random ID** can only be recognised by what is known of it: the same `type`, `bytes`, `width`, `height` and `taken`. Without a `taken` in both, add it as a new photo: one that is there twice can be deleted, and one wrongly refused may never be missed.
 
 ### The small copy
 

@@ -89,6 +89,8 @@ export interface Start {
   unsaved?: Unsaved;
   /** This many never arrived, and have to be picked again. */
   gone?: number;
+  /** What those are known by. */
+  marks?: string[];
 }
 
 export interface ComposerHandle {
@@ -259,8 +261,9 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
       telling ??= setTimeout(tell, some.length > MANY ? TOLD_MS : 0);
     };
     // The dates first, for which the head of each file is enough. Nothing is opened for them.
-    const heads = some.map(({ key, file }) => mine.photos.glance(file).then((answer) => {
-      find(key, answer.ok ? { looked: true, taken: answer.taken } : { problem: answer.message, error: answer.error });
+    const heads = some.map(({ key, file }) => mine.photos.glance(file).then(async (answer) => {
+      const mark = answer.ok ? (await mine.photos.markOf(file)) ?? undefined : undefined;
+      find(key, answer.ok ? { looked: true, taken: answer.taken, mark } : { problem: answer.message, error: answer.error });
       // A few are shown here, so they are opened, and it turns out whether they can be.
       if (answer.ok && some.length <= MANY) void mine.photos.look(file).then((look) => look.ok || find(key, { problem: look.message, error: look.error }));
     }));
@@ -286,6 +289,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   const owner = mine?.entries ?? (isAnyone ? null : early);
   const when = giving.unplaced ? giving.words : undefined;
   const photos = good.length || gone || undefined;
+  const marks = good.length > 0 ? good.flatMap(({ mark }) => mark ?? []) : gone > 0 ? start.unsaved?.marks ?? start.marks : undefined;
   const asTyped = (): Typed => ({ timing, chosen, name, words, when, photos });
   useEffect(() => {
     // Photos chosen before it was known whose they are.
@@ -309,7 +313,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
       }
       if (changed) {
         unsaved.current = owner.keep({
-          id, content, base: unsaved.current ? unsaved.current.base : base, when, photos, chosen,
+          id, content, base: unsaved.current ? unsaved.current.base : base, when, photos, marks, chosen,
         }, unsaved.current);
         setLasts(owner.lasts(unsaved.current));
       } else if (unsaved.current) {
@@ -324,7 +328,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   useEffect(() => {
     const timer = setTimeout(() => latest.current(), KEEP_MS);
     return () => clearTimeout(timer);
-  }, [name, words, answer, usesPhoto, good.length, gone, mine, out]);
+  }, [name, words, answer, usesPhoto, good.length, marks?.length, gone, mine, out]);
   useEffect(() => {
     const keep = () => latest.current();
     isGone.current = false;
@@ -564,12 +568,11 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     // The same person may have been signed out and in again meanwhile.
     const owner = mineNow.current ?? mine;
     done.current = true;
-    if (unsaved.current) {
-      owner.entries.discard(unsaved.current);
-      ways.delete(unsaved.current.draft);
-    }
+    const draft = unsaved.current;
     unsaved.current = undefined;
-    forgetNote(note);
+    if (draft) ways.delete(draft.draft);
+    // The album has written down how many there are by the time this returns. Only then does the draft go, which said it until now.
+    const going = owner.album.addBare(ready);
     // What was sent with words before may have landed, and then it shows now.
     if (unsure) readNow();
     // Put up before their heads were read, so nothing here has said it.
@@ -577,7 +580,9 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     // The ones without a date hold up nobody. The corner says that they are there.
     const undated = new Set(saved.flatMap((timing, i) => (timing ? [] : [fresh[i].file])));
     await wait(owner.entries, files.filter(({ file }) => undated.has(file)), ready.map(({ file }) => file as File), given(start.timing, false).timing, owner.photos.sameFile);
-    onSaved(await owner.album.addBare(ready));
+    if (draft) owner.entries.discard(draft);
+    forgetNote(note);
+    onSaved(await going);
     return true;
   }
 

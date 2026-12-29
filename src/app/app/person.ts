@@ -7,6 +7,7 @@ import { useSyncExternalStore } from "react";
 import { isBare, learn, NOTHING_KNOWN, without, type DeletedEntry, type Entry, type Known } from "@/core/entry";
 import { createEntriesClient, type EntriesClient } from "../entries-client";
 import { createPhotosClient, type PhotosClient } from "../photos-client";
+import { settled } from "./add/on-its-way";
 import { createAlbum, NO_ALBUM, type Album, type AlbumStore, type BareEntries } from "./album";
 import { rememberPerson } from "./typed-early";
 
@@ -247,6 +248,7 @@ const shared = createPerson({
     const album = createAlbum({
       userId, client: photos, bareEntries,
       onStale: () => void shared.refresh(),
+      onSettled: (marks) => settled(client, marks),
     });
     const mine: Mine = { entries: client, photos, album };
     return mine;

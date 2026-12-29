@@ -182,10 +182,9 @@ describe.each(LIVES)("at every zoom and place, %s", (_, items, some) => {
       const seen = new Map<string, string>();
       for (let back = 0; back < 2000; back += 37) {
         for (const { x, sheets, count, passing, name } of layout(all[0], viewAt(zoom, back, NOW, 1200), NOW).stacks) {
+          // Nearer the edges a name moves in, and can take its neighbor's room.
           if (x < 400 || x > 800) continue;
-          // At the edges a name moves in.
-          const isInside = x > 400 && x < 800;
-          const is = JSON.stringify([Math.round((x - back) * 100), isInside && name && [Math.round((name.left - back) * 100), name.opacity.toFixed(4)], sheets.map(({ picture, depth }) => [picture.id, depth.toFixed(6)]), count, passing]);
+          const is = JSON.stringify([Math.round((x - back) * 100), name && [Math.round((name.left - back) * 100), name.opacity.toFixed(4)], sheets.map(({ picture, depth }) => [picture.id, depth.toFixed(6)]), count, passing]);
           const was = seen.get(sheets[0].picture.id) ?? is;
           if (was !== is) throw new Error(`${was} became ${is} at zoom ${zoom}`);
           seen.set(sheets[0].picture.id, is);

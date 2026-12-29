@@ -35,6 +35,10 @@ export function Opened({ things, spread, more, foot, onPick, onClose, onCover }:
   if (visit.isOpen !== isOpen) setVisit({ isOpen, count: visit.count + Number(isOpen) });
   const page = useRef<HTMLDivElement>(null);
   const [scrolls, setScrolls] = useState(false);
+  /** There is more to choose from than shows. */
+  const [goesOn, setGoesOn] = useState(false);
+  /** What they had in view, to come back to when the phone is turned. */
+  const inView = useRef<InView | null>(null);
   const which = spreadShown ? `spread ${spreadShown.key}` : shown.map(({ id }) => id).join();
 
   const isSpread = spreadShown !== null;
@@ -42,11 +46,31 @@ export function Opened({ things, spread, more, foot, onPick, onClose, onCover }:
   useLayoutEffect(() => {
     const element = page.current;
     if (!element) return;
-    const fit = () => setScrolls(element.scrollHeight > element.clientHeight + 1);
+    inView.current = look(element);
+    const fit = () => {
+      setScrolls(element.scrollHeight > element.clientHeight + 1);
+      const last = element.querySelector(":scope > ul > li:last-child")?.getBoundingClientRect().bottom ?? 0;
+      setGoesOn(last - element.getBoundingClientRect().top + element.scrollTop > element.clientHeight);
+      const before = inView.current;
+      if (before && element.clientWidth !== before.width) {
+        // The phone was turned. A photo that was in sight may be below the fold now, and the words are broken into other lines.
+        if (before.photo) before.photo.scrollIntoView({ block: "nearest", inline: "center" });
+        else if (before.words) element.scrollTop = scrolledTo(before.words, wordsIn(element)!);
+      }
+      inView.current = look(element);
+    };
     fit();
     const sizes = new ResizeObserver(fit);
     sizes.observe(element);
-    return () => sizes.disconnect();
+    // Its own scrolling and that of the row of photos in it. A turn can scroll them too, before it is put right.
+    const onScroll = () => {
+      if (element.clientWidth === inView.current?.width) inView.current = look(element);
+    };
+    element.addEventListener("scroll", onScroll, true);
+    return () => {
+      sizes.disconnect();
+      element.removeEventListener("scroll", onScroll, true);
+    };
   }, [shown, spreadShown]);
   useLayoutEffect(() => {
     // Photos do it themselves, before they fly.
@@ -71,7 +95,7 @@ export function Opened({ things, spread, more, foot, onPick, onClose, onCover }:
         <div
           ref={page}
           data-page
-          className={`${styles.page} ${scrolls ? styles.scrolls : ""}`}
+          className={`${styles.page} ${scrolls ? styles.scrolls : ""} ${goesOn ? styles.goesOn : ""}`}
           onScroll={({ currentTarget: { scrollTop, clientHeight } }) => {
             if (!isOpen) return;
             onCover(Math.min(1, scrollTop / (clientHeight * COVERS)));
@@ -114,3 +138,33 @@ export function Opened({ things, spread, more, foot, onPick, onClose, onCover }:
     </section>
   );
 }
+
+interface InView {
+  /** The page's, which changes when the phone is turned. */
+  readonly width: number;
+  /** The one nearest the middle, when it can be seen. */
+  readonly photo: Element | undefined;
+  readonly words: { readonly scrolled: number; readonly top: number; readonly height: number } | null;
+}
+
+function look(page: HTMLElement): InView {
+  const { top, bottom, left, width } = page.getBoundingClientRect();
+  const fromMiddle = (photo: Element) => {
+    const box = photo.getBoundingClientRect();
+    return Math.abs((box.left + box.right) / 2 - left - width / 2);
+  };
+  const [photo] = [...page.querySelectorAll("article li")].sort((a, b) => fromMiddle(a) - fromMiddle(b));
+  const box = photo?.getBoundingClientRect();
+  const isSeen = box && (box.top + box.bottom) / 2 > top && (box.top + box.bottom) / 2 < bottom;
+  return { width: page.clientWidth, photo: isSeen ? photo : undefined, words: wordsIn(page) };
+}
+
+/** Where the words begin, from the top of all there is to scroll, and how tall they are. */
+function wordsIn(page: HTMLElement): InView["words"] {
+  const box = page.querySelector(`.${styles.words}`)?.getBoundingClientRect();
+  return box ? { scrolled: page.scrollTop, top: box.top - page.getBoundingClientRect().top + page.scrollTop, height: box.height } : null;
+}
+
+/** As far into the words as before, or as far on the way to them. */
+const scrolledTo = (before: NonNullable<InView["words"]>, { top, height }: NonNullable<InView["words"]>) =>
+  before.scrolled < before.top ? (before.scrolled * top) / before.top : top + ((before.scrolled - before.top) * height) / before.height;

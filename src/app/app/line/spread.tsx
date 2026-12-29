@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { isBare, lineName, type Entry } from "@/core/entry";
+import { SIDEWAYS_PX } from "@/core/layout";
 import { formatTiming, fromUnixMs } from "@/core/time";
 import { intlZones } from "@/core/time/intl-zones";
 import { covering, toMinute } from "@/core/photo";
@@ -8,7 +9,14 @@ import type { Mine } from "../person";
 import { describeEntry } from "./describe";
 import type { OwnPicture } from "./own-pictures";
 import styles from "./spread.module.css";
-import { ACROSS, beginsAt, FIRST_SEEN, type Lying } from "./things";
+import { ACROSS, ACROSS_SIDEWAYS, beginsAt, FIRST_SEEN, type Lying, type Spot } from "./things";
+
+const SIDEWAYS = `(max-height: ${SIDEWAYS_PX}px)`;
+const onTurn = (then: () => void) => {
+  const media = matchMedia(SIDEWAYS);
+  media.addEventListener("change", then);
+  return () => media.removeEventListener("change", then);
+};
 
 const OUT_MS = 460;
 const BACK_MS = 320;
@@ -26,7 +34,7 @@ const NAMED = 2;
  * The photos of a stack, spread out from where it lies, in time order from its top picture on. The first tile brings
  * the earlier ones, and only a tap on it adds anything.
  */
-export function Spread({ pictures, entries, from, isOpen, mine, held, onPick }: {
+export function Spread({ pictures, entries, from, isOpen, mine, held, lies, onPick }: {
   pictures: readonly OwnPicture[];
   entries: ReadonlyMap<string, Entry>;
   from: Lying;
@@ -34,13 +42,17 @@ export function Spread({ pictures, entries, from, isOpen, mine, held, onPick }: 
   mine: Mine;
   /** What the line has of a photo already. */
   held(id: string): HTMLCanvasElement | undefined;
+  /** Where the stack with this photo on top lies by now. */
+  lies(id: string): Spot | null | undefined;
   onPick(picture: OwnPicture): void;
 }) {
+  const isSideways = useSyncExternalStore(onTurn, () => matchMedia(SIDEWAYS).matches);
+  const inRow = isSideways ? ACROSS_SIDEWAYS : ACROSS;
   const whole = useRef<HTMLDivElement>(null);
   const grid = useRef<HTMLUListElement>(null);
   /** Those before its top picture. Changes meanwhile move nothing. */
   const [earlier] = useState<ReadonlySet<string>>(() =>
-    new Set(pictures.slice(0, beginsAt(pictures.findIndex(({ id }) => id === from.sheets[0]))).map(({ id }) => id)));
+    new Set(pictures.slice(0, beginsAt(pictures.findIndex(({ id }) => id === from.sheets[0]), inRow)).map(({ id }) => id)));
   const [isWhole, setWhole] = useState(false);
   const [opened] = useState(() => Date.now());
   /** A tile, and where it stood when the earlier ones were asked for. */
@@ -68,17 +80,23 @@ export function Spread({ pictures, entries, from, isOpen, mine, held, onPick }: 
     return () => document.removeEventListener("pointerdown", onDown, true);
   }, []);
 
+  const goesTo = useRef(lies);
+  useEffect(() => void (goesTo.current = lies));
   useLayoutEffect(() => {
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const screen = document.documentElement.clientHeight;
+    // After a turn the stack may not be on the screen any more. Then they fade where they are.
+    const at = isOpen ? from : goesTo.current(from.sheets[0]);
     const moving = [...(grid.current?.children ?? [])].flatMap((tile, i) => {
       const { left, top, width, height } = tile.getBoundingClientRect();
       const sheet = from.sheets.indexOf((tile as HTMLElement).dataset.photo!);
       // What lay in the stack is seen leaving it, also when its place is further down.
       if ((top > screen || top + height < 0) && !(isOpen && sheet >= 0)) return [];
-      const [x, y] = [from.x - (left + width / 2), from.y - (top + height / 2)];
-      const lying = { transform: `translate(${x}px, ${y}px) scale(${from.size / height}) rotate(${[0, -5, 4][Math.max(0, sheet)]}deg)`, opacity: sheet >= 0 ? 1 : 0 };
       const there = { transform: "none", opacity: 1 };
+      const lying = at ? {
+        transform: `translate(${at.x - (left + width / 2)}px, ${at.y - (top + height / 2)}px) scale(${at.size / height}) rotate(${[0, -5, 4][Math.max(0, sheet)]}deg)`,
+        opacity: sheet >= 0 ? 1 : 0,
+      } : there;
       // An empty frame does not fly. It waits in its place.
       const isEmpty = !tile.querySelector("canvas, img");
       return tile.animate(isOpen ? [isEmpty ? { ...there, opacity: 0 } : lying, there] : [there, { ...lying, opacity: 0 }], {
@@ -104,7 +122,7 @@ export function Spread({ pictures, entries, from, isOpen, mine, held, onPick }: 
   const [first] = theirs;
   const others = theirs.length - NAMED;
   const above = pictures.filter(({ id }) => earlier.has(id)).length;
-  const across = Math.min(ACROSS, pictures.length);
+  const across = Math.min(inRow, pictures.length);
   return (
     <div ref={whole} className={styles.spread}>
       <p className={styles.names}>

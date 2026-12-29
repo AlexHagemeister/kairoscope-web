@@ -44,11 +44,12 @@
  * `missed` in frame.ts says how far that is. So at
  * every zoom an own entry is shown, or counted once, or is something you are far inside of. When two groups are about to join, the smaller number fades out
  * and the larger one takes over its count, then slides to the middle of both. A number stands at the
- * middle of what it counts, up to about 100 px from any one entry. So an entry at the edge of the
+ * middle of what it counts, up to about 100 px from any one entry. A moment that is its picture has no part in it. So an entry at the edge of the
  * screen can be counted by a number just past it.
  *
  * PICTURES. A person's photos have a row of their own, first under the ticks, and never leave
- * it. The row is there only when they have photos, and only where a lane or more is left. A photo stands
+ * it. The row is there only when they have photos, and only where a lane or more is left. A picture's middle is
+ * its time, and a stack's the mean of what it shows, at every zoom: beside the dot half of it reaches past the dot. A photo stands
  * at the time it was taken if that lies inside its entry's time, and otherwise at its entry's place. A
  * place is a claim, so once the time it may be from is two screens wide it fades: the rule for a loose
  * event, and stricter, since a picture is no wider for being vague. Its entry can then still show it.
@@ -65,17 +66,25 @@
  * parts neighbors. As two near, both slide to where the joined one will stand, and the smaller goes
  * under the larger, so the picture on top never changes. A photo that has faded holds no place in it.
  *
+ * HELD SIDEWAYS (`SIDEWAYS_PX`) there is little height and much width. Photos go before lanes there: one lane stays beside
+ * them, and "and 3 more" stands level with it, by the button on the right. In the rows that are as low as the buttons in the corners
+ * (`Rows.insets`), names, numbers, and dots keep clear of those, and fade near one as they would at the edge of the screen.
+ * On the shortest screens the one lane of history reaches up beside the caption, and `clearOf` fades the names that would touch it.
+ * A line runs on to that edge: an end that fades would say that nobody knows when.
+ *
  * SHAPES are strengths along a length. A loose date is a slope as long as the date is loose, at every
- * zoom. An end nobody knows fades over a set number of px, so it never claims a length. Nothing
- * reaches past the dot: near it, names move to the left. A name starts where its shape can be seen.
+ * zoom. An end nobody knows fades over a set number of px, so it never claims a length. Dots and numbers stand
+ * around their times, also at the dot, where half of one is past it. No stretch and no lane's name reaches past
+ * the dot: near it, names move to the left. A name starts where its shape can be seen.
  *
  * A layout stays right as `now` moves on, for as long as the app is open. Prepare again if the clock
  * jumps back. `tuning.ts` holds every number that is a matter of taste.
  */
 export { prepare, widthsOf, type Entry, type Item, type Measure, type Prepared, type Room, type Rows } from "./prepare";
 export { layout, membersOf, moreItems, trace, type Group, type Layout, type Mark, type ShapeStop } from "./frame";
+export { clearOf, type Box } from "./clear";
 export { hits, type Hit } from "./hit";
 export { openGroup } from "./open-group";
 export { buffersOf, pack, unpack, type Packed } from "./pack";
 export { picturesIn, widthOf, type Picture, type Sheet, type Stack } from "./pictures";
-export { MOST_PICTURE_PX, NAME_RISE_PX, SHEETS } from "./tuning";
+export { MOST_PICTURE_PX, NAME_RISE_PX, SHEETS, SIDEWAYS_PX } from "./tuning";

@@ -149,11 +149,12 @@ export function drawCounts({ ctx, cy }: Brush, groups: readonly Group[], more: L
     ctx.stroke();
     if (count < total) continue;
     // A whole life against the ages: how much of the line it is.
-    const from = Math.min(left, right - 5);
+    const long = Math.max(5, right - left);
+    const from = (left + right - long) / 2;
     ctx.globalAlpha = opacity * strength * Math.min(1, Math.max(0, (WHOLE_LIFE_PX - (right - left)) / 15));
     ctx.fillStyle = `rgb(${GOLD_BRIGHT})`;
     ctx.beginPath();
-    ctx.roundRect(from, cy + y + (underPhotos ? height / 2 + 1.5 : -height / 2 - 4.5), right - from, 3, 1.5);
+    ctx.roundRect(from, cy + y + (underPhotos ? height / 2 + 1.5 : -height / 2 - 4.5), long, 3, 1.5);
     ctx.fill();
   }
   if (more) {

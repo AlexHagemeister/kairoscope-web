@@ -8,9 +8,10 @@ import {
   type GivenDate, type Moment, type View, type Zones,
 } from "../time";
 import { buildTree, type Node, type Range, type Tree } from "./groups";
-import type { Entry, Rows } from "./prepare";
+import { shareInside } from "./inside";
+import type { Entry, Inset, Rows } from "./prepare";
 import {
-  DOT_CLEAR_PX, EVENT_LEAVES_SCREENS, FADE_ZOOM, LEAN, LEAST_LIFE_YEARS, LOOSE_SECONDS, NAME_INSET_PX, NAME_TO_PICTURE_PX, NAMED_AGAIN_PX, NARROWEST_PICTURE, PHONE_PX, PICTURE_GAP_PX, PICTURE_LEAVES_SCREENS,
+  EVENT_LEAVES_SCREENS, FADE_ZOOM, LEAST_LIFE_YEARS, LOOSE_SECONDS, NAME_INSET_PX, NAME_TO_PICTURE_PX, NAMED_AGAIN_PX, NARROWEST_PICTURE, PHONE_PX, PICTURE_GAP_PX, PICTURE_LEAVES_SCREENS,
   PICTURE_NAME_FADE_PX, PICTURE_NAME_GAP_PX, SHEETS, WIDEST_PICTURE,
 } from "./tuning";
 
@@ -76,7 +77,7 @@ export interface Stack {
   readonly cover: number;
   /** How strongly to show the number: 0 for one photo alone. */
   readonly counted: number;
-  /** Under it, when all it shows is of one moment. Its middle is the picture's, but beside the dot. */
+  /** Under it, when all it shows is of one moment. Its middle is the picture's, but at the edge of the screen. */
   readonly name: { readonly text: string; readonly left: number; readonly width: number; readonly y: number; readonly opacity: number } | null;
   /** For `picturesIn`: ranges of `Pictures.placed`. Empty when passing. */
   readonly ranges: readonly Range[];
@@ -211,9 +212,10 @@ interface Pile {
 
 /**
  * The stacks on the screen. As two near each other both slide, to the middle of all their photos, and
- * the smaller one's go under the larger one's. A stack stands at the middle of the photos that show.
+ * the smaller one's go under the larger one's. A stack stands at the middle of the photos that show, at
+ * every zoom: beside the dot it reaches past it, since half a picture is wider than the time since it was taken.
  */
-export function stacksAt({ placed, tree, order, ranks }: Pictures, { center, secPerPx: zoom, width }: View, now: Moment, { y, size, name: nameY }: NonNullable<Rows["pictures"]>, numbers: readonly Taken[] = []): Stack[] {
+export function stacksAt({ placed, tree, order, ranks }: Pictures, { center, secPerPx: zoom, width }: View, { y, size, name: nameY }: NonNullable<Rows["pictures"]>, numbers: readonly Taken[] = [], inset: Inset = { left: 0, right: 0 }): Stack[] {
   if (!tree) return [];
   const n = placed.length;
   const shown = new Float64Array(n);
@@ -284,8 +286,6 @@ export function stacksAt({ placed, tree, order, ranks }: Pictures, { center, sec
     piles[i].count = 0;
   }
 
-  const dotX = width / 2 + diffSeconds(now, center) / zoom;
-  const half = (WIDEST_PICTURE * size) / 2;
   for (const one of piles) {
     const { start, under, range, sheets, into, slid } = one;
     if (!range) continue;
@@ -306,23 +306,16 @@ export function stacksAt({ placed, tree, order, ranks }: Pictures, { center, sec
     one.cover = into?.cover ? cover + (into.cover - cover) * slid : cover;
   }
   // Also one that is wholly out of sight under another, since what it holds is still of something else.
-  const standing = piles.filter(({ range }) => range).map((one) => {
-    const at = Math.min(dotX, width / 2 + one.x);
-    // Not taken from the dot and back: far from it, that would lose the px.
-    const before = dotX - at;
-    return { ...one, x: at - (half + DOT_CLEAR_PX) * Math.max(0, 1 - before / (LEAN * half)) };
-  });
-  // A name never passes the dot either.
+  const standing = piles.filter(({ range }) => range).map((one) => ({ ...one, x: width / 2 + one.x }));
   const named = standing.map(({ x, range, start, sheets }) => {
     const { picture } = sheets[0] ?? placed[order[start]];
     const wide = widthOf(picture, size);
     const { moment, strength } = onlyMoment(placed, shown, range!, picture.entryId);
     const { text, nameWidth, closest } = moment ?? { text: "", nameWidth: 0, closest: 0 };
-    const middle = Math.min(x - nameWidth / 2, dotX - nameWidth);
     // At the edge of the screen it moves in, as far as its picture reaches, and goes as that leaves.
-    const [low, high] = [Math.min(NAME_INSET_PX, x - wide / 2), Math.max(width - NAME_INSET_PX, x + wide / 2) - nameWidth];
-    const left = clamp(middle, Math.min(low, high), Math.max(low, high));
-    const seen = clamp((Math.min(width, x + wide / 2) - Math.max(0, x - wide / 2)) / (wide / 2), 0, 1);
+    const [low, high] = [Math.min(Math.max(NAME_INSET_PX, inset.left), x - wide / 2), Math.max(width - Math.max(NAME_INSET_PX, inset.right), x + wide / 2) - nameWidth];
+    const left = clamp(x - nameWidth / 2, Math.min(low, high), Math.max(low, high));
+    const seen = clamp((Math.min(width, x + wide / 2) - Math.max(0, x - wide / 2)) / (wide / 2), 0, 1) * shareInside(inset, width, left, left + nameWidth);
     return { x, entryId: picture.entryId, rank: ranks.get(picture.entryId)!, text, left, width: nameWidth, right: left + nameWidth, seen, strength: strength * strengthAt(zoom, { closest }), picture: { left: x - wide / 2, right: x + wide / 2, opacity: Math.min(1, weights[range![1]] - weights[range![0]]) } };
   });
   const opacities: number[] = [];

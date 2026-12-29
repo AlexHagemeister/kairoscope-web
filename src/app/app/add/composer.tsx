@@ -49,9 +49,14 @@ const COPY = {
   photosLater: "You can add photos once you are signed in.",
   taken: (one: boolean) => (one ? "This photo was taken" : "The first photo with a date was taken"),
   putThere: "put it there",
-  noDate: (some: number, all: number) =>
-    some === all ? (all === 1 ? "This photo has no date." : "These photos have no date.")
-    : some === 1 ? "One of them has no date." : `${some} of them have no date.`,
+  /** `ahead` of them have a date, and it has not come yet. */
+  noDate(some: number, all: number, ahead: number) {
+    const [one, more] = ahead === 0 ? ["has no date", "have no date"]
+      : ahead === some ? ["is dated in the future", "are dated in the future"]
+      : ["", "have no date that can be right"];
+    if (some === all) return all === 1 ? `This photo ${one}.` : `These photos ${more}.`;
+    return some === 1 ? `One of them ${one}.` : `${some} of them ${more}.`;
+  },
   aboutWhen: "About when?",
   whenTaken: "when it was taken",
   photosGone: (count: number) => (count === 1 ? "The photo you chose did not stay. Choose it again." : `The ${count} photos you chose did not stay. Choose them again.`),
@@ -164,6 +169,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   const ownTimes = readable.map(({ taken }) => ownTime(taken, clock));
   const first = ownTimes.find((time) => time !== null);
   const undated = isRead ? ownTimes.filter((time) => time === null).length : 0;
+  const ahead = readable.filter(({ taken }, i) => taken && !ownTimes[i]).length;
   /** Their answer is about the photos that do not say, and the others keep their own time. */
   const [isForUndated, setForUndated] = useState(false);
   /** So it is what stands there, and not what all of them cover. */
@@ -331,9 +337,9 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   // For something that is being named, the date a photo carries is only offered.
   const existing = (base && album.photos.get(id)) || [];
   const isErasing = useErasing();
-  const taken = isBare || takes ? null : whenTaken(readable, { kept: existing.filter((one) => !isErasing(one.id).busy), base: base?.timing ?? null, timing: giving.timing, chosen: giving.chosen, unplaced: giving.unplaced });
+  const taken = isBare || takes ? null : whenTaken(readable.map((one, i) => (ownTimes[i] ? one : { ...one, taken: undefined })), { kept: existing.filter((one) => !isErasing(one.id).busy), base: base?.timing ?? null, timing: giving.timing, chosen: giving.chosen, unplaced: giving.unplaced });
   const offered = taken === "undated" ? null : taken;
-  const isOnlyPhoto = files.length + (readable.some((one) => one.taken) ? 0 : existing.length) === 1;
+  const isOnlyPhoto = files.length + (first ? 0 : existing.length) === 1;
 
   // --- saving ---
 
@@ -517,8 +523,8 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
         {/* Always there, so that a voice says what comes into it. */}
         <div role="status" className={`${styles.offer} ${asking ? styles.small : ""}`}>
           {offered && <p>{COPY.taken(isOnlyPhoto)} <b>{formatTiming({ start: offered, end: null }, locale, intlZones)}</b></p>}
-          {isBare && undated > 0 && (saysUndated || !answer.chosen) && <p>{COPY.noDate(undated, readable.length)}</p>}
-          {taken === "undated" && <p>{COPY.noDate(readable.length, readable.length)}</p>}
+          {isBare && undated > 0 && (saysUndated || !answer.chosen) && <p>{COPY.noDate(undated, readable.length, ahead)}</p>}
+          {taken === "undated" && <p>{COPY.noDate(readable.length, readable.length, ahead)}</p>}
         </div>
         {offered && (
           <button type="button" className={styles.putThere} onClick={() => setGiving(place(giving, offered))}><span>{COPY.putThere}</span></button>

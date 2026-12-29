@@ -103,12 +103,14 @@ export interface Growth {
   /** And at most this much. More, and what is there for long hardly moves. */
   readonly most: number;
 }
-export const GROWTH: Growth = { smallest: 0.76, largest: 1.4, passing: 1.2, early: 0.5, least: 4, most: 9 };
+export const GROWTH: Growth = { smallest: 0.75, largest: 1.3, passing: 1.2, early: 0.5, least: 4, most: 9 };
 /** For Alex to compare on his phone, at /app?grows=more and less. Once he has picked, both go, and with them `growthFrom` in things.ts. */
-export const GROWS_MORE: Growth = { ...GROWTH, smallest: 0.64, largest: 1.65, passing: 1.25 };
-export const GROWS_LESS: Growth = { ...GROWTH, smallest: 0.86, largest: 1.15, passing: 1.1 };
+export const GROWS_MORE: Growth = { ...GROWTH, smallest: 0.62, largest: 1.5, passing: 1.25 };
+export const GROWS_LESS: Growth = { ...GROWTH, smallest: 0.86, largest: 1.12, passing: 1.1 };
 /** The numbers in rings, whose row holds no larger ones: from where one parts from its neighbor. */
 export const LARGEST_NUMBER = 1;
+/** The names under pictures, close over the first lane. Larger, and the two names read as one text. */
+export const LARGEST_PICTURE_NAME = 1.1;
 /** An item that would show for less than this factor of zoom does not show at all. It would only flicker. */
 export const LEAST_WINDOW = 3;
 

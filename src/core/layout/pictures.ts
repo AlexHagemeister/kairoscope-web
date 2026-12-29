@@ -12,7 +12,7 @@ import { shareInside } from "./inside";
 import type { Entry, Inset, Rows } from "./prepare";
 import { grownAt, sizeAt } from "./size";
 import {
-  EVENT_LEAVES_SCREENS, FADE_ZOOM, GROWTH, LEAST_LIFE_YEARS, LIFE_PX, LOOSE_SECONDS, NAME_INSET_PX, NAME_TO_PICTURE_PX, NAMED_AGAIN_PX, NARROWEST_PICTURE, PHONE_PX, PICTURE_GAP_PX, PICTURE_LEAVES_SCREENS,
+  EVENT_LEAVES_SCREENS, FADE_ZOOM, LARGEST_PICTURE_NAME, GROWTH, LEAST_LIFE_YEARS, LIFE_PX, LOOSE_SECONDS, NAME_INSET_PX, NAME_TO_PICTURE_PX, NAMED_AGAIN_PX, NARROWEST_PICTURE, PHONE_PX, PICTURE_GAP_PX, PICTURE_LEAVES_SCREENS,
   PICTURE_NAME_FADE_PX, PICTURE_NAME_GAP_PX, NAME_TALL_PX, RISES_TO, SHEETS, WIDEST_PICTURE, type Growth,
 } from "./tuning";
 
@@ -246,6 +246,7 @@ export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { cent
   const weigh = ({ first, end }: Node) => weights[end] - weights[first];
   const thickness = ({ first, end }: Node) => Math.min(SHEETS, lifts[end] - lifts[first]);
   const middle = ({ first, end }: Node) => (moments[end] - moments[first]) / (weights[end] - weights[first]);
+  const captions = { ...growth, largest: Math.min(growth.largest, LARGEST_PICTURE_NAME) };
   const spacing = spacingFor(size);
   const far = width / 2 + 10 * spacing;
 
@@ -322,7 +323,7 @@ export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { cent
     const wide = widthOf(picture, size);
     const { moment, strength } = onlyMoment(placed, shown, range!, picture.entryId);
     const { text, nameWidth: whole, closest, grown } = moment ?? { text: "", nameWidth: 0, closest: 0, grown: 0 };
-    const nameSize = sizeAt(zoom, { from: Math.min(LONE, apart.get(picture.entryId) ?? 0), grown, gone: closest }, growth);
+    const nameSize = sizeAt(zoom, { from: Math.min(LONE, apart.get(picture.entryId) ?? 0), grown, gone: closest }, captions);
     const nameWidth = whole * nameSize;
     // At the edge of the screen it moves in, as far as its picture reaches, and goes as that leaves.
     const [low, high] = [Math.min(Math.max(NAME_INSET_PX, inset.left), x - wide / 2), Math.max(width - Math.max(NAME_INSET_PX, inset.right), x + wide / 2) - nameWidth];

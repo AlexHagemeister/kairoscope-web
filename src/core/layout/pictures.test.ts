@@ -432,9 +432,10 @@ describe("a moment and its picture", () => {
     const some = [photo(long, at), photo(walk, new Date(Date.UTC(2026, 11, 14, 20)))];
     const later = add(NOW, 200 * DAY);
     const apart = (px: number) => layout(prepareAt(ROOM, [long, walk], some, later), viewAt((6 * DAY) / px, 0, later, 20_000), later).stacks.map(({ name }) => name?.opacity ?? 0).sort();
-    const [goes, stays] = apart(126);
-    expect([goes < 0.25, stays]).toEqual([true, 1]);
-    expect(apart(220)).toEqual([1, 1]);
+    // Small as they come in, both soon have room, but one before the other.
+    const [goes, stays] = apart(122);
+    expect(stays - goes).toBeGreaterThan(0.5);
+    expect(apart(170)).toEqual([1, 1]);
   });
   test("things of different names in one stack have none", () => {
     const walk = event("A walk", on(2026, 12, 20));

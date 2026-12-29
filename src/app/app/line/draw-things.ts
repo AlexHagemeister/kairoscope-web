@@ -6,7 +6,7 @@ import { BIG_BANG_ID } from "./describe";
 import { litFrom } from "./draw";
 import type { Shown } from "./pictures";
 
-/** How names are drawn, and so how they must be measured. */
+/** How names are drawn at a size of 1, and so how they must be measured. */
 export const NAME_PX = 13;
 export const nameFont = (family: string) => `300 ${NAME_PX}px ${family}`;
 

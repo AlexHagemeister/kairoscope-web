@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { formatTiming, fromUnixMs } from "../time";
 import { intlZones, namedZone } from "../time/intl-zones";
-import { back, covers, current, given, justNow, leaveOpen, lookAt, lookAtPlaced, offers, place, reshape, say, toggleAround, turnTo, type Giving, type WhenContext } from "./index";
+import { back, covers, current, given, justNow, leaveOpen, lookAt, lookAtPlaced, offers, place, reshape, say, takeName, toggleAround, told, turnTo, type Giving, type WhenContext } from "./index";
 
 const now = fromUnixMs(Date.parse("2026-12-27T20:00:05.400Z"));
 const zones = { viewer: namedZone("America/Los_Angeles")!, named: intlZones.named };
@@ -130,6 +130,106 @@ describe("saying when", () => {
     expect(says(back(back(june, context), context))).toBe("the 2000s");
     const out = back(back(back(june, context), context), context);
     expect([out.at, says(out)]).toEqual([null, "the 2000s"]);
+  });
+});
+
+describe("what happened, said with when", () => {
+  /** The title and the date as they stand for something with this title so far. */
+  const stands = (state: Giving, title = "") => {
+    const { title: name, giving } = told(state, title);
+    return `${name} | ${says(giving)}`;
+  };
+  const go = (state: Giving) => told(state, "").giving;
+  const born = type(begin(), "born March 3rd, 1984");
+
+  test("it is the title, and nothing more has to be typed", () => {
+    expect(stands(born)).toBe("born | March 3, 1984");
+    expect([born.unplaced, born.chosen]).toEqual([false, true]);
+    expect(stands(type(begin(), "college 2008 to 2012"))).toBe("college | 2008 to 2012");
+  });
+
+  test("letter by letter, no title is left behind", () => {
+    const titles = [..."moved house 2009"].reduce<{ state: Giving; seen: string[] }>(({ state, seen }, _, i, all) => {
+      const next = say(state, all.slice(0, i + 1).join(""), context);
+      return { state: next, seen: [...seen, told(next, "").title] };
+    }, { state: begin(), seen: [] }).seen;
+    expect(new Set(titles)).toEqual(new Set(["", "moved house"]));
+    expect(stands(say(born, "moved 2009", context))).toBe("moved | 2009");
+    expect(stands(say(born, "2009", context))).toBe(" | 2009");
+    const cleared = say(born, "", context);
+    expect([told(cleared, "").title, cleared.chosen, cleared.timing]).toEqual(["", false, begin().timing]);
+  });
+
+  test("a title they gave stays, and the date keeps all the words", () =>
+    expect(stands(born, "The first of us")).toBe("The first of us | born March 3rd, 1984"));
+
+  test("a title they went on to write in is theirs, and the date does not say it again", () => {
+    const taken = takeName(go(born));
+    expect(stands(taken, "born in Lisbon")).toBe("born in Lisbon | March 3, 1984");
+    // Emptied by hand, it does not come back.
+    expect(stands(taken)).toBe(" | March 3, 1984");
+    expect(stands(say(taken, "2009", context))).toBe(" | 2009");
+  });
+
+  test("a title typed by hand stays theirs when it is emptied, until they say something else about when", () => {
+    const written = takeName(told(born, "Trip").giving);
+    expect(stands(written, "Tri")).toBe("Tri | born March 3rd, 1984");
+    expect(stands(written)).toBe(" | born March 3rd, 1984");
+    expect(stands(type(written, "moved 2009"))).toBe("moved | 2009");
+  });
+
+  test("words that wait for a place stay when the title is written in", () => {
+    const placed = place(go(born), { v: 1, from: { year: 1984 }, about: false });
+    const waiting = takeName(told(type(placed, "right before the big move"), "").giving);
+    expect([waiting.words, waiting.unplaced, told(waiting, "").title]).toEqual(["right before the big move", true, ""]);
+    expect(stands(place(waiting, { v: 1, from: { year: 1984, month: 3 }, about: false }), "born!")).toBe("born! | right before the big move");
+  });
+
+  test("what is still to come keeps its name for the day it is given", () => {
+    const party = type(begin(), "party in 2030");
+    expect([party.unread, party.unplaced, told(party, "").title]).toEqual(["ahead", true, ""]);
+    expect(stands(tap(tap(party, "2010s"), "2015"))).toBe("party | 2015");
+  });
+
+  test("an age said first keeps the title once it is placed", () =>
+    expect(stands(tap(tap(type(begin(), "when i was 8 we moved to oakland"), "1990s"), "1998"))).toBe("we moved to oakland | when i was 8"));
+
+  test("it stays with every other answer about when", () => {
+    const june = { v: 1 as const, from: { year: 1984, month: 6 }, about: false };
+    expect(stands(place(go(born), june))).toBe("born | June 1984");
+    expect(stands(back(go(born), context))).toBe("born | March 1984");
+    expect(stands(toggleAround(go(born)))).toBe("born | around March 3, 1984");
+    const stretch = reshape(go(born), true, context);
+    expect(stands(stretch)).toBe("born | from March 3, 1984");
+    expect(stands(leaveOpen(stretch, "end", "ongoing"))).toBe("born | since March 3, 1984");
+    expect(stands(place(turnTo(stretch, "end"), { ...june, from: { year: 1990 } }))).toBe("born | March 3, 1984 to 1990");
+    expect(stands(reshape(stretch, false, context))).toBe("born | March 3, 1984");
+    // And with a new date typed after one of those. New words for what happened take its place.
+    const placed = place(go(born), june);
+    expect(stands(type(placed, "1985"))).toBe("born | 1985");
+    expect(stands(type(placed, "moved 1985"))).toBe("moved | 1985");
+    expect(stands(say(type(placed, "moved 1985"), "", context))).toBe("born | June 1984");
+  });
+
+  test("words with no date in them are what happened, once they have one", () => {
+    const lake = type(begin(), "we lived by the lake");
+    expect([told(lake, "").title, lake.unplaced]).toEqual(["", true]);
+    const there = tap(tap(lake, "1990s"), "1998");
+    expect(stands(there)).toBe("we lived by the lake | 1998");
+    expect(stands(there, "The lake")).toBe("The lake | we lived by the lake");
+    expect(stands(type(go(there), "we lived by the big lake"))).toBe("we lived by the big lake | 1998");
+    expect(told(say(go(there), "", context), "").title).toBe("");
+    // These only say when, and a title would be made up.
+    for (const words of ["when we lived by the lake", "before 1995", "a while back"]) expect(told(place(type(begin(), words), { v: 1, from: { year: 1990 }, about: false }), "").title).toBe("");
+  });
+
+  test("an age with no birth on the line keeps its words beside the date it is given", () =>
+    expect(stands(tap(tap(type(begin(), "broke my arm when I was eight"), "1990s"), "1998"))).toBe("broke my arm | when I was eight"));
+
+  test("what the end of a stretch is called is not what the stretch is called", () => {
+    const end = turnTo(reshape(say(begin(), "2003", context), true, context), "end");
+    expect(stands(say(end, "moved out 2007", context))).toBe(" | 2003, until moved out 2007");
+    expect(told(place(type(end, "we left the lake"), { v: 1, from: { year: 2007 }, about: false }), "").title).toBe("");
   });
 });
 

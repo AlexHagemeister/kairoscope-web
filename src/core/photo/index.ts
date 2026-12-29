@@ -103,6 +103,17 @@ export interface SaidWhen {
 export const answerIsOf = (own: readonly (EntryTiming | null)[], isHeld: boolean): SaidWhen["of"] =>
   !isHeld && own.includes(null) ? "undated" : "all";
 
+/**
+ * The same at the moment an answer is given. `own` is empty before any photo is picked, and then the
+ * answer is for all that come. Null while nobody can tell yet: the photos are one thing with a title, or
+ * are still being read. A title comes and goes with a letter ("yesterday evenin", "yesterday evening"),
+ * so it is asked again once they stand by themselves.
+ */
+export function answerIsFor({ own, isOneThing, isRead }: { own: readonly (EntryTiming | null)[]; isOneThing: boolean; isRead: boolean }, isHeld: boolean): SaidWhen["of"] | null {
+  if (own.length === 0) return "all";
+  return isOneThing || !isRead ? null : answerIsOf(own, isHeld);
+}
+
 /** When each photo that stands by itself is, or null while nobody has said. `own` is the `ownTime` of each. */
 export const photoTimes = (own: readonly (EntryTiming | null)[], said: SaidWhen | null): (EntryTiming | null)[] =>
   own.map((time) => (time && said?.of !== "all" ? time : said?.timing ?? null));

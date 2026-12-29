@@ -46,11 +46,15 @@ function lost(phrase: string, [first, last]: Days, years: number[]): string | nu
     const { from, to = from } = read.near ?? {};
     return from && years.some((year) => from.year <= year && to!.year >= year) ? null : `the steps do not open at ${years.join(" or ")}`;
   }
-  const given = dates(read.timing);
-  if ((read.timing.end === null ? 1 : 2) !== given.length) return `an end is ${typeof read.timing.end === "string" ? read.timing.end : "unknown"}`;
+  return lostFrom(phrase, read.timing, [first, last]) ?? (read.apart ? lostFrom(phrase, read.apart.timing, [first, last], read.apart.name) : null);
+}
+/** `name` is what was told apart from when, and holds the rest of the words. */
+function lostFrom(phrase: string, timing: EntryTiming, [first, last]: Days, name = ""): string | null {
+  const given = dates(timing);
+  if ((timing.end === null ? 1 : 2) !== given.length) return `an end is ${typeof timing.end === "string" ? timing.end : "unknown"}`;
   const covered = given.map(daysOf);
   if (covered[0][0] > first || covered.at(-1)![1] < last) return "placed in part";
-  const said = given.map((date) => date.said ?? "").join(" ").toLowerCase();
+  const said = [name, ...given.map((date) => date.said ?? "")].join(" ").toLowerCase();
   // "Early 2009" is stored as its first months, so it needs no words. "Early June" is stored as June, and does.
   const isExact = covered[0][0] === first && covered.at(-1)![1] === last;
   const words = (isExact ? phrase.replace(/(?:early|the end of) (?=\d{4})/gi, "") : phrase).toLowerCase().split(/[\s,/&+–-]+/).filter((word) => word && !HELD.test(word) && !said.includes(word));
@@ -125,5 +129,49 @@ test("a date, and doubt that says more", () => nothingLost((function* () {
       for (const by of [", ", " "]) yield [`2009${join}${doubt}${by}${more}`, [days[0], months(2009, 1, 12)[1]], [2008, 2009]];
     for (const more of ["june or july", "if it was june or july", "but before summer", "maybe the summer", "in june", "exactly in june", "in the evening", "early", "the third week", "it was a monday", "if it was the next year", "but the first week", "or the year before that", "the end of the year"]) for (const by of [", ", " "]) yield [`2009${join}${doubt}${by}${more}`, months(2009, 1, 12), [2009]];
     for (const more of ["for two years", "it lasted two years", "it went on a year and a half"]) yield [`2009${join}${doubt}, ${more}`, [months(2009, 1)[0], months(2010, 6)[1]], [2009]];
+  }
+})()));
+
+/** Counted from now there may be no year to open the steps at, so these are read whole or not at all. */
+function wholeOrAsked(phrases: Iterable<readonly [string, Days, string]>) {
+  const all = [...phrases];
+  let count = 0;
+  const wrong = all.flatMap(([phrase, days, counted]) => {
+    const read = readWhen(phrase, context);
+    if (!read.ok) return [];
+    count++;
+    // The words that count from now become a date, and all the others have to be somewhere.
+    const rest = phrase.replace(counted, "").replace(/\bat (?=the|early|mid|late)/, "");
+    const what = lostFrom(rest, read.timing, days) ?? (read.apart ? lostFrom(rest, read.apart.timing, days, read.apart.name) : null)
+      ?? (/\b(?:early|late|end|start|week|of|at|in june|june|summer)$/i.test(read.apart?.name ?? "") ? `the title is "${read.apart!.name}"` : null);
+    return what ? [`${phrase}: ${what}`] : [];
+  });
+  expect(wrong).toEqual([]);
+  expect(count).toBeGreaterThan(all.length / 10);
+}
+const NAMES = ["", "moved ", "got a job ", "we met ", "moved in "];
+
+test("a time in last year, however it is put", () => wholeOrAsked((function* () {
+  const parts: Record<string, (year: number) => Days> = {
+    ...EARLIER, ...LATER, early: (y) => months(y, 1, 4), late: (y) => months(y, 9, 12), "the end of": (y) => months(y, 9, 12), "the start of": (y) => months(y, 1, 4), "the first half of": (y) => months(y, 1, 6),
+  };
+  for (const name of NAMES) for (const [part, days] of Object.entries(parts)) for (const way of [`${part} last year`, `in ${part} last year`, `at ${part} last year`, `${part}, last year`, `${part} of last year`, `last year in ${part}`, `last year, ${part}`]) {
+    // "Last year in the end of" is on its way to something.
+    if (/^last/.test(way) && !(part in EARLIER || part in LATER)) continue;
+    yield [name + way, days(2025), "last year"];
+  }
+})()));
+
+test("what stands beside a time that counts from now", () => wholeOrAsked((function* () {
+  const counted: Record<string, Days> = {
+    yesterday: day(2026, 12, 26), "last night": day(2026, 12, 26), "last week": [day(2026, 12, 14)[0], day(2026, 12, 20)[0]], "last weekend": [day(2026, 12, 19)[0], day(2026, 12, 20)[0]], "last month": months(2026, 11), "last year": months(2025, 1, 12),
+    "last summer": months(2026, 6, 8), "two years ago": months(2024, 1, 12), "3 months ago": months(2026, 9), "this year": [day(2026, 1, 1)[0], day(2026, 12, 27)[0]], today: day(2026, 12, 27),
+  };
+  const before = ["early", "late", "the end of", "at the end of", "the first week of", "in the middle of", "in june", "a week before", "two weeks after we met", "over", "sometime after", "not", "exactly", "more than", "every day", "on monday"];
+  const after = ["at seven", "around noon", "in june", "in the summer", "for two years", "or the day before", "maybe earlier", "before work", "with Sam", "in Rome"];
+  for (const name of NAMES) for (const [when, days] of Object.entries(counted)) {
+    // The parts of a year and of a month are inside it.
+    for (const word of before) yield [`${name}${word} ${when}`, /^(?:early|late|the end|at the end|in the middle|in june)/.test(word) && /year|month/.test(when) ? [days[1], days[0]] : days, when];
+    for (const word of after) yield [`${name}${when} ${word}`, days, when];
   }
 })()));

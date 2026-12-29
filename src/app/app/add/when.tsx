@@ -14,7 +14,7 @@ const NAMES: Record<Offer["kind"], string> = {
 
 /** What the field says while its words have no place on the line. */
 export const UNPLACED = {
-  unclear: "Your words stay. About when was it?",
+  unclear: "About when was it?",
   ahead: "That is still to come.",
   birth: "Kairoscope does not know when you were born. About when was it?",
 };
@@ -88,7 +88,8 @@ export function When({ giving, said, context, onSetAside, onChange }: {
         onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
       />
       <p className={styles.read} role="status">
-        {unplaced && unread ? (said ? "" : UNPLACED[unread]) : plainly ? `on the line: ${plainly}` : ""}
+        {/* That it has no place yet can be seen: over the field it says "when?". */}
+        {unplaced && unread ? !said && <span className={unread === "unclear" ? styles.spoken : ""}>{UNPLACED[unread]}</span> : plainly}
       </p>
 
       {stretch && (

@@ -225,7 +225,7 @@ interface Pile {
  * the smaller one's go under the larger one's. A stack stands at the middle of the photos that show, at
  * every zoom: beside the dot it reaches past it, since half a picture is wider than the time since it was taken.
  */
-export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { center, secPerPx: zoom, width }: View, { y, size, name: nameY }: NonNullable<Rows["pictures"]>, numbers: readonly Taken[] = [], inset: Inset = { left: 0, right: 0 }, growth: Growth = GROWTH): Stack[] {
+export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { center, secPerPx: zoom, width }: View, { y, size, name: nameY }: NonNullable<Rows["pictures"]>, numbers: readonly TakenByNumber[] = [], inset: Inset = { left: 0, right: 0 }, growth: Growth = GROWTH): Stack[] {
   if (!tree) return [];
   const n = placed.length;
   const shown = new Float64Array(n);
@@ -330,7 +330,7 @@ export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { cent
     };
   });
   /** How much of a name can show at `mine` beside all the others. It comes in over that many px of clear space. */
-  const roomFor = (i: number, mine: Edges, places: readonly Edges[], over: number, before: readonly number[]) => {
+  const roomFor = (i: number, mine: Edges, places: readonly Edges[], over: number, before: readonly number[], taken: readonly Taken[]) => {
     const { x, entryId, rank } = named[i];
     let room = 1;
     named.forEach((other, k) => {
@@ -345,15 +345,16 @@ export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { cent
       // One of the two keeps its name, and always the same one.
       if (other.text !== "" && other.rank < rank) room = Math.min(room, besides(mine, { ...places[k], opacity: other.strength }, over));
     });
-    return numbers.reduce((least, number) => Math.min(least, besides(mine, number, over)), room);
+    return taken.reduce((least, number) => Math.min(least, besides(mine, number, over)), room);
   };
   const around = (x: number, wide: number): Edges => ({ left: x - wide / 2, right: x + wide / 2 });
   // First how far each has swelled, all in the middle under their pictures: by the zoom, and not by where one looks from.
   const homes = named.map(({ x, width: whole }) => around(x, whole));
   const shares: number[] = [];
+  const anywhere = numbers.map((number) => ({ ...number, opacity: number.anywhere }));
   named.forEach(({ x, width: whole }, i) => {
     const least = whole * swelling(0, captions);
-    shares.push(roomFor(i, around(x, least), homes, PICTURE_NAME_FADE_PX + (whole - least) / 2, shares));
+    shares.push(roomFor(i, around(x, least), homes, PICTURE_NAME_FADE_PX + (whole - least) / 2, shares, anywhere));
   });
   // Then where it is. At the edge of the screen it moves in, as far as its picture reaches, and goes as that leaves or as it meets another there.
   const placeIn = ({ x, wide }: (typeof named)[number], nameWidth: number): Edges => {
@@ -369,7 +370,7 @@ export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { cent
     const at = placeIn(one, one.width * share);
     const { x, wide } = one;
     const seen = clamp((Math.min(width, x + wide / 2) - Math.max(0, x - wide / 2)) / (wide / 2), 0, 1) * shareInside(inset, width, at.left, at.right);
-    opacities.push(one.text ? Math.min(one.strength, shares[i], roomFor(i, at, whole, PICTURE_NAME_FADE_PX, opacities)) * seen : 0);
+    opacities.push(one.text ? Math.min(one.strength, shares[i], roomFor(i, at, whole, PICTURE_NAME_FADE_PX, opacities, numbers)) * seen : 0);
     names.push({ ...at, size: one.size * share, opacity: opacities[i] });
   });
   // Turned around, so that the ones that lie under others come first.
@@ -393,6 +394,12 @@ interface Edges {
 /** Something else in the row of the names. */
 export interface Taken extends Edges {
   readonly opacity: number;
+}
+
+/** A number beside the buttons in the corners fades by where it is on the screen. */
+export interface TakenByNumber extends Taken {
+  /** How strong it is without that, at this zoom. */
+  readonly anywhere: number;
 }
 
 /** How strongly a name can show beside something: when they are too near, only as far as that has faded, and all of it `over` px further off. */

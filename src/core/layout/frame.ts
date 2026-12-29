@@ -4,7 +4,7 @@
 import { compare, diffSeconds, earliest, type Moment, type View } from "../time";
 import { gather, type Range } from "./groups";
 import type { Window } from "./lanes";
-import { stacksAt, strengthAt, type Stack, type Taken } from "./pictures";
+import { stacksAt, strengthAt, type Stack, type TakenByNumber } from "./pictures";
 import { shareInside } from "./inside";
 import { canBeCounted, MORE_DIGITS, type Entry, type Inset, type Item, type Prepared } from "./prepare";
 import { SEEN, type Profile } from "./profile";
@@ -218,7 +218,7 @@ export function layout(prepared: Prepared, view: View, now: Moment): Layout {
   const countIn = (ranges: readonly Range[]) =>
     ranges.reduce((sum, [first, end]) => sum + counts[end] - counts[first], 0);
   const groups: Group[] = [];
-  const numbers: Taken[] = [];
+  const numbers: TakenByNumber[] = [];
   const half = (width / 2 + EDGE_PX) * zoom;
   const weight = (first: number, end: number) => weights[end] - weights[first];
   for (const g of gather(prepared.tree, zoom, center, half, counted, weight, growth)) {
@@ -228,7 +228,7 @@ export function layout(prepared: Prepared, view: View, now: Moment): Layout {
     const groupWidth = count === 1 ? MIN_SHAPE_PX : g.size * Math.max(RING_PX, String(count).length * prepared.digitWidth + RING_PAD_PX);
     const x = xOf(g.center);
     const opacity = g.opacity * shareInside(rows.insets.groups, width, x - groupWidth / 2, x + groupWidth / 2);
-    numbers.push({ left: x - groupWidth / 2, right: x + groupWidth / 2, opacity });
+    numbers.push({ left: x - groupWidth / 2, right: x + groupWidth / 2, opacity, anywhere: g.opacity });
     if (x < -EDGE_PX || x > width + EDGE_PX || opacity < Math.min(FAINT, g.opacity)) continue;
     const [left, right] = reachOf(holds === 0 ? g.passing : g.ranges, counts).map((i) => xOf(counted[i].anchor));
     groups.push({

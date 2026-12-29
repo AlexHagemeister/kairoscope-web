@@ -126,6 +126,30 @@ describe("the row", () => {
       }
     }
   });
+  test("a name under a picture is the same size wherever one looks from, also beside the buttons in the corners", () => {
+    let compared = 0;
+    for (const [room, wide] of [[ROOMS[375], 667], [ROOMS[390], 844], [withInsets(ROOMS[390]), 844], [ROOM, WIDTH]] as const) {
+      const some = inventedLife(150);
+      const prepared = prepareAt(room, some, some.filter(({ id }) => id.startsWith("m")).slice(0, 60).map((item) => photo(item)));
+      for (const zoom of zooms(1.1, DAY / 40, YEAR / 40)) {
+        const sizes = new Map<string, number>();
+        for (let back = 0; back < 3000; back += 40) {
+          for (const { name, sheets, x } of layout(prepared, viewAt(zoom, back, NOW, wide), NOW).stacks) {
+            if (!name) continue;
+            // One moment can be in two stacks, so by where it stands in time too.
+            const key = `${sheets[0].picture.id} ${Math.round(x - back)}`;
+            const before = sizes.get(key);
+            if (before !== undefined) {
+              compared++;
+              if (Math.abs(name.size - before) > 1e-6) throw new Error(`${name.text} went from ${before} to ${name.size} at ${zoom}, ${wide} wide`);
+            }
+            sizes.set(key, name.size);
+          }
+        }
+      }
+    }
+    expect(compared).toBeGreaterThan(1000);
+  });
   test("held sideways, whatever of a stretch of time is in clear view shows, with or without room for its name", () => {
     for (const [room, wide] of [[ROOMS[375], 667], [ROOMS[402], 874], [withInsets(ROOMS[390]), 844]] as const) {
       const some = inventedLife(150);

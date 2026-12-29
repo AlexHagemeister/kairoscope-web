@@ -173,6 +173,9 @@ const ANOTHER_WHEN = oneOf("\\d{4}", "'\\d{2}\\b", "\\d'?s\\b", "\\d[:/]\\d", "\
   "\\b(?:tomorrow|noon|midday|midnight)\\b", `^(?:in the |at )?${PART}$`, "^(?:and |it'?s |i'?m )*still\\b");
 /** Beside a day this is the time. "Got married at 31 in 2015" is not. */
 const AT_AN_HOUR = oneOf(`\\bat (?:about |around )?(?:\\d|(?:${NUMBERS.join("|")})\\b)`);
+const ONLY_AN_HOUR = /^at (?:\d{1,2}(?::\d{2})? ?[ap]\.?m\.?|noon|midday|midnight)$/i;
+/** Beside only a time of day, these say which day it was: "christmas dinner at 7pm". */
+const NAMES_A_DAY = oneOf(`\\b(?:(?:${WEEKDAYS.join("|")})s?|${MONTH}|${SEASON}|${HOLIDAY})(?!\\w)`);
 const DOUBTED = /n't\b|\b(?:or|not|unknown|forg[eo]t|remember|recall|know|idea)\b|\?/i;
 /** "Summers in the 90s" were many times, and no one stretch of ten years. */
 const MANY_TIMES = /^(?:(?:our|my|the|his|her|their|those|all|many) )*\S*[^s\s]s$/i;
@@ -277,8 +280,12 @@ function readApart(words: string[], at: number, to: number, text: string, contex
 
   if ([before, after].some((name) => NOT_THEN.test(name) || ANOTHER_WHEN.test(name)) || DOUBTED.test(when)) return null;
   if (first.from.day !== undefined && [before, after].some((name) => AT_AN_HOUR.test(name))) return null;
+  // Without a year said, "in June the year we got married" was not the last June.
+  if (!hasYear && !isRecent && [before, after].some((name) => /\b(?:year|summer|winter)\b/i.test(name) || (ONLY_AN_HOUR.test(when) && NAMES_A_DAY.test(name)))) return null;
+  // "Home for christmas 2019", "away over the summer of 2019": the date is also a part of what happened.
+  const isForIt = /\b(?:for|over)$/i.test(before) && match(when, `(?:the )?(?:${MONTH}|${SEASON}|${HOLIDAY}),? (?:of |in )?${YEAR}`) !== null;
   // "Mid to late June" is all in June, and "to the end of June" is not.
-  if (LEANS.test(lead) || LEANS_ON.test(after)) return null;
+  if ((LEANS.test(lead) && !isForIt) || LEANS_ON.test(after)) return null;
   // A number beside the date could belong to either: "apollo 11 july 1969".
   if ((/\d$/.test(words[at - 1] ?? "") && !/^(?:in|on|at|around|about|from|since|until)\b/i.test(when)) || /^\d/.test(after) || (before && !context.dayFirst && /^\d{1,2} (?:of )?[a-z]/i.test(when) && !/[,:]$/.test(words[at - 1]) && !isRecent)) return null;
   // "My late twenties" count from a birth.
@@ -309,9 +316,9 @@ function readApart(words: string[], at: number, to: number, text: string, contex
   const parts = lines.filter(Boolean).join(" ");
   // "It may well have been June 2009" only says when. "Early last week" says more than can be kept.
   if (!tellsWhat(parts)) return span || (!hasYear && parts) ? null : { ok: true, timing: { start: hasYear ? { ...first, said: text } : first, end: null } };
-  if (GOES_ON.test(lines[0])) return null;
+  if (GOES_ON.test(lines[0]) && !isForIt) return null;
   // "2015 was a hard year", "the wedding was in 2015", and "the crash of 2008" say nothing in pieces, so all of it is the name.
-  const isWhole = /^of$/i.test(words.slice(until, at).join(" ")) || /(?:^|\s)(?:was|were|is)$/i.test(lines[0]) || (!lines[0] && /^(?:was|were|is)\b/i.test(lines[1]));
+  const isWhole = isForIt || /^of$/i.test(words.slice(until, at).join(" ")) || /(?:^|\s)(?:was|were|is)$/i.test(lines[0]) || (!lines[0] && /^(?:was|were|is)\b/i.test(lines[1]));
   const name = isWhole ? trimEnd(words) : parts;
   if (isAhead(first, context)) return { ok: false, reason: "ahead", happened: { name } };
 

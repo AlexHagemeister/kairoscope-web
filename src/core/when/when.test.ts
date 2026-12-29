@@ -171,7 +171,8 @@ describe("what happened and when, in one breath", () => {
     "moved over the last year", "divorced in the last year", "dinner yesterday at 7", "dinner last night at seven", "yesterday at 7 we had dinner", "dinner last night around 7", "moved almost ten years ago",
   ])("not in part: %s", (text) => expect(apart(text)).toBe("unclear"));
   // What asks when it is said alone, or could be two things.
-  test.each(["got the dog june 09", "got the dog in june 09", "got a job last march", "dinner at 7", "dentist next friday", "black friday", "moved in late june"])(
+  test.each(["got the dog june 09", "got the dog in june 09", "got a job last march", "dinner at 7", "dentist next friday", "black friday", "moved in late june", "on friday i had dinner with sam at 7pm", "flight on monday to rome at 6am",
+    "christmas dinner at 7pm", "in june we got married at noon", "in june the year we got married", "in july, the summer we met"])(
     "asks: %s", (text) => expect(apart(text)).toBe("unclear"));
   test.each(["women's march 2017", "bad fall in 2009", "hike with June 2015", "a dog called June 2015", "a cat named Winter 2016"])("a name that a date would take a word from: %s", (text) => expect(apart(text)).toBe("unclear"));
   test("a sentence about the time itself is the title as it is, since it says nothing in pieces", () =>
@@ -261,6 +262,10 @@ describe("what happened and when, in one breath", () => {
     ["got the dog, i think, in 2009", "got the dog | around 2009"],
     ["got a job in march last year", "got a job | March 2025"],
     ["dinner last night at 7", "dinner | December 26, 2026 at 7 PM"],
+    ["we stayed home for christmas 2019", "we stayed home for christmas 2019 | christmas 2019"],
+    ["went to rome for the summer of 2019", "went to rome for the summer of 2019 | the summer of 2019"],
+    ["went to rome for june 2019", "went to rome for june 2019 | June 2019"],
+    ["drove to Utah over christmas 2019", "drove to Utah over christmas 2019 | christmas 2019"],
   ])("read: %s", (text, expected) => expect(apart(text)).toBe(expected));
   test("doubt stays with the date", () => {
     for (const text of ["got the dog, i think, in 2009", "got the dog i think in 2009", "got the dog in 2009, i think"]) expect([text, apart(text)]).toEqual([text, "got the dog | around 2009"]);

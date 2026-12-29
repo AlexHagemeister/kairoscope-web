@@ -70,5 +70,5 @@ export { layout, membersOf, moreItems, trace, type Group, type Layout, type Mark
 export { hits, type Hit } from "./hit";
 export { openGroup } from "./open-group";
 export { buffersOf, pack, unpack, type Packed } from "./pack";
-export { picturesIn, type Picture, type Sheet, type Stack } from "./pictures";
+export { picturesIn, widthOf, type Picture, type Sheet, type Stack } from "./pictures";
 export { COUNT_OVER_PX, NAME_RISE_PX, SHEETS } from "./tuning";

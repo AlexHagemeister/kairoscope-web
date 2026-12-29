@@ -13,9 +13,11 @@ const MOST_HELD = 500;
 const TALL_PX = 96;
 const ROUND_PX = 6;
 const ARRIVES_MS = 350;
+/** One brighter than this on the whole, 0 to 1, is held down to it, or a page of paper would outshine the dot. */
+const BRIGHTEST = 0.72;
 
 export interface Shown {
-  image: CanvasImageSource;
+  image: HTMLCanvasElement;
   /** 0 to 1, as it comes in over its empty frame. */
   strength: number;
 }
@@ -57,6 +59,10 @@ export function createPictures() {
   }
 
   return {
+    /** These are about to be looked at together, so they do not wait their turn. */
+    hurry(ones: Iterable<{ id: string; ratio: number }>) {
+      for (const { id, ratio } of ones) if (load && !held.has(id) && !busy.has(id)) void bring(id, ratio, load);
+    },
     /** What to draw now, and what to load before long. Call it in every frame. */
     want(pictures: Iterable<{ id: string; ratio: number }>, time: number) {
       const now = new Map<string, number>();
@@ -112,5 +118,19 @@ async function drawSmall(url: string, ratio: number): Promise<HTMLCanvasElement>
   const scale = Math.max(canvas.width / naturalWidth, canvas.height / naturalHeight);
   const [width, height] = [naturalWidth * scale, naturalHeight * scale];
   ctx.drawImage(photo, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
+  const bright = brightnessOf(canvas);
+  if (bright > BRIGHTEST) {
+    ctx.globalAlpha = 1 - BRIGHTEST / bright;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
   return canvas;
+}
+
+function brightnessOf(image: HTMLCanvasElement): number {
+  const one = document.createElement("canvas");
+  one.width = one.height = 8;
+  const ctx = one.getContext("2d", { willReadFrequently: true })!;
+  ctx.drawImage(image, 0, 0, 8, 8);
+  const { data } = ctx.getImageData(0, 0, 8, 8);
+  return data.reduce((sum, value, i) => sum + (i % 4 === 3 ? 0 : value), 0) / (64 * 3 * 255);
 }

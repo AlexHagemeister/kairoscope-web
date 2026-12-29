@@ -1,7 +1,24 @@
 /* The photos of a stack, spread out under the ruler. */
 
+.spread {
+  clip-path: inset(0 -100px -400px);
+  transition: clip-path 0.35s ease;
+}
+/* The earlier ones are above, and neither seen nor in a finger's way. */
+.spread.below {
+  clip-path: inset(var(--from) -100px -400px);
+  transition: none;
+}
+.below .names {
+  position: relative;
+  z-index: 1;
+  transform: translateY(var(--from));
+  background: var(--ground);
+}
 .names {
-  margin: 0 0 12px;
+  /* As wide as the photos, since earlier ones lie behind it. */
+  margin: 0 -8px;
+  padding: 0 8px 12px;
   font-family: var(--font-jost), system-ui, sans-serif;
   font-size: 13px;
   line-height: 1.4;
@@ -38,6 +55,42 @@
   background: none;
   cursor: pointer;
 }
+.spread .grid button {
+  position: relative;
+  /* The empty frame. It stays as the picture comes in over it. */
+  border-radius: 3px;
+  background: rgba(58, 48, 32, 0.35);
+}
+.grid canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 3px;
+}
+.spread .grid canvas ~ span {
+  position: relative;
+}
+.spread .grid button > span span {
+  background: none;
+}
+/* Where the picture that lay on top has gone. */
+.top {
+  position: relative;
+  z-index: 1;
+  border-radius: 3px;
+  animation: lit 2.6s ease;
+}
+@keyframes lit {
+  0%,
+  55% {
+    box-shadow: 0 0 0 1.5px var(--gold-bright);
+  }
+  100% {
+    box-shadow: 0 0 0 1.5px transparent;
+  }
+}
 .grid button:focus-visible {
   outline: 1px solid var(--gold-bright);
   outline-offset: 1px;
@@ -59,6 +112,6 @@
     opacity: 0;
   }
 }
-.sending img {
+.grid .sending {
   opacity: 0.5;
 }

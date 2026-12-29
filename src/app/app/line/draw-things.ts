@@ -139,7 +139,7 @@ export function drawCounts({ ctx, cy }: Brush, groups: readonly Group[], more: L
     ctx.globalAlpha = opacity * strength * Math.min(1, Math.max(0, (WHOLE_LIFE_PX - (right - left)) / 15));
     ctx.fillStyle = `rgb(${GOLD_BRIGHT})`;
     ctx.beginPath();
-    ctx.roundRect(from, cy + y - height / 2 - 7, right - from, 3, 1.5);
+    ctx.roundRect(from, cy + y - height / 2 - 4.5, right - from, 3, 1.5);
     ctx.fill();
   }
   if (more) {
@@ -159,7 +159,7 @@ const COUNT_FONT_PX = 11;
 const COUNT_PX = 16;
 
 /** `lit` says how strongly one of its pictures is lit, 0 to 1, and `picture` gives what has come of it. */
-export function drawStack({ ctx, cy }: Brush, { x, y, size, sheets, cover, count, counted }: Stack, opacity: number, family: string,
+export function drawStack({ ctx, cy }: Brush, { x, y, size, sheets, cover }: Stack, opacity: number,
   lit: (entryId: string) => number, picture: (id: string) => Shown | undefined) {
   const middle = cy + y;
   for (const { picture: { id, entryId }, width, depth, opacity: strength } of sheets.toReversed()) {
@@ -190,13 +190,20 @@ export function drawStack({ ctx, cy }: Brush, { x, y, size, sheets, cover, count
       ctx.drawImage(shown.image, -width / 2, -size / 2, width, size);
     }
     // A picture taken at night still has an end.
-    ctx.globalAlpha = share * 0.3;
-    ctx.strokeStyle = `rgb(${LABEL})`;
-    ctx.lineWidth = 0.75;
-    box(ctx, 0, 0, width - 0.75, size - 0.75, 3);
-    ctx.stroke();
+    const light = lit(entryId);
+    for (const [color, alpha, line] of [[LABEL, 0.3 * (1 - light), 0.75], [GOLD_BRIGHT, light, 1.25]] as const) {
+      ctx.globalAlpha = share * alpha;
+      ctx.strokeStyle = `rgb(${color})`;
+      ctx.lineWidth = line;
+      box(ctx, 0, 0, width - 0.75, size - 0.75, 3);
+      ctx.stroke();
+    }
     ctx.restore();
   }
+}
+
+/** How many photos lie there. Over every picture, and without the ring that a number of entries has. */
+export function drawPhotoCount({ ctx, cy }: Brush, { x, y, size, sheets, count, counted }: Stack, opacity: number, family: string) {
   if (counted === 0) return;
   ctx.save();
   ctx.font = `400 ${COUNT_FONT_PX}px ${family}`;
@@ -204,15 +211,12 @@ export function drawStack({ ctx, cy }: Brush, { x, y, size, sheets, cover, count
   const text = String(count);
   const width = Math.max(COUNT_PX, ctx.measureText(text).width + 9);
   const right = x + sheets[0].width / 2 + COUNT_OVER_PX;
-  const [left, top] = [right - width / 2, middle + size / 2 + 1 - COUNT_PX / 2];
+  const [left, top] = [right - width / 2, cy + y + size / 2 + 1 - COUNT_PX / 2];
   ctx.globalAlpha = opacity * counted;
   ctx.fillStyle = `rgb(${GROUND})`;
-  ctx.strokeStyle = `rgb(${DIM})`;
-  ctx.lineWidth = 1;
   box(ctx, left, top, width, COUNT_PX, COUNT_PX / 2);
   ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = `rgb(${GOLD})`;
+  ctx.fillStyle = `rgb(${LABEL})`;
   ctx.fillText(text, left, top + 4);
   ctx.restore();
 }

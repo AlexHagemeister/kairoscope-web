@@ -275,7 +275,8 @@ export function stacksAt({ placed, tree, order }: Pictures, { center, secPerPx: 
     if (sheets.length === 0 || x < -size || x > width + size) return [];
     return [{
       count, passing: count === 0, x, y, size, sheets, cover, ranges,
-      counted: clamp(sure - 1, 0, 1) * clamp(1 - 2 * slid, 0, 1),
+      // Gone before the larger one is over it.
+      counted: clamp(sure - 1, 0, 1) * clamp(1 - 4 * slid, 0, 1),
     }];
   });
 }

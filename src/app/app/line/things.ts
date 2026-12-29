@@ -4,7 +4,7 @@
 // The two are laid out apart, so history waits for nobody and leaves without moving an entry.
 
 import {
-  hits, layout, moreItems, NAME_RISE_PX, openGroup, picturesIn, prepare, SHEETS, trace,
+  hits, layout, moreItems, NAME_RISE_PX, openGroup, picturesIn, prepare, SHEETS, trace, widthOf,
   type Entry, type Hit, type Item, type Layout, type Mark, type Picture, type Prepared, type Room, type Stack,
 } from "@/core/layout";
 import { diffSeconds, earliest, hasPlace, type EntryTiming, type GivenDate, type Moment, type View } from "@/core/time";
@@ -12,7 +12,7 @@ import { intlZones } from "@/core/time/intl-zones";
 import { momentAt, rest, viewOf, type Gaze } from "@/core/view";
 import { lookAt, lookAtPlaced, lookedAt, pointedAt } from "@/core/when";
 import type { Beginning } from "./beginning";
-import { drawCounts, drawMark, drawStack, drawTrace, NAME_PX, nameFont, type Brush } from "./draw-things";
+import { drawCounts, drawMark, drawPhotoCount, drawStack, drawTrace, NAME_PX, nameFont, type Brush } from "./draw-things";
 import { createPictures, type LoadPicture } from "./pictures";
 import { createPreparer } from "./preparer";
 import { between, NO_LAYOUT } from "./settle";
@@ -43,14 +43,16 @@ const COVERED = 0.5;
 const PHOTOS_MS = 700;
 /** A stack that is spread out goes back once the line has gone this far, a zoom by a factor of e counting as 120 px. */
 const PUT_BACK_PX = 24;
+/** Photos that show at once when a stack is spread out, and a row more. */
+const FIRST_SEEN = 20;
 /** Longest to wait for the font before measuring names without it. */
 const FONT_MS = 3000;
 
 export interface ThingsEvents {
   /** What a tap opened. Several, when it could have meant any of them. `picture` when it was one of its photos. */
   onOpen(ids: string[], picture?: string): void;
-  /** A tap on a stack: its photos, in time order, and where it is on the screen. */
-  onSpread(pictures: string[], from: Spot): void;
+  /** A tap on a stack: its photos, in time order, and how it lies there. */
+  onSpread(pictures: string[], from: Lying): void;
   /** Nothing should be open any more. */
   onClose(): void;
   goTo(gaze: Gaze): void;
@@ -78,6 +80,11 @@ export interface Spot {
   size: number;
 }
 
+export interface Lying extends Spot {
+  /** The photos that can be seen of it, the top one first. */
+  sheets: string[];
+}
+
 export type Things = ReturnType<typeof createThings>;
 
 export function createThings(canvas: HTMLCanvasElement, history: readonly Item[], events: ThingsEvents) {
@@ -97,6 +104,8 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   let items: readonly Item[] | null = null;
   /** Null until it is known what there is. */
   let photos: readonly Picture[] | null = null;
+  /** Some were just added, and it is not known yet when they were taken. */
+  let photosComing = false;
   let photosDue: ReturnType<typeof setTimeout> | undefined;
   const pictures = createPictures();
   let own: Prepared | null = null;
@@ -132,6 +141,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   let messageShown = 0;
   /** How much of the line long words have scrolled over, 0 to 1. */
   let covered = 0;
+  let wordsCovered = 0;
   let pressed: { ids: readonly string[]; until: number } | null = null;
   /** What the finger was on, and what was open, when it tapped. By the time the tap is sure, both may have changed. */
   let tapped: { found: Hit[]; view: View; now: Moment; open: string; own: Prepared | null } | null = null;
@@ -164,7 +174,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   }
 
   function prepareOwn(now: Moment) {
-    if (!ready || !size || !items || (!photos && photosDue !== undefined)) return;
+    if (!ready || !size || !items || ((!photos || photosComing) && photosDue !== undefined)) return;
     if (items.length === 0) {
       preparer.drop();
       ownNext = null;
@@ -333,8 +343,9 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     pictures.want(shown.stacks.flatMap(({ sheets, size }) => sheets.slice(0, SHEETS).map(({ picture, width }) => ({ id: picture.id, ratio: width / size }))), time);
     for (const stack of shown.stacks) {
       const all = lights.get(`stack ${stack.sheets[0].picture.id}`) ?? 0;
-      drawStack(brush, stack, dimmed, fontFamily, (entryId) => Math.max(all, lights.get(entryId) ?? 0), pictures.get);
+      drawStack(brush, stack, dimmed, (entryId) => Math.max(all, lights.get(entryId) ?? 0), pictures.get);
     }
+    for (const stack of shown.stacks) drawPhotoCount(brush, stack, dimmed, fontFamily);
     drawCounts(brush, shown.groups, shown.more, own?.own.length ?? 0, dimmed);
     const traced = entriesOpen();
     for (const entry of traced) {
@@ -390,6 +401,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
 
   return {
     draw,
+    rulerWords: () => 1 - wordsCovered,
 
     hold(x: number, y: number) {
       const date = pointed(x);
@@ -458,13 +470,21 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     press(x: number, y: number) {
       tapped = null;
       if (composing || !last) return;
-      const found = at(x, y);
+      // While photos are spread out, a finger beside them only puts them back.
+      const found = spread ? [] : at(x, y);
       tapped = { found, view: last.view, now: last.now, open: whatIsOpen(), own };
       const [first, ...others] = found;
       if (first && "mark" in first && others.length === 0) {
         pressed = { ids: [first.mark.item.id], until: performance.now() + PRESS_MS };
       }
-      if (first && "stack" in first) pressed = { ids: litBy(first.stack, own, last.view), until: performance.now() + PRESS_MS };
+      if (first && "stack" in first) {
+        pressed = { ids: litBy(first.stack, own, last.view), until: performance.now() + PRESS_MS };
+        // It is known only a little later that this is a tap. What it would show is on its way by then.
+        const inside = own?.pictures ? picturesIn(own.pictures, first.stack, last.view) : [];
+        const top = inside.findIndex(({ id }) => id === first.stack.sheets[0].picture.id);
+        pictures.hurry(inside.slice(Math.max(0, Math.min(top - 3, inside.length - FIRST_SEEN)), Math.max(FIRST_SEEN, top - 3 + FIRST_SEEN))
+          .map((picture) => ({ id: picture.id, ratio: widthOf(picture, 1) })));
+      }
     },
 
     tap(x: number) {
@@ -492,9 +512,9 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
         const inside = own.pictures ? picturesIn(own.pictures, first.stack, view) : [];
         if (inside.length === 1) return events.onOpen([inside[0].entryId], inside[0].id);
         if (inside.length === 0) return;
-        const { x, y, size } = first.stack;
+        const { x, y, size, sheets } = first.stack;
         const height = last?.height ?? 0;
-        events.onSpread(inside.map(({ id }) => id), { x, y: height / 2 + y, size });
+        events.onSpread(inside.map(({ id }) => id), { x, y: height / 2 + y, size, sheets: sheets.slice(0, SHEETS).map(({ picture }) => picture.id) });
       } else if ("more" in first) {
         events.onOpen(moreItems(own, view, now).map((item) => item.id));
       } else {
@@ -509,19 +529,23 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     },
 
     /** Whose entries, and what they are. One person's leave the screen at once, before another's come. */
-    setOwn(person: string | null, next: readonly Item[], theirs: readonly Picture[] | null, load: LoadPicture | null) {
+    setOwn(person: string | null, next: readonly Item[], theirs: readonly Picture[] | null, coming: boolean, load: LoadPicture | null) {
       if (person !== owner) {
         preparer.drop();
         pictures.clear();
+        own = ownBefore = ownNext = null;
+        settling = 1;
+      }
+      // Entries and photos are read apart, and usually come within a moment of each other. So do an entry and what a new
+      // photo says of itself, and then the entry sinks to its lane under them at once.
+      if (person !== owner || (coming && !photosComing)) {
         clearTimeout(photosDue);
-        // Entries and photos are read apart, and usually come within a moment of each other.
         photosDue = setTimeout(() => {
           photosDue = undefined;
           prepareOwn(last?.now ?? askedAt!);
         }, PHOTOS_MS);
-        own = ownBefore = ownNext = null;
-        settling = 1;
       }
+      photosComing = coming;
       owner = person;
       items = person === null ? null : next;
       photos = person === null ? null : theirs;
@@ -532,8 +556,10 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     setNoted(on: boolean) {
       noted = on;
     },
-    setCovered(share: number) {
+    /** How much of the line words have scrolled over, and how much of the ruler's own words, 0 to 1. */
+    setCovered(share: number, words: number) {
       covered = share;
+      wordsCovered = words;
     },
     /** Where a sentence under the caption ends, or null when there is none. The history it covers makes way. */
     setMessage(bottom: number | null) {
@@ -545,6 +571,8 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     setOpen(ids: readonly string[]) {
       open = ids;
     },
+    /** What the line holds of a photo, to begin with elsewhere. */
+    held: (id: string) => pictures.get(id)?.image,
     /** The photos of the stack that is spread out, or null when none is. */
     setSpread(ids: readonly string[] | null) {
       spread = ids && last && { ids: new Set(ids), view: last.view, now: last.now };

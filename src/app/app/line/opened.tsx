@@ -1,11 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Description } from "./describe";
 import styles from "./opened.module.css";
+import { STIRS_PX } from "./spread";
 
 /** Words longer than this read better from a straight left edge. */
 const SHORT = 160;
 /** Scrolled by this share of their room, words have the place to themselves. Less, and they print over the ruler's. */
 const COVERS = 0.2;
+/** Scrolled this far, they reach the ruler's words. */
+const REACHES_PX = 16;
 
 /**
  * What a tap on the line opened, under the ruler, where the person's own things were: one thing to read, several to
@@ -22,8 +25,8 @@ export function Opened({ things, spread, more, foot, onPick, onClose, onCover }:
   foot(thing: Description): ReactNode;
   onPick(id: string): void;
   onClose(): void;
-  /** How much of the line the words have scrolled over, from 0 to 1. */
-  onCover(share: number): void;
+  /** How much of the line the words have scrolled over, and how much of the ruler's words, from 0 to 1. */
+  onCover(share: number, words: number): void;
 }) {
   // What closes stays while it fades.
   const [{ things: shown, spread: spreadShown }, setShown] = useState({ things, spread });
@@ -36,6 +39,8 @@ export function Opened({ things, spread, more, foot, onPick, onClose, onCover }:
   const [scrolls, setScrolls] = useState(false);
   const which = spreadShown ? `spread ${spreadShown.key}` : shown.map(({ id }) => id).join();
 
+  const isSpread = spreadShown !== null;
+
   useLayoutEffect(() => {
     const element = page.current;
     if (!element) return;
@@ -46,8 +51,9 @@ export function Opened({ things, spread, more, foot, onPick, onClose, onCover }:
     return () => sizes.disconnect();
   }, [shown, spreadShown]);
   useLayoutEffect(() => {
-    if (isOpen) page.current?.scrollTo(0, 0);
-  }, [which, isOpen]);
+    // Photos find their own place.
+    if (isOpen && !isSpread) page.current?.scrollTo(0, 0);
+  }, [which, isSpread, isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -55,7 +61,7 @@ export function Opened({ things, spread, more, foot, onPick, onClose, onCover }:
     document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("keydown", onKey);
-      onCover(0);
+      onCover(0, 0);
     };
   }, [isOpen, which, onClose, onCover]);
 
@@ -67,7 +73,12 @@ export function Opened({ things, spread, more, foot, onPick, onClose, onCover }:
           ref={page}
           data-page
           className={`${styles.page} ${scrolls ? styles.scrolls : ""}`}
-          onScroll={({ currentTarget: { scrollTop, clientHeight } }) => isOpen && onCover(Math.min(1, scrollTop / (clientHeight * COVERS)))}
+          onScroll={({ currentTarget: { scrollTop, clientHeight, dataset } }) => {
+            if (!isOpen) return;
+            // Where photos began, nothing is over the line yet (spread.tsx).
+            const past = Math.abs(scrollTop - Number(dataset.from ?? NaN)) <= STIRS_PX ? 0 : scrollTop;
+            onCover(Math.min(1, past / (clientHeight * COVERS)), Math.min(1, past / REACHES_PX));
+          }}
         >
           {spreadShown && <div key={which} className={styles.text} onClick={onClose}>{spreadShown.photos(isOpen)}</div>}
           {shown.length === 1 && (

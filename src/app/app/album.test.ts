@@ -871,23 +871,6 @@ test("one that has been deleted can come back, under another ID", async () => {
   expect(bare.size).toBe(2);
 });
 
-test("photos put aside are nobody's until they are taken, and the next visit is told of them", async () => {
-  const mine = album();
-  const files = [file(), file()] as File[];
-  mine.putAside(files);
-  expect(mine.get().undated).toEqual(files);
-  expect(items.size).toBe(1);
-  expect(mine.takeUndated()).toEqual(files);
-  expect([mine.get().undated, items.size]).toEqual([[], 0]);
-  mine.putAside(files);
-  closePages();
-  const next = album();
-  await next.refresh();
-  next.entriesRead();
-  await soon();
-  expect(next.get().lost).toEqual([{ entryId: NO_ENTRY, count: 2 }]);
-});
-
 test("what is told of progress does not make the photos on the line look new", async () => {
   known = true;
   fates = ["hangs"];

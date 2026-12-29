@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { flushSync } from "react-dom";
-import { isBare, lineName, MAX_NAME_LENGTH, type Entry } from "@/core/entry";
+import { isBare, lineName, type Entry } from "@/core/entry";
 import { fromUnixMs, givenAt, type EntryTiming, type GivenDate } from "@/core/time";
 import { deviceZone } from "@/core/time/intl-zones";
 import { createEntriesClient, type Unsaved } from "../../entries-client";
@@ -13,6 +13,7 @@ import {
 } from "../typed-early";
 import styles from "./add.module.css";
 import { Deliberate, DOUBLE_TAP_MS, isRepeat } from "./deliberate";
+import { ways } from "./on-its-way";
 import { Composer, type ComposerHandle, type Early, type Start } from "./composer";
 
 const COPY = {
@@ -131,7 +132,9 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
     if (isOut) setInviting({ timing, now: !date });
     else begin({ base: null, timing, chosen, now: !date }, true);
   }
-  function resume(unsaved: Unsaved) {
+  function resume(seen: Unsaved) {
+    // An answer may have come since the corner looked.
+    const unsaved = mine?.entries.unsaved().find(({ draft }) => draft === seen.draft) ?? seen;
     // What the line has now may be newer than what the draft was made from. Saving finds that out.
     begin({ base: unsaved.base, timing: unsaved.content.timing, chosen: unsaved.chosen ?? true, unsaved }, false);
   }
@@ -225,7 +228,7 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
   // Where several photos by themselves are going is all over the line, so there is nowhere to go to.
   const opens = moving > 0 && (moving === 1 || !album.sending[0].bare) ? album.sending[0].entryId : undefined;
   const left = countOf(moving);
-  const corner: { text: string; opens?: string; does?: "read" | "pick again" | "say when"; resumes?: Unsaved; claims?: Note; actions?: "stop" | "go on" | "again" } | null =
+  const corner: { text: string; opens?: string; does?: "read" | "pick again"; resumes?: Unsaved; claims?: Note; actions?: "stop" | "go on" | "again" } | null =
     stuck ? { text: "a photo was not added", opens: stuck.entryId }
     : going === "refused" ? { text: `${left} not added. ${COPY.refused}`, opens, actions: "again" }
     : going === "stopped" ? { text: `${left} waiting`, opens, actions: "go on" }
@@ -234,8 +237,7 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
     : album.unread > 0 ? { text: `${countOf(album.unread)} ${COPY.unread}`, does: "read" }
     : lostCount > 0 ? { text: `${countOf(lostCount)} not added`, does: "pick again" }
     : lost && lostFrom ? { text: `${countOf(lost.count)} not added to “${short(lineName(lostFrom))}”`, does: "read", opens: lostFrom.id }
-    : album.undated.length > 0 ? { text: `${countOf(album.undated.length)} ${COPY.undated(album.undated.length === 1)}`, does: "say when" }
-    : draft ? { text: notKept({ ...draft.content, when: draft.when, photos: draft.photos }, others.length), resumes: draft }
+    : draft ? { text: draftWords(draft, others.length), resumes: draft }
     : !mine && early.length > 0 ? { text: notKept(early[0], early.length - 1) }
     : where === "out" && ownerless.length > 0 ? { text: COPY.waits }
     : saidSaved && entries.has(saidSaved) ? { text: COPY.saved }
@@ -248,15 +250,10 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
     mine?.album.forgetLost(lostAlone.map(({ entryId }) => entryId));
     begin({ base: null, timing: { start: now(), end: null }, chosen: false, now: true, gone: lostCount }, false);
   }
-  function sayWhen() {
-    const aside = mine?.album.takeUndated();
-    if (aside?.length) begin({ base: null, timing: { start: now(), end: null }, chosen: false, now: true, aside }, false);
-  }
   function follow() {
     if (corner?.resumes) resume(corner.resumes);
     if (corner?.claims) setClaiming(corner.claims);
     if (corner?.does === "pick again") pickAgain();
-    if (corner?.does === "say when") sayWhen();
     if (corner?.does === "read") {
       if (album.unread > 0) mine?.album.forgetUnread();
       else if (lost) mine?.album.forgetLost([lost.entryId]);
@@ -365,12 +362,19 @@ function useAwake(isWanted: boolean) {
 
 /** What was typed before it was known whose it is becomes a draft of this person's. */
 function adopt(mine: Mine, { name = "", words, timing, ...typed }: Typed): Unsaved {
-  const content = { name: name.slice(0, MAX_NAME_LENGTH), timing, ...(words?.trim() && { words }) };
+  const content = { name, timing, ...(words?.trim() && { words }) };
   return mine.entries.keep({ id: crypto.randomUUID(), content, base: null, ...typed });
 }
 const whenWritten = ({ at }: Note) =>
   new Intl.DateTimeFormat(undefined, { month: "long", day: "numeric", hour: "numeric", minute: "2-digit" }).format(at);
 const countOf = (photos: number) => (photos === 1 ? "1 photo" : `${photos} photos`);
 const short = (text: string) => (text.length > 24 ? `${text.slice(0, 22).trimEnd()}…` : text);
+/** Photos that only wait for a date are still here, and that is what there is to say of them. */
+const draftWords = (draft: Unsaved, others: number) => {
+  const { name, words } = draft.content;
+  const waiting = !draft.base && !name && !words && !draft.when && ways.get(draft.draft)?.files.length;
+  return waiting ? `${countOf(waiting)} ${COPY.undated(waiting === 1)}${more(others)}` : notKept({ ...draft.content, when: draft.when, photos: draft.photos }, others);
+};
+const more = (others: number) => (others > 0 ? `, and ${others} more` : "");
 const notKept = ({ name, words, when, photos = 0 }: { name?: string; words?: string; when?: string; photos?: number }, others: number) =>
-  `not kept yet: “${short(name?.trim() || words?.trim() || when || (photos > 0 ? countOf(photos) : "no name"))}”${others > 0 ? `, and ${others} more` : ""}`;
+  `not kept yet: “${short(name?.trim() || words?.trim() || when || (photos > 0 ? countOf(photos) : "no name"))}”${more(others)}`;

@@ -56,8 +56,6 @@ export interface Album {
   going: Going;
   /** How much of each has been sent, from 0 to 1, by its key. Apart from the rest, since it changes all the time. */
   progress: ReadonlyMap<string, number>;
-  /** Photos put aside because nobody has said when they were. They are held only as long as the page is open. */
-  undated: readonly File[];
   /** How many photos that were by themselves could not be read when their turn came. */
   unread: number;
   lost: readonly Lost[];
@@ -181,7 +179,7 @@ export function createAlbum({
   const lists = `kairoscope.photos-sending.${userId}.`;
   const pending = createPending(storage, lists + crypto.randomUUID());
   const closed = new AbortController();
-  let album: Album = { photos: new Map(), sending: [], lost: [], isRead: false, arrived: new Map(), bare: new Map(), awaited: new Set(), going: "on", progress: new Map(), undated: [], unread: 0 };
+  let album: Album = { photos: new Map(), sending: [], lost: [], isRead: false, arrived: new Map(), bare: new Map(), awaited: new Set(), going: "on", progress: new Map(), unread: 0 };
 
   let pace = STEADY;
   /** How many photos have looked whether the network is back since the last one arrived. */
@@ -252,7 +250,7 @@ export function createAlbum({
     // Only an entry that was begun can be left empty. The rest are a number, and the server never hears of them.
     const isBegun = ({ bare, entryId }: Sending) => !bare || begun.has(entryId);
     const now = groupByEntry(album.sending.filter(isBegun));
-    const others = album.sending.filter((one) => !isBegun(one)).length + album.undated.length + album.unread;
+    const others = album.sending.filter((one) => !isBegun(one)).length + album.unread;
     pending.write([
       ...album.lost, ...untold, ...Array.from([...emptied, ...[...halfSent].filter((id) => !album.photos.has(id))], (entryId): Lost => ({ entryId, count: 0 })),
       ...[...now].map(([entryId, some]): Lost => ({ entryId, count: some.length, ...(some[0].bare && { bare: true }) })),
@@ -671,19 +669,6 @@ export function createAlbum({
       return added.map(({ entryId: id, bare }) => ({ id, timing: bare! }));
     },
 
-    /** Puts photos aside until somebody says when they were. */
-    putAside(files: readonly File[]) {
-      if (stopped) return pending.write([...pending.read(), { entryId: NO_ENTRY, count: files.length, bare: true }]);
-      set({ undated: [...album.undated, ...files] });
-      remember();
-    },
-    /** The ones that were put aside. From here on they are the caller's to look after. */
-    takeUndated(): readonly File[] {
-      const { undated } = album;
-      set({ undated: [] });
-      remember();
-      return undated;
-    },
     /** The person has read how many could not be read. */
     forgetUnread() {
       set({ unread: 0 });

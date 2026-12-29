@@ -124,7 +124,7 @@
   background: linear-gradient(transparent calc(100% - 14px), var(--ground));
 }
 /* The words move with the line when it makes room for them. */
-.composer:has([data-long]) .room {
+.composer[data-moves] .room {
   transition: height 0.7s cubic-bezier(0.4, 0, 0.2, 1);
 }
 .page {
@@ -444,6 +444,12 @@
   width: 64px;
   height: 64px;
 }
+/* Held sideways there is only room for the answers. */
+@media (max-height: 480px) {
+  .page .asked {
+    display: none;
+  }
+}
 /* Over a keyboard the words come first. */
 :global([data-typing]) .page .alone {
   order: 0;
@@ -604,7 +610,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .composer:has([data-long]) .room,
+  .composer[data-moves] .room,
   .corner {
     transition: none;
   }

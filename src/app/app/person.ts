@@ -279,7 +279,7 @@ export const takeIn = shared.takeIn;
 /** Reads what is new now, without waiting for the next time the page is looked at. */
 export const readNow = () => void shared.refresh();
 
-const EMPTY_ALBUM: Album = { photos: new Map(), sending: [], lost: [], isRead: false, arrived: new Map(), bare: new Map(), awaited: new Set(), going: "on", progress: new Map(), undated: [], unread: 0 };
+const EMPTY_ALBUM: Album = { photos: new Map(), sending: [], lost: [], isRead: false, arrived: new Map(), bare: new Map(), awaited: new Set(), going: "on", progress: new Map(), unread: 0 };
 const nothing = () => () => {};
 export const useAlbum = (album: AlbumStore | undefined): Album =>
   useSyncExternalStore(album?.subscribe ?? nothing, album?.get ?? (() => EMPTY_ALBUM), () => EMPTY_ALBUM);

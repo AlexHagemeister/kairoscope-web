@@ -1,7 +1,7 @@
 // Draws one frame of the ruler and the dot. The numbers are the prototype's, tuned by Alex
 // (DESIGN.md). What is on the line is drawn over it by things.ts.
 
-import { tickReach, ticks, type Moment, type View, type Zone } from "@/core/time";
+import { labelBaseline, tickReach, ticks, type Moment, type View, type Zone } from "@/core/time";
 import { xOf } from "@/core/view";
 import { beginningOf, drawBeginning, type Beginning, type Shape } from "./beginning";
 
@@ -59,8 +59,7 @@ export function draw(ctx: CanvasRenderingContext2D, { view, now, height, zone, l
   }
 
   const ruler = ticks(view, zone, locale);
-  // One row for every label, below the tallest tick, so no tick crosses a word.
-  const labelY = cy + tickReach(ruler.topRank, height) + 24;
+  const labelY = cy + labelBaseline(ruler.topRank, height);
   ctx.lineCap = "round";
   ctx.textAlign = "center";
   ctx.font = `300 15px ${fontFamily}`;

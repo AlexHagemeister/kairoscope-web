@@ -10,7 +10,7 @@
  * Preparing thousands of entries takes long enough to be felt. `pack` and `unpack` let it run beside
  * the screen, on another thread, and cost the screen little.
  *
- * THE SIDES. A person's own entries stand below the ruler, under its labels, and history above it. A
+ * THE SIDES. A person's own entries stand below the ruler, and history above it, over the ruler's labels. A
  * side goes by whose a thing is and by nothing else, so nothing ever changes sides. Below is where the
  * thumb is, and a person's own things are what they reach for. On both sides the first lane is the one
  * nearest the line. History can never take room from an entry, and turning history off is leaving it

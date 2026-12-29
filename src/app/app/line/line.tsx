@@ -29,6 +29,8 @@ const CLOSES = { anywhere: "tap anywhere to close", here: "tap here to close" };
 const SAID_MS = 2500;
 /** Between the words at the top or bottom of the screen and the things on the line. */
 const CLEAR_PX = 14;
+/** A finger finds the "+" this far outside its ring (add.module.css). */
+const PLUS_REACH_PX = 8;
 
 /**
  * The line, full screen. Nothing of it comes from the server: the server and the phone write dates
@@ -151,8 +153,9 @@ function Screen({ children }: { children?: ReactNode }) {
         // On a narrow screen signing out stands under the caption, and a finger must not find it by mistake.
         const account = screen.current!.querySelector("[data-account]")?.getBoundingClientRect().bottom ?? 0;
         // It moves in with the safe area when the phone is held sideways.
-        const corner = (screen.current!.querySelector("[data-plus]")?.getBoundingClientRect().right ?? 0) + CLEAR_PX;
-        return { height, top: Math.max(said, account), bottom: height - below + CLEAR_PX, corner };
+        const plus = screen.current!.querySelector("[data-plus]")?.getBoundingClientRect();
+        const corner = (plus ? plus.right + PLUS_REACH_PX : 0) + CLEAR_PX;
+        return { height, top: Math.max(said, account), bottom: height - below + CLEAR_PX, corner, cornerRise: plus ? height - plus.top + PLUS_REACH_PX : 0 };
       },
     });
     things.current = laid;
@@ -214,10 +217,10 @@ function Screen({ children }: { children?: ReactNode }) {
   }, []);
   const closeHelp = useCallback(() => setHelpOpen(false), []);
   const close = useCallback(() => setOpenIds([]), [setOpenIds]);
-  const onCover = useCallback((share: number, words: number) => {
+  const onCover = useCallback((share: number) => {
     // Long words scroll up over the line, and it makes way for them.
     if (canvas.current) canvas.current.style.opacity = String(1 - 0.92 * share);
-    things.current?.setCovered(share, words);
+    things.current?.setCovered(share);
   }, []);
   const onTiming = useCallback((timing: EntryTiming | null) => things.current?.setDraft(timing), []);
   const onNoted = useCallback((on: boolean) => things.current?.setNoted(on), []);

@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { add, BIG_BANG, diffSeconds, fromUnixMs, moment, tickReach, type Moment, type View } from "../time";
+import { add, BIG_BANG, diffSeconds, fromUnixMs, labelBaseline, moment, tickReach, ticks, UTC, type Moment, type View } from "../time";
 import {
   hits, layout, membersOf, moreItems, openGroup, pack, prepare, trace, unpack, widthsOf,
-  type Item, type Layout, type Prepared,
+  type Item, type Layout, type Prepared, type Room,
 } from "./index";
 import { viewOf } from "../view";
-import { around, event, historyItems, inventedLife, measure, NOW, on, random, ROOM, span, zones } from "./invented-life.fixture";
+import { around, event, historyItems, inventedLife, measure, NOW, on, random, ROOM, ROOMS, span, zones } from "./invented-life.fixture";
 import {
-  EVENT_LEAVES_SCREENS, FADE_ZOOM, GROUP_SPACING_PX, LABEL_ROW_PX, MAX_NAME_PX, MAX_OWN_LANES, MIN_SHAPE_PX, NAME_INSET_PX, NAME_RISE_PX, UNKNOWN_FADE_PX,
+  EVENT_LEAVES_SCREENS, FADE_ZOOM, GROUP_SPACING_PX, LANE_PX, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MIN_SHAPE_PX, NAME_INSET_PX, NAME_RISE_PX, NAME_TALL_PX, RING_PX, UNKNOWN_FADE_PX,
 } from "./tuning";
 
 const WIDTH = 390;
@@ -15,8 +15,8 @@ const YEAR = 31_556_952;
 const DAY = 86_400;
 const FADE = Math.log(FADE_ZOOM);
 
-const makeAt = (height: number) => (items: Item[], now = NOW) => prepare(items, { zones, now, room: { ...ROOM, height }, measure });
-const make = makeAt(ROOM.height);
+const makeIn = (room: Room) => (items: Item[], now = NOW) => prepare(items, { zones, now, room, measure });
+const make = makeIn(ROOM);
 /** With the dot this many px right of the middle. */
 const viewAt = (secPerPx: number, back = 0, now = NOW, width = WIDTH): View =>
   ({ center: add(now, -back * secPerPx), secPerPx, width });
@@ -32,33 +32,56 @@ function* zooms(step: number, from = 0.001 / 40, to = 2.7e15) {
 const life = inventedLife(300);
 const everything = make([...life, ...historyItems]);
 
-/** Screens with room for six lanes of a person's own, for three, and for one. What must always hold, holds on each. */
-const SCREENS = [ROOM.height, 667, 568].map((height) => {
-  const makeHere = makeAt(height);
-  return { height, make: makeHere, everything: makeHere([...life, ...historyItems]) };
+/** Screens with room for six lanes of a person's own, for four, for three, and for one, which is no phone's. What must always hold, holds on each. */
+const SCREENS = [...[844, 667, 664, 568].map((height) => ROOMS[height as keyof typeof ROOMS]), { ...ROOMS[568], height: 440 }].map((room) => {
+  const makeHere = makeIn(room);
+  return { room, height: room.height, make: makeHere, everything: makeHere([...life, ...historyItems]) };
 });
-test("each side begins at the line: history upward, and a person's own downward under the ruler's labels", () => {
-  for (const { height, everything: { rows: { history, groups, own, more } } } of SCREENS) {
+test("each side begins at the line: history upward over the ruler's labels, and a person's own downward", () => {
+  for (const { height, room, everything: { rows: { history, groups, own, more } } } of SCREENS) {
     const reach = tickReach(1, height);
-    const down = [reach + LABEL_ROW_PX, groups, ...own, more];
-    const up = [-reach, ...history];
+    const down = [reach, groups - RING_PX / 2, groups + RING_PX / 2, ...own, more];
+    const up = [-reach, labelBaseline(1, height), ...history];
     expect(down).toEqual(down.toSorted((a, b) => a - b));
     expect(up).toEqual(up.toSorted((a, b) => b - a));
     // The name of the lowest lane, and what stands under it, clear the row at the foot of the screen.
-    if (own.length > 1) expect(more).toBeLessThanOrEqual(height / 2 - ROOM.bottom - 8);
-    if (history.length > 1) expect(history.at(-1)! - NAME_RISE_PX - 10).toBeGreaterThanOrEqual(ROOM.top - height / 2);
+    if (own.length > 1) expect(more).toBeLessThanOrEqual(height / 2 - room.bottom - 4);
+    if (history.length > 1) expect(history.at(-1)! - NAME_RISE_PX - NAME_TALL_PX).toBeGreaterThanOrEqual(room.top - height / 2);
+  }
+});
+test("nothing overlaps the ruler's labels or a tick at any zoom, and names stand further from dates than from each other", () => {
+  for (const { height, everything } of SCREENS) {
+    const reach = tickReach(1, height);
+    for (const zoom of zooms(1.3)) {
+      for (const back of [0, 900, diffSeconds(NOW, BIG_BANG) / zoom - 100]) {
+        const view = viewAt(zoom, back);
+        const { topRank } = ticks(view, UTC, "en-US");
+        const row = labelBaseline(topRank, height);
+        const { marks, groups, more } = layout(everything, view, NOW);
+        const mine = marks.filter(({ item }) => item.kind === "own").map(({ y }) => y - NAME_RISE_PX - 10);
+        const past = marks.filter(({ item }) => item.kind === "history").map(({ y }) => y);
+        // Some letters reach 4 px under the baseline, and digits are 11 tall.
+        if (row + 4 > -tickReach(topRank, height) - 8) throw new Error(`a tick reaches the labels at ${zoom}`);
+        if (Math.min(...mine, more ? more.y - 10 : Infinity) <= reach) throw new Error(`a name is among the ticks at ${zoom}`);
+        // With the whole life's stretch, 4.5 px over the ring.
+        if (Math.min(...groups.map(({ y, height: tall }) => y - tall / 2 - 4.5)) < reach + 5) throw new Error(`a number is among the ticks at ${zoom}`);
+        if (Math.max(...past) + 3 > row - 11 - 8) throw new Error(`history reaches the labels at ${zoom}`);
+        if (row - (Math.max(...past) - NAME_RISE_PX) <= LANE_PX) throw new Error(`a name and a date are one list at ${zoom}`);
+      }
+    }
   }
 });
 test("on a screen too short for it, 'and 3 more' keeps clear of the corner, and a finger finds it there", () => {
   const many = Array.from({ length: 24 }, (_, i) => span(`Span ${i}`, on(2026 - i), "ongoing"));
-  for (const [height, left] of [[ROOM.height, NAME_INSET_PX], [390, ROOM.corner]]) {
-    const l = layout(makeAt(height)(many), viewAt(1), NOW);
+  for (const [room, left] of [[ROOM, NAME_INSET_PX], [ROOMS[390], ROOM.corner]] as const) {
+    const l = layout(makeIn(room)(many), viewAt(1), NOW);
     expect(l.more!.left).toBe(left);
     expect(hits(l, left + 20, l.more!.y + 4)).toEqual([{ more: true }]);
   }
 });
 test("the screens differ in how many lanes they have", () => {
-  expect(SCREENS.map(({ everything: { rows } }) => rows.own.length)).toEqual([MAX_OWN_LANES, 3, 1]);
+  expect(SCREENS.map(({ everything: { rows } }) => rows.own.length)).toEqual([MAX_OWN_LANES, 4, 4, 3, 1]);
+  expect(SCREENS.map(({ everything: { rows } }) => rows.history.length)).toEqual([MAX_HISTORY_LANES, 3, 3, 1, 1]);
 });
 
 /** What must hold in every frame, whatever is in it. */
@@ -392,7 +415,7 @@ describe.each(SCREENS)("zooming never makes anything hop or pop, $height px tall
       }
     }
     // Enough of them showed to mean something, with a lane or two on the smallest screen.
-    expect(lanes.size).toBeGreaterThan(height === ROOM.height ? 150 : height === 667 ? 80 : 60);
+    expect(lanes.size).toBeGreaterThan(height === ROOM.height ? 150 : height > 600 ? 80 : height === 568 ? 60 : 50);
   });
 
   test("the words for how many more fade too", () => {

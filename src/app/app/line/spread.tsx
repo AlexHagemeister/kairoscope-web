@@ -17,6 +17,8 @@ const STAGGER_MS = 14;
 const MOST_STAGGERED = 12;
 /** Between two tiles, a finger means the nearest. */
 const NEAR_MISS_PX = 10;
+/** So long after the earlier ones came, a tap is still about bringing them. */
+const BROUGHT_MS = 400;
 /** Names said above the photos. Those of the rest are a number. */
 const NAMED = 2;
 
@@ -41,7 +43,7 @@ export function Spread({ pictures, entries, from, isOpen, mine, held, onPick }: 
     new Set(pictures.slice(0, beginsAt(pictures.findIndex(({ id }) => id === from.sheets[0]))).map(({ id }) => id)));
   const [isWhole, setWhole] = useState(false);
   /** A tile, and where it stood when the earlier ones were asked for. */
-  const stood = useRef<{ tile: Element; top: number } | null>(null);
+  const stood = useRef<{ tile: Element; top: number; at: number } | null>(null);
 
   useLayoutEffect(() => whole.current!.closest("[data-page]")!.scrollTo(0, 0), []);
   useLayoutEffect(() => {
@@ -51,7 +53,7 @@ export function Spread({ pictures, entries, from, isOpen, mine, held, onPick }: 
   }, [isWhole]);
   function bringEarlier() {
     const tile = grid.current!.lastElementChild!;
-    stood.current = { tile, top: tile.getBoundingClientRect().top };
+    stood.current = { tile, top: tile.getBoundingClientRect().top, at: performance.now() };
     // Those that will be in sight, the nearest first, ahead of the ones further up.
     const near = pictures.filter(({ id }) => earlier.has(id)).slice(-FIRST_SEEN).reverse();
     for (const { photo } of near) if (photo) void mine.album.small(photo.id).catch(() => {});
@@ -107,6 +109,8 @@ export function Spread({ pictures, entries, from, isOpen, mine, held, onPick }: 
       <ul
         ref={grid} className={styles.grid} style={{ "--across": across } as React.CSSProperties}
         onClick={(event) => {
+          // A double tap on the tile is not about the photo that takes its place.
+          if (stood.current && performance.now() - stood.current.at < BROUGHT_MS) return event.stopPropagation();
           // Safari gives a tile a touch that was well beside it, and says it was on it. A key or VoiceOver has no finger.
           const finger = touched.current && event.timeStamp - touched.current.timeStamp < 1000 ? touched.current : null;
           const near = finger ? nearest(event.currentTarget, finger.clientX, finger.clientY) : (event.target as Element).closest("li");

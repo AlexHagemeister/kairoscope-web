@@ -5,27 +5,31 @@
 export const LANE_PX = 28;
 /** A name's baseline sits this far above its shape. */
 export const NAME_RISE_PX = 7;
+/** The letters of a name stand this tall on its baseline. */
+export const NAME_TALL_PX = 11;
 /** Most lanes on each side of the line, however tall the screen. Fewer is calmer. */
 export const MAX_OWN_LANES = 6;
 export const MAX_HISTORY_LANES = 4;
 
-/** From the tallest tick up to history's first shape. */
-export const HISTORY_GAP_PX = 12;
-/** From the tallest tick down past the ruler's labels, with clear space under them. */
-export const LABEL_ROW_PX = 38;
-/** The row for groups, between the ruler's labels and a person's first lane. */
+/** From the baseline of the ruler's labels up to history's first shape, and up to MOST where that costs no lane. More than from lane to lane, so that names and dates are never one list. */
+export const HISTORY_GAP_PX = 30;
+export const MOST_HISTORY_GAP_PX = 40;
+/** From the tallest tick down to the numbers' rings, and up to MOST where that costs no lane. */
+export const GROUP_GAP_PX = 10;
+export const MOST_GROUP_GAP_PX = 22;
+/** The row for groups, between the ticks and a person's first lane. */
 export const GROUP_ROW_PX = 24;
 /** A number stands in a ring this tall, wider when it needs to be. The ring says that it holds something, and is not the ruler's. */
 export const RING_PX = 22;
 /** Between the digits and the ring's ends, both together. */
 export const RING_PAD_PX = 13;
-/** The row for what is only counted, below the last lane. Smaller, and a thumb meant for it finds what is under it. */
-export const MORE_ROW_PX = 28;
+/** The row for what is only counted, below the last lane. Smaller, and a thumb meant for it finds what is under it. Its letters end 2 px above the end of it. */
+export const MORE_ROW_PX = 22;
 
 /** A person's photos stand in a row of their own, under the numbers. A picture is this tall, and up to MOST where that costs no lane. */
 export const PICTURE_PX = 36;
 export const MOST_PICTURE_PX = 48;
-/** The row is this much taller than its pictures. With 1 more, a phone 664 tall would lose a second lane. */
+/** The row is this much taller than its pictures. What it takes comes out of a person's lanes: a phone 664 tall has 6 px to spare. */
 export const PICTURE_ROW_PX = 3;
 /** A picture's width over its height is kept to these, and what is past them is cut off. */
 export const NARROWEST_PICTURE = 0.78;
@@ -40,6 +44,9 @@ export const COUNT_OVER_PX = 4;
 export const LEAN = 8;
 /** Once the time a photo may be from is this many screens wide, it leaves: standing anywhere would say when. The same as a loose event's. */
 export const PICTURE_LEAVES_SCREENS = 2;
+
+/** Half of a finger's 44 px: this near to a thing, it may be meant. */
+export const FINGER_PX = 22;
 
 /** Nothing on the line is drawn narrower than this. */
 export const MIN_SHAPE_PX = 6;

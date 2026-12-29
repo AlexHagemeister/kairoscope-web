@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { add, diffSeconds, fromUnixMs, type GivenDate, type Moment, type View } from "../time";
 import { hits, layout, pack, picturesIn, prepare, unpack, type Item, type Picture, type Prepared, type Stack } from "./index";
-import { around, event, inventedLife, measure, NOW, on, random, ROOM, span, zones } from "./invented-life.fixture";
+import { around, event, inventedLife, measure, NOW, on, random, ROOM, ROOMS, span, zones } from "./invented-life.fixture";
 import { FADE_ZOOM, LANE_PX, MOST_PICTURE_PX, NAME_RISE_PX, PICTURE_PX, RING_PX, SHEETS } from "./tuning";
 
 const WIDTH = 390;
@@ -9,11 +9,7 @@ const YEAR = 31_556_952;
 const DAY = 86_400;
 
 /** The room the app measures on each of these phones. */
-const ROOMS = {
-  844: ROOM,
-  667: { ...ROOM, height: 667, top: 134, bottom: 82 },
-  664: { ...ROOM, height: 664, top: 134, bottom: 82 },
-} as const;
+const PHONES = [ROOMS[844], ROOMS[667], ROOMS[664]];
 const prepareAt = (room: typeof ROOM, items: Item[], photos: Picture[], now = NOW) => prepare(items, { zones, now, room, measure, photos });
 const viewAt = (secPerPx: number, back = 0, now = NOW, width = WIDTH): View => ({ center: add(now, -back * secPerPx), secPerPx, width });
 function* zooms(step: number, from = 0.001 / 40, to = 1e13) {
@@ -62,9 +58,10 @@ const topOf = ({ sheets }: Stack) => sheets[0].picture.id;
 
 describe("the row", () => {
   test("lanes are left for the entries, and pictures grow only where that costs none", () => {
-    const rows = [ROOMS[844], ROOMS[667], ROOMS[664]].map((room) => prepareAt(room, life, photos).rows);
-    expect(rows.map(({ own }) => own.length)).toEqual([4, 2, 2]);
-    expect(rows.map(({ pictures }) => pictures!.size)).toEqual([MOST_PICTURE_PX, PICTURE_PX + 1, PICTURE_PX]);
+    const rows = PHONES.map((room) => prepareAt(room, life, photos).rows);
+    expect(rows.map(({ own }) => own.length)).toEqual([5, 3, 3]);
+    expect(rows.map(({ history }) => history.length)).toEqual([4, 3, 3]);
+    expect(rows.map(({ pictures }) => pictures!.size)).toEqual([MOST_PICTURE_PX, PICTURE_PX + 7, PICTURE_PX + 6]);
   });
   test("is there only with photos of entries that are there", () => {
     const { rows, pictures } = prepareAt(ROOM, life, [photo(event("Not theirs", on(2020)))]);
@@ -72,11 +69,11 @@ describe("the row", () => {
     expect(layout(prepareAt(ROOM, life, []), viewAt(DAY), NOW).stacks).toEqual([]);
   });
   test("is left out on a phone held sideways", () => {
-    const sideways = { ...ROOM, height: 390, top: 70, bottom: 60 };
+    const sideways = ROOMS[390];
     expect(prepareAt(sideways, life, photos).rows).toEqual(prepareAt(sideways, life, []).rows);
   });
   test("keeps clear of the numbers above it and the first names below it", () => {
-    for (const room of Object.values(ROOMS)) {
+    for (const room of PHONES) {
       const { rows: { groups, own, pictures } } = prepareAt(room, life, photos);
       expect(pictures!.y - pictures!.size / 2).toBeGreaterThanOrEqual(groups + RING_PX / 2 + 2);
       // Letters stand about 10 px above their baseline.
@@ -87,7 +84,7 @@ describe("the row", () => {
 });
 
 describe.each(LIVES)("at every zoom and place, %s", (_, items, some) => {
-  const all = [ROOMS[844], ROOMS[667], ROOMS[664]].map((room) => prepareAt(room, items, some));
+  const all = PHONES.map((room) => prepareAt(room, items, some));
   const dated = some.filter((one) => one.taken !== undefined).length;
 
   test("two pictures only overlap while one slides under the other, and none passes the dot", () => {

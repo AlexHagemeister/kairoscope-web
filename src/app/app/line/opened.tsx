@@ -4,10 +4,8 @@ import styles from "./opened.module.css";
 
 /** Words longer than this read better from a straight left edge. */
 const SHORT = 160;
-/** Scrolled by this share of their room, words have the place to themselves. Less, and they print over the ruler's. */
+/** Scrolled by this share of their room, words have the place to themselves. */
 const COVERS = 0.2;
-/** Scrolled this far, they reach the ruler's words. */
-const REACHES_PX = 16;
 
 /**
  * What a tap on the line opened, under the ruler, where the person's own things were: one thing to read, several to
@@ -24,8 +22,8 @@ export function Opened({ things, spread, more, foot, onPick, onClose, onCover }:
   foot(thing: Description): ReactNode;
   onPick(id: string): void;
   onClose(): void;
-  /** How much of the line the words have scrolled over, and how much of the ruler's words, from 0 to 1. */
-  onCover(share: number, words: number): void;
+  /** How much of the line the words have scrolled over, from 0 to 1. */
+  onCover(share: number): void;
 }) {
   // What closes stays while it fades.
   const [{ things: shown, spread: spreadShown }, setShown] = useState({ things, spread });
@@ -60,7 +58,7 @@ export function Opened({ things, spread, more, foot, onPick, onClose, onCover }:
     document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("keydown", onKey);
-      onCover(0, 0);
+      onCover(0);
     };
   }, [isOpen, which, onClose, onCover]);
 
@@ -74,7 +72,7 @@ export function Opened({ things, spread, more, foot, onPick, onClose, onCover }:
           className={`${styles.page} ${scrolls ? styles.scrolls : ""}`}
           onScroll={({ currentTarget: { scrollTop, clientHeight } }) => {
             if (!isOpen) return;
-            onCover(Math.min(1, scrollTop / (clientHeight * COVERS)), Math.min(1, scrollTop / REACHES_PX));
+            onCover(Math.min(1, scrollTop / (clientHeight * COVERS)));
           }}
         >
           {spreadShown && <div key={which} className={styles.text} onClick={onClose}>{spreadShown.photos(isOpen)}</div>}

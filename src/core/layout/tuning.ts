@@ -53,12 +53,14 @@ export const PICTURE_LEAVES_SCREENS = 2;
 
 /**
  * A screen this low is a phone held sideways, and there width is plenty and height is not. So photos go before lanes: one
- * lane stays beside them. The lowest rows stand between the buttons in the corners, and `more` beside the last lane and
- * not under it. The styles say the same number (line.module.css).
+ * lane stays beside them. The lowest rows stand between the buttons in the corners, and `more` beside the "?", level with
+ * the last lane and not under it. The styles say the same number (line.module.css).
  */
 export const SIDEWAYS_PX = 440;
 /** From the tallest tick to what is under it there. */
 export const SIDEWAYS_GAP_PX = 6;
+/** And from the ruler's labels up to history's first shape. One px less, and names and dates are one list. */
+export const SIDEWAYS_HISTORY_GAP_PX = 22;
 /** What comes near a button in a corner is gone before it is under it, over this much. */
 export const CORNER_FADE_PX = 24;
 

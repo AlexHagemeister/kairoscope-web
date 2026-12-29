@@ -5,7 +5,7 @@
 import type { Moment, Zones } from "../time";
 import type { Node, Tree } from "./groups";
 import { inOrder, momentOf, type Picture, type PlacedPicture } from "./pictures";
-import type { Entry, Item, Prepared, Rows } from "./prepare";
+import { canBeCounted, type Entry, type Item, type Prepared, type Rows } from "./prepare";
 import type { Window } from "./lanes";
 import { profileOf, type Profile } from "./profile";
 
@@ -77,7 +77,7 @@ export function unpack({ rows, digitWidth, entries, cut, tree, pictures }: Packe
       place: shape && { lane: entries[at + 9], shape, name: window(at + 12) },
     };
   });
-  return { rows, digitWidth, own, tree: unpackTree(tree), history: [], pictures: pictures && unpackPictures(pictures, own, photos) };
+  return { rows, digitWidth, own, counted: own.filter(canBeCounted), tree: unpackTree(tree), history: [], pictures: pictures && unpackPictures(pictures, own, photos) };
 }
 
 function unpackPictures({ placed, tree }: NonNullable<Packed["pictures"]>, own: readonly Entry[], photos: readonly Picture[]) {

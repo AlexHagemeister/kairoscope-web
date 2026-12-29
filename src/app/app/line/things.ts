@@ -116,8 +116,6 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   const pictures = createPictures();
   let own: Prepared | null = null;
   let ownBefore: Prepared | null = null;
-  /** How many of them the numbers can count: all but the moments that are their pictures. */
-  let counted = 0;
   let settling = 1;
   /** Came while the last change was still settling. */
   let ownNext: Prepared | null = null;
@@ -180,7 +178,6 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   function settleTo(prepared: Prepared | null) {
     ownBefore = own;
     own = prepared;
-    counted = prepared?.own.filter(({ pictured }) => pictured === null).length ?? 0;
     ownNext = null;
     settling = 0;
   }
@@ -362,7 +359,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
       const light = lights.get(stack.sheets[0].picture.entryId) ?? 0;
       drawPhotoName(brush, stack, dimmed + (1 - dimmed) * light, light);
     }
-    drawCounts(brush, shown.groups, shown.more, counted, own?.rows.pictures != null, dimmed);
+    drawCounts(brush, shown.groups, shown.more, own?.counted.length ?? 0, own?.rows.pictures != null, dimmed);
     const traced = entriesOpen();
     for (const entry of traced) {
       const on = trace(entry, view, now);

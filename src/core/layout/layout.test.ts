@@ -33,11 +33,11 @@ const life = inventedLife(300);
 const everything = make([...life, ...historyItems]);
 
 /** Screens with room for six lanes of a person's own, for four, for three, for one, which is no phone's. What must always hold, holds on each. */
-const UPRIGHT = [...[844, 667, 664, 568].map((height) => ROOMS[height as keyof typeof ROOMS]), { ...ROOMS[568], height: 441 }];
+const UPRIGHT = [...[844, 667, 664, 568].map((height) => ROOMS[height as keyof typeof ROOMS]), { ...ROOMS[568], height: 441, top: 94 }];
 /** And phones held sideways, where the lowest rows end beside the buttons in the corners and not at the edge of the screen. pictures.test.ts has more on those. */
 const ALL = [...UPRIGHT, withInsets(ROOMS[402]), ROOMS[375]].map((room) => {
   const makeHere = makeIn(room);
-  return { room, height: room.height, make: makeHere, everything: makeHere([...life, ...historyItems]) };
+  return { room, height: room.height, width: room.height === 402 ? 874 : room.height === 375 ? 667 : WIDTH, make: makeHere, everything: makeHere([...life, ...historyItems]) };
 });
 /** What is about the edge of the screen, or looks for things all the way to it, runs on these only: held sideways the lowest rows end sooner, and fade there. */
 const SCREENS = ALL.slice(0, UPRIGHT.length);
@@ -80,7 +80,7 @@ test("nothing overlaps the ruler's labels or a tick at any zoom, and names stand
 });
 test("on a screen too short for it, 'and 3 more' keeps clear of the corner, and a finger finds it there", () => {
   const many = Array.from({ length: 24 }, (_, i) => span(`Span ${i}`, on(2026 - i), "ongoing"));
-  for (const [room, left] of [[ROOM, NAME_INSET_PX], [ROOMS[390], ROOM.corner]] as const) {
+  for (const [room, left] of [[ROOM, NAME_INSET_PX], [ROOMS[390], WIDTH - ROOM.corner - 11 * measure("0")]] as const) {
     const l = layout(makeIn(room)(many), viewAt(1), NOW);
     expect(l.more!.left).toBe(left);
     expect(hits(l, left + 20, l.more!.y + 4)).toEqual([{ more: true }]);
@@ -94,11 +94,13 @@ test("the screens differ in how many lanes they have", () => {
 /** What must hold in every frame, whatever is in it. */
 function check(l: Layout, view: View, now: Moment) {
   const dot = xOf(now, view);
-  const rows = new Map<number, [number, number][]>();
-  const put = (y: number, left: number, right: number) => rows.set(y, [...(rows.get(y) ?? []), [left, right]]);
+  const rows = new Map<number, { from: number; to: number; opacity: number; id: string }[]>();
+  const put = (id: string, y: number, from: number, to: number, opacity: number) => {
+    if (to > 0 && from < view.width) rows.set(y, [...(rows.get(y) ?? []), { id, from: Math.max(from, 0), to: Math.min(to, view.width), opacity }]);
+  };
   for (const { item, y } of l.marks) if (item.kind === "own" ? y <= 0 : y >= 0) throw new Error(`${item.name} is on the wrong side`);
   if (l.groups.some(({ y }) => y <= 0) || (l.more && l.more.y <= 0)) throw new Error("a count is on the wrong side");
-  for (const { left, right, y, stops, name, opacity, center, dot: isDot, item } of l.marks) {
+  for (const { left, right, y, stops, name, opacity, center, dot: isDot, item, touch } of l.marks) {
     for (const x of [left, right, center, ...stops.map((s) => s.x)]) {
       if (!Number.isFinite(x) || x < -41 || x > view.width + 41) throw new Error(`x is ${x}`);
     }
@@ -112,27 +114,36 @@ function check(l: Layout, view: View, now: Moment) {
     const to = Math.max(right, name ? name.left + name.width : right);
     // The middle of a dot is its time, and half of it can be past now.
     if (Math.max(right, to) > dot + (isDot === 1 && item.kind === "own" ? MIN_SHAPE_PX / 2 : 0) + 1e-6 && left < view.width) throw new Error(`past the dot by ${to - dot}`);
-    if (to > 0 && from < view.width) put(y, Math.max(from, 0), Math.min(to, view.width));
+    // Beside a button names move, and as they do they fade, and what they would run into with them. Elsewhere nothing meets, however faint.
+    if (!touch) put(item.id, y, from, to, 1);
+    else {
+      put(item.id, y, left, right, opacity);
+      if (name) put(item.id, y, name.left, name.left + name.width, opacity * name.opacity);
+    }
   }
   for (const g of l.groups) {
     // The ring is around its time, and only its middle has to be past.
     if (g.x > dot + 1e-6 || g.right > dot || g.right < g.left) throw new Error("group past the dot");
-    if (g.opacity > 0.05) put(g.y, g.x - g.width / 2, g.x + g.width / 2);
+    if (g.opacity > 0.05) put(`number ${g.x}`, g.y, g.x - g.width / 2, g.x + g.width / 2, 1);
   }
   for (const [y, row] of rows) {
-    row.sort((a, b) => a[0] - b[0]);
-    for (let i = 1; i < row.length; i++) {
-      if (row[i][0] < row[i - 1][1] - 1e-6) throw new Error(`overlap at y ${y}, zoom ${view.secPerPx}: ${row[i - 1]} and ${row[i]}`);
-    }
+    row.sort((a, b) => a.from - b.from);
+    row.forEach((one, i) => {
+      for (const other of row.slice(i + 1)) {
+        if (other.from >= one.to - 1e-6) break;
+        // One fades out where the other fades in.
+        if (other.id !== one.id && one.opacity + other.opacity > 1.05) throw new Error(`overlap at y ${y}, zoom ${view.secPerPx}: ${JSON.stringify([one, other])}`);
+      }
+    });
   }
 }
 
-describe.each(ALL)("at every zoom and place, $height px tall", ({ make, everything }) => {
+describe.each(ALL)("at every zoom and place, $height px tall", ({ width, make, everything }) => {
   test("no names or shapes overlap, and nothing is right of the dot", () => {
     const next = random(3);
     for (const zoom of zooms(1.13)) {
       for (const back of [0, 150, 900, next() * (40 * YEAR) / zoom, next() * (diffSeconds(NOW, BIG_BANG) / zoom)]) {
-        const view = viewAt(zoom, back);
+        const view = viewAt(zoom, back, NOW, width);
         check(layout(everything, view, NOW), view, NOW);
       }
     }
@@ -143,7 +154,7 @@ describe.each(ALL)("at every zoom and place, $height px tall", ({ make, everythi
       const now = add(NOW, later);
       for (const zoom of zooms(1.4)) {
         for (const back of [0, 150, later / zoom]) {
-          const view = viewAt(zoom, back, now);
+          const view = viewAt(zoom, back, now, width);
           check(layout(everything, view, now), view, now);
         }
       }
@@ -155,7 +166,7 @@ describe.each(ALL)("at every zoom and place, $height px tall", ({ make, everythi
       const prepared = make([...inventedLife(size, seed), ...historyItems]);
       for (const zoom of zooms(1.6)) {
         for (const back of [0, 150, (seed * 5 * YEAR) / zoom]) {
-          const view = viewAt(zoom, back);
+          const view = viewAt(zoom, back, NOW, width);
           check(layout(prepared, view, NOW), view, NOW);
         }
       }

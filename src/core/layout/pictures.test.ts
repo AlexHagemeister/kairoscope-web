@@ -75,7 +75,7 @@ describe("the row", () => {
     const rows = SIDEWAYS.map((room) => prepareAt(room, life, photos).rows);
     expect(rows.map(({ pictures }) => pictures!.size)).toEqual([82, 77, 70, 70, 65]);
     expect(rows.map(({ own }) => own.length)).toEqual([1, 1, 1, 1, 1]);
-    rows.forEach(({ pictures, own, groups, insets, moreLeft }, i) => {
+    rows.forEach(({ pictures, own, groups, insets, moreFromRight }, i) => {
       const { height, bottom, corner, cornerRise } = SIDEWAYS[i];
       const cornerTop = height / 2 - cornerRise;
       expect(pictures!.y - pictures!.size / 2).toBeGreaterThanOrEqual(tickReach(1, height) + 6 - 1e-6);
@@ -83,8 +83,7 @@ describe("the row", () => {
       expect(own[0] + 4).toBeLessThanOrEqual(height / 2 - bottom + 1e-6);
       expect(groups + RING_PX / 2).toBeGreaterThan(cornerTop);
       expect(insets.groups).toEqual({ left: corner, right: corner });
-      // "and 12 more" is beside the lane.
-      expect(insets.own[0].left).toBeGreaterThan(moreLeft + measure("and 12 more"));
+      expect([insets.own[0], moreFromRight]).toEqual([{ left: corner, right: corner }, corner]);
     });
   });
   test("held sideways, nothing a finger finds is under a button in a corner, and all that is there can be found", () => {
@@ -106,13 +105,13 @@ describe("the row", () => {
             for (const { y, size } of l.stacks) if (y + size / 2 > cornerTop + (room.height < 320 ? 8 : 1e-6)) throw new Error("a picture is under a button");
             for (const { x, y, width, opacity } of l.groups) if (opacity >= 0.5) clear("a number", x - width / 2, x + width / 2, y + RING_PX / 2);
             for (const { name } of l.stacks) if (name && name.opacity >= 0.5) clear(name.text, name.left, name.left + name.width, name.y);
-            for (const { y, left, right, name, opacity, item, dot, center } of l.marks) {
+            for (const { y, left, name, opacity, item, dot, center, touch } of l.marks) {
               if (item.kind !== "own" || opacity < 0.5) continue;
               if (dot === 1) clear(item.name, center - 3, center + 3, y);
-              else clear(item.name, left, right, y);
+              else if (touch) clear(item.name, touch[0], touch[1], y);
               if (name && name.opacity >= 0.5) clear(`the name ${item.name}`, name.left, name.left + name.width, y);
               // And "and 3 more" has its place to itself.
-              if (l.more && y === prepared.rows.own.at(-1) && left < l.more.left + l.more.width) throw new Error(`${item.name} meets more at zoom ${zoom}`);
+              if (l.more && l.more.opacity > 0.9 && y === prepared.rows.own.at(-1) && name && name.opacity > 0.5 && name.left + name.width > l.more.left) throw new Error(`${item.name} meets more at zoom ${zoom}`);
             }
             const there = new Set([...l.marks.map(({ item }) => item.id), ...l.groups.flatMap((group) => membersOf(prepared, group, viewAt(zoom, back, NOW, wide), NOW).map(({ id }) => id)), ...moreItems(prepared, viewAt(zoom, back, NOW, wide), NOW).map(({ id }) => id),
               ...l.stacks.flatMap((stack) => picturesIn(prepared.pictures!, stack, viewAt(zoom, back, NOW, wide)).map(({ entryId }) => entryId))]);

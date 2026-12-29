@@ -28,7 +28,8 @@ export function hits({ marks, groups, stacks, more }: Layout, x: number, y: numb
     if (mark.opacity < TOUCHABLE) continue;
     const name = mark.name && mark.name.opacity >= TOUCHABLE ? mark.name : null;
     const top = mark.y - LANE_PX * 0.7;
-    const shape = awayFrom(mark.left, mark.right, name ? top : mark.y, mark.y);
+    const [left, right] = mark.touch ?? [mark.left, mark.right];
+    const shape = left > right ? Infinity : awayFrom(left, right, name ? top : mark.y, mark.y);
     consider({ mark }, name ? Math.min(shape, awayFrom(name.left, name.left + name.width, top, mark.y)) : shape);
   }
   for (const group of groups) {

@@ -207,14 +207,14 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
   // One thing at a time in the corner, the most pressing first.
   const stuck = album.sending.find((one) => one.problem && !one.retries);
   const moving = album.sending.length;
-  const lost = album.lost.find(({ entryId, bare }) => !bare && (entryId === NO_ENTRY || entries.has(entryId)));
+  const lost = album.lost.find(({ entryId }) => (entryId === NO_ENTRY || entries.has(entryId)));
   const lostFrom = lost && entries.get(lost.entryId);
   const [draft, ...others] = waiting;
   const corner: { text: string; opens?: string; forgets?: string; resumes?: Unsaved; claims?: Note } | null =
     stuck ? { text: "a photo was not added", opens: stuck.entryId }
     : moving && album.sending.every((one) => one.retries) ? { text: `${countOf(moving)} waiting, stay here`, opens: album.sending[0].entryId }
     : moving ? { text: `adding ${countOf(moving)}, stay here`, opens: album.sending[0].entryId }
-    : lost ? { text: `${countOf(lost.count)} not added${lostFrom && !isBare(lostFrom) ? ` to “${short(lineName(lostFrom))}”` : ""}`, forgets: lost.entryId, opens: lostFrom?.id }
+    : lost ? { text: `${countOf(lost.count)} not added${lostFrom && !isBare(lostFrom) ? ` to “${short(lineName(lostFrom))}”` : ""}`, forgets: lost.entryId, opens: lostFrom && !isBare(lostFrom) ? lostFrom.id : undefined }
     : draft ? { text: notKept({ ...draft.content, when: draft.when, photos: draft.photos }, others.length), resumes: draft }
     : !mine && early.length > 0 ? { text: notKept(early[0], early.length - 1) }
     : where === "out" && ownerless.length > 0 ? { text: COPY.waits }

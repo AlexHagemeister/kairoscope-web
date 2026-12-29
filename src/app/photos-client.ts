@@ -1,7 +1,6 @@
 // How screens add, show, and delete photos. It speaks the API in api/v1/API.md.
 // The full-size file goes to storage as the person picked it, unchanged.
 
-import type { DeletedEntry } from "@/core/entry";
 import {
   MAX_PHOTO_BYTES, PHOTO_PROBLEMS,
   type DeletedPhoto, type Photo, type PhotoCopy, type PhotoFacts,
@@ -214,8 +213,8 @@ export function createPhotosClient({
       return { ok: true };
     },
 
-    /** Deletes a photo for good, both its files included. `deletedEntry` is the entry that was nothing but this photo. */
-    remove: (id: string) => ask<{ deleted: DeletedPhoto; deletedEntry?: DeletedEntry }>("DELETE", pathOf(id), "deleted"),
+    /** Deletes a photo for good, both its files included. */
+    remove: (id: string) => ask<{ deleted: DeletedPhoto }>("DELETE", pathOf(id), "deleted"),
 
     /** Moves a photo among its entry's photos. */
     move: ({ id, version }: Photo, place: number) =>

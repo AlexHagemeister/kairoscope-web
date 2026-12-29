@@ -93,6 +93,15 @@ Dates must not be in the future. The server allows 14 hours, since it does not k
 
 Erases the name, words, and timing for good, deletes the entry's photos, and answers `{ "deleted": { "id": "…", "deletedAt": "…" } }`. The ID and the time stay, so other devices hear of it. It needs no version: deleting wins over an edit made elsewhere. Deleting twice, or deleting an ID the server never had, answers the same way, and a save that arrives late is then refused.
 
+## Deleting an entry only if it is empty: `DELETE /entries/{id}/if-empty`
+
+For clearing up after a photo that was all an entry had, such as one that was deleted or never arrived. The entry is deleted only while it has no name, no words, and no photo, kept or on its way. The server looks at that itself, so nothing another device has added since can be lost. Do not decide it from what you have read, and never use `DELETE /entries/{id}` for this.
+
+- **It was empty:** `{ "deleted": { "id": "…", "deletedAt": "…" } }`, as when deleting an entry. An ID the server never had answers the same, and a save that arrives late is then refused.
+- **It was not:** `{ "deleted": null, "entry": { … } }`, with the entry as it is now. Nothing has changed.
+
+A photo whose upload was cut off counts as on its way for about a day. So when the entry comes back with no name and no words, and you know of no photo for it, ask again another day. The server never deletes an entry by itself.
+
 ## A photo
 
 ```json
@@ -184,7 +193,7 @@ It works like `GET /entries`, with a `next` of its own. Never use one's `next` f
 
 ## Deleting a photo: `DELETE /photos/{id}`
 
-Answers `{ "deleted": { "id": "…", "deletedAt": "…" } }`. If that was the last photo of an entry with no name and no words, the entry is deleted with it, and the answer also has `"deletedEntry": { "id": "…", "deletedAt": "…" }`. Asking again does not repeat it, but reading entries brings it. An entry that says anything stays.
+Answers `{ "deleted": { "id": "…", "deletedAt": "…" } }`. Its entry stays, also when that was all it had. To clear such an entry up, ask for `DELETE /entries/{id}/if-empty` next.
 
 Like an entry: it needs no version, twice is the same as once, and a request to add it that arrives late is refused. It also cancels an upload.
 

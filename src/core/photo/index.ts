@@ -90,16 +90,36 @@ export function ownTime(taken: GivenDate | undefined, check: SaveCheck): EntryTi
   return when.ok ? when.value : null;
 }
 
+/**
+ * What the person said about when, for photos that stand by themselves. "undated" is for the ones that
+ * do not say themselves, and "all" is for all of them.
+ */
+export interface SaidWhen {
+  timing: EntryTiming;
+  of: "undated" | "all";
+}
+
+/** Whom an answer is for: those without a date, while there are any. A place held on the line is for all. */
+export const answerIsOf = (own: readonly (EntryTiming | null)[], isHeld: boolean): SaidWhen["of"] =>
+  !isHeld && own.includes(null) ? "undated" : "all";
+
+/** When each photo that stands by itself is, or null while nobody has said. `own` is the `ownTime` of each. */
+export const photoTimes = (own: readonly (EntryTiming | null)[], said: SaidWhen | null): (EntryTiming | null)[] =>
+  own.map((time) => (time && said?.of !== "all" ? time : said?.timing ?? null));
+
 /** From the first to the last of some moments, by the day: what several photos cover together. */
 export function covering(timings: readonly EntryTiming[], { zones, now }: Pick<SaveCheck, "zones" | "now">): EntryTiming | null {
-  if (timings.length <= 1) return timings[0] ?? null;
+  if (timings.every((one) => sameTiming(one, timings[0]))) return timings[0] ?? null;
   const dates = timings.flatMap(({ start, end }) => [start, end].filter((date) => date !== null && typeof date === "object"));
   const reaches = dates.map((date) => ({ date, ...spanReach(date, "unknown", zones, now) }));
   const first = reaches.toSorted((a, b) => compare(a.from, b.from))[0];
   const last = reaches.toSorted((a, b) => compare(b.to, a.to))[0];
   if (!first || !last) return timings[0];
-  const [start, end] = [toDay(first.date), toDay(last.date)];
-  return { start, end: sameTiming({ start, end: null }, { start: end, end: null }) ? null : end };
+  const start = toDay(first.date);
+  if (timings.some(({ end }) => end === "ongoing")) return { start, end: "ongoing" };
+  const end = toDay(last.date);
+  if (!sameTiming({ start, end: null }, { start: end, end: null })) return { start, end };
+  return { start, end: timings.some(({ end }) => end === "unknown") ? "unknown" : null };
 }
 function toDay(date: GivenDate): GivenDate {
   const { year, month, day, hour } = date.from;

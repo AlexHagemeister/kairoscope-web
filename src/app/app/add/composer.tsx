@@ -16,8 +16,8 @@ import { Picked, Strip } from "./photos";
 import { UNPLACED, When } from "./when";
 
 const COPY = {
-  name: "What is it?",
-  words: "A few words, if you like",
+  name: "A few words",
+  words: "More",
   keep: "keep",
   keeping: "keeping",
   close: "close",
@@ -49,12 +49,10 @@ const COPY = {
   photosLater: "You can add photos once you are signed in.",
   taken: (one: boolean) => (one ? "This photo was taken" : "The first photo with a date was taken"),
   putThere: "put it there",
-  notDated: (one: boolean, now = false) => `${one ? "This photo does not say when it was taken. It goes" : "These photos do not say when they were taken. They go"} in ${now ? "as just now" : "at the time above"}, unless you say when.`,
   noDate: (some: number, all: number) =>
-    all === 1 ? "This photo does not say when it was taken."
-    : some === all ? "These photos do not say when they were taken."
-    : some === 1 ? "One of these does not say when it was taken." : `${some} of these do not say when they were taken.`,
-  aboutWhen: "About when was that?",
+    some === all ? (all === 1 ? "This photo has no date." : "These photos have no date.")
+    : some === 1 ? "One of them has no date." : `${some} of them have no date.`,
+  aboutWhen: "About when?",
   whenTaken: "when it was taken",
   photosGone: (count: number) => (count === 1 ? "The photo you chose did not stay. Choose it again." : `The ${count} photos you chose did not stay. Choose them again.`),
   asking: "Still finding out who is signed in. Try again in a moment.",
@@ -168,6 +166,8 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   const undated = isRead ? ownTimes.filter((time) => time === null).length : 0;
   /** Their answer is about the photos that do not say, and the others keep their own time. */
   const [isForUndated, setForUndated] = useState(false);
+  /** So it is what stands there, and not what all of them cover. */
+  const saysUndated = isBare && isForUndated && answer.chosen;
   const timeOf = (own: EntryTiming | null) => (answer.chosen && !isForUndated ? answer.timing : own ?? (answer.chosen ? answer.timing : null));
   // Once the date of a photo stands there it stays, also when they go on to say what it was.
   const [usesPhoto, setUsesPhoto] = useState(false);
@@ -271,7 +271,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
 
   const times = isBare ? readable.map((_, i) => timeOf(ownTimes[i])) : [];
   const covered = covering(times.filter((time) => time !== null), clock);
-  const shown = giving.unplaced ? null : isBare ? covered : giving.timing;
+  const shown = giving.unplaced ? null : isBare && !saysUndated ? covered : giving.timing;
   const shownKey = JSON.stringify(shown);
   useEffect(() => {
     const isTyping = document.activeElement instanceof HTMLInputElement;
@@ -281,8 +281,9 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
 
   function close() {
     if (saving) return;
+    // Also when nothing is left of it: a try to keep that is still filed.
+    latest.current();
     if (changed) {
-      latest.current();
       setMessage(null);
       (document.activeElement as HTMLElement | null)?.blur?.();
       setLeaving(true);
@@ -470,7 +471,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     : files.length > 0 && !mine ? COPY.photosWait(files.length === 1)
     : theirs ? COPY.changed : failure?.error === "deleted" ? COPY.deleted : failure?.message);
 
-  const whenSays = !isBare || giving.unplaced ? whenWords(giving, start.now)
+  const whenSays = !isBare || saysUndated || giving.unplaced ? whenWords(giving, start.now)
     : !isRead ? COPY.whenTaken
     : times.includes(null) ? "when?"
     : formatTiming(covered!, locale, intlZones);
@@ -516,8 +517,8 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
         {/* Always there, so that a voice says what comes into it. */}
         <div role="status" className={`${styles.offer} ${asking ? styles.small : ""}`}>
           {offered && <p>{COPY.taken(isOnlyPhoto)} <b>{formatTiming({ start: offered, end: null }, locale, intlZones)}</b></p>}
-          {isBare && undated > 0 && !answer.chosen && <p>{COPY.noDate(undated, readable.length)}</p>}
-          {taken === "undated" && <p>{COPY.notDated(readable.length === 1, start.now)}</p>}
+          {isBare && undated > 0 && (saysUndated || !answer.chosen) && <p>{COPY.noDate(undated, readable.length)}</p>}
+          {taken === "undated" && <p>{COPY.noDate(readable.length, readable.length)}</p>}
         </div>
         {offered && (
           <button type="button" className={styles.putThere} onClick={() => setGiving(place(giving, offered))}><span>{COPY.putThere}</span></button>

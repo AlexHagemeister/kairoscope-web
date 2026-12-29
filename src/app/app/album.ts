@@ -402,8 +402,8 @@ export function createAlbum({
       if (stopped) return Promise.resolve();
       retryAll();
       clearTimeout(again);
+      const before = closings;
       reading ??= (async () => {
-        const before = closings;
         const answer = await client.changes(next);
         if (stopped) return;
         if (answer.ok) {
@@ -425,7 +425,11 @@ export function createAlbum({
           // Being signed out is for person.ts to notice, and it stops this.
           again = setTimeout(() => void this.refresh(), againMs);
         }
-      })().finally(() => (reading = null));
+      })().finally(() => {
+        reading = null;
+        // A page closed while this was read.
+        if (album.isRead && before !== closings) void this.refresh();
+      });
       return reading;
     },
 

@@ -8,7 +8,7 @@ import { Strip } from "./photos";
 
 const COPY = {
   change: "change",
-  say: "say what it was",
+  say: "add words",
   delete: "delete",
   erases: "This erases it for good. Nobody can open it any more.",
   erasesPhotos: "This erases it and its photos for good. Nobody can open them any more.",

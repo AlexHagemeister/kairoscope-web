@@ -43,7 +43,7 @@ export const MAX_WORDS_LENGTH = 50_000;
 /** Why an entry cannot be saved, and what to tell the person. Codes are part of the API. */
 export const ENTRY_PROBLEMS = {
   invalid_request: "That did not work.",
-  name_missing: "There is nothing here yet. A few words will do.",
+  name_missing: "There is nothing here yet.",
   name_too_long: "That name is too long.",
   words_too_long: "That is more than one entry can hold.",
   text_unreadable: "Some of those characters cannot be saved.",

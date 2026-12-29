@@ -521,6 +521,20 @@ test("what another page leaves behind is looked at anew, since its photo may hav
   expect([calls.includes("drop"), other.get().lost]).toEqual([false, []]);
 });
 
+test("what a page left behind is settled too when that is noticed in the middle of the first read", async () => {
+  fates = ["hangs"];
+  album().addBare(alone(file()));
+  await soon();
+  const next = album();
+  next.entriesRead();
+  const reading = next.refresh();
+  closePages();
+  next.entriesRead();
+  await reading;
+  await soon();
+  expect([bare.size, next.get().lost]).toEqual([0, [{ entryId: NO_ENTRY, count: 1 }]]);
+});
+
 test("deleting the photo that was all there is of an entry says so, or asks when the answer does not", async () => {
   there = [photo("p1", "e", 1), photo("p2", "f", 1), photo("p3", "f", 2)];
   removes = { p1: "e" };

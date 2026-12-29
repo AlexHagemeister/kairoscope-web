@@ -54,6 +54,13 @@
   scroll-margin: 40px 0 34px;
   height: 92px;
 }
+/* Safari makes the row wider than what is in it. */
+.strip li:first-child {
+  margin-left: auto;
+}
+.strip li:last-child {
+  margin-right: auto;
+}
 .large li {
   /* With when it was under it, clear of the foot. */
   height: clamp(92px, 19cqh, 176px);

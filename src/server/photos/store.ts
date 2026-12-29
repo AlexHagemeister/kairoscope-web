@@ -145,8 +145,9 @@ export async function movePhoto(db: Db, ownerId: string, id: string, place: numb
   return { kind: row.place === place ? "saved" : "changed_elsewhere", photo: toPhoto(row) };
 }
 
-// An entry that says nothing is its photos (`isBare` in core). It cannot be seen without one, so it
-// never stays behind: it goes with its last photo, and the daily run finds those whose photo never came.
+// An entry that says nothing is its photos (`isBare` in core), so it goes when a person deletes the
+// last one. One whose photo never came stays until its device deletes it: the server never deletes
+// anybody's entry by itself, and no screen shows it.
 
 /** An entry's row that holds no words of anybody's. */
 export const isBareRow = sql<boolean>`(${entries.name} = '' and ${entries.words} is null)`;
@@ -164,22 +165,6 @@ const deleteBare = (db: Db, ownerId: string, which: SQL | undefined) =>
     .set({ name: null, timing: null, words: null, createdAt: null, deleted: true, version: numberTaken(db, ownerId), changedAt: serverTime })
     .where(and(eq(entries.ownerId, ownerId), eq(entries.deleted, false), isBareRow, which))
     .returning({ id: entries.id, changedAt: entries.changedAt });
-
-/** Deletes entries that say nothing and whose photo never came: longer ago than an upload's links last, and the day it then has to land. */
-export async function deleteEmptyEntries(db: Db, most = 200): Promise<number> {
-  const isEmpty = and(sql`${entries.changedAt} < now() - interval '2 days'`, sql`not ${hasPhotos(db)}`);
-  const rows = await withoutValues(async () =>
-    db.select({ ownerId: entries.ownerId, id: entries.id }).from(entries).where(and(eq(entries.deleted, false), isBareRow, isEmpty)).limit(most),
-  );
-  let count = 0;
-  for (const { ownerId, id } of rows) {
-    // Looked at again in its turn: a photo may have come, or a name.
-    const [, gone] = await withoutValues(async () =>
-      db.batch([takeNumber(db, ownerId), deleteBare(db, ownerId, and(eq(entries.id, id), isEmpty))]));
-    count += gone.length;
-  }
-  return count;
-}
 
 /**
  * Leaves the mark that a photo was deleted, and its files on the list to erase.

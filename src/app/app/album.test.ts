@@ -56,7 +56,7 @@ function album(userId = "ada", againMs = 60_000) {
     userId,
     againMs,
     mostHeld: 150,
-    onDeleted: () => refused++,
+    onStale: () => refused++,
     onEntryDeleted: ({ id }) => gone.push(id),
     bareEntries: {
       async make(id) {
@@ -502,6 +502,23 @@ test("a page that closes leaves no entry without its photo, and the next one say
   expect(calls.filter((call) => call === "drop")).toHaveLength(2);
   next.forgetLost(NO_ENTRY);
   expect(next.get().lost).toHaveLength(1);
+});
+
+test("what another page leaves behind is looked at anew, since its photo may have landed at the last moment", async () => {
+  fates = ["hangs"];
+  const [placed] = album().addBare(alone(file()));
+  await soon();
+  const other = album();
+  other.entriesRead();
+  await other.refresh();
+  closePages();
+  await soon();
+  expect([refused, calls.includes("drop")]).toEqual([1, false]);
+  other.takeIn(photo("p1", placed.id, 1));
+  other.entriesRead();
+  await other.refresh();
+  await soon();
+  expect([calls.includes("drop"), other.get().lost]).toEqual([false, []]);
 });
 
 test("deleting the photo that was all there is of an entry says so, or asks when the answer does not", async () => {

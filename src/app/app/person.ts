@@ -232,7 +232,7 @@ const shared = createPerson({
     };
     const album = createAlbum({
       userId, client: photos, bareEntries,
-      onDeleted: () => void shared.refresh(),
+      onStale: () => void shared.refresh(),
       onEntryDeleted: (deleted) => shared.takeIn(mine, { deleted }),
     });
     const mine: Mine = { entries: client, photos, album };

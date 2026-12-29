@@ -83,7 +83,7 @@ const read = async (user: string | null, since?: string) =>
 const links = async (user: string | null, ids: unknown, copy: unknown = "small") =>
   reply(await handlePhotoLinks(request("POST", "photos/links", { copy, ids }), backend(user)));
 const daily = async (secret = SECRET) =>
-  reply<{ status: number; abandoned?: number; emptied?: number; done?: number; failed?: number }>(
+  reply<{ status: number; abandoned?: number; done?: number; failed?: number }>(
     await handleDailyErase(request("GET", "cron", undefined, { authorization: `Bearer ${secret}` }), SECRET, backend(null)),
   );
 const sizeOf = { full: facts.bytes, small: facts.smallBytes };
@@ -298,7 +298,6 @@ describe("an entry that is only photos", () => {
     (await reply<{ status: number; entries: Entry[]; deleted: { id: string }[] }>(await handleChanges(request("GET", "entries"), backend(user))));
   const BARE = "11111111-1111-4111-8111-111111111111";
   const bare = { entryId: BARE };
-  const agoDays = (days: number) => db.execute(sql`update entries set changed_at = changed_at - ${days} * interval '1 day'`);
   beforeEach(async () => void (await save("ada", BARE, { name: "" })));
 
   test("goes with its last photo, and not before", async () => {
@@ -342,21 +341,17 @@ describe("an entry that is only photos", () => {
     expect((await entriesOf("grace")).entries).toMatchObject([{ id: BARE }]);
   });
 
-  test("is cleaned up when its photo never comes, two days later, and nothing else is", async () => {
-    const [waits, says] = [crypto.randomUUID(), crypto.randomUUID()];
+  test("is never deleted by the daily run, however long its photo has not come", async () => {
+    const waits = crypto.randomUUID();
     await save("ada", waits, { name: "" });
     await ask("ada", ID, { entryId: waits });
-    await save("ada", says, { name: "", words: "Rain" });
-    await agoDays(1);
-    expect(await daily()).toMatchObject({ emptied: 0 });
-    await agoDays(1.1);
-    expect(await daily()).toMatchObject({ status: 200, emptied: 1 });
+    await db.execute(sql`update entries set changed_at = changed_at - interval '90 days'`);
+    await later(90);
+    expect(await daily()).toMatchObject({ status: 200, abandoned: 1 });
+    await daily();
     const { entries: left, deleted } = await entriesOf("ada");
-    expect(left.map(({ id }) => id).sort()).toEqual([ENTRY, waits, says].sort());
-    expect(deleted.map(({ id }) => id)).toEqual([BARE]);
-    // Once its upload is given up on, the one that waited goes too.
-    await later(3);
-    expect(await daily()).toMatchObject({ abandoned: 1, emptied: 1 });
+    expect(left.map(({ id }) => id).sort()).toEqual([ENTRY, BARE, waits].sort());
+    expect(deleted).toEqual([]);
   });
 });
 

@@ -71,8 +71,8 @@ interface Options {
   whenFree?: WhenFree;
   againMs?: number;
   mostHeld?: number;
-  /** A photo was refused because it is deleted, or its entry is. Only the server knows which. */
-  onDeleted?: () => void;
+  /** What is known here is out of date, such as after a photo was refused because it or its entry is deleted. */
+  onStale?: () => void;
   /** An entry was nothing but the photo that was just deleted, and went with it. */
   onEntryDeleted?: (deleted: DeletedEntry) => void;
   bareEntries?: BareEntries;
@@ -130,7 +130,7 @@ export type AlbumStore = ReturnType<typeof createAlbum>;
 
 export function createAlbum({
   userId, client, storage = window.localStorage, load = loadBlob, hold: holdName = hold, whenFree: whenNameFree = whenFree,
-  againMs = AGAIN_MS, mostHeld = MOST_HELD, onDeleted = () => {}, onEntryDeleted = () => {}, bareEntries,
+  againMs = AGAIN_MS, mostHeld = MOST_HELD, onStale = () => {}, onEntryDeleted = () => {}, bareEntries,
 }: Options) {
   let known: Known<Photo> = NOTHING_KNOWN;
   let next: string | undefined;
@@ -196,12 +196,14 @@ export function createAlbum({
     pending.write([...album.lost, ...[...now].map(([entryId, some]): Lost => ({ entryId, count: some.length, ...(some[0].bare && { bare: true }) }))]);
   }
 
-  /** Both what entries and what photos there are is known. Until then nobody can say what a closed page left behind. */
+  /** What entries and what photos there are, read since the last page closed. Until then nobody can say what it left behind. */
   let entriesRead = false;
+  let photosRead = false;
+  let closings = 0;
   let settling = false;
   /** Leaves no entry without its photo behind, and then the person can be told how many never came. */
   async function settleLost() {
-    if (settling || stopped || !entriesRead || !album.isRead) return;
+    if (settling || stopped || !entriesRead || !photosRead) return;
     settling = true;
     for (const one of album.lost.filter(({ bare }) => bare)) {
       // Only the answer was lost: the photo is there.
@@ -227,7 +229,11 @@ export function createAlbum({
       if (lost.length === 0) return;
       set({ lost: merge([...album.lost, ...lost]) });
       remember();
-      void settleLost();
+      // Its last photo may have landed after what was read here, and then its entry has to stay.
+      closings++;
+      const wasRead = entriesRead || photosRead;
+      entriesRead = photosRead = false;
+      if (wasRead) onStale();
     });
   }
 
@@ -270,7 +276,7 @@ export function createAlbum({
       const retries = PASSING.includes(answer.error);
       missed.add(one.key);
       change(one.key, { problem: retries ? COPY.retries : answer.message, retries, sent: 0 });
-      if (answer.error === "deleted") onDeleted();
+      if (answer.error === "deleted") onStale();
     }
   }
 
@@ -397,6 +403,7 @@ export function createAlbum({
       retryAll();
       clearTimeout(again);
       reading ??= (async () => {
+        const before = closings;
         const answer = await client.changes(next);
         if (stopped) return;
         if (answer.ok) {
@@ -407,6 +414,7 @@ export function createAlbum({
           old = null;
           takeIn(answer.photos, answer.deleted, isAll);
           if (!album.isRead) set({ isRead: true });
+          photosRead = before === closings;
           void settleLost();
         } else {
           if (answer.error === "bad_since") {
@@ -469,7 +477,7 @@ export function createAlbum({
       takeIn([], [answer.deleted]);
       if (answer.deletedEntry) onEntryDeleted(answer.deletedEntry);
       // Its entry may have gone with it in an earlier try, whose answer got lost.
-      else if (entryId !== undefined && !album.photos.has(entryId)) onDeleted();
+      else if (entryId !== undefined && !album.photos.has(entryId)) onStale();
       return answer;
     },
     /** The entry is erased, and its photos with it. */

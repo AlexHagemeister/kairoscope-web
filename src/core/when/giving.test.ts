@@ -206,7 +206,7 @@ describe("what happened, said with when", () => {
   test("what the end of a stretch is called is not what the stretch is called", () => {
     const end = turnTo(reshape(say(begin(), "2003", context), true, context), "end");
     expect(stands(say(end, "moved out 2007", context))).toBe(" | 2003, until moved out 2007");
-    expect(told(tap(type(end, "we left the lake"), "2000s"), "").title).toBe("");
+    expect(told(place(type(end, "we left the lake"), { v: 1, from: { year: 2007 }, about: false }), "").title).toBe("");
   });
 });
 

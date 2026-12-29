@@ -179,7 +179,7 @@ const tellsWhat = (words: string) =>
 
 const wordsOf = (input: string) => input.replace(/\s+/g, " ").trim().split(" ");
 /** Their words up to where the date began, or to the end, without the mark that stood there. "D.C." keeps its own. */
-const trimEnd = (words: string[]) => words.join(" ").replace(/[\s,;:–—-]+$/, "").replace(/(?<![.\s]\S*)\.$/, "");
+const trimEnd = (words: string[]) => words.join(" ").replace(/[\s,;:–—-]+$/, "").replace(/(?<!\.\S*)\.$/, "");
 
 const PART_HYPHEN = new RegExp(`\\b(early|mid|late)-(?=${inside(`(?:${MONTH}|${SEASON}) (?:of )?(?:\\d{4}|['’]\\d{2})`)}\\b)`, "gi");
 /** The longest way anyone says when is shorter than this many words. */

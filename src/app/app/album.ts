@@ -377,10 +377,12 @@ export function createAlbum({
   /** From one book to the next: shows it, and sends what may be sent now. `problem` is why one failed. */
   function turn(to: (book: Book, at: number) => Book, { added = [], problem }: { added?: readonly Sending[]; problem?: string } = {}) {
     if (stopped) return;
-    book = to(book, Date.now());
+    // One time for all of it, so that what is not due yet when it is looked at gets its timer below.
+    const now = Date.now();
+    book = to(book, now);
     const sends: string[] = [];
-    for (let key = nextUp(book, Date.now()); key !== null; key = nextUp(book, Date.now())) {
-      book = begunIn(book, key, Date.now());
+    for (let key = nextUp(book, now); key !== null; key = nextUp(book, now)) {
+      book = begunIn(book, key, now);
       sends.push(key);
     }
     for (const [key, one] of tries) {
@@ -400,7 +402,8 @@ export function createAlbum({
       remember();
     }
     clearTimeout(due);
-    if (book.lookAt !== null) due = setTimeout(() => turn((book) => book), Math.max(0, book.lookAt - Date.now()));
+    // One that is due already waits for a place, and whatever makes room comes through here.
+    if (book.lookAt !== null && book.lookAt > now) due = setTimeout(() => turn((book) => book), book.lookAt - now);
     for (const key of sends) void send(key);
   }
 

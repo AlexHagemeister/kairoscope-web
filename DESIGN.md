@@ -62,7 +62,7 @@ From top to bottom: the wordmark, the caption right under it (the nameplate over
 - **Its words name touch only:** "Pinch to zoom" over "drag to travel", and "double-tap to return" over "to the present moment" *(to judge; the other answer: the prototype's "Pinch or scroll to zoom" and "double-click to return to the present moment")*.
 - **The first hint is "Pinch to see all of time"** until this device has shown some history once *(kept for now, Alex, 2026-12-28; the other answer: an opening that zooms out by itself)*. The line opens at one second, where nothing shows that the past is full. Until then both lines of the row are in the label gold and not the dim tone, so that a newcomer can read them.
 - **The second hint is "hold the line to add there"** for someone signed in who has seen some history, until a finger has added that way once *(to judge; the other answer: always "drag to travel")*.
-- **Signing in and out** is small underlined text at the top left, across from the sound *(to judge; the other answer: out of sight, behind the "?")*. What it has to say appears under the caption, below the name of the time in view.
+- **Signing in and out** is small underlined text at the top left, across from the sound *(to judge; the other answer: out of sight, behind the "?")*. What it has to say appears under the caption, below the name of the time in view. Any history that would stand behind those words fades out while they are there.
 - **The "+"** for adding something is in the bottom left corner, under the thumb: a thin gold ring like the "?", a little larger *(to judge; the other answer: no button, and only holding the line)*. Signed out, it is there too, and answers "Sign in to put your own life on the line."
 - **History is turned off and on by a small ringed planet under the sound control,** drawn like it and struck through when off *(to judge; the other answers: above the "?" as before, a word, or a line in the "?" text)*. It is on history's side of the line, and the thumb's part of the screen is left to a person's own things. It says "history off" under itself for 2.5 s, because up close no history leaves the screen to show it. The device remembers.
 - **Every control takes a touch at least 44 px wide,** larger than what is drawn *(to judge; the other answer: the prototype's smaller areas)*.
@@ -397,7 +397,7 @@ The Big Bang is 13.787 billion years ago. All of it is laid over the ground at i
 | lanes, history | as many as fit, at most 4. The shape in lane k stands R + 12 + 28 k above the line. |
 | name | baseline 7 above its shape, starting at the shape's left end, cut at 170 with "…". It stays 16 from the screen's edge while its shape runs off, and never passes the dot. |
 | row of numbers | R + 46 below the line, a number's baseline 2.5 below that |
-| "and 3 more" | 16 from the left, its baseline 20 below the last lane's shape. On a screen too short for a row of its own, such as a phone held sideways, 64 from the left, clear of the "+". |
+| "and 3 more" | 16 from the left, its baseline 20 below the last lane's shape. On a screen too short for a row of its own, such as a phone held sideways, 14 to the right of the "+". |
 | room | from 14 below the name of the time in view to 14 above the guidance row. On 390 by 844 that is 6 lanes and 4 of history, and on 375 by 667 it is 3 and 4. |
 | your shapes | bright gold, strength 0.92, dot radius 3, span 2 thick |
 | history's shapes | label gold, strength 0.85, dot radius 2.5, span 1.5 thick |

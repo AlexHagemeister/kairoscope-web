@@ -237,6 +237,7 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
           <button
             ref={button}
             type="button"
+            data-plus
             className={styles.plus}
             aria-label="add to the line"
             // It comes to stand where "let it go" and "close" were.

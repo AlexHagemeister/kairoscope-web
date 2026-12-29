@@ -5,7 +5,7 @@ import { buildTree, type Tree } from "./groups";
 import { assignLanes, stayWhenClose, stayWhenFar, type Lane, type Place, type Placed, type Request, type Window } from "./lanes";
 import { profileOf, SEEN, type Profile } from "./profile";
 import {
-  CHAPTERS_YEARS, CORNER_PX, EARLIEST_SEC_PER_PX, EVENT_LANES, EVENT_LEAVES_SCREENS, EVENT_YIELDS_SCREENS, FADE_ZOOM, GROUP_ROW_PX, GROUP_SPACING_PX, HISTORY_GAP_PX, HISTORY_FROM_BIG_BANG_PX, HISTORY_FROM_DOT_PX, HISTORY_LEAVES_SCREENS, LABEL_ROW_PX, LANE_PX,
+  CHAPTERS_YEARS, EARLIEST_SEC_PER_PX, EVENT_LANES, EVENT_LEAVES_SCREENS, EVENT_YIELDS_SCREENS, FADE_ZOOM, GROUP_ROW_PX, GROUP_SPACING_PX, HISTORY_GAP_PX, HISTORY_FROM_BIG_BANG_PX, HISTORY_FROM_DOT_PX, HISTORY_LEAVES_SCREENS, LABEL_ROW_PX, LANE_PX,
   LEAST_LIFE_YEARS, LIFE_PX, LOOSE_SECONDS, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MIN_SHAPE_PX, MORE_ROW_PX, NAME_INSET_PX, OVER_YIELDS_SCREENS, PHONE_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS,
   UNKNOWN_FADE_PX,
 } from "./tuning";
@@ -25,6 +25,8 @@ export interface Room {
   /** Px taken at the top by the wordmark, the caption, and what is said under it, and at the bottom by the hint row and the buttons beside it. */
   readonly top: number;
   readonly bottom: number;
+  /** How far in from the left edge the button in the bottom corner reaches. */
+  readonly corner: number;
 }
 
 /** The width in px of a text as names are drawn. */
@@ -68,7 +70,7 @@ export interface Rows {
   readonly moreLeft: number;
 }
 
-function rowsFor({ height, top, bottom }: Room): Rows {
+function rowsFor({ height, top, bottom, corner }: Room): Rows {
   const reach = tickReach(1, height);
   const count = (room: number, most: number) => Math.max(1, Math.min(most, Math.floor(room / LANE_PX)));
   // Upward: the ticks, then history. Downward: the ticks, the ruler's labels, the numbers, a person's lanes, `more`.
@@ -83,7 +85,7 @@ function rowsFor({ height, top, bottom }: Room): Rows {
     groups: groupsFrom + GROUP_ROW_PX / 2,
     own: Array.from({ length: own }, (_, k) => ownFrom + (k + 1) * LANE_PX - 4),
     more: ownFrom + own * LANE_PX + 16,
-    moreLeft: ownRoom < LANE_PX ? CORNER_PX : NAME_INSET_PX,
+    moreLeft: ownRoom < LANE_PX ? Math.max(corner, NAME_INSET_PX) : NAME_INSET_PX,
   };
 }
 

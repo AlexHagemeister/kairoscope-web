@@ -101,6 +101,6 @@ export const historyItems: Item[] = history.map(({ id, name, start, end, importa
   ({ id, kind: "history", name, timing: { start, end }, importance }));
 
 /** An iPhone, 390 by 844, with the header, the name of the time in view, and the hint row left clear. */
-export const ROOM = { height: 844, top: 150, bottom: 91 };
+export const ROOM = { height: 844, top: 150, bottom: 91, corner: 65 };
 /** Close to Jost at 13 px. */
 export const measure = (text: string) => text.length * 6.3;

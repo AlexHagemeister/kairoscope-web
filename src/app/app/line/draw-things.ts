@@ -6,7 +6,8 @@ import { BIG_BANG_ID } from "./describe";
 import { litFrom } from "./draw";
 
 /** How names are drawn, and so how they must be measured. */
-export const nameFont = (family: string) => `300 13px ${family}`;
+export const NAME_PX = 13;
+export const nameFont = (family: string) => `300 ${NAME_PX}px ${family}`;
 
 const GOLD = "232,197,106";
 const GOLD_BRIGHT = "255,215,128";

@@ -102,7 +102,9 @@ function Screen({ children }: { children?: ReactNode }) {
         const said = ageText.current!.getBoundingClientRect().bottom + CLEAR_PX;
         // On a narrow screen signing out stands under the caption, and a finger must not find it by mistake.
         const account = screen.current!.querySelector("[data-account]")?.getBoundingClientRect().bottom ?? 0;
-        return { height, top: Math.max(said, account), bottom: height - below + CLEAR_PX };
+        // It moves in with the safe area when the phone is held sideways.
+        const corner = (screen.current!.querySelector("[data-plus]")?.getBoundingClientRect().right ?? 0) + CLEAR_PX;
+        return { height, top: Math.max(said, account), bottom: height - below + CLEAR_PX, corner };
       },
     });
     things.current = laid;
@@ -120,7 +122,15 @@ function Screen({ children }: { children?: ReactNode }) {
       onAway: setAway,
     });
     instrument.current = started;
+    // A sentence about signing in stands where history may be. It has no height while there is nothing to say.
+    const message = screen.current!.querySelector("[data-message]");
+    const messages = new ResizeObserver(() => {
+      const { height, bottom } = message!.getBoundingClientRect();
+      laid.setMessage(height > 0 ? bottom : null);
+    });
+    if (message) messages.observe(message);
     return () => {
+      messages.disconnect();
       started?.stop();
       laid.stop();
       instrument.current = things.current = null;

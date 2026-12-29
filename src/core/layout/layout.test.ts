@@ -7,7 +7,7 @@ import {
 import { viewOf } from "../view";
 import { around, event, historyItems, inventedLife, measure, NOW, on, random, ROOM, span, zones } from "./invented-life.fixture";
 import {
-  CORNER_PX, EVENT_LEAVES_SCREENS, FADE_ZOOM, GROUP_SPACING_PX, LABEL_ROW_PX, MAX_NAME_PX, MAX_OWN_LANES, MIN_SHAPE_PX, NAME_INSET_PX, NAME_RISE_PX, UNKNOWN_FADE_PX,
+  EVENT_LEAVES_SCREENS, FADE_ZOOM, GROUP_SPACING_PX, LABEL_ROW_PX, MAX_NAME_PX, MAX_OWN_LANES, MIN_SHAPE_PX, NAME_INSET_PX, NAME_RISE_PX, UNKNOWN_FADE_PX,
 } from "./tuning";
 
 const WIDTH = 390;
@@ -51,7 +51,7 @@ test("each side begins at the line: history upward, and a person's own downward 
 });
 test("on a screen too short for it, 'and 3 more' keeps clear of the corner, and a finger finds it there", () => {
   const many = Array.from({ length: 24 }, (_, i) => span(`Span ${i}`, on(2026 - i), "ongoing"));
-  for (const [height, left] of [[ROOM.height, NAME_INSET_PX], [390, CORNER_PX]]) {
+  for (const [height, left] of [[ROOM.height, NAME_INSET_PX], [390, ROOM.corner]]) {
     const l = layout(makeAt(height)(many), viewAt(1), NOW);
     expect(l.more!.left).toBe(left);
     expect(hits(l, left + 20, l.more!.y + 4)).toEqual([{ more: true }]);
@@ -392,7 +392,7 @@ describe.each(SCREENS)("zooming never makes anything hop or pop, $height px tall
       }
     }
     // Enough of them showed to mean something, with a lane or two on the smallest screen.
-    expect(lanes.size).toBeGreaterThan(height === ROOM.height ? 150 : 60);
+    expect(lanes.size).toBeGreaterThan(height === ROOM.height ? 150 : height === 667 ? 80 : 60);
   });
 
   test("the words for how many more fade too", () => {
@@ -724,7 +724,7 @@ describe("history", () => {
 
 describe("a screen of any size", () => {
   test.each([[568, 100, 80], [667, 110, 90], [932, 150, 100], [390, 70, 50]])("%i px tall", (height, top, bottom) => {
-    const prepared = prepare([...life, ...historyItems], { zones, now: NOW, room: { height, top, bottom }, measure });
+    const prepared = prepare([...life, ...historyItems], { zones, now: NOW, room: { ...ROOM, height, top, bottom }, measure });
     for (const zoom of zooms(3)) {
       const view = viewAt(zoom, 300, NOW, 844);
       check(layout(prepared, view, NOW), view, NOW);

@@ -4,15 +4,15 @@
 // The two are laid out apart, so history waits for nobody and leaves without moving an entry.
 
 import {
-  hits, layout, moreItems, openGroup, prepare, trace,
-  type Entry, type Hit, type Item, type Layout, type Prepared, type Room,
+  hits, layout, moreItems, NAME_RISE_PX, openGroup, prepare, trace,
+  type Entry, type Hit, type Item, type Layout, type Mark, type Prepared, type Room,
 } from "@/core/layout";
 import { diffSeconds, hasPlace, type EntryTiming, type GivenDate, type Moment, type View } from "@/core/time";
 import { intlZones } from "@/core/time/intl-zones";
 import { momentAt, rest, viewOf, type Gaze } from "@/core/view";
 import { lookAt, lookAtPlaced, lookedAt, pointedAt } from "@/core/when";
 import type { Beginning } from "./beginning";
-import { drawCounts, drawMark, drawTrace, nameFont, type Brush } from "./draw-things";
+import { drawCounts, drawMark, drawTrace, NAME_PX, nameFont, type Brush } from "./draw-things";
 import { createPreparer } from "./preparer";
 import { between, NO_LAYOUT } from "./settle";
 
@@ -99,6 +99,9 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   /** The corner says something, right where `more` stands. */
   let noted = false;
   let moreAway = 0;
+  /** A sentence under the caption reaches down to here, from the top of the screen. */
+  let message = { on: false, bottom: 0 };
+  let messageShown = 0;
   let pressed: { id: string; until: number } | null = null;
   const lights = new Map<string, number>();
 
@@ -240,13 +243,15 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     ownAway = ease(ownAway, open.length > 0 || composing ? 1 : 0);
     worldAway = ease(worldAway, composing ? 1 : 0);
     moreAway = ease(moreAway, noted ? 1 : 0);
+    messageShown = ease(messageShown, message.on ? 1 : 0);
+    const isUnderMessage = ({ y }: Mark) => height / 2 + y - NAME_RISE_PX - NAME_PX < message.bottom;
     const historyOpacity = historyShown * (1 - worldAway);
     const ownOpacity = 1 - ownAway;
     const world = past && historyOpacity > 0 ? layout(past, view, now) : NO_LAYOUT;
     const mine = ownLayout(view, now, elapsed);
     followPlaced(time, mine, view, now);
     const shown: Layout = {
-      marks: [...fade(world.marks, historyOpacity), ...fade(mine.marks, ownOpacity)],
+      marks: [...fade(world.marks, historyOpacity).map((mark) => (messageShown > 0 && isUnderMessage(mark) ? { ...mark, opacity: mark.opacity * (1 - messageShown) } : mark)), ...fade(mine.marks, ownOpacity)],
       groups: fade(mine.groups, ownOpacity),
       more: mine.more && { ...mine.more, opacity: mine.more.opacity * ownOpacity * (1 - moreAway) },
     };
@@ -438,6 +443,10 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     /** The corner says something, or no longer does. */
     setNoted(on: boolean) {
       noted = on;
+    },
+    /** Where a sentence under the caption ends, or null when there is none. The history it covers makes way. */
+    setMessage(bottom: number | null) {
+      message = { on: bottom !== null, bottom: bottom ?? message.bottom };
     },
     setHistoryOn(on: boolean) {
       historyOn = on;

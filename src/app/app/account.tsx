@@ -87,7 +87,7 @@ export function Account() {
   const said = message ?? note;
   return (
     <div className={styles.account}>
-      <p className={styles.message} role="status">
+      <p data-message className={styles.message} role="status">
         {said && (
           <span key={said} className={said === COPY.openingGoogle ? styles.atOnce : undefined}>
             {said}

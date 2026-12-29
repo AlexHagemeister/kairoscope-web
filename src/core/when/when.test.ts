@@ -128,7 +128,7 @@ describe("what happened and when, in one breath", () => {
     ["spring break 2008", "spring break | 2008"], ["2008 spring break", "spring break | 2008"], ["trip to Peru, summer 2012", "trip to Peru | summer 2012"], ["christmas 2009 at grandma’s", "at grandma’s | christmas 2009"],
     ["broke my arm in the 90s", "broke my arm | the 90s"], ["surfing the early 90s", "surfing | the early 90s"],
     ["trip in mid to late june 2009", "trip | mid to late june 2009"], ["wedding at the end of 2009", "wedding | the end of 2009"], ["graduation, the first week of June 2009", "graduation | the first week of June 2009"],
-    ["my 30th birthday in June 2014", "my 30th birthday | June 2014"], ["turned 40 in 2019", "turned 40 | 2019"], ["fall semester started august 2009", "fall semester started | August 2009"],
+    ["my 30th birthday in June 2014", "my 30th birthday | June 2014"], ["turned 40 in 2019", "turned 40 | 2019"], ["hike with Jun 2015", "hike with Jun | 2015"], ["hike with June in June 2015", "hike with June | June 2015"], ["fall semester started august 2009", "fall semester started | August 2009"],
     ["got “the call” in 2009", "got “the call” | 2009"], ["Washington D.C. 2009", "Washington D.C. | 2009"],
   ])("%s", (text, expected) => expect(apart(text)).toBe(expected));
   test.each([

@@ -138,20 +138,89 @@
   touch-action: pan-y;
   pointer-events: auto;
   box-sizing: border-box;
-  padding: 4px max(24px, env(safe-area-inset-right, 0px) + 14px) 20px max(24px, env(safe-area-inset-left, 0px) + 14px);
+  padding: 4px max(24px, env(safe-area-inset-right, 0px) + 14px) 6px max(24px, env(safe-area-inset-left, 0px) + 14px);
+  /* A field that comes into view keeps clear of the sign under it. */
+  scroll-padding: 2px 0 46px;
   text-align: center;
   background: var(--ground);
   color: var(--label);
   /* What goes on above and below ends softly. */
-  mask-image: linear-gradient(transparent, #000 10px calc(100% - 18px), transparent);
+  mask-image: linear-gradient(transparent, #000 10px calc(100% - 6px), transparent);
 }
-.page > * {
+.page > *,
+.when > * {
   flex: none;
   width: 100%;
   box-sizing: border-box;
   max-width: 30em;
   margin-left: auto !important;
   margin-right: auto !important;
+}
+
+/* Up it goes, or the change is kept. One sign, right under the words that are being written, so the eye
+   is there already. With more words than fit it rests at the edge of those that show. */
+.put {
+  position: sticky;
+  top: 4px;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  justify-content: center;
+  background: var(--ground);
+  pointer-events: none;
+}
+.put::before {
+  content: "";
+  position: absolute;
+  inset: -8px 0 100%;
+  background: linear-gradient(transparent, var(--ground));
+}
+.put button {
+  min-width: 64px;
+  min-height: 46px;
+  padding: 0 10px;
+  font-size: 14px;
+  letter-spacing: 0.08em;
+  color: var(--gold-bright);
+  pointer-events: auto;
+  animation: arrive 0.6s ease;
+}
+.put svg,
+.actions svg {
+  display: block;
+  width: 26px;
+  height: 26px;
+  margin: auto;
+  stroke: currentColor;
+  stroke-width: 1.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+/* On its way: it breathes, like the dot. */
+.put [aria-disabled="true"] svg {
+  animation: going 2.4s ease-in-out infinite;
+}
+@keyframes going {
+  50% {
+    opacity: 0.35;
+  }
+}
+/* While they say when, everything that says it stands together: the words, what happened, and the sign. */
+.page[data-asking] > :is(.whenLine, .offer) {
+  order: -9;
+}
+.page[data-asking] .when > * {
+  order: -7;
+}
+.page[data-asking] > .name[data-said] {
+  order: -6;
+}
+.page > .put:is([data-by="when"], [data-by="photos"]) {
+  order: -5;
+}
+.page[data-asking] .when > .read ~ * {
+  order: -4;
 }
 
 .page textarea,
@@ -186,6 +255,9 @@
   line-height: 1.25;
   letter-spacing: 0.02em;
   color: var(--gold-bright);
+}
+.page:not([data-asking]) .name {
+  scroll-margin-bottom: 34px;
 }
 .page .name::placeholder {
   font-weight: 500;
@@ -222,8 +294,24 @@
 }
 /* Over a keyboard on a small phone every line counts. */
 :global([data-typing][data-low]) .page {
-  padding-top: 0;
-  mask-image: linear-gradient(transparent, #000 10px calc(100% - 8px), transparent);
+  padding: 0 max(24px, env(safe-area-inset-right, 0px) + 14px) 0 max(24px, env(safe-area-inset-left, 0px) + 14px);
+  mask-image: linear-gradient(transparent, #000 8px);
+}
+:global([data-typing][data-low]) .whenLine {
+  min-height: 36px;
+  padding: 2px 0 !important;
+}
+:global([data-typing][data-low]) .page .name {
+  padding: 3px 0;
+}
+:global([data-typing][data-low]) .page .words {
+  padding: 4px 0;
+}
+:global([data-typing][data-low]) .page .read:is(:empty, :has(.spoken)) {
+  min-height: 0;
+}
+:global([data-typing][data-low]) .page .put button {
+  min-height: 44px;
 }
 /* What a photo says about when. Nobody has said when yet, so it may ask for a look. */
 .offer p,
@@ -254,10 +342,13 @@
 }
 /* --- when --- */
 
+/* No box of its own, so that what happened can stand in the middle of it. */
 .when {
-  padding: 2px 0 14px;
+  display: contents;
   font-size: 14px;
   letter-spacing: 0.04em;
+}
+.when > * {
   animation: arrive 0.45s ease;
 }
 .when button {
@@ -321,8 +412,8 @@
   color: var(--gold);
   border-bottom: 1px solid var(--dim);
   max-width: 270px;
-  /* So that what was read from it, under it, can be seen too. */
-  scroll-margin-bottom: 48px;
+  /* So that what was read from it, and what happened, can be seen under it. */
+  scroll-margin-bottom: 36px;
 }
 .page .said:focus {
   border-bottom-color: var(--gold);
@@ -333,6 +424,13 @@
   font-size: 13px;
   line-height: 1.4;
   text-wrap: balance;
+}
+.spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 .trail {
   display: flex;
@@ -391,10 +489,10 @@
 }
 /* Photos with nothing said are what this is about, so they stand right under when. */
 .page .alone {
-  order: -1;
+  order: -8;
 }
 .page:has(.alone) > :is(.whenLine, .offer) {
-  order: -2;
+  order: -9;
 }
 .alone li:only-child {
   width: 168px;
@@ -451,7 +549,8 @@
   }
 }
 /* Over a keyboard the words come first. */
-:global([data-typing]) .page .alone {
+:global([data-typing]) .page .alone,
+:global([data-typing]) .page > .put[data-by="photos"] {
   order: 0;
 }
 :global([data-typing]) .page .alone li {
@@ -542,6 +641,7 @@
 }
 .actions button,
 .invite button {
+  min-width: 46px;
   min-height: 46px;
   padding: 0 8px;
   font-size: 14px;
@@ -559,7 +659,8 @@
   color: var(--gold);
 }
 .holder .main span {
-  border-bottom-color: var(--label);
+  padding-bottom: 3px;
+  border-bottom: 1px solid var(--label);
 }
 .actions [aria-disabled="true"] {
   opacity: 0.6;
@@ -610,6 +711,10 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .put [aria-disabled="true"] svg {
+    animation: none;
+    opacity: 0.5;
+  }
   .composer[data-moves] .room,
   .corner {
     transition: none;

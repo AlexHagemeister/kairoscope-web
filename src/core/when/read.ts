@@ -235,6 +235,8 @@ function readApart(words: string[], at: number, to: number, text: string, contex
   if (!before && MAY_BE_A_NAME.test(when) && !/[,:]$/.test(words[to - 1])) return undefined;
   // "Fall semester started August 2009": that is what happened, and no stretch.
   if (/^(?:it )?(?:began|started|ended|finished|stopped)\b/i.test(when)) return undefined;
+  // "A hike with June 2015" was with June, in 2015.
+  if (/\b(?:with|for|met|saw|visited|called|named)$/i.test(before) && match(when, `${MONTH},? ${FULL_YEAR}`)) return undefined;
   // "Read 2009 in bed".
   if (before && after && match(when, FULL_YEAR)) return undefined;
 

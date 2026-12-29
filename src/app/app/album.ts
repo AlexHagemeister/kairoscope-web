@@ -4,7 +4,7 @@
 
 import { learn, NOTHING_KNOWN, without, type Known } from "@/core/entry";
 import { placeAfter, type Photo } from "@/core/photo";
-import type { OnProgress, PhotosClient, Unsent } from "../photos-client";
+import type { Look, OnProgress, PhotosClient, Unsent } from "../photos-client";
 
 /** A photo on its way to an entry. */
 export interface Sending {
@@ -18,6 +18,8 @@ export interface Sending {
   problem: string | null;
   /** It stopped because of the network, and is tried again without being asked. */
   retries?: boolean;
+  /** What its file says, once it has been read. */
+  facts?: Look["facts"];
 }
 
 /** What a closed page cut off: photos that never reached this entry. */
@@ -30,6 +32,10 @@ export interface Album {
   photos: ReadonlyMap<string, readonly Photo[]>;
   sending: readonly Sending[];
   lost: readonly Lost[];
+  /** Everything there is has been read once. */
+  isRead: boolean;
+  /** Those that arrived on this page, and the key each had on its way: to a person it is the same photo. */
+  arrived: ReadonlyMap<string, string>;
 }
 
 type Client = Pick<PhotosClient, "look" | "add" | "retry" | "discard" | "unsent" | "remove" | "changes" | "links">;
@@ -115,7 +121,7 @@ export function createAlbum({
   const lists = `kairoscope.photos-sending.${userId}.`;
   const pending = createPending(storage, lists + crypto.randomUUID());
   const closed = new AbortController();
-  let album: Album = { photos: new Map(), sending: [], lost: [] };
+  let album: Album = { photos: new Map(), sending: [], lost: [], isRead: false, arrived: new Map() };
 
   function set(change: Partial<Album>) {
     if (stopped) return;
@@ -178,6 +184,7 @@ export function createAlbum({
       if (stopped) return;
       if (looked.ok) holdSmall(answer.photo.id, Promise.resolve(URL.createObjectURL(looked.small)));
       misses = 0;
+      set({ arrived: new Map(album.arrived).set(answer.photo.id, one.key) });
       takeIn([answer.photo]);
       finish(one.key);
       // One that had failed got through, so the connection is back.
@@ -305,6 +312,7 @@ export function createAlbum({
           const isAll = old !== null;
           old = null;
           takeIn(answer.photos, answer.deleted, isAll);
+          if (!album.isRead) set({ isRead: true });
         } else {
           if (answer.error === "bad_since") {
             // From the beginning, and what does not come back is gone.
@@ -328,6 +336,7 @@ export function createAlbum({
       set({ sending: [...album.sending, ...added] });
       remember();
       start(added);
+      for (const { key, file } of added) void client.look(file).then((answer) => answer.ok && change(key, { facts: answer.facts }));
     },
     retry(key: string) {
       const one = find(key);

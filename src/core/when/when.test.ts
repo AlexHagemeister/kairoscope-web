@@ -55,8 +55,8 @@ describe("what cannot be placed", () => {
     expect(`${near.from.year}..${near.to!.year}`).toBe(decade);
   });
   test.each(["the year after 1995", "a while before the move of 1995", "not 1995", "the week after graduation 1995", "graduation 1995 or 1996",
-    "wasn't 2009", "I don't know 2009", "past 1995", "towards 2009", "by the end of 2009", "2027 June", "almost 2000", "when I turned 40", "my dad turned 60", "at 45", "Highway 61", "super bowl 50",
-    "flight 1549", "1500 people", "class of 2027", "the next summer after college"])(
+    "wasn't 2009", "I don't know 2009", "past 1995", "towards 2009", "by the end of 2009", "almost 2000", "when I turned 40", "my dad turned 60", "at 45", "Highway 61", "super bowl 50",
+    "flight 1549", "1500 people", "the next summer after college"])(
     "no year is taken from: %s", (text) => expect(covers(text)).toBe("unclear"));
   test.each([
     ["trip to Paris 2008", "2008"], ["moved to Oregon in 2011", "2011"], ["mom and dad's wedding 1985", "1985"], ["2015 move to Portland", "2015"],
@@ -103,7 +103,7 @@ describe("what cannot be placed", () => {
     ["monday march 4 2025", "2025"], ["on monday march 4 2025", "2025"], ["it was monday march 4 2025", "2025"], ["mon. march 4 2025", "2025"], ["last monday march 4 2025", "2025"],
     ["wed march 4 2025 to friday march 8 2025", "2025"], ["80s party 2009 or so we think", "2009"], ["june 5-98", null],
     ["in my late twenties", null], ["her mid-30s", null], ["march for two weeks", null],
-    ["1999 or 2005", null], ["flight 1549", null], ["class of 2027", null], ["summers in my twenties", null], ["a while back", null], ["yesterday 5:30", null],
+    ["1999 or 2005", null], ["flight 1549", null], ["summers in my twenties", null], ["a while back", null], ["yesterday 5:30", null],
   ])("not a date, and starts looking where it names one: %s", (text, near) => {
     const read = readWhen(text, context);
     if (read.ok) throw new Error("placed");
@@ -128,14 +128,16 @@ describe("what happened and when, in one breath", () => {
     ["spring break 2008", "spring break | 2008"], ["2008 spring break", "spring break | 2008"], ["trip to Peru, summer 2012", "trip to Peru | summer 2012"], ["christmas 2009 at grandma’s", "at grandma’s | christmas 2009"],
     ["broke my arm in the 90s", "broke my arm | the 90s"], ["surfing the early 90s", "surfing | the early 90s"],
     ["trip in mid to late june 2009", "trip | mid to late june 2009"], ["wedding at the end of 2009", "wedding | the end of 2009"], ["graduation, the first week of June 2009", "graduation | the first week of June 2009"],
-    ["my 30th birthday in June 2014", "my 30th birthday | June 2014"], ["turned 40 in 2019", "turned 40 | 2019"], ["hike with Jun 2015", "hike with Jun | 2015"], ["hike with June in June 2015", "hike with June | June 2015"], ["fall semester started august 2009", "fall semester started | August 2009"],
+    ["my 30th birthday in June 2014", "my 30th birthday | June 2014"], ["turned 40 in 2019", "turned 40 | 2019"], ["hike with June in June 2015", "hike with June | June 2015"], ["fall semester started august 2009", "fall semester started | August 2009"],
     ["got “the call” in 2009", "got “the call” | 2009"], ["Washington D.C. 2009", "Washington D.C. | 2009"],
   ])("%s", (text, expected) => expect(apart(text)).toBe(expected));
   test.each([
     ["moved house yesterday", "moved house | December 26, 2026"], ["yesterday moved house", "moved house | December 26, 2026"], ["moved in yesterday", "moved in | December 26, 2026"],
     ["lunch with Sam yesterday evening", "lunch with Sam | the evening of December 26, 2026"], ["dinner last night", "dinner | the night of December 26, 2026"],
-    ["saw a heron on Friday", "saw a heron | December 25, 2026"], ["new job last month", "new job | November 2026"], ["quit smoking 3 years ago", "quit smoking | 2023"],
-    ["call at 9am today", "call | December 27, 2026 at 9 AM"], ["moved out in March", "moved out | March 2026"], ["wedding June 5", "wedding | June 5, 2026"],
+    ["saw a heron last Friday", "saw a heron | December 25, 2026"], ["new job last month", "new job | November 2026"], ["quit smoking 3 years ago", "quit smoking | 2023"],
+    ["call at 9am today", "call | December 27, 2026 at 9 AM"], ["dinner last night at 7", "dinner | December 26, 2026 at 7 PM"], ["checked in yesterday at noon", "checked in | December 26, 2026 at 12 PM"],
+    ["moved at the end of last year", "moved | the end of 2025"], ["late last year moved house", "moved house | late 2025"], ["got a job in march last year", "got a job | March 2025"], ["trip on July 4 last year", "trip | July 4, 2025"], ["quit late last month", "quit | late November 2026"],
+    ["moved in at the beginning of this month", "moved in | the beginning of December 2026"], ["moved around christmas last year", "moved | around christmas 2025"],
   ])("counted from now: %s", (text, expected) => expect(apart(text)).toBe(expected));
   test.each([
     ["college 2008 to 2012", "college | 2008 to 2012"], ["college from 2008 to 2012", "college | 2008 to 2012"], ["2008 to 2012 college", "college | 2008 to 2012"], ["high school: 2003-07", "high school | 2003 to 2007"],
@@ -156,10 +158,34 @@ describe("what happened and when, in one breath", () => {
   // A wrong date is worse than none.
   test.each([
     "apollo 11 july 1969", "iPhone 4 june 2010", "Friday market", "May came to visit", "christmas shopping", "as soon as I may", "Highway 61", "read 1984 in 2009", "read 2009 in bed", "born in March", "born March 3rd", "woke up at 5:30",
-    "took the 2:30 train yesterday", "ran a marathon in 3 hours", "summers in the 90s", "party before 1995", "wasn't there 2009", "in Spain for two years, 2003", "school from 1990 to 1995, loved it", "we met, not sure when, 2009 or 2011", "class of 2027",
+    "took the 2:30 train yesterday", "ran a marathon in 3 hours", "summers in the 90s", "party before 1995", "wasn't there 2009", "in Spain for two years, 2003", "school from 1990 to 1995, loved it", "we met, not sure when, 2009 or 2011", 
     "moved in 2015 to Portland",
   ])("not split: %s", (text) => expect(apart(text)).toBe("unclear"));
-  test("still to come", () => expect(["dentist tomorrow", "trip to Rome next month"].map((text) => apart(text))).toEqual(["ahead", "ahead"]));
+  test("still to come", () => {
+    for (const text of ["dentist tomorrow", "trip to Rome next month", "party in 2030", "party 2030", "2030 party", "wedding on June 5 2030", "class of 2027", "2027 June"]) expect([text, apart(text)]).toEqual([text, "ahead"]);
+  });
+  test("these are the month, and not a person", () => expect(["we met june 2010", "mom visited may 2018", "saw june 2010"].map((text) => apart(text))).toEqual(["we met | June 2010", "mom visited | May 2018", "saw | June 2010"]));
+  // What is beside a date that counts from now is read with it, or nothing is.
+  test.each([
+    "early last week", "early yesterday", "late last night", "quit early last week", "quit the first week of last month", "moved two weeks after we met last year", "in june, two years ago", "started the job last year in march", "ran on monday last week",
+    "moved over the last year", "divorced in the last year", "moved like five years ago", "dinner yesterday at 7", "dinner last night at seven", "yesterday at 7 we had dinner", "dinner last night around 7", "moved almost ten years ago",
+  ])("not in part: %s", (text) => expect(apart(text)).toBe("unclear"));
+  // Nobody said which one, and it may be still to come.
+  test.each(["starting a new job in january", "dentist on friday", "moved out in March", "wedding June 5", "trip this summer", "party this weekend", "dentist this friday", "lunch at noon", "got the dog june 09", "got the dog in june 09"])(
+    "asks: %s", (text) => expect(apart(text)).toBe("unclear"));
+  test.each(["women's march 2017", "bad fall in 2009", "had a bad fall 2009", "hike with June 2015", "a dog called June 2015", "moved back in 2010"])("a name that a date would take a word from: %s", (text) => expect(apart(text)).toBe("unclear"));
+  test("a sentence about the time itself is the title as it is, since it says nothing in pieces", () =>
+    expect(["2015 was a hard year", "yesterday was my birthday", "the wedding was in 2015", "the crash of 2008"].map((text) => apart(text)))
+      .toEqual(["2015 was a hard year | 2015", "yesterday was my birthday | December 26, 2026", "the wedding was in 2015 | 2015", "the crash of 2008 | 2008"]));
+  test.each(["um 2015", "uh, 2015", "pretty sure it was 2015", "like 2015", "ok so 2015", "all of 2015"])("no title: %s", (text) => expect(apart(text)).toBe(`| ${text}`));
+  test("doubt stays with the date", () => {
+    for (const text of ["got the dog, i think, in 2009", "got the dog i think in 2009", "got the dog in 2009, i think"]) expect([text, apart(text)]).toEqual([text, "got the dog | around 2009"]);
+  });
+  test("an age with no birth on the line has the same title in both orders", () => {
+    for (const text of ["when i was 8 we moved to oakland", "we moved to oakland when i was 8"]) {
+      expect(readWhen(text, context)).toEqual({ ok: false, reason: "birth", happened: { name: "we moved to oakland", said: "when i was 8" } });
+    }
+  });
   test("5 june is a day where people say it so", () => {
     expect(apart("got married 5 june 2010")).toBe("unclear");
     expect(apart("got married 5 june 2010", { dayFirst: true })).toBe("got married | June 5, 2010");

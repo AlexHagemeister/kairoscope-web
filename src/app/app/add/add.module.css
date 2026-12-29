@@ -151,10 +151,11 @@
 .composer[data-moves] .room {
   transition: height 0.7s cubic-bezier(0.4, 0, 0.2, 1);
 }
+/* As tall as what is in it, so that the sign for putting it up stands right under that. */
 .page {
   display: flex;
   flex-direction: column;
-  flex: 1;
+  flex: 0 1 auto;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -162,9 +163,8 @@
   touch-action: pan-y;
   pointer-events: auto;
   box-sizing: border-box;
-  padding: 4px max(24px, env(safe-area-inset-right, 0px) + 14px) 6px max(24px, env(safe-area-inset-left, 0px) + 14px);
-  /* A field that comes into view keeps clear of the sign under it. */
-  scroll-padding: 2px 0 46px;
+  padding: 4px max(24px, env(safe-area-inset-right, 0px) + 14px) 2px max(24px, env(safe-area-inset-left, 0px) + 14px);
+  scroll-padding: 2px 0;
   text-align: center;
   background: var(--ground);
   color: var(--label);
@@ -181,23 +181,18 @@
   margin-right: auto !important;
 }
 
-/* Up it goes, or the change is kept. One sign, right under the words that are being written, so the eye
-   is there already. With more words than fit it rests at the edge of those that show. */
+/* Up it goes, or the change is kept. One sign, right under what is being written, so the eye is there
+   already. It takes no room of its own: when the words need all of it, it stands between the two signs
+   of the row at the foot, which is then right under them. So it never lies over anything. */
 .put {
-  position: sticky;
-  top: 4px;
-  bottom: 0;
+  position: relative;
   z-index: 1;
+  flex: none;
   display: flex;
   justify-content: center;
-  background: var(--ground);
+  height: 46px;
+  margin-bottom: -46px;
   pointer-events: none;
-}
-.put::before {
-  content: "";
-  position: absolute;
-  inset: -8px 0 100%;
-  background: linear-gradient(transparent, var(--ground));
 }
 .put button {
   min-width: 64px;
@@ -221,6 +216,10 @@
   stroke-linejoin: round;
   fill: none;
 }
+/* Until something says when, a tap only asks for it. */
+.holder .put [data-asks] {
+  color: var(--label);
+}
 /* On its way: it breathes, like the dot. */
 .put [aria-disabled="true"] svg {
   animation: going 2.4s ease-in-out infinite;
@@ -240,11 +239,12 @@
 .page[data-asking] > .name[data-said] {
   order: -6;
 }
-.page > .put:is([data-by="when"], [data-by="photos"]) {
-  order: -5;
-}
 .page[data-asking] .when > .read ~ * {
   order: -4;
+}
+/* Typed and understood, so the sign comes right under it. The steps are back when the keyboard goes. */
+:global([data-typing]) .page[data-said]:has(.said:focus) .when > .read ~ * {
+  display: none;
 }
 
 .page textarea,
@@ -280,6 +280,7 @@
   letter-spacing: 0.02em;
   color: var(--gold-bright);
 }
+/* "More" stays in sight under it. */
 .page:not([data-asking]) .name {
   scroll-margin-bottom: 34px;
 }
@@ -319,7 +320,7 @@
 /* Over a keyboard on a small phone every line counts. */
 :global([data-typing][data-low]) .page {
   padding: 0 max(24px, env(safe-area-inset-right, 0px) + 14px) 0 max(24px, env(safe-area-inset-left, 0px) + 14px);
-  mask-image: linear-gradient(transparent, #000 8px);
+  mask-image: linear-gradient(transparent, #000 8px calc(100% - 6px), transparent);
 }
 :global([data-typing][data-low]) .whenLine {
   min-height: 36px;
@@ -333,9 +334,6 @@
 }
 :global([data-typing][data-low]) .page .read:is(:empty, :has(.spoken)) {
   min-height: 0;
-}
-:global([data-typing][data-low]) .page .put button {
-  min-height: 44px;
 }
 /* What a photo says about when. Nobody has said when yet, so it may ask for a look. */
 .offer p,
@@ -573,8 +571,7 @@
   }
 }
 /* Over a keyboard the words come first. */
-:global([data-typing]) .page .alone,
-:global([data-typing]) .page > .put[data-by="photos"] {
+:global([data-typing]) .page .alone {
   order: 0;
 }
 :global([data-typing]) .page .alone li {
@@ -624,12 +621,17 @@
 
 .foot {
   outline: none;
-  flex: none;
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
   pointer-events: auto;
   background: var(--ground);
-  padding: 0 max(20px, env(safe-area-inset-right, 0px) + 14px) var(--foot-gap) max(20px, env(safe-area-inset-left, 0px) + 14px);
+  /* Between the last words and the sign, however far they are scrolled: a finger that misses the one does not hit the other. */
+  padding: 8px max(20px, env(safe-area-inset-right, 0px) + 14px) var(--foot-gap) max(20px, env(safe-area-inset-left, 0px) + 14px);
 }
+/* What is said about the sign stands over it, and what a question asks over its answers. */
 .says {
+  flex: none;
   max-height: 34vh;
   overflow-y: auto;
   text-align: center;
@@ -671,6 +673,16 @@
   font-size: 14px;
   letter-spacing: 0.08em;
   color: var(--label);
+}
+.actions {
+  width: 100%;
+  margin-top: auto;
+}
+.foot[data-question] .says {
+  margin-top: auto;
+}
+.foot[data-question] .actions {
+  margin-top: 0;
 }
 /* They come as slowly as they begin to answer (deliberate.tsx). */
 .asks button {

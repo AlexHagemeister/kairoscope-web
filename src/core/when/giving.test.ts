@@ -164,12 +164,35 @@ describe("what happened, said with when", () => {
     expect(stands(born, "The first of us")).toBe("The first of us | born March 3rd, 1984"));
 
   test("a title they went on to write in is theirs, and the date does not say it again", () => {
-    const taken = takeName(born);
+    const taken = takeName(go(born));
     expect(stands(taken, "born in Lisbon")).toBe("born in Lisbon | March 3, 1984");
     // Emptied by hand, it does not come back.
     expect(stands(taken)).toBe(" | March 3, 1984");
     expect(stands(say(taken, "2009", context))).toBe(" | 2009");
   });
+
+  test("a title typed by hand stays theirs when it is emptied, until they say something else about when", () => {
+    const written = takeName(told(born, "Trip").giving);
+    expect(stands(written, "Tri")).toBe("Tri | born March 3rd, 1984");
+    expect(stands(written)).toBe(" | born March 3rd, 1984");
+    expect(stands(type(written, "moved 2009"))).toBe("moved | 2009");
+  });
+
+  test("words that wait for a place stay when the title is written in", () => {
+    const placed = place(go(born), { v: 1, from: { year: 1984 }, about: false });
+    const waiting = takeName(told(type(placed, "right before the big move"), "").giving);
+    expect([waiting.words, waiting.unplaced, told(waiting, "").title]).toEqual(["right before the big move", true, ""]);
+    expect(stands(place(waiting, { v: 1, from: { year: 1984, month: 3 }, about: false }), "born!")).toBe("born! | right before the big move");
+  });
+
+  test("what is still to come keeps its name for the day it is given", () => {
+    const party = type(begin(), "party in 2030");
+    expect([party.unread, party.unplaced, told(party, "").title]).toEqual(["ahead", true, ""]);
+    expect(stands(tap(tap(party, "2010s"), "2015"))).toBe("party | 2015");
+  });
+
+  test("an age said first keeps the title once it is placed", () =>
+    expect(stands(tap(tap(type(begin(), "when i was 8 we moved to oakland"), "1990s"), "1998"))).toBe("we moved to oakland | when i was 8"));
 
   test("it stays with every other answer about when", () => {
     const june = { v: 1 as const, from: { year: 1984, month: 6 }, about: false };

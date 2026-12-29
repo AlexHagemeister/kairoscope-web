@@ -177,7 +177,8 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   const picker = useRef<HTMLInputElement>(null);
   const page = useRef<HTMLDivElement>(null);
   const foot = useRef<HTMLElement>(null);
-  const isOnRoom = useRef(false);
+  /** Where a finger came down on the room under the words, or null when it was on something. */
+  const onRoom = useRef<number | null>(null);
   const unsaved = useRef<Unsaved | undefined>(start.unsaved);
   /** Counts the times it was put up. Closing meanwhile, or doing it again, leaves the earlier one behind. */
   const turn = useRef(0);
@@ -212,10 +213,13 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   const ahead = readable.filter(({ taken }, i) => taken && !ownTimes[i]).length;
   /** A place on the line was held, and nothing they say after that is only about some of the photos. */
   const [isHeld, setHeld] = useState(start.chosen && !base);
-  const [isOf, setIsOf] = useState<SaidWhen["of"]>("all");
+  /** Which photos their answer was about, or null when it was said of one thing with a title. A title comes and goes with a letter ("yesterday evenin"). */
+  const [askedOf, setAskedOf] = useState<SaidWhen["of"] | null>(null);
+  if (isBare && isRead && answer.chosen && askedOf === null) setAskedOf(answerIsOf(ownTimes, isHeld));
+  const isOf = askedOf ?? "all";
   // The photos it was about have been left out, and it goes with them.
-  if (!base && !says && isRead && undated === 0 && isOf === "undated") {
-    setIsOf("all");
+  if (!base && !says && isRead && undated === 0 && askedOf === "undated") {
+    setAskedOf(null);
     setAnswer(given(start.timing, false));
   }
   const hasSaid = answer.chosen && !answer.unplaced && hasPlace(answer.timing);
@@ -234,7 +238,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     setAnswer(isUndone ? given(start.timing, false) : next);
     const held = !isUndone && next.chosen && (isHeld || points);
     setHeld(held);
-    setIsOf(isBare && isRead ? answerIsOf(ownTimes, held) : "all");
+    setAskedOf(isBare && isRead ? answerIsOf(ownTimes, held) : null);
   }
   // Asked once, without being asked for.
   const [hasAsked, setHasAsked] = useState(false);
@@ -479,10 +483,12 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
       }
       // While they were small there was less to scroll.
       if (page.current && page.current.scrollTop !== at) page.current.scrollTop = at;
+      if (document.activeElement === nameField.current) nameField.current?.scrollIntoView({ block: "nearest" });
     }
     grow();
     const watch = new ResizeObserver(grow);
-    if (page.current) watch.observe(page.current);
+    // Not the page: that is as tall as the fields.
+    if (page.current) watch.observe(page.current.parentElement!);
     return () => watch.disconnect();
   }, [title, words, isLong]);
 
@@ -494,8 +500,8 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     setFailure((failure) => (failure && /^name/.test(failure.error) ? null : failure));
     const text = field.value;
     const at = field.selectionStart;
-    // It came from what they said about when, and now they write in it.
-    if (!ownTitle.trim() && title) setAnswer(takeName(giving));
+    // It came from what they said about when, or would come back once theirs is gone.
+    if (giving.name) setAnswer(takeName(giving));
     // A word that is still being put together cannot change places.
     const next = isComposing ? { name: text, words, moved: false } : settle(text, words);
     if (!next.moved) return setName(next.name);
@@ -759,9 +765,15 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
 
   /** The next thing is to say something or to pick a photo, and not yet to put it up. */
   const hasNothing = !base && !says && files.length === 0;
-  /** There is something to put up, so the sign for it stands where they are writing, or by the photos. There is never a second one. */
-  const canPutUp = !question && (isOut || base !== null || says || good.length > 0 || unsure || giving.words.trim() !== "");
-  const putsUpBy = asking ? "when" : isBare ? "photos" : "words";
+  /** There is something to put up, so the sign for it stands under it. A date alone is nothing yet. */
+  const canPutUp = !question && (isOut || base !== null || says || good.length > 0 || unsure || giving.happened !== undefined);
+  /** Until there is a place for it, a tap only asks when. */
+  const wouldAsk = giving.unplaced || (isBare && isRead && times.every((time) => time === null));
+  /** A tap under the words is for more of them. One on the title that closes the ways to say when is over by the time everything has moved up, and is no tap on that room. */
+  const room = {
+    onPointerDown: (event: React.PointerEvent) => void (onRoom.current = event.target === event.currentTarget ? event.clientY : null),
+    onClick: (event: React.MouseEvent) => void (event.target === event.currentTarget && onRoom.current !== null && !asking && !question && !saving && wordsField.current?.focus()),
+  };
 
   // Their own words are in the field right under it.
   const whenSays = asking && giving.unplaced ? "when?"
@@ -777,12 +789,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   return (
     <section role="dialog" aria-label={base ? "Change this" : "Add to the line"} data-moves={hasMoved || undefined} className={styles.composer}>
       <div className={styles.room} />
-      <div ref={page} className={styles.page} data-asking={asking || undefined} inert={saving} onFocus={() => setLeaving(false)}
-        // The room under the words is for more of them. A tap on the title that closes the ways to say when is over by
-        // the time everything has moved up, and is no tap on that room.
-        onPointerDown={(event) => (isOnRoom.current = event.target === event.currentTarget)}
-        onClick={(event) => event.target === event.currentTarget && isOnRoom.current && !asking && wordsField.current?.focus()}
-      >
+      <div ref={page} className={styles.page} data-asking={asking || undefined} data-said={(asking && giving.chosen && !giving.unplaced && giving.words !== "") || undefined} inert={saving} onFocus={() => setLeaving(false)} {...room}>
         <button
           type="button"
           className={styles.whenLine}
@@ -856,20 +863,6 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
             nameField.current?.focus();
           }}
         />
-        {canPutUp && (
-          <div className={styles.put} data-by={putsUpBy}>
-            {isOut ? (
-              <button type="button" className={styles.main} onClick={() => void signIn()}><span>{COPY.signIn}</span></button>
-            ) : (
-              <button type="button" aria-label={base ? (saving ? COPY.keeping : COPY.keep) : saving ? COPY.puttingUp : COPY.putUp} aria-disabled={saving}
-                // It can come to stand where a double-tap on the words began.
-                onClick={({ nativeEvent }) => !isRepeat(nativeEvent, DOUBLE_TAP_MS) && void save()}
-              >
-                {base ? <KeepsIcon /> : <PutsUpIcon />}
-              </button>
-            )}
-          </div>
-        )}
         {mine && <Strip photos={existing} sending={sending} progress={album.progress} album={mine.album} client={mine.photos} onOpen={(photo) => onOpenPhoto(id, photo)} />}
         {isMany && (
           <div className={`${styles.many} ${isBare ? styles.alone : ""}`}>
@@ -914,13 +907,34 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
         />
       </div>
 
-      <footer ref={foot} tabIndex={-1} className={styles.foot}>
+      <footer ref={foot} tabIndex={-1} className={styles.foot} data-question={question ?? undefined} {...room}>
         <div role="status" className={styles.says}>
           {tells && <p>{tells}</p>}
           {theirs && !message && (
             <p className={styles.theirs}><b>{lineName(theirs)}</b> {formatTiming(theirs.timing, locale, intlZones)}{theirs.words && <> · {theirs.words}</>}</p>
           )}
         </div>
+        {canPutUp && (
+          <div className={styles.put}>
+            {isOut ? (
+              <button type="button" className={styles.main} onClick={() => void signIn()}><span>{COPY.signIn}</span></button>
+            ) : (
+              <button type="button" aria-label={base ? (saving ? COPY.keeping : COPY.keep) : saving ? COPY.puttingUp : COPY.putUp} aria-disabled={saving} data-asks={wouldAsk || undefined}
+                // The keyboard stays while the finger is down, or the sign would move away from under it.
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={({ nativeEvent, currentTarget }) => {
+                  // Safari gives a tap beside a button to the button. Between it and the words it was meant for the words.
+                  const isAbove = nativeEvent.detail > 0 && onRoom.current !== null && onRoom.current < currentTarget.getBoundingClientRect().top;
+                  if (isAbove && !asking) return wordsField.current?.focus();
+                  // It can come to stand where a double-tap on the words began.
+                  if (!isRepeat(nativeEvent, DOUBLE_TAP_MS)) void save();
+                }}
+              >
+                {base ? <KeepsIcon /> : <PutsUpIcon />}
+              </button>
+            )}
+          </div>
+        )}
         <div className={`${styles.actions} ${question ? styles.asks : ""}`}>
           {leaving ? (
             // What loses nothing stands where "close" was, under the finger. It waits too: photos do not come back.

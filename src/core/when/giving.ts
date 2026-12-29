@@ -69,9 +69,13 @@ export function told(state: Giving, title: string): { title: string; giving: Giv
   return { title: state.name, giving: state.apart ? { ...state, timing: state.apart, apart: undefined } : state };
 }
 
-/** They went on to write in the title that came from their words, and from then on it is theirs. The date stays, and the field is free. */
+/**
+ * They wrote in the title, and from then on it is theirs, whatever it says and also when it is empty,
+ * until they say something else about when. The date stays as it stands (`told`), and the field is
+ * free, but for words that still wait for a place.
+ */
 export function takeName(state: Giving): Giving {
-  return { ...told(state, "").giving, ...NO_WORDS, unplaced: false, name: undefined };
+  return { ...state, ...waiting(state), name: undefined };
 }
 
 /** The date on the side being answered, when there is one. */
@@ -130,7 +134,8 @@ export function place(state: Giving, date: GivenDate): Giving {
   const { words, unread, years } = state;
   const name = state.unplaced ? state.before?.name ?? state.name : state.name;
   const answer: Answer = { timing: put(state.timing, state.side, date), side: state.side, at: date, chosen: true, name };
-  // "Tomorrow" says nothing about a day that has been, nor "before 1995" about one in 2009.
+  // "Tomorrow" says nothing about a day that has been, but "dentist" of "dentist tomorrow" does. Nor does "before 1995" about one in 2009.
+  if (unread === "ahead" && state.happened) return { ...answer, ...NO_WORDS, name: state.happened.name };
   if (!unread || unread === "ahead" || !isPossible(date, years)) return { ...answer, ...NO_WORDS };
   return { ...answer, ...named(state, date, words, state.happened, state.before?.name), words, unread, years, unplaced: false, before: { ...answer, name: state.before?.name }, turned: null };
 }

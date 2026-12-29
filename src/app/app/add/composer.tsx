@@ -241,7 +241,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   const typed = base
     ? !sameContent(content, { name: base.name, timing: base.timing, ...(base.words && { words: base.words }) }) || giving.unplaced
     : Boolean(name.trim() || words.trim() || giving.words.trim());
-  const changed = typed || files.length > 0 || gone > 0 || unsure;
+  const changed = typed || good.length > 0 || gone > 0 || unsure;
   /** There is more to it than photos that do not outlive the page. */
   const keeps = typed || gone > 0 || unsure || staysPicked;
 
@@ -285,7 +285,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   if (out && !isAnyone) setIsAnyone(true);
   const owner = mine?.entries ?? (isAnyone ? null : early);
   const when = giving.unplaced ? giving.words : undefined;
-  const photos = files.length || gone || undefined;
+  const photos = good.length || gone || undefined;
   const asTyped = (): Typed => ({ timing, chosen, name, words, when, photos });
   useEffect(() => {
     // Photos chosen before it was known whose they are.
@@ -324,7 +324,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   useEffect(() => {
     const timer = setTimeout(() => latest.current(), KEEP_MS);
     return () => clearTimeout(timer);
-  }, [name, words, answer, usesPhoto, files.length, gone, mine, out]);
+  }, [name, words, answer, usesPhoto, good.length, gone, mine, out]);
   useEffect(() => {
     const keep = () => latest.current();
     isGone.current = false;

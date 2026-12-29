@@ -7,7 +7,7 @@ import {
   handleAddPhoto, handleDeleteIfUnfinished, handleDeletePhoto, handleMovePhoto, handlePhotoChanges, handlePhotoLinks,
 } from "@/server/photos/handler";
 import { testBucket } from "@/server/photos/test-files";
-import { createPhotosClient, type OnProgress, type SendFile } from "./photos-client";
+import { createPhotosClient, type SendFile } from "./photos-client";
 
 const ENTRY = "0b8f4c1e-5a53-4d0c-9d3e-2f6f3a8f1c11";
 /** Enough of a PNG to be one. */

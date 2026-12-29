@@ -270,8 +270,10 @@ export function stacksAt({ placed, tree, order }: Pictures, { center, secPerPx: 
   }
   // The ones that lie under others first.
   return piles.reverse().flatMap(({ x: from, sheets, cover, ranges, count, sure, slid }): Stack[] => {
-    const before = Math.max(0, dotX - (width / 2 + from));
-    const x = dotX - before - (half + COUNT_OVER_PX) * Math.max(0, 1 - before / (LEAN * half));
+    const at = Math.min(dotX, width / 2 + from);
+    // Not taken from the dot and back: far from it, that would lose the px.
+    const before = dotX - at;
+    const x = at - (half + COUNT_OVER_PX) * Math.max(0, 1 - before / (LEAN * half));
     if (sheets.length === 0 || x < -size || x > width + size) return [];
     return [{
       count, passing: count === 0, x, y, size, sheets, cover, ranges,

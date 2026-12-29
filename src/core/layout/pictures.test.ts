@@ -294,6 +294,19 @@ test("a photo from near the Big Bang does not move the others", () => {
   expect(places([photo(early), ...some])).toEqual(places(some));
 });
 
+test("a photo dated to the second stands at that second, however long ago", () => {
+  const early = event("Long before", on(-3_000_000_000, 6, 1));
+  const given: GivenDate = { v: 1, about: false, from: { year: -3_000_000_000, month: 6, day: 1, hour: 12, minute: 30, second: 20 } };
+  const prepared = prepareAt(ROOM, [early], [photo(early, given)]);
+  const { anchor } = prepared.pictures!.placed[0];
+  for (const zoom of [0.01, 1, 60]) {
+    for (const px of [-100, 0.25, 100]) {
+      const [stack] = layout(prepared, { center: add(anchor, px * zoom), secPerPx: zoom, width: WIDTH }, NOW).stacks;
+      expect(stack.x).toBeCloseTo(WIDTH / 2 - px, 3);
+    }
+  }
+});
+
 test("photos of the same second lie in one stack at every zoom, in their entry's order", () => {
   const party = event("Party", on(2024, 6, 1));
   const at = new Date(Date.UTC(2024, 5, 1, 20));

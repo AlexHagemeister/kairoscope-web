@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Description } from "./describe";
 import styles from "./opened.module.css";
-import { STIRS_PX } from "./spread";
 
 /** Words longer than this read better from a straight left edge. */
 const SHORT = 160;
@@ -75,8 +74,8 @@ export function Opened({ things, spread, more, foot, onPick, onClose, onCover }:
           className={`${styles.page} ${scrolls ? styles.scrolls : ""}`}
           onScroll={({ currentTarget: { scrollTop, clientHeight, dataset } }) => {
             if (!isOpen) return;
-            // Where photos began, nothing is over the line yet (spread.tsx).
-            const past = Math.abs(scrollTop - Number(dataset.from ?? NaN)) <= STIRS_PX ? 0 : scrollTop;
+            // While photos are as they opened, nothing is over the line yet (spread.tsx).
+            const past = dataset.asOpened === undefined ? scrollTop : 0;
             onCover(Math.min(1, past / (clientHeight * COVERS)), Math.min(1, past / REACHES_PX));
           }}
         >

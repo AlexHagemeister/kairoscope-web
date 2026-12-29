@@ -171,8 +171,7 @@ function Screen({ children }: { children?: ReactNode }) {
       // Words too long for their room take the finger themselves, but not between them and beside them.
       scrolls(y) {
         const words = screen.current?.querySelector(`:not([inert]) > * > .${openedStyles.scrolls} .${openedStyles.text} > *`);
-        // Earlier photos of a stack are not there until it is scrolled.
-        return words ? y >= words.getBoundingClientRect().top + Number(words.getAttribute("data-from")) : false;
+        return words ? y >= words.getBoundingClientRect().top : false;
       },
     });
     instrument.current = started;

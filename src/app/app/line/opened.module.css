@@ -29,6 +29,8 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* Only a finger moves it, and not what is loaded or said on it. */
+  overflow-anchor: none;
   scrollbar-width: none;
   touch-action: pan-y;
   /* Soft edges, so words come and go like everything else on the line. */

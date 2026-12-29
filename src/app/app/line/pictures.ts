@@ -61,7 +61,10 @@ export function createPictures() {
   return {
     /** These are about to be looked at together, so they do not wait their turn. */
     hurry(ones: Iterable<{ id: string; ratio: number }>) {
-      for (const { id, ratio } of ones) if (load && !held.has(id) && !busy.has(id)) void bring(id, ratio, load);
+      const now = performance.now();
+      for (const { id, ratio } of ones) {
+        if (load && !held.has(id) && !busy.has(id) && now >= (failed.get(id)?.until ?? 0)) void bring(id, ratio, load);
+      }
     },
     /** What to draw now, and what to load before long. Call it in every frame. */
     want(pictures: Iterable<{ id: string; ratio: number }>, time: number) {

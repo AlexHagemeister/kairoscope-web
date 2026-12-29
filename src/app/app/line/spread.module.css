@@ -1,24 +1,8 @@
 /* The photos of a stack, spread out under the ruler. */
 
-.spread {
-  clip-path: inset(0 -100px -400px);
-  transition: clip-path 0.35s ease;
-}
-/* The earlier ones are above, and neither seen nor in a finger's way. */
-.spread.below {
-  clip-path: inset(var(--from) -100px -400px);
-  transition: none;
-}
-.below .names {
-  position: relative;
-  z-index: 1;
-  transform: translateY(var(--from));
-  background: var(--ground);
-}
 .names {
-  /* As wide as the photos, since earlier ones lie behind it. */
-  margin: 0 -8px;
-  padding: 0 8px 12px;
+  margin: 0;
+  padding: 0 0 12px;
   font-family: var(--font-jost), system-ui, sans-serif;
   font-size: 13px;
   line-height: 1.4;
@@ -26,10 +10,25 @@
   text-wrap: balance;
   overflow-wrap: anywhere;
 }
-.names span {
-  margin-left: 0.8em;
+.names span,
+.names button {
   font-size: 12px;
   opacity: 0.75;
+}
+.names span {
+  margin-left: 0.8em;
+}
+.names button {
+  /* Room for a finger, that moves nothing. */
+  margin: -14px -10px -12px calc(0.8em - 10px);
+  padding: 14px 10px 12px;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  line-height: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  cursor: pointer;
 }
 .grid {
   display: grid;

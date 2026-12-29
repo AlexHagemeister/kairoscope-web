@@ -33,9 +33,12 @@ export const MOST_PICTURE_PX = 87;
 export const PICTURE_ROW_PX = 3;
 /** The baseline of a moment's name, this far under its picture. */
 export const PICTURE_NAME_PX = 17;
-/** Clear space around such a name, to other names, pictures, and numbers. It comes in over the next px of it. */
+/** A longer one is cut short. Then nearly every name fits as soon as its picture stands apart from the next. */
+export const MAX_PICTURE_NAME_PX = 130;
+/** Clear space around such a name, to other names and numbers, and to the pictures beside its own. It comes in over the next px of it. */
 export const PICTURE_NAME_GAP_PX = 14;
-export const PICTURE_NAME_FADE_PX = 24;
+export const NAME_TO_PICTURE_PX = 4;
+export const PICTURE_NAME_FADE_PX = 16;
 /** Two pictures of one moment that stand apart both have its name only when they are this far from each other. */
 export const NAMED_AGAIN_PX = 240;
 /** A picture's width over its height is kept to these, and what is past them is cut off. */

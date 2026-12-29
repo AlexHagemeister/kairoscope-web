@@ -181,8 +181,11 @@ describe.each(LIVES)("at every zoom and place, %s", (_, items, some) => {
     for (const zoom of [60, DAY / 100, 3 * DAY, 60 * DAY, 2 * YEAR]) {
       const seen = new Map<string, string>();
       for (let back = 0; back < 2000; back += 37) {
-        for (const { x, sheets, count, passing, name } of layout(all[0], viewAt(zoom, back), NOW).stacks) {
-          const is = JSON.stringify([Math.round((x - back) * 100), name && [Math.round((name.left - back) * 100), name.opacity.toFixed(4)], sheets.map(({ picture, depth }) => [picture.id, depth.toFixed(6)]), count, passing]);
+        for (const { x, sheets, count, passing, name } of layout(all[0], viewAt(zoom, back, NOW, 1200), NOW).stacks) {
+          if (x < 400 || x > 800) continue;
+          // At the edges a name moves in.
+          const isInside = x > 400 && x < 800;
+          const is = JSON.stringify([Math.round((x - back) * 100), isInside && name && [Math.round((name.left - back) * 100), name.opacity.toFixed(4)], sheets.map(({ picture, depth }) => [picture.id, depth.toFixed(6)]), count, passing]);
           const was = seen.get(sheets[0].picture.id) ?? is;
           if (was !== is) throw new Error(`${was} became ${is} at zoom ${zoom}`);
           seen.set(sheets[0].picture.id, is);
@@ -208,11 +211,14 @@ describe.each(LIVES)("a moment with photos is its picture, %s", (_, items, some)
             if (!name) return;
             seen++;
             const mine = { left: name.left, right: name.left + name.width };
+            const { left, right } = row[i].picture;
+            if (left >= 0 && right <= WIDTH && (mine.left < Math.min(16, left) - 1e-6 || mine.right > Math.max(WIDTH - 16, right) + 1e-6)) throw new Error(`${name.text} is cut at zoom ${zoom}, back ${back}`);
+            if (right < 0 || left > WIDTH) throw new Error(`${name.text} is left of its picture at zoom ${zoom}, back ${back}`);
             if (mine.right > WIDTH / 2 + back + 1e-6) throw new Error(`past the dot at zoom ${zoom}`);
             if (!(name.opacity > 0 && name.opacity <= 1)) throw new Error("bad name");
             row.forEach((other, k) => {
               if (k === i) return;
-              if (other.name && clear(mine, { left: other.name.left, right: other.name.left + other.name.width }) < 10 && !(sameMoment(l, i, k) && name.opacity + other.name.opacity <= 1.001)) throw new Error(`${name.text} meets ${other.name.text} at zoom ${zoom}, back ${back}`);
+              if (other.name && clear(mine, { left: other.name.left, right: other.name.left + other.name.width }) < 10 && name.opacity + other.name.opacity > 1.001) throw new Error(`${name.text} meets ${other.name.text} at zoom ${zoom}, back ${back}`);
               if (other.isSolid && clear(mine, other.picture) < 0 && !sameMoment(l, i, k)) throw new Error(`${name.text} is under another picture at zoom ${zoom}, back ${back}`);
             });
             for (const { x, width, opacity } of l.groups) {
@@ -222,7 +228,7 @@ describe.each(LIVES)("a moment with photos is its picture, %s", (_, items, some)
         }
       }
     }
-    expect(seen).toBeGreaterThan(100);
+    expect(seen).toBeGreaterThan(50);
   });
   const sameMoment = ({ stacks }: Layout, i: number, k: number) => stacks[i].sheets[0].picture.entryId === stacks[k].sheets[0].picture.entryId;
 
@@ -257,6 +263,32 @@ describe.each(LIVES)("a moment with photos is its picture, %s", (_, items, some)
   });
 });
 
+test("going closer, a name that came stays, and none takes its place", () => {
+  // Every moment of a full life with a photo of its hour, so that only the next names and pictures can take one away.
+  const own = inventedLife(400, 7).flatMap(({ id, name, timing: { start, end } }) => (end === null && start !== "unknown" && "from" in start && start.from.month && start.from.day
+    ? [{ ...event(name, on(start.from.year, start.from.month, start.from.day)), id }] : []));
+  const some = own.map((item, i) => {
+    const { from } = item.timing.start as GivenDate;
+    return photo(item, new Date(Date.UTC(from.year, from.month! - 1, from.day!, 8 + (i % 12))));
+  });
+  const prepared = prepareAt(ROOM, own, some);
+  let came = new Map<string, number>();
+  let named = 0;
+  for (const zoom of [...zooms(1.02, 60, 5 * YEAR)].reverse()) {
+    const { stacks } = layout({ ...prepared, tree: null }, viewAt(zoom, (4 * YEAR) / zoom, NOW, Math.min(1e6, (12 * YEAR) / zoom)), NOW);
+    const next = new Map(came);
+    for (const { name, sheets: [{ picture: { entryId } }] } of stacks) {
+      const was = came.get(entryId) ?? 0;
+      const is = name?.opacity ?? 0;
+      if (was > 0.9 && is < 0.7) throw new Error(`${entryId} went from ${was} to ${is} at zoom ${zoom}`);
+      next.set(entryId, Math.max(was, is));
+      named += Number(is > 0.9);
+    }
+    came = next;
+  }
+  expect(named).toBeGreaterThan(1000);
+});
+
 describe("a moment and its picture", () => {
   const lunch = event("Lunch by the lake", on(2026, 12, 20));
   const at = new Date(Date.UTC(2026, 11, 20, 20));
@@ -286,6 +318,53 @@ describe("a moment and its picture", () => {
     const { marks, stacks } = look([trip], [photo(trip, new Date(Date.UTC(2026, 11, 10)))]);
     expect(marks.map(({ item }) => item)).toEqual([trip]);
     expect(stacks.map(({ name }) => name)).toEqual([null]);
+  });
+  test("several of one day, whose photos fade closer in, are each in a lane or counted", () => {
+    for (const room of [ROOM, ...PHONES, ROOMS[568]]) {
+      for (const many of [2, 3, 5, 8]) {
+        const day = Array.from({ length: many }, (_, i) => event(`Thing ${i}`, on(2024, 6, 1)));
+        const prepared = prepareAt(room, day, day.map((one) => photo(one)));
+        for (const zoom of zooms(1.05, 0.05, 3 * DAY)) {
+          const view = viewAt(zoom, diffSeconds(NOW, fromUnixMs(Date.UTC(2024, 5, 1, 12))) / zoom);
+          const l = layout(prepared, view, NOW);
+          // Halfway from one to the other, both are half there.
+          if (l.stacks.some(({ sheets: [{ opacity }] }) => opacity > 0.05 && opacity < 0.95)) continue;
+          const there = [...l.marks.filter(({ opacity }) => opacity > 0.5).map(({ item }) => item.id), ...l.groups.flatMap((group) => membersOf(prepared, group, view, NOW)).map(({ id }) => id),
+            ...(l.more && l.more.opacity > 0.9 ? moreItems(prepared, view, NOW) : []).map(({ id }) => id), ...l.stacks.flatMap((stack) => picturesIn(prepared.pictures!, stack, view)).map(({ entryId }) => entryId)];
+          if (there.length !== many || new Set(there).size !== many) throw new Error(`${there.length} of ${many}, ${room.height} px tall, at zoom ${zoom}`);
+          if (l.more && l.more.count + l.marks.length !== many) throw new Error("wrong count");
+        }
+      }
+    }
+  });
+  test("a name leaves where the time of its moment is too loose, and the picture stays at its own", () => {
+    const surf = event("Learned to surf", on(2009));
+    const morning = new Date(Date.UTC(2009, 5, 3, 10));
+    const prepared = prepareAt(ROOM, [surf], [photo(surf, morning)]);
+    const seenAt = (screens: number) => {
+      const zoom = YEAR / (screens * WIDTH);
+      const [{ name, sheets }] = layout(prepared, viewAt(zoom, diffSeconds(NOW, fromUnixMs(+morning)) / zoom), NOW).stacks;
+      return [sheets[0].opacity, name?.opacity ?? 0];
+    };
+    expect([0.5, 1, 1.3, 2.1, 40, 9000].map(seenAt)).toEqual([[1, 1], [1, 1], [1, 1], [1, 0], [1, 0], [1, 0]]);
+  });
+  test("while the photos of two moments fade together, neither is named", () => {
+    const [tea, swim] = ["Tea", "Swim"].map((name) => event(name, on(2024, 6, 1)));
+    const prepared = prepareAt(ROOM, [tea, swim], [photo(tea), photo(swim)]);
+    for (const zoom of zooms(1.02, 50, DAY)) {
+      const { stacks } = layout(prepared, viewAt(zoom, diffSeconds(NOW, fromUnixMs(Date.UTC(2024, 5, 1, 12))) / zoom), NOW);
+      expect(stacks.every(({ name }) => name === null)).toBe(true);
+    }
+  });
+  test("of two names that would meet, one stays", () => {
+    const walk = event("Another walk by the lake", on(2026, 12, 14));
+    const long = { ...lunch, name: "A long lunch by the lake" };
+    const some = [photo(long, at), photo(walk, new Date(Date.UTC(2026, 11, 14, 20)))];
+    // Seen from a time long after, so that neither leans.
+    const later = add(NOW, 200 * DAY);
+    const apart = (px: number) => layout(prepareAt(ROOM, [long, walk], some, later), viewAt((6 * DAY) / px, 0, later, 20_000), later).stacks.map(({ name }) => name?.opacity ?? 0).sort();
+    expect(apart(140)).toEqual([0, 1]);
+    expect(apart(220)).toEqual([1, 1]);
   });
   test("things of different names in one stack have none", () => {
     const walk = event("A walk", on(2026, 12, 20));

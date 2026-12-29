@@ -55,8 +55,10 @@
  *
  * MOMENTS WITH PHOTOS are their pictures: no lane, and nothing counts them (`Entry.pictured`). The name stands
  * under the picture, in the row of the numbers, as long as all the stack shows is of that one moment, and gives
- * way to any number, name, or picture near it. A moment dated to the day whose photos have all faded, close
- * in, has a lane from there on, and the one fades in as the other goes. A span keeps its lane.
+ * way to a number or picture near it, and to a name that stands apart from further out. A name leaves where its
+ * own moment is too loose to stand at one place, whatever its photo knows. A moment dated to the day whose
+ * photos have all faded, close in, has a lane from there on, or is in `more`, and the one fades in as the
+ * other goes. A span keeps its lane.
  *
  * STACKS. Photos too close to stand side by side lie in a stack, with the first few seen and a count.
  * Stacks are branches of a tree like the groups', so travel changes nothing and zooming only joins or

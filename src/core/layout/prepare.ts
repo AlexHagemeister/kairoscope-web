@@ -7,7 +7,7 @@ import { assignLanes, stayWhenClose, stayWhenFar, type Lane, type Place, type Pl
 import { profileOf, SEEN, type Profile } from "./profile";
 import {
   CHAPTERS_YEARS, EARLIEST_SEC_PER_PX, EVENT_LANES, EVENT_LEAVES_SCREENS, EVENT_YIELDS_SCREENS, FADE_ZOOM, FINGER_PX, GROUP_GAP_PX, GROUP_ROW_PX, GROUP_SPACING_PX, HISTORY_GAP_PX, HISTORY_FROM_BIG_BANG_PX, HISTORY_FROM_DOT_PX, HISTORY_LEAVES_SCREENS, LANE_PX,
-  LEAST_LIFE_YEARS, LEAST_PICTURE_PX, LIFE_PX, LOOSE_SECONDS, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MIN_SHAPE_PX, MORE_ROW_PX, MOST_GROUP_GAP_PX, MOST_HISTORY_GAP_PX, MOST_PICTURE_PX, NAME_INSET_PX, NAME_RISE_PX, NAME_TALL_PX, PICTURE_NAME_PX, PICTURE_ROW_PX, OVER_YIELDS_SCREENS, PHONE_PX, RING_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS,
+  LEAST_LIFE_YEARS, LEAST_PICTURE_PX, LIFE_PX, LOOSE_SECONDS, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MAX_PICTURE_NAME_PX, MIN_SHAPE_PX, MORE_ROW_PX, MOST_GROUP_GAP_PX, MOST_HISTORY_GAP_PX, MOST_PICTURE_PX, NAME_INSET_PX, NAME_RISE_PX, NAME_TALL_PX, PICTURE_NAME_PX, PICTURE_ROW_PX, OVER_YIELDS_SCREENS, PHONE_PX, RING_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS,
   UNKNOWN_FADE_PX,
 } from "./tuning";
 
@@ -114,9 +114,9 @@ function rowsFor({ height, top, bottom, corner, cornerRise }: Room, hasPhotos: b
 }
 
 /** Cuts a long name to fit, with "…". */
-function fit(name: string, measure: Measure): { text: string; nameWidth: number } {
+function fit(name: string, measure: Measure, most: number): { text: string; nameWidth: number } {
   const whole = measure(name);
-  if (whole <= MAX_NAME_PX) return { text: name, nameWidth: whole };
+  if (whole <= most) return { text: name, nameWidth: whole };
   // Letters as a person sees them: an emoji made of several parts stays whole.
   const letters = Array.from(new Intl.Segmenter().segment(name), ({ segment }) => segment);
   const cut = (length: number) => `${letters.slice(0, length).join("").trimEnd()}…`;
@@ -124,7 +124,7 @@ function fit(name: string, measure: Measure): { text: string; nameWidth: number 
   let high = letters.length;
   while (high - low > 1) {
     const middle = (low + high) >> 1;
-    if (measure(cut(middle)) <= MAX_NAME_PX) low = middle;
+    if (measure(cut(middle)) <= most) low = middle;
     else high = middle;
   }
   return { text: cut(low), nameWidth: measure(cut(low)) };
@@ -141,7 +141,10 @@ export function widthsOf(names: Iterable<string>, measure: Measure): Map<string,
     widths.set(text, width);
     return width;
   };
-  for (const name of names) fit(name, record);
+  for (const name of names) {
+    fit(name, record, MAX_NAME_PX);
+    fit(name, record, MAX_PICTURE_NAME_PX);
+  }
   return widths;
 }
 
@@ -164,6 +167,7 @@ export function prepare(
   const theirs = photos.filter(({ entryId }) => owners.has(entryId));
   const rows = rowsFor(room, theirs.length > 0);
 
+  const underPictures = new Set(rows.pictures ? theirs.map(({ entryId }) => entryId) : []);
   const draft = (item: Item) => {
     const profile = profileOf(item.timing, zones);
     const begins = profile.stops[0].at;
@@ -172,7 +176,7 @@ export function prepare(
     const to = latest(from, profile.stops[profile.stops.length - 1].at);
     const length = diffSeconds(earliest(now, to), from);
     return {
-      item, profile, ...fit(item.name, measure), begins, from, to, length,
+      item, profile, ...fit(item.name, measure, !profile.span && underPictures.has(item.id) ? MAX_PICTURE_NAME_PX : MAX_NAME_PX), begins, from, to, length,
       seen: earliest(now, profile.stops.find((s) => s.alpha >= SEEN)!.at),
       anchor: add(from, length / 2),
       ongoing: item.timing.end === "ongoing",

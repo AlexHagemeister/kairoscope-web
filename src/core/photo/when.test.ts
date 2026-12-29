@@ -1,6 +1,7 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { fixedZone, fromUnixMs, UTC, type EntryTiming, type GivenDate } from "../time";
-import { answerIsOf, covering, ownTime, photoTimes, placeAfter, roughCover, toMinute, whenTaken } from "./index";
+import { answerIsFor, answerIsOf, covering, ownTime, photoTimes, placeAfter, roughCover, toMinute, whenTaken } from "./index";
+import { given, place, say, told } from "../when";
 
 const date = (from: GivenDate["from"]): GivenDate => ({ v: 1, from, about: false });
 const taken = date({ year: 2009, month: 6, day: 14, hour: 15, minute: 32, second: 10, ms: 250 });
@@ -104,6 +105,79 @@ test("an answer is for the photos without a date, and a held place or a change o
   expect(answered([a, null], true)).toEqual([said, said]);
   // Held or said before any was picked.
   expect(answered([], false, [a, null])).toEqual([said, said]);
+});
+
+describe("whom an answer is for, while it is typed and photos are picked", () => {
+  const context = { now: check.now, zones: check.zones, locale: "en-US" };
+  const [a, b] = [2009, 2015].map((year): EntryTiming => ({ start: date({ year }), end: null }));
+  /** What the adding screen does: whom it is for is asked with every letter, and again when the title or the photos change. */
+  function screen() {
+    let giving = given({ start: date({ year: 2026 }), end: null }, false);
+    let own: (EntryTiming | null)[] = [];
+    let of: "undated" | "all" | null = null;
+    let isHeld = false;
+    const ask = () => answerIsFor({ own, isOneThing: told(giving, "").title !== "", isRead: true }, isHeld);
+    const settle = () => void (giving.chosen && (of ??= ask()));
+    return {
+      type(words: string) {
+        // The title is still the one from the letter before when the answer comes in, as on the screen.
+        for (let i = 1; i <= words.length; i++) {
+          const before = ask();
+          giving = say(giving, words.slice(0, i), context);
+          of = before;
+          settle();
+        }
+      },
+      say(words: string) {
+        const before = ask();
+        giving = say(giving, words, context);
+        of = before;
+        settle();
+      },
+      hold() {
+        isHeld = true;
+        giving = place(giving, date({ year: 2003 }));
+        of = ask();
+      },
+      pick(photos: (EntryTiming | null)[]) {
+        own = photos;
+        settle();
+      },
+      years: () => photoTimes(own, giving.chosen ? { timing: giving.timing, of: of ?? "all" } : null).map((time) => time && typeof time.start === "object" ? time.start.from.year : null),
+    };
+  }
+  test("letter by letter, the ones with a date keep it", () => {
+    const one = screen();
+    one.pick([a, b, null]);
+    one.type("yesterday evening");
+    expect(one.years()).toEqual([2009, 2015, 2026]);
+  });
+  test("a sentence cut down to its date", () => {
+    const one = screen();
+    one.pick([a, b, null]);
+    one.type("trip 2003");
+    one.say("2003");
+    expect(one.years()).toEqual([2009, 2015, 2003]);
+  });
+  test("a date said before any is picked is for all of them", () => {
+    for (const words of ["2003", "trip 2003"]) {
+      const one = screen();
+      one.type(words);
+      one.pick([a, b, null]);
+      one.pick([a, b]);
+      expect(one.years()).toEqual([2003, 2003]);
+    }
+  });
+  test("a held place is for all of them", () => {
+    for (const isFirst of [true, false]) {
+      const one = screen();
+      if (isFirst) one.hold();
+      one.pick([a, null]);
+      if (!isFirst) one.hold();
+      expect(one.years()).toEqual([2003, 2003]);
+    }
+  });
+  test("nobody can tell while they are read", () => expect(answerIsFor({ own: [null, null], isOneThing: false, isRead: false }, false)).toBeNull());
 });
 
 test("hundreds are said from when to when as someone would say it, and up to today is up to now", () => {

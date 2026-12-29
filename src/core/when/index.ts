@@ -15,5 +15,5 @@ export { inTheirWords, readWhen, type Reading, type Unread } from "./read";
 export { canBeAround, offers, trail, type Offer, type Step } from "./steps";
 export { lookAt, lookAtPlaced } from "./look";
 export {
-  back, covers, current, given, leaveOpen, place, reshape, say, toggleAround, turnTo, type Giving, type Side,
+  back, covers, current, given, leaveOpen, place, reshape, say, takeName, toggleAround, told, turnTo, type Giving, type Side,
 } from "./giving";

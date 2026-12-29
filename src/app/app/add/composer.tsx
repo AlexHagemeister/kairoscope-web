@@ -2,9 +2,9 @@ import { Fragment, useEffect, useImperativeHandle, useLayoutEffect, useMemo, use
 import { flushSync } from "react-dom";
 import { ENTRY_PROBLEMS, isBare as isBareEntry, lineName, MAX_WORDS_LENGTH, parseText, parseWhen, sameContent, sameTiming, type Entry, type EntryContent } from "@/core/entry";
 import { formatGiven, formatTiming, fromUnixMs, hasPlace, type EntryTiming, type GivenDate } from "@/core/time";
-import { answerIsOf, covering, ownTime, photoTimes, roughCover, whenTaken, type SaidWhen } from "@/core/photo";
+import { answerIsFor, covering, ownTime, photoTimes, roughCover, whenTaken, type SaidWhen } from "@/core/photo";
 import { intlZones } from "@/core/time/intl-zones";
-import { given, place, say, type Giving } from "@/core/when";
+import { given, place, say, takeName, told, type Giving } from "@/core/when";
 import type { EntriesClient, SaveAnswer, Unsaved } from "../../entries-client";
 import { useErasing } from "../erasing";
 import { readNow, takeIn, useAlbum, type Mine } from "../person";
@@ -13,16 +13,18 @@ import { forgetIntent, forgetNote, keepNote, rememberIntent, type Typed } from "
 import { SHORT } from "../line/opened";
 import styles from "./add.module.css";
 import { contextAt, locale, zoneNow } from "./context";
-import { Deliberate } from "./deliberate";
+import { Deliberate, DOUBLE_TAP_MS, isRepeat } from "./deliberate";
 import { isTooLong, settle } from "./few-words";
 import { countOf, kindsOf } from "./counts";
 import { arrive, asChange, onlyPhotos, part, standHere, wait, ways, type Chosen, type Way } from "./on-its-way";
+import { ClosesIcon, KeepsIcon, PhotosIcon, PutsUpIcon } from "./icons";
 import { Picked, Strip } from "./photos";
 import { UNPLACED, When } from "./when";
 
 const COPY = {
   name: "A few words",
   words: "More",
+  // These five are signs on the screen, and only a voice says them.
   putUp: "put it up",
   puttingUp: "putting it up",
   keep: "keep",
@@ -131,6 +133,8 @@ const MANY = 12;
 const TOLD_MS = 150;
 /** Typing is kept on the phone this often at least, and at once when the page is left. */
 const KEEP_MS = 300;
+/** After this long without a date in the words, the steps to tap are back. */
+const UNFOLDS_MS = 700;
 const SHORT_AGAIN = 120;
 
 /** Adding something, or changing it: what it is, when, and anything else that matters to them. */
@@ -138,7 +142,8 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   /** Both change when something deleted elsewhere is put back: it is then a new entry. */
   const [base, setBase] = useState(start.unsaved ? start.unsaved.base : start.base);
   const [id, setId] = useState(() => start.unsaved?.id ?? base?.id ?? crypto.randomUUID());
-  const [name, setName] = useState(start.unsaved?.content.name ?? base?.name ?? "");
+  /** The title they gave it. Until there is one, what they said happened stands there (`title`). */
+  const [ownTitle, setName] = useState(start.unsaved?.content.name ?? base?.name ?? "");
   const [words, setWords] = useState((start.unsaved ? start.unsaved.content.words : base?.words) ?? "");
   /** What they said about when. */
   const [answer, setAnswer] = useState<Giving>(() => {
@@ -155,6 +160,8 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   const [sent, setSent] = useState(start.unsaved?.sent ?? []);
   const unsure = sent.length > 0;
   const [asking, setAsking] = useState(false);
+  /** Their words for when are understood, so the steps to tap are out of the way, until they are asked for. */
+  const [isFolded, setFolded] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<Extract<SaveAnswer, { ok: false }> | null>(null);
@@ -174,6 +181,8 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   const picker = useRef<HTMLInputElement>(null);
   const page = useRef<HTMLDivElement>(null);
   const foot = useRef<HTMLElement>(null);
+  /** Where a finger came down on the room under the words, or null when it was on something. */
+  const onRoom = useRef<number | null>(null);
   const unsaved = useRef<Unsaved | undefined>(start.unsaved);
   /** Counts the times it was put up. Closing meanwhile, or doing it again, leaves the earlier one behind. */
   const turn = useRef(0);
@@ -191,7 +200,9 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
 
   // --- photos, and what they say about when ---
 
-  const says = Boolean(name.trim() || words.trim());
+  /** The title follows the words for when with every letter, and is never copied, so nothing of it is left behind. */
+  const { title } = told(answer, ownTitle);
+  const says = Boolean(title.trim() || words.trim());
   const isMany = files.length > MANY;
   const good = useMemo(() => files.filter((one) => !one.problem), [files]);
   /** Nothing is said, so each photo stands on the line by itself, when it was taken. */
@@ -206,10 +217,14 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   const ahead = readable.filter(({ taken }, i) => taken && !ownTimes[i]).length;
   /** A place on the line was held, and nothing they say after that is only about some of the photos. */
   const [isHeld, setHeld] = useState(start.chosen && !base);
-  const [isOf, setIsOf] = useState<SaidWhen["of"]>("all");
+  /** Which photos their answer was about, or null while that cannot be told. */
+  const [askedOf, setAskedOf] = useState<SaidWhen["of"] | null>(null);
+  const isFor = (held: boolean) => answerIsFor({ own: ownTimes, isOneThing: !isBare, isRead }, held);
+  if (answer.chosen && askedOf === null && isFor(isHeld)) setAskedOf(isFor(isHeld));
+  const isOf = askedOf ?? "all";
   // The photos it was about have been left out, and it goes with them.
-  if (!base && !says && isRead && undated === 0 && isOf === "undated") {
-    setIsOf("all");
+  if (!base && !says && isRead && undated === 0 && askedOf === "undated") {
+    setAskedOf(null);
     setAnswer(given(start.timing, false));
   }
   const hasSaid = answer.chosen && !answer.unplaced && hasPlace(answer.timing);
@@ -221,14 +236,14 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   const [usesPhoto, setUsesPhoto] = useState(false);
   if (isBare && first && !usesPhoto) setUsesPhoto(true);
   const takes = !base && usesPhoto && !answer.chosen && !answer.unplaced && !(isBare && undated > 0) ? first : undefined;
-  const giving = takes ? place(answer, takes.start as GivenDate) : answer;
+  const { giving } = told(takes ? place(answer, takes.start as GivenDate) : answer, ownTitle);
   function setGiving(next: Giving, points = false) {
     // Back at the photo's own date, such as after words that were cleared again: nobody has said anything.
     const isUndone = usesPhoto && first && !points && !next.unplaced && !next.words && sameTiming(next.timing, first);
     setAnswer(isUndone ? given(start.timing, false) : next);
     const held = !isUndone && next.chosen && (isHeld || points);
     setHeld(held);
-    setIsOf(isBare && isRead ? answerIsOf(ownTimes, held) : "all");
+    setAskedOf(isFor(held));
   }
   // Asked once, without being asked for.
   const [hasAsked, setHasAsked] = useState(false);
@@ -239,10 +254,10 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
 
   // Photos do not outlive the page, and their date is nothing the person said.
   const { timing, chosen } = says || base ? giving : answer;
-  const content: EntryContent = { name, timing, ...(words.trim() && { words }) };
+  const content: EntryContent = { name: title, timing, ...(words.trim() && { words }) };
   const typed = base
     ? !sameContent(content, { name: base.name, timing: base.timing, ...(base.words && { words: base.words }) }) || giving.unplaced
-    : Boolean(name.trim() || words.trim() || giving.words.trim());
+    : Boolean(says || giving.words.trim());
   const changed = typed || good.length > 0 || gone > 0 || unsure;
   /** There is more to it than photos that do not outlive the page. */
   const keeps = typed || gone > 0 || unsure || staysPicked;
@@ -273,6 +288,14 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     });
   }
 
+  const isUnderstood = isUnderstoodIn(giving);
+  // "Ma" and "Marc" are on their way from one date to the next, so only a pause without one brings the steps.
+  useEffect(() => {
+    if (!isFolded || isUnderstood) return;
+    const timer = setTimeout(() => setFolded(false), UNFOLDS_MS);
+    return () => clearTimeout(timer);
+  }, [isFolded, isUnderstood, giving.words]);
+
   // --- what is typed is on the phone before anything can go wrong ---
 
   const latest = useRef<() => void>(() => {});
@@ -290,7 +313,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   const when = giving.unplaced ? giving.words : undefined;
   const photos = good.length || gone || undefined;
   const marks = good.length > 0 ? good.flatMap(({ mark }) => mark ?? []) : gone > 0 ? start.unsaved?.marks ?? start.marks : undefined;
-  const asTyped = (): Typed => ({ timing, chosen, name, words, when, photos });
+  const asTyped = (): Typed => ({ timing, chosen, name: title, words, when, photos });
   useEffect(() => {
     // Photos chosen before it was known whose they are.
     if (mine && mineNow.current !== mine) lookAt(mine, files.filter((one) => !one.looked && !one.problem));
@@ -328,7 +351,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   useEffect(() => {
     const timer = setTimeout(() => latest.current(), KEEP_MS);
     return () => clearTimeout(timer);
-  }, [name, words, answer, usesPhoto, good.length, marks?.length, gone, mine, out]);
+  }, [ownTitle, words, answer, usesPhoto, good.length, marks?.length, gone, mine, out]);
   useEffect(() => {
     const keep = () => latest.current();
     isGone.current = false;
@@ -402,7 +425,10 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     setFiles(left);
     setFailure(null);
     const isDated = !giving.unplaced && sameTiming(timing, way.content.timing);
-    if (isDated) setAnswer(given(entry.timing, true));
+    if (isDated) {
+      setAnswer(given(entry.timing, true));
+      setName(title);
+    }
     if (left.length === 0 && isDated && sameContent(content, way.content)) {
       setName(entry.name);
       setWords(entry.words ?? "");
@@ -460,13 +486,26 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     setMoved(true);
   }
 
-  // Fields grow with what is in them.
+  // Fields grow with what is in them, and fit anew when a keyboard comes or the phone is turned.
   useLayoutEffect(() => {
-    for (const field of page.current?.querySelectorAll("textarea") ?? []) {
-      field.style.height = "0";
-      field.style.height = `${field.scrollHeight}px`;
+    function grow() {
+      const at = page.current?.scrollTop ?? 0;
+      for (const field of page.current?.querySelectorAll("textarea") ?? []) {
+        field.style.height = "0";
+        field.style.height = `${field.scrollHeight}px`;
+      }
+      // While they were small there was less to scroll.
+      if (page.current && page.current.scrollTop !== at) page.current.scrollTop = at;
+      // With what comes under it: "More" under the title, and the title under a sentence that says when.
+      const active = document.activeElement;
+      if (active !== wordsField.current && active?.matches("textarea, input") && page.current?.contains(active)) active.scrollIntoView({ block: "nearest" });
     }
-  }, [name, words]);
+    grow();
+    const watch = new ResizeObserver(grow);
+    // Not the page: that is as tall as the fields.
+    if (page.current) watch.observe(page.current.parentElement!);
+    return () => watch.disconnect();
+  }, [title, words, isLong]);
 
   // --- writing: one hand goes from the few words to more, and back ---
 
@@ -476,6 +515,8 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     setFailure((failure) => (failure && /^name/.test(failure.error) ? null : failure));
     const text = field.value;
     const at = field.selectionStart;
+    // It came from what they said about when, or would come back once theirs is gone.
+    if (giving.name) setAnswer(takeName(giving));
     // A word that is still being put together cannot change places.
     const next = isComposing ? { name: text, words, moved: false } : settle(text, words);
     if (!next.moved) return setName(next.name);
@@ -490,6 +531,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     // The keyboard stands where the answers come.
     if (open) (document.activeElement as HTMLElement | null)?.blur?.();
     if (open) page.current?.scrollTo({ top: 0 });
+    setFolded(false);
     setAsking(open);
   }
 
@@ -720,7 +762,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   }, [question]);
   const there = base ? undefined : entries.get(id);
   const isThere = there !== undefined;
-  const asSent = parseText(name, words);
+  const asSent = parseText(title, words);
   const isNewer = typed && (giving.unplaced || !asSent.ok || !(there ? [there] : sent).some((one) =>
     sameContent({ name: one.name, timing: one.timing, ...(one.words && { words: one.words }) }, { ...asSent.value, timing })));
   const sentWords = isThere ? COPY.isThere : !unsure ? null : base ? COPY.changeMayBeKept : COPY.mayBeThere;
@@ -735,12 +777,23 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   const isAnswered = failure?.error === "name_missing" && (says || readable.length > 0 || sending.length > 0);
   const tells = message ?? (leaving ? leavingWords : isOut ? `${signedOutWords}${photosAsked ? ` ${COPY.photosLater}` : ""}` : !mine && tooSoon ? COPY.whoIsHere
     : files.length > 0 && !mine ? COPY.whoIsHere
-    : theirs ? COPY.changed : failure?.error === "deleted" ? COPY.deleted : isAnswered ? null : (failure?.message ?? (isTooLong(name) ? ENTRY_PROBLEMS.name_too_long : null)));
+    : theirs ? COPY.changed : failure?.error === "deleted" ? COPY.deleted : isAnswered ? null : (failure?.message ?? (isTooLong(title) ? ENTRY_PROBLEMS.name_too_long : null)));
 
   /** The next thing is to say something or to pick a photo, and not yet to put it up. */
   const hasNothing = !base && !says && files.length === 0;
+  /** There is something to put up, so the sign for it stands under it. A date alone is nothing yet. */
+  const canPutUp = !question && (isOut || base !== null || says || good.length > 0 || unsure || giving.happened !== undefined);
+  /** Until there is a place for it, a tap only asks when. */
+  const wouldAsk = giving.unplaced || (isBare && isRead && times.every((time) => time === null));
+  /** A tap under the words is for more of them. One on the title that closes the ways to say when is over by the time everything has moved up, and is no tap on that room. */
+  const room = {
+    onPointerDown: (event: React.PointerEvent) => void (onRoom.current = event.target === event.currentTarget ? event.clientY : null),
+    onClick: (event: React.MouseEvent) => void (event.target === event.currentTarget && onRoom.current !== null && !asking && !question && !saving && wordsField.current?.focus()),
+  };
 
-  const whenSays = !isBare || giving.unplaced ? whenWords(giving, start.now)
+  // Their own words are in the field right under it.
+  const whenSays = asking && giving.unplaced ? "when?"
+    : !isBare || giving.unplaced ? whenWords(giving, start.now)
     : !isRead && !said ? COPY.whenTaken
     : (asking && times.includes(null)) || !covered ? "when?"
     : (isMany && coverWords(covered, clockAt(now))) || formatTiming(covered, locale, intlZones);
@@ -752,22 +805,19 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   return (
     <section role="dialog" aria-label={base ? "Change this" : "Add to the line"} data-moves={hasMoved || undefined} className={styles.composer}>
       <div className={styles.room} />
-      <div ref={page} className={styles.page} inert={saving} onFocus={() => setLeaving(false)}
-        // The room under the words is for more of them.
-        onClick={(event) => event.target === event.currentTarget && !asking && wordsField.current?.focus()}
-      >
+      <div ref={page} className={styles.page} data-asking={asking || undefined} data-folded={(asking && isFolded) || undefined} inert={saving} onFocus={() => setLeaving(false)} {...room}>
         <button
           type="button"
           className={styles.whenLine}
-          aria-expanded={asking}
+          aria-expanded={asking && !isFolded}
           aria-label={`when: ${whenSays}`}
           onClick={() => {
             setNow(Date.now());
             setMessage(null);
-            openWhen(!asking);
+            openWhen(!asking || isFolded);
           }}
         >
-          <span className={giving.unplaced ? styles.waiting : ""}>{whenSays}</span>
+          <span className={giving.unplaced && !asking ? styles.waiting : ""}>{whenSays}</span>
         </button>
         {/* Always there, so that a voice says what comes into it. */}
         <div role="status" className={`${styles.offer} ${asking ? styles.small : ""}`}>
@@ -789,6 +839,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
             onChange={(next) => {
               setMessage(null);
               setFailure(null);
+              if (next.words !== giving.words && isUnderstoodIn(next)) setFolded(true);
               setGiving(next);
             }}
           />
@@ -796,9 +847,10 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
         <textarea
           ref={nameField}
           data-name
+          data-said={title !== "" || undefined}
           className={styles.name}
           rows={1}
-          value={name}
+          value={title}
           enterKeyHint="next"
           aria-label={COPY.name}
           placeholder={COPY.name}
@@ -872,13 +924,34 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
         />
       </div>
 
-      <footer ref={foot} tabIndex={-1} className={styles.foot}>
+      <footer ref={foot} tabIndex={-1} className={styles.foot} data-question={question ?? undefined} {...room}>
         <div role="status" className={styles.says}>
           {tells && <p>{tells}</p>}
           {theirs && !message && (
             <p className={styles.theirs}><b>{lineName(theirs)}</b> {formatTiming(theirs.timing, locale, intlZones)}{theirs.words && <> · {theirs.words}</>}</p>
           )}
         </div>
+        {canPutUp && (
+          <div className={styles.put}>
+            {isOut ? (
+              <button type="button" className={styles.main} onClick={() => void signIn()}><span>{COPY.signIn}</span></button>
+            ) : (
+              <button type="button" aria-label={base ? (saving ? COPY.keeping : COPY.keep) : saving ? COPY.puttingUp : COPY.putUp} aria-disabled={saving} data-asks={wouldAsk || undefined}
+                // The keyboard stays while the finger is down, or the sign would move away from under it.
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={({ nativeEvent, currentTarget }) => {
+                  // Safari gives a tap beside a button to the button. Between it and the words it was meant for the words.
+                  const isAbove = nativeEvent.detail > 0 && onRoom.current !== null && onRoom.current < currentTarget.getBoundingClientRect().top;
+                  if (isAbove && !asking) return wordsField.current?.focus();
+                  // It can come to stand where a double-tap on the words began.
+                  if (!isRepeat(nativeEvent, DOUBLE_TAP_MS)) void save();
+                }}
+              >
+                {base ? <KeepsIcon /> : <PutsUpIcon />}
+              </button>
+            )}
+          </div>
+        )}
         <div className={`${styles.actions} ${question ? styles.asks : ""}`}>
           {leaving ? (
             // What loses nothing stands where "close" was, under the finger. It waits too: photos do not come back.
@@ -900,17 +973,10 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
             </Fragment>
           ) : (
             <>
-              <button type="button" onClick={close}><span>{COPY.close}</span></button>
-              <button type="button" className={hasNothing ? styles.main : styles.photos} aria-disabled={saving || (!mine && out)} onClick={() => !saving && choosePhotos()}>
-                <span>{COPY.photos}</span>
+              <button type="button" aria-label={COPY.close} onClick={close}><ClosesIcon /></button>
+              <button type="button" aria-label={COPY.photos} className={hasNothing ? styles.main : styles.photos} aria-disabled={saving || (!mine && out)} onClick={() => !saving && choosePhotos()}>
+                <PhotosIcon />
               </button>
-              {isOut ? (
-                <button type="button" className={styles.main} onClick={() => void signIn()}><span>{COPY.signIn}</span></button>
-              ) : (
-                <button type="button" className={hasNothing ? "" : styles.main} aria-disabled={saving} onClick={() => void save()}>
-                  <span>{base ? (saving ? COPY.keeping : COPY.keep) : saving ? COPY.puttingUp : COPY.putUp}</span>
-                </button>
-              )}
             </>
           )}
         </div>
@@ -931,6 +997,7 @@ function coverWords(cover: EntryTiming, clock: Parameters<typeof roughCover>[1])
   const rough = roughCover(cover, clock);
   return rough && `${formatGiven(rough.from, locale)} to ${rough.to === "now" ? "now" : formatGiven(rough.to, locale)}`;
 }
+const isUnderstoodIn = ({ words, chosen, unplaced, unread }: Giving) => words !== "" && chosen && !unplaced && unread === null;
 const clockAt = (ms: number) => ({ zones: intlZones, now: fromUnixMs(ms) });
 const clockNow = () => clockAt(Date.now());
 

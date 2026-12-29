@@ -222,18 +222,19 @@ const shared = createPerson({
         if (answer.ok) shared.takeIn(mine, { entry: answer.entry });
         return answer;
       },
+      hasDraft: client.hasUnsaved,
       async drop(id) {
         const known = shared.get().entries.get(id);
         if (known && !isBare(known)) return "kept";
-        const answer = await client.remove(id);
-        if (answer.ok) shared.takeIn(mine, { deleted: answer.deleted });
-        return answer.ok ? "gone" : "unreachable";
+        const answer = await client.removeIfEmpty(id);
+        if (!answer.ok) return "unreachable";
+        shared.takeIn(mine, { entry: answer.entry, deleted: answer.deleted ?? undefined });
+        return answer.deleted ? "gone" : "kept";
       },
     };
     const album = createAlbum({
       userId, client: photos, bareEntries,
       onStale: () => void shared.refresh(),
-      onEntryDeleted: (deleted) => shared.takeIn(mine, { deleted }),
     });
     const mine: Mine = { entries: client, photos, album };
     return mine;
@@ -266,7 +267,7 @@ export const takeIn = shared.takeIn;
 /** Reads what is new now, without waiting for the next time the page is looked at. */
 export const readNow = () => void shared.refresh();
 
-const EMPTY_ALBUM: Album = { photos: new Map(), sending: [], lost: [], isRead: false, arrived: new Map(), bare: new Map() };
+const EMPTY_ALBUM: Album = { photos: new Map(), sending: [], lost: [], isRead: false, arrived: new Map(), bare: new Map(), awaited: new Set() };
 const nothing = () => () => {};
 export const useAlbum = (album: AlbumStore | undefined): Album =>
   useSyncExternalStore(album?.subscribe ?? nothing, album?.get ?? (() => EMPTY_ALBUM), () => EMPTY_ALBUM);

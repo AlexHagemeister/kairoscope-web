@@ -206,8 +206,9 @@ export function layout(prepared: Prepared, view: View, now: Moment): Layout {
     stacks: rows.pictures && prepared.pictures ? stacksAt(prepared.pictures, view, now, rows.pictures) : [],
     more: across && {
       count: acrossCount,
-      name: acrossCount === 1 ? (across as Entry).text : null,
-      width: acrossCount === 1 ? 4 * prepared.digitWidth + (across as Entry).nameWidth : 11 * prepared.digitWidth,
+      // One without a name is counted like several.
+      name: (acrossCount === 1 && (across as Entry).text) || null,
+      width: acrossCount === 1 && (across as Entry).text ? 4 * prepared.digitWidth + (across as Entry).nameWidth : 11 * prepared.digitWidth,
       left: rows.moreLeft,
       y: rows.more,
       opacity: Math.min(1, acrossWeight),

@@ -5,7 +5,7 @@ import type { DeletedPhoto, Photo } from "@/core/photo";
 import type { Db } from "@/server/db/client";
 import { changeCounters, entries, photos, users } from "@/server/db/schema";
 import { emptyDatabase } from "@/server/db/test-database";
-import { handleChanges, handleDelete, handleSave } from "@/server/entries/handler";
+import { handleChanges, handleDelete, handleDeleteIfEmpty, handleSave } from "@/server/entries/handler";
 import type { UploadLink } from "./files";
 import {
   handleAddPhoto, handleDailyErase, handleDeletePhoto, handleMovePhoto, handlePhotoChanges, handlePhotoLinks,
@@ -42,7 +42,6 @@ interface Reply {
   photo?: Photo;
   uploads?: UploadLink[];
   deleted?: DeletedPhoto;
-  deletedEntry?: { id: string; deletedAt: string };
   links?: Record<string, { url: string; until: string }>;
 }
 interface Page {
@@ -300,31 +299,39 @@ describe("an entry that is only photos", () => {
   const bare = { entryId: BARE };
   beforeEach(async () => void (await save("ada", BARE, { name: "" })));
 
-  test("goes with its last photo, and not before", async () => {
-    await add("ada", ID, bare);
-    await add("ada", OTHER_ID, bare);
-    expect(await remove("ada", ID)).not.toHaveProperty("deletedEntry");
-    const last = await remove("ada", OTHER_ID);
-    expect(last).toMatchObject({ status: 200, deleted: { id: OTHER_ID }, deletedEntry: { id: BARE } });
-    expect(await entriesOf("ada")).toMatchObject({ entries: [{ id: ENTRY }], deleted: [last.deletedEntry!] });
-    // The answer was lost, and it is asked again.
-    expect(await remove("ada", OTHER_ID)).toEqual({ status: 200, deleted: last.deleted });
-    expect(await ask("ada", crypto.randomUUID(), bare)).toMatchObject({ status: 410 });
-  });
+  const ifEmpty = async (user: string, id: string) =>
+    reply<{ status: number; deleted: { id: string } | null; entry?: Entry }>(await handleDeleteIfEmpty(request("DELETE", `entries/${id}/if-empty`), id, backend(user)));
 
-  test("goes when its photo is given up halfway", async () => {
+  test("can be deleted on the condition that it is empty, and not while it has a photo, kept or on its way", async () => {
     await ask("ada", ID, bare);
-    expect(await remove("ada", ID)).toMatchObject({ deletedEntry: { id: BARE } });
+    expect(await ifEmpty("ada", BARE)).toMatchObject({ status: 200, deleted: null, entry: { id: BARE } });
+    await add("ada", ID, bare);
+    expect(await ifEmpty("ada", BARE)).toMatchObject({ deleted: null, entry: { id: BARE } });
+    // Deleting its last photo leaves it, for whoever did so to clear up.
+    await remove("ada", ID);
+    expect((await entriesOf("ada")).entries).toHaveLength(2);
+    const gone = await ifEmpty("ada", BARE);
+    expect(gone).toMatchObject({ status: 200, deleted: { id: BARE } });
+    expect(gone).not.toHaveProperty("entry");
+    expect(await ifEmpty("ada", BARE)).toEqual(gone);
+    expect(await entriesOf("ada")).toMatchObject({ entries: [{ id: ENTRY }], deleted: [gone.deleted!] });
+    expect(await ask("ada", crypto.randomUUID(), bare)).toMatchObject({ status: 410 });
   });
 
   test("stays once it says something, in a name or in words", async () => {
     for (const body of [{ name: "Rain" }, { name: "", words: "Rain" }]) {
       const id = crypto.randomUUID();
-      await save("ada", id, body);
-      const photo = await add("ada", crypto.randomUUID(), { entryId: id });
-      expect(await remove("ada", photo.id)).not.toHaveProperty("deletedEntry");
+      const { entry } = await save("ada", id, body);
+      expect(await ifEmpty("ada", id)).toEqual({ status: 200, deleted: null, entry: entry! });
     }
     expect((await entriesOf("ada")).deleted).toEqual([]);
+  });
+
+  test("that was never saved cannot come late, and a wrong ID is refused", async () => {
+    const id = crypto.randomUUID();
+    expect(await ifEmpty("ada", id)).toMatchObject({ deleted: { id } });
+    expect(await save("ada", id, { name: "" })).toMatchObject({ status: 410 });
+    expect(await ifEmpty("ada", "x")).toMatchObject({ status: 400 });
   });
 
   test("can lose its name while it has a photo", async () => {
@@ -338,6 +345,7 @@ describe("an entry that is only photos", () => {
     await add("ada", ID, bare);
     await remove("grace", ID);
     await remove("ada", ID);
+    await ifEmpty("ada", BARE);
     expect((await entriesOf("grace")).entries).toMatchObject([{ id: BARE }]);
   });
 

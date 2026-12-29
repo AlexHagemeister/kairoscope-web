@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { fixedZone, fromUnixMs, UTC, type EntryTiming, type GivenDate } from "../time";
-import { covering, ownTime, placeAfter, toMinute, whenTaken } from "./index";
+import { answerIsOf, covering, ownTime, photoTimes, placeAfter, toMinute, whenTaken } from "./index";
 
 const date = (from: GivenDate["from"]): GivenDate => ({ v: 1, from, about: false });
 const taken = date({ year: 2009, month: 6, day: 14, hour: 15, minute: 32, second: 10, ms: 250 });
@@ -80,4 +80,28 @@ test("several cover the days from the first to the last, whatever order they are
   expect(covering([on(3, 15), on(3, 9)], check)).toEqual({ start: day(3), end: null });
   expect(covering([on(3, 15)], check)).toEqual(on(3, 15));
   expect(covering([], check)).toBeNull();
+});
+
+test("several with the same answer cover that answer, and one still going keeps the rest open", () => {
+  const since = (year: number): EntryTiming => ({ start: date({ year }), end: "ongoing" });
+  expect(covering([since(2009), since(2009)], check)).toEqual(since(2009));
+  expect(covering([since(2009), { start: date({ year: 2003 }), end: null }], check)).toEqual(since(2003));
+  const unsure: EntryTiming = { start: date({ year: 2009 }), end: "unknown" };
+  expect(covering([unsure, { start: date({ year: 2009 }), end: null }], check)).toEqual(unsure);
+});
+
+test("an answer is for the photos without a date, and a held place or a change of dates is for all", () => {
+  const [a, b, said] = [2009, 2015, 2001].map((year): EntryTiming => ({ start: date({ year }), end: null }));
+  const answered = (when: (EntryTiming | null)[], isHeld = false, later = when) =>
+    photoTimes(later, { timing: said, of: answerIsOf(when, isHeld) });
+  expect(photoTimes([a, null, b], null)).toEqual([a, null, b]);
+  // Whatever order they are picked in.
+  expect(answered([a, null])).toEqual([a, said]);
+  expect(answered([null], false, [null, a])).toEqual([said, a]);
+  // The ones it was for are left out.
+  expect(answered([a, null], false, [a])).toEqual([a]);
+  expect(answered([a, b])).toEqual([said, said]);
+  expect(answered([a, null], true)).toEqual([said, said]);
+  // Held or said before any was picked.
+  expect(answered([], false, [a, null])).toEqual([said, said]);
 });

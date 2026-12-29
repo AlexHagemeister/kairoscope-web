@@ -168,6 +168,15 @@ export function createEntriesClient({
     },
 
     /**
+     * Deletes an entry that has no name, no words, and no photo, and only then. The server looks at that
+     * itself, so nothing written elsewhere can go with it. What was typed for it here stays too.
+     */
+    removeIfEmpty: (id: string) => ask<{ deleted: DeletedEntry | null; entry?: Entry }>("DELETE", `${pathOf(id)}/if-empty`, "deleted"),
+
+    /** Whether something typed for it is not saved yet. */
+    hasUnsaved: (id: string) => kept.all<Unsaved>(`${mine}${id}.`).length > 0,
+
+    /**
      * Everything, or what changed since the `next` of an earlier answer. A save made meanwhile can be
      * newer than what this brings: keep the copy with the higher version, and what is deleted stays so.
      */

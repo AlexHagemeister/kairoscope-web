@@ -8,13 +8,13 @@ import type { LoadPicture } from "./pictures";
 
 /**
  * What there is of the person's own: their entries, and those of photos by themselves that are still
- * being made. One that says nothing does not show before a photo of it is here.
+ * being made. One that says nothing shows only with a photo, also one that is still on its way or was not added.
  */
-export function useOwnEntries(entries: ReadonlyMap<string, Entry>, { photos, bare }: Album): ReadonlyMap<string, Entry> {
+export function useOwnEntries(entries: ReadonlyMap<string, Entry>, { photos, bare, awaited }: Album): ReadonlyMap<string, Entry> {
   return useMemo(() => new Map([
     ...Array.from(bare, ([id, timing]): [string, Entry] => [id, { id, name: "", timing, version: 0, changedAt: "" }]),
-    ...[...entries].filter(([id, entry]) => !isBare(entry) || photos.has(id) || bare.has(id)),
-  ]), [entries, photos, bare]);
+    ...[...entries].filter(([id, entry]) => !isBare(entry) || photos.has(id) || awaited.has(id)),
+  ]), [entries, photos, bare, awaited]);
 }
 
 /** The same for the layout. A new list only when it says something else, since every one is laid out again. */

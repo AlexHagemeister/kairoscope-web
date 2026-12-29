@@ -66,9 +66,9 @@ export const handleDeletePhoto = (request: Request, rawId: string, backend = LIV
   answerFor("photos", request, backend, async (db, ownerId) => {
     const id = parseEntryId(rawId);
     if (!id) return refuse("invalid_request");
-    const { deleted, entry } = await deletePhoto(db, ownerId, id);
+    const deleted = await deletePhoto(db, ownerId, id);
     await eraseFiles(db, backend.files, { ownerId, ids: [id] });
-    return answer({ deleted, ...(entry && { deletedEntry: entry }) });
+    return answer({ deleted });
   });
 
 export const MOST_LINKS = 100;

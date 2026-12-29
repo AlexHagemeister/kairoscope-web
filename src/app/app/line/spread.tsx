@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { Entry } from "@/core/entry";
-import { formatTiming } from "@/core/time";
+import { isBare, lineName, type Entry } from "@/core/entry";
+import { formatTiming, fromUnixMs } from "@/core/time";
 import { intlZones } from "@/core/time/intl-zones";
-import { toMinute } from "@/core/photo";
+import { covering, toMinute } from "@/core/photo";
 import { Near, Picked, Small } from "../add/photos";
 import type { Mine } from "../person";
 import { describeEntry } from "./describe";
@@ -42,6 +42,7 @@ export function Spread({ pictures, entries, from, isOpen, mine, held, onPick }: 
   const [earlier] = useState<ReadonlySet<string>>(() =>
     new Set(pictures.slice(0, beginsAt(pictures.findIndex(({ id }) => id === from.sheets[0]))).map(({ id }) => id)));
   const [isWhole, setWhole] = useState(false);
+  const [opened] = useState(() => Date.now());
   /** A tile, and where it stood when the earlier ones were asked for. */
   const stood = useRef<{ tile: Element; top: number; at: number } | null>(null);
 
@@ -94,7 +95,12 @@ export function Spread({ pictures, entries, from, isOpen, mine, held, onPick }: 
   const counts = new Map<string, number>();
   for (const { entryId } of pictures) counts.set(entryId, (counts.get(entryId) ?? 0) + 1);
   // What most of them belong to comes first.
-  const theirs = [...counts].sort((a, b) => b[1] - a[1]).flatMap(([id]) => entries.get(id) ?? []).map(describeEntry);
+  const all = [...counts].sort((a, b) => b[1] - a[1]).flatMap(([id]) => entries.get(id) ?? []);
+  const theirs = all.filter((entry) => !isBare(entry)).map((entry) => describeEntry(entry));
+  const bare = all.filter(isBare);
+  const alone = bare.reduce((sum, { id }) => sum + counts.get(id)!, 0);
+  // When there is no name to say, when it was says what they are.
+  const covered = theirs.length === 0 ? covering(bare.map(({ timing }) => timing), { zones: intlZones, now: fromUnixMs(opened) }) : null;
   const [first] = theirs;
   const others = theirs.length - NAMED;
   const above = pictures.filter(({ id }) => earlier.has(id)).length;
@@ -103,8 +109,9 @@ export function Spread({ pictures, entries, from, isOpen, mine, held, onPick }: 
     <div ref={whole} className={styles.spread}>
       <p className={styles.names}>
         {/* A name can hold a comma. */}
-        {[...theirs.slice(0, NAMED).map(({ name }) => name), ...(others > 0 ? [`and ${others} more`] : [])].join(" · ")}
-        {theirs.length === 1 && <span>{first.when}</span>}
+        {covered ? formatTiming(covered, locale, intlZones)
+          : [...theirs.slice(0, NAMED).map(({ called }) => called), ...(others > 0 ? [`and ${others} more`] : []), ...(alone > 0 ? [`${alone} by ${alone === 1 ? "itself" : "themselves"}`] : [])].join(" · ")}
+        {theirs.length === 1 && alone === 0 && <span>{first.when}</span>}
       </p>
       <ul
         ref={grid} className={styles.grid} style={{ "--across": across } as React.CSSProperties}
@@ -135,7 +142,7 @@ export function Spread({ pictures, entries, from, isOpen, mine, held, onPick }: 
           // The last of the earlier ones takes the place of the tile that brought them, and the rest stay where they are.
           const column = i === 0 && above > 0 ? 1 + ((across - ((above - 1) % across)) % across) : undefined;
           const when = taken ? `taken ${formatTiming({ start: toMinute(taken), end: null }, locale, intlZones)}` : null;
-          const words = [`photo ${i + 1} of ${pictures.length}`, entries.get(entryId)?.name, when].filter(Boolean).join(", ");
+          const words = [`photo ${i + 1} of ${pictures.length}`, nameOf(entries.get(entryId)), when].filter(Boolean).join(", ");
           return (
             <li key={id} data-photo={id} className={id === from.sheets[0] ? styles.top : undefined} style={{ gridColumnStart: column }}>
               <button type="button" aria-label={words} className={sending ? styles.sending : undefined}>
@@ -149,6 +156,8 @@ export function Spread({ pictures, entries, from, isOpen, mine, held, onPick }: 
     </div>
   );
 }
+
+const nameOf = (entry: Entry | undefined) => entry && lineName(entry);
 
 /** The tile a finger meant, if any. */
 function nearest(grid: Element, x: number, y: number): Element | undefined {

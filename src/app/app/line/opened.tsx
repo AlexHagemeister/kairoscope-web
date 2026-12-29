@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { isBare } from "@/core/entry";
 import type { Description } from "./describe";
 import styles from "./opened.module.css";
 
@@ -63,6 +64,7 @@ export function Opened({ things, spread, more, foot, onPick, onClose, onCover }:
   }, [isOpen, which, onClose, onCover]);
 
   const [thing] = shown;
+  const isPhoto = thing?.entry !== undefined && isBare(thing.entry);
   return (
     <section className={`${styles.opened} ${isOpen ? styles.open : ""}`} inert={!isOpen} aria-live="polite">
       <div className={styles.frame}>
@@ -82,7 +84,9 @@ export function Opened({ things, spread, more, foot, onPick, onClose, onCover }:
               className={`${styles.text} ${(thing.words?.length ?? 0) > SHORT ? styles.long : ""}`}
               onClick={onClose}
             >
-              <h2>{thing.name}</h2>
+              {/* A photo by itself is what there is to see, and only a voice needs a name for it. */}
+              {isPhoto && more(thing)}
+              {(thing.name || isPhoto) && <h2 className={isPhoto ? styles.unseen : undefined}>{thing.called}</h2>}
               <p className={styles.when}>{thing.when}</p>
               {thing.words && <p className={styles.words}>{thing.words}</p>}
               {thing.source && (
@@ -90,15 +94,15 @@ export function Opened({ things, spread, more, foot, onPick, onClose, onCover }:
                   <span>{thing.source.title}</span>
                 </a>
               )}
-              {more(thing)}
+              {!isPhoto && more(thing)}
             </article>
           )}
           {shown.length > 1 && (
             <ul key={which} className={styles.text}>
-              {shown.map(({ id, name, when }) => (
+              {shown.map(({ id, called, when }) => (
                 <li key={id}>
                   <button type="button" onClick={() => onPick(id)}>
-                    <b>{name}</b> <span>{when}</span>
+                    <b>{called}</b> <span>{when}</span>
                   </button>
                 </li>
               ))}

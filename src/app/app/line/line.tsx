@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import type { Entry } from "@/core/entry";
-import type { Item } from "@/core/layout";
-import { formatGiven, type EntryTiming, type GivenDate } from "@/core/time";
+import { covering } from "@/core/photo";
+import { formatGiven, fromUnixMs, type EntryTiming, type GivenDate } from "@/core/time";
+import { intlZones } from "@/core/time/intl-zones";
 import { Adding, type AddingHandle } from "../add/adding";
 import { OwnActions, OwnPhotos } from "../add/own";
 import { Viewer } from "../add/photos";
@@ -15,7 +15,7 @@ import { Intro } from "./intro";
 import styles from "./line.module.css";
 import { recall, remember } from "./memory";
 import { Opened } from "./opened";
-import { idInRow, loaderFor, useOwnPictures, usePlaces } from "./own-pictures";
+import { idInRow, loaderFor, useOwnEntries, useOwnItems, useOwnPictures, usePlaces } from "./own-pictures";
 import openedStyles from "./opened.module.css";
 import { useSeenScreen } from "./seen-screen";
 import { Spread } from "./spread";
@@ -77,10 +77,10 @@ function Screen({ children }: { children?: ReactNode }) {
   const hint = useRef<HTMLParagraphElement>(null);
   const returnText = useRef<HTMLButtonElement>(null);
   const things = useRef<Things | null>(null);
-  const { userId, entries, mine } = usePerson();
+  const { userId, entries: saved, mine } = usePerson();
   const album = useAlbum(mine?.album);
-  const own = useMemo((): Item[] =>
-    [...entries.values()].map(({ id, name, timing }) => ({ id, kind: "own", name, timing })), [entries]);
+  const entries = useOwnEntries(saved, album);
+  const own = useOwnItems(entries);
   const pictures = useOwnPictures(album);
   const onLine = usePlaces(pictures);
   const coming = album.sending.some((one) => !("facts" in one));
@@ -98,8 +98,8 @@ function Screen({ children }: { children?: ReactNode }) {
   // Straight from what is there now, so what is deleted or signed out of closes by itself.
   const open = useMemo((): Description[] => openIds.flatMap((id) => {
     const entry = entries.get(id);
-    return (entry ? describeEntry(entry) : describeHistory(id)) ?? [];
-  }), [openIds, entries]);
+    return (entry ? describeEntry(entry, album.photos.get(id)?.length) : describeHistory(id)) ?? [];
+  }), [openIds, entries, album.photos]);
 
   const spreadPictures = useMemo(() => spread?.ids.flatMap((id) => pictures?.get(id) ?? []) ?? [], [spread, pictures]);
   const spreading = spreadPictures.length > 0;
@@ -224,7 +224,10 @@ function Screen({ children }: { children?: ReactNode }) {
   }, []);
   const onTiming = useCallback((timing: EntryTiming | null) => things.current?.setDraft(timing), []);
   const onNoted = useCallback((on: boolean) => things.current?.setNoted(on), []);
-  const onSaved = useCallback((entry: Entry) => things.current?.place(entry.id, entry.timing), []);
+  const onSaved = useCallback((placed: { id: string; timing: EntryTiming }[]) => {
+    const { id, timing } = placed.at(-1)!;
+    things.current?.place(id, timing, covering(placed.map((one) => one.timing), { zones: intlZones, now: fromUnixMs(Date.now()) }) ?? timing);
+  }, []);
   const closePhoto = useCallback(() => setPhoto(null), []);
   const isOpen = open.length > 0 || spreading;
   // It stays as it was while it fades.

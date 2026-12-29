@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Entry } from "@/core/entry";
+import { isBare, type Entry } from "@/core/entry";
 import { erasing, useErasing } from "../erasing";
 import { takeIn, useAlbum, usePerson } from "../person";
 import { Deliberate, isRepeat } from "./deliberate";
@@ -8,9 +8,12 @@ import { Strip } from "./photos";
 
 const COPY = {
   change: "change",
+  say: "say what it was",
   delete: "delete",
   erases: "This erases it for good. Nobody can open it any more.",
   erasesPhotos: "This erases it and its photos for good. Nobody can open them any more.",
+  erasesPhoto: "This erases the photo for good. Nobody can open it any more.",
+  erasesOnlyPhotos: "This erases the photos for good. Nobody can open them any more.",
   erase: "erase",
   erasing: "erasing",
   keep: "keep it",
@@ -28,6 +31,7 @@ export function OwnPhotos({ entry, chosen, onOpenPhoto }: { entry: Entry; chosen
       album={mine.album}
       client={mine.photos}
       chosen={chosen}
+      large={isBare(entry)}
       onOpen={onOpenPhoto}
     />
   );
@@ -39,8 +43,10 @@ export function OwnActions({ entry, onChange }: { entry: Entry; onChange(): void
   const album = useAlbum(mine?.album);
   const [asking, setAsking] = useState(false);
   const { busy, problem } = useErasing()(entry.id);
-  if (!mine) return null;
-  const hasPhotos = album.photos.has(entry.id);
+  // A photo by itself is on the line before its entry is saved.
+  if (!mine || entry.version === 0) return null;
+  const count = album.photos.get(entry.id)?.length ?? 0;
+  const erases = isBare(entry) ? (count > 1 ? COPY.erasesOnlyPhotos : COPY.erasesPhoto) : count > 0 ? COPY.erasesPhotos : COPY.erases;
 
   function erase() {
     if (!mine) return;
@@ -62,7 +68,7 @@ export function OwnActions({ entry, onChange }: { entry: Entry; onChange(): void
 
   return (
     <div className={styles.own}>
-      <p role="status">{problem ?? (asking || busy ? (hasPhotos ? COPY.erasesPhotos : COPY.erases) : "")}</p>
+      <p role="status">{problem ?? (asking || busy ? erases : "")}</p>
       <div className={`${styles.actions} ${asking ? styles.sure : ""}`}>
         {asking || busy ? (
           <>
@@ -72,7 +78,7 @@ export function OwnActions({ entry, onChange }: { entry: Entry; onChange(): void
           </>
         ) : (
           <>
-            <button key="change" type="button" onClick={change}><span>{COPY.change}</span></button>
+            <button key="change" type="button" onClick={change}><span>{isBare(entry) ? COPY.say : COPY.change}</span></button>
             <button key="delete" type="button" onClick={() => { erasing.clear(entry.id); setAsking(true); }}><span>{COPY.delete}</span></button>
           </>
         )}

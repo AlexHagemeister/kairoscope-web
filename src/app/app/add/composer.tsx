@@ -1,7 +1,7 @@
-import { Fragment, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
-import { MAX_NAME_LENGTH, MAX_WORDS_LENGTH, parseText, sameContent, type Entry, type EntryContent } from "@/core/entry";
-import { formatTiming, hasPlace, type EntryTiming, type GivenDate } from "@/core/time";
-import { whenTaken } from "@/core/photo";
+import { Fragment, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
+import { ENTRY_PROBLEMS, lineName, MAX_NAME_LENGTH, MAX_WORDS_LENGTH, parseText, parseWhen, sameContent, type Entry, type EntryContent } from "@/core/entry";
+import { formatTiming, fromUnixMs, hasPlace, type EntryTiming, type GivenDate } from "@/core/time";
+import { covering, ownTime, whenTaken } from "@/core/photo";
 import { intlZones } from "@/core/time/intl-zones";
 import { given, place, say, type Giving } from "@/core/when";
 import type { EntriesClient, SaveAnswer, Unsaved } from "../../entries-client";
@@ -50,6 +50,12 @@ const COPY = {
   taken: (one: boolean) => (one ? "This photo was taken" : "The first photo with a date was taken"),
   putThere: "put it there",
   notDated: (one: boolean, now = false) => `${one ? "This photo does not say when it was taken. It goes" : "These photos do not say when they were taken. They go"} in ${now ? "as just now" : "at the time above"}, unless you say when.`,
+  noDate: (some: number, all: number) =>
+    all === 1 ? "This photo does not say when it was taken."
+    : some === all ? "These photos do not say when they were taken."
+    : some === 1 ? "One of these does not say when it was taken." : `${some} of these do not say when they were taken.`,
+  aboutWhen: "About when was that?",
+  whenTaken: "when it was taken",
   photosGone: (count: number) => (count === 1 ? "The photo you chose did not stay. Choose it again." : `The ${count} photos you chose did not stay. Choose them again.`),
   asking: "Still finding out who is signed in. Try again in a moment.",
   changed: "This was changed somewhere else while you were writing. It is now:",
@@ -93,7 +99,8 @@ interface Props {
   /** Everything of theirs on the line, for "in college". */
   entries: ReadonlyMap<string, Entry>;
   onTiming(timing: EntryTiming | null): void;
-  onSaved(entry: Entry): void;
+  /** Several when photos were put there by themselves. */
+  onSaved(entries: { id: string; timing: EntryTiming }[]): void;
   onOpenPhoto(entryId: string, photoId: string): void;
   /** With what they typed, when it was closed to go on with later. */
   onClose(later?: Typed): void;
@@ -113,7 +120,8 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   const [id, setId] = useState(() => start.unsaved?.id ?? base?.id ?? crypto.randomUUID());
   const [name, setName] = useState(start.unsaved?.content.name ?? base?.name ?? "");
   const [words, setWords] = useState((start.unsaved ? start.unsaved.content.words : base?.words) ?? "");
-  const [giving, setGiving] = useState<Giving>(() => {
+  /** What they said about when. */
+  const [answer, setAnswer] = useState<Giving>(() => {
     const when = start.unsaved?.when;
     const from = given(start.timing, start.chosen);
     return when ? say(from, when, contextAt(Date.now(), zoneNow(), entries, id)) : from;
@@ -147,7 +155,38 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   const zone = zoneNow();
   const context = useMemo(() => contextAt(now, zone, entries, id), [now, zone, entries, id]);
 
-  const { timing } = giving;
+  // --- photos, and what they say about when ---
+
+  const readable = files.filter((one) => !one.problem);
+  const isRead = readable.every((one) => one.looked);
+  const says = Boolean(name.trim() || words.trim());
+  /** Nothing is said, so each photo stands on the line by itself, when it was taken. */
+  const isBare = !base && !unsure && !says && readable.length > 0;
+  const clock = { zones: intlZones, now: fromUnixMs(now) };
+  const ownTimes = readable.map(({ taken }) => ownTime(taken, clock));
+  const first = ownTimes.find((time) => time !== null);
+  const undated = isRead ? ownTimes.filter((time) => time === null).length : 0;
+  /** Their answer is about the photos that do not say, and the others keep their own time. */
+  const [isForUndated, setForUndated] = useState(false);
+  const timeOf = (own: EntryTiming | null) => (answer.chosen && !isForUndated ? answer.timing : own ?? (answer.chosen ? answer.timing : null));
+  // Once the date of a photo stands there it stays, also when they go on to say what it was.
+  const [usesPhoto, setUsesPhoto] = useState(false);
+  if (isBare && first && !usesPhoto) setUsesPhoto(true);
+  const takes = !base && usesPhoto && !answer.chosen && !answer.unplaced && !(isBare && undated > 0) ? first : undefined;
+  const giving = takes ? place(answer, takes.start as GivenDate) : answer;
+  function setGiving(next: Giving) {
+    if (isBare && !answer.chosen) setForUndated(undated > 0 && undated < readable.length);
+    setAnswer(next);
+  }
+  // Asked once, without being asked for.
+  const [hasAsked, setHasAsked] = useState(false);
+  if (isBare && undated > 0 && !answer.chosen && !hasAsked) {
+    setHasAsked(true);
+    setAsking(true);
+  }
+
+  // Photos do not outlive the page, and their date is nothing the person said.
+  const { timing, chosen } = says || base ? giving : answer;
   const content: EntryContent = { name, timing, ...(words.trim() && { words }) };
   const typed = base
     ? !sameContent(content, { name: base.name, timing: base.timing, ...(base.words && { words: base.words }) }) || giving.unplaced
@@ -179,7 +218,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   const owner = mine?.entries ?? (isAnyone ? null : early);
   const when = giving.unplaced ? giving.words : undefined;
   const photos = files.length || gone || undefined;
-  const asTyped = (): Typed => ({ timing, chosen: giving.chosen, name, words, when, photos });
+  const asTyped = (): Typed => ({ timing, chosen, name, words, when, photos });
   useEffect(() => {
     // Photos chosen before it was known whose they are.
     if (mine && mineNow.current !== mine) lookAt(mine, files.filter((one) => !one.looked && !one.problem));
@@ -200,7 +239,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
       }
       if (changed) {
         unsaved.current = owner.keep({
-          id, content, base: unsaved.current ? unsaved.current.base : base, when, photos, chosen: giving.chosen,
+          id, content, base: unsaved.current ? unsaved.current.base : base, when, photos, chosen,
         }, unsaved.current);
         setLasts(owner.lasts(unsaved.current));
       } else if (unsaved.current) {
@@ -215,7 +254,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   useEffect(() => {
     const timer = setTimeout(() => latest.current(), KEEP_MS);
     return () => clearTimeout(timer);
-  }, [name, words, giving, files.length, gone, mine, out]);
+  }, [name, words, answer, usesPhoto, files.length, gone, mine, out]);
   useEffect(() => {
     const keep = () => latest.current();
     document.addEventListener("visibilitychange", keep);
@@ -230,7 +269,9 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
 
   // --- the line follows ---
 
-  const shown = giving.unplaced ? null : timing;
+  const times = isBare ? readable.map((_, i) => timeOf(ownTimes[i])) : [];
+  const covered = covering(times.filter((time) => time !== null), clock);
+  const shown = giving.unplaced ? null : isBare ? covered : giving.timing;
   const shownKey = JSON.stringify(shown);
   useEffect(() => {
     const isTyping = document.activeElement instanceof HTMLInputElement;
@@ -238,7 +279,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     return () => clearTimeout(timer);
   }, [shownKey, onTiming]);
 
-  const close = useCallback(() => {
+  function close() {
     if (saving) return;
     if (changed) {
       latest.current();
@@ -246,22 +287,26 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
       (document.activeElement as HTMLElement | null)?.blur?.();
       setLeaving(true);
     } else onClose();
-  }, [saving, changed, onClose]);
+  }
+  const closeNow = useRef(close);
+  useEffect(() => {
+    closeNow.current = close;
+  });
 
   useImperativeHandle(ref, () => ({
     point(date) {
       if (saving) return;
       setMessage(null);
-      setGiving((giving) => place(giving, date));
+      setGiving(place(giving, date));
     },
     close,
-  }), [saving, close]);
+  }));
 
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => event.key === "Escape" && !event.defaultPrevented && close();
+    const onKey = (event: KeyboardEvent) => event.key === "Escape" && !event.defaultPrevented && closeNow.current();
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [close]);
+  }, []);
 
   // Fields grow with what is in them.
   useLayoutEffect(() => {
@@ -276,19 +321,45 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   function pick(chosen: FileList | null) {
     if (!chosen || chosen.length === 0) return;
     setGone(0);
+    // One can have been taken since this opened.
+    setNow(Date.now());
     const added = [...chosen].map((file) => ({ key: crypto.randomUUID(), file }));
     setFiles((files) => [...files, ...added]);
     if (mine) lookAt(mine, added);
   }
-  // The date a photo carries is offered and never used without a word.
-  const readable = files.filter((one) => !one.problem);
+  // For something that is being named, the date a photo carries is only offered.
   const existing = (base && album.photos.get(id)) || [];
   const isErasing = useErasing();
-  const taken = whenTaken(readable, { kept: existing.filter((one) => !isErasing(one.id).busy), base: base?.timing ?? null, timing, chosen: giving.chosen, unplaced: giving.unplaced });
+  const taken = isBare || takes ? null : whenTaken(readable, { kept: existing.filter((one) => !isErasing(one.id).busy), base: base?.timing ?? null, timing: giving.timing, chosen: giving.chosen, unplaced: giving.unplaced });
   const offered = taken === "undated" ? null : taken;
   const isOnlyPhoto = files.length + (readable.some((one) => one.taken) ? 0 : existing.length) === 1;
 
   // --- saving ---
+
+  /** Each photo goes to the line by itself. The album makes their entries, so nothing here waits for the network. */
+  async function saveBare(mine: Mine) {
+    setSaving(true);
+    const looks = await Promise.all(readable.map(({ file }) => mine.photos.look(file)));
+    setSaving(false);
+    // Why one could not be read stands in its place by now. The rest wait for another tap.
+    if (looks.some((look) => !look.ok)) return;
+    const clock = clockNow();
+    const photos = looks.map((look, i) => ({ file: readable[i].file, timing: timeOf(look.ok ? ownTime(look.facts.taken, clock) : null) }));
+    const ready = photos.flatMap(({ file, timing }) => (timing ? [{ file, timing }] : []));
+    if (ready.length < photos.length) {
+      setAsking(true);
+      return setMessage(COPY.aboutWhen);
+    }
+    const said = answer.chosen ? parseWhen(answer.timing, clock) : null;
+    if (said && !said.ok) return setMessage(ENTRY_PROBLEMS[said.problem]);
+    // The same person may have been signed out and in again meanwhile.
+    const owner = mineNow.current ?? mine;
+    done.current = true;
+    if (unsaved.current) owner.entries.discard(unsaved.current);
+    unsaved.current = undefined;
+    forgetNote(note);
+    onSaved(owner.album.addBare(ready));
+  }
 
   async function save(using: { content: EntryContent; base: Entry | null; id?: string } = { content, base: unsaved.current ? unsaved.current.base : base }) {
     if (saving) return;
@@ -299,20 +370,21 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
       setAsking(true);
       return setMessage(UNPLACED[giving.unread]);
     }
-    const good = files.filter((one) => !one.problem).map(({ file }) => file);
+    if (isBare && !using.id) return saveBare(mine);
+    const good = readable.map(({ file }) => file);
     // Something that has left the line meanwhile is asked about, like a change of its words.
     if (base && !typed && !unsure && entries.has(id)) {
       if (good.length > 0) mine.album.add(id, good);
       if (unsaved.current) mine.entries.discard(unsaved.current);
       unsaved.current = undefined;
       done.current = true;
-      return onSaved(base);
+      return onSaved([base]);
     }
     setMessage(null);
     setSaving(true);
     const before = using.id ? undefined : unsaved.current;
     const old = unsaved.current;
-    const draft = mine.entries.keep({ id: using.id ?? id, content: using.content, base: using.base, when: undefined, photos: files.length || gone || undefined, chosen: giving.chosen }, before);
+    const draft = mine.entries.keep({ id: using.id ?? id, content: using.content, base: using.base, when: undefined, photos: files.length || gone || undefined, chosen }, before);
     unsaved.current = draft;
     if (isNote.current) forgetNote(note);
     isNote.current = false;
@@ -331,7 +403,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
       done.current = true;
       if (good.length > 0) owner.album.add(answer.entry.id, good);
       takeIn(owner, { entry: answer.entry });
-      return onSaved(answer.entry);
+      return onSaved([answer.entry]);
     }
     unsaved.current = answer.unsaved;
     setSent(answer.unsaved.sent);
@@ -348,7 +420,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
 
   async function signIn() {
     latest.current();
-    rememberIntent(owner && unsaved.current ? { timing, draft: unsaved.current.draft } : { timing, now: start.now && !giving.chosen, chosen: giving.chosen, note: isNote.current ? note : undefined });
+    rememberIntent(owner && unsaved.current ? { timing, draft: unsaved.current.draft } : { timing, now: start.now && !chosen, chosen, note: isNote.current ? note : undefined });
     const problem = await goSignIn(setMessage);
     if (!problem) return;
     // Whoever signs in later may be someone else.
@@ -398,6 +470,11 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     : files.length > 0 && !mine ? COPY.photosWait(files.length === 1)
     : theirs ? COPY.changed : failure?.error === "deleted" ? COPY.deleted : failure?.message);
 
+  const whenSays = !isBare || giving.unplaced ? whenWords(giving, start.now)
+    : !isRead ? COPY.whenTaken
+    : times.includes(null) ? "when?"
+    : formatTiming(covered!, locale, intlZones);
+
   return (
     <section role="dialog" aria-label={base ? "Change this" : "Add to the line"} className={styles.composer}>
       <div className={styles.room} />
@@ -427,18 +504,19 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
           type="button"
           className={styles.whenLine}
           aria-expanded={asking}
-          aria-label={`when: ${whenWords(giving, start.now)}`}
+          aria-label={`when: ${whenSays}`}
           onClick={() => {
             setNow(Date.now());
             setMessage(null);
             setAsking(!asking);
           }}
         >
-          <span className={giving.unplaced ? styles.waiting : ""}>{whenWords(giving, start.now)}</span>
+          <span className={giving.unplaced ? styles.waiting : ""}>{whenSays}</span>
         </button>
         {/* Always there, so that a voice says what comes into it. */}
         <div role="status" className={`${styles.offer} ${asking ? styles.small : ""}`}>
           {offered && <p>{COPY.taken(isOnlyPhoto)} <b>{formatTiming({ start: offered, end: null }, locale, intlZones)}</b></p>}
+          {isBare && undated > 0 && !answer.chosen && <p>{COPY.noDate(undated, readable.length)}</p>}
           {taken === "undated" && <p>{COPY.notDated(readable.length === 1, start.now)}</p>}
         </div>
         {offered && (
@@ -513,7 +591,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
         <div role="status" className={styles.says}>
           {said && <p>{said}</p>}
           {theirs && !message && (
-            <p className={styles.theirs}><b>{theirs.name}</b> {formatTiming(theirs.timing, locale, intlZones)}{theirs.words && <> · {theirs.words}</>}</p>
+            <p className={styles.theirs}><b>{lineName(theirs)}</b> {formatTiming(theirs.timing, locale, intlZones)}{theirs.words && <> · {theirs.words}</>}</p>
           )}
         </div>
         <div className={`${styles.actions} ${question ? styles.asks : ""}`}>
@@ -552,6 +630,8 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     </section>
   );
 }
+
+const clockNow = () => ({ zones: intlZones, now: fromUnixMs(Date.now()) });
 
 function whenWords({ timing, chosen, words, unplaced }: Giving, isNow = false): string {
   if (unplaced) return words.trim();

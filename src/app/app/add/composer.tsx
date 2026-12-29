@@ -141,9 +141,9 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   const [message, setMessage] = useState<string | null>(null);
   /** They wanted to add photos while nobody was signed in. */
   const [photosAsked, setPhotosAsked] = useState(false);
-  /** They wanted it kept before it was known who they are. */
   /** Photos that went ahead of a change that is not kept yet. */
   const [sentAhead, setSentAhead] = useState<string[]>([]);
+  /** They wanted it kept before it was known who they are. */
   const [tooSoon, setTooSoon] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   /** What is typed would outlive the page. */

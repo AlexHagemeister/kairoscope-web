@@ -60,8 +60,11 @@ export interface Album {
 export interface BareEntries {
   /** Makes it, or finds it made. */
   make(entryId: string, timing: EntryTiming): Promise<Answer<object>>;
-  /** Deletes it if it is empty, which only the server can tell. Otherwise it is "kept". */
-  drop(entryId: string): Promise<"gone" | "kept" | "unreachable">;
+  /**
+   * Deletes it if it is empty, which only the server can tell. Otherwise it is "kept", or "photo" when
+   * a photo is all it has. That can be one a closed page was sending, which the server waits for a day.
+   */
+  drop(entryId: string): Promise<"gone" | "kept" | "photo" | "unreachable">;
   /** Something typed for it here is not saved yet. */
   hasDraft(entryId: string): boolean;
 }
@@ -201,7 +204,7 @@ export function createAlbum({
   function remember() {
     const now = groupByEntry(album.sending);
     pending.write([
-      ...album.lost, ...untold, ...Array.from(emptied, (entryId): Lost => ({ entryId, count: 0 })),
+      ...album.lost, ...untold, ...Array.from([...emptied, ...[...halfSent].filter((id) => !album.photos.has(id))], (entryId): Lost => ({ entryId, count: 0 })),
       ...[...now].map(([entryId, some]): Lost => ({ entryId, count: some.length, ...(some[0].bare && { bare: true }) })),
     ]);
   }
@@ -210,6 +213,8 @@ export function createAlbum({
 
   /** Those to look at. The server deletes one only if it is empty. */
   const emptied = new Set<string>();
+  /** Those whose only photo may never come. A later visit looks at them again. */
+  const halfSent = new Set<string>();
   /** Those being written on right now, and in how many places. */
   const written = new Map<string, number>();
   /** Never while a photo of it is still to come, or while something typed for it is not saved. */
@@ -231,6 +236,7 @@ export function createAlbum({
         break;
       }
       emptied.delete(entryId);
+      if (became === "photo") halfSent.add(entryId);
       if (became === "gone") {
         // What never came is still told, without a place to go to.
         const nowhere = (some: readonly Lost[]) => some.map((one) => (one.entryId === entryId ? { ...one, entryId: NO_ENTRY } : one));
@@ -265,6 +271,7 @@ export function createAlbum({
   /** Tells how many never came, once it is known whether their entry stays. */
   function tell() {
     if (stopped || !entriesRead || !photosRead) return;
+    if (halfSent.size > 0) remember();
     const ready = untold.filter(({ entryId }) => !emptied.has(entryId) || mustWait(entryId));
     if (ready.length === 0) return;
     untold = untold.filter((one) => !ready.includes(one));
@@ -571,6 +578,7 @@ export function createAlbum({
     entryGone(entryId: string) {
       const theirs = album.sending.filter((one) => one.entryId === entryId);
       emptied.delete(entryId);
+      halfSent.delete(entryId);
       if (theirs.length + (album.photos.get(entryId)?.length ?? 0) === 0 && !album.lost.some((one) => one.entryId === entryId)) return;
       for (const one of theirs) {
         const unsent = unsentOf(one);

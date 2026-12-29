@@ -229,7 +229,7 @@ const shared = createPerson({
         const answer = await client.removeIfEmpty(id);
         if (!answer.ok) return "unreachable";
         shared.takeIn(mine, { entry: answer.entry, deleted: answer.deleted ?? undefined });
-        return answer.deleted ? "gone" : "kept";
+        return answer.deleted ? "gone" : answer.entry && isBare(answer.entry) ? "photo" : "kept";
       },
     };
     const album = createAlbum({

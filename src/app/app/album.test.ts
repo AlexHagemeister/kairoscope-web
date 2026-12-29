@@ -32,9 +32,11 @@ let bare: Set<string>;
 let named: Set<string>;
 /** The entries something is typed for that is not saved. */
 let drafts: Set<string>;
+/** Those with a photo the server still waits for. */
+let awaited: Set<string>;
 const moment: EntryTiming = { start: { v: 1, from: { year: 2009, month: 6, day: 14 }, about: false }, end: null };
 beforeEach(() => {
-  [bare, named, drafts] = [new Set(), new Set(), new Set()];
+  [bare, named, drafts, awaited] = [new Set(), new Set(), new Set(), new Set()];
   open = new Map();
   offline = slow = known = false;
   refused = 0;
@@ -69,7 +71,8 @@ function album(userId = "ada", againMs = 60_000) {
       async drop(id) {
         calls.push("drop");
         if (offline) return "unreachable";
-        if (named.has(id) || there.some((one) => one.entryId === id)) return "kept";
+        if (named.has(id)) return "kept";
+        if (awaited.has(id) || there.some((one) => one.entryId === id)) return "photo";
         bare.delete(id);
         return "gone";
       },
@@ -593,6 +596,48 @@ test("the next page says what never came, also when words typed for it keep its 
   next.entriesRead();
   await soon();
   expect([bare.size, next.get().lost]).toEqual([1, [{ entryId: placed.id, count: 1 }]]);
+});
+
+test("an entry whose photo a closed page was sending is looked at once a visit, until the server gives that photo up", async () => {
+  fates = ["hangs"];
+  const [placed] = album().addBare(alone(file()));
+  await soon();
+  awaited.add(placed.id);
+  const visit = async () => {
+    closePages();
+    calls = [];
+    const next = album();
+    await next.refresh();
+    next.entriesRead();
+    await next.refresh();
+    await soon();
+    return [bare.size, calls.filter((call) => call === "drop").length, next.get().lost];
+  };
+  const [told, nowhere] = [placed.id, NO_ENTRY].map((entryId) => [{ entryId, count: 1 }]);
+  expect(await visit()).toEqual([1, 1, told]);
+  expect(await visit()).toEqual([1, 1, told]);
+  awaited.clear();
+  expect(await visit()).toEqual([0, 1, nowhere]);
+  expect(await visit()).toEqual([0, 0, nowhere]);
+});
+
+test("an entry whose photo came after all is not looked at again", async () => {
+  fates = ["hangs"];
+  const [placed] = album().addBare(alone(file()));
+  await soon();
+  closePages();
+  there = [photo("p1", placed.id, 1)];
+  const next = album();
+  await next.refresh();
+  next.entriesRead();
+  await soon();
+  closePages();
+  calls = [];
+  const last = album();
+  await last.refresh();
+  last.entriesRead();
+  await soon();
+  expect([bare.size, calls.includes("drop"), last.get().lost]).toEqual([1, false, []]);
 });
 
 test("an entry that lost its words while its only photo was on its way is looked at too", async () => {

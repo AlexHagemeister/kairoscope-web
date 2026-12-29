@@ -418,6 +418,22 @@ describe.each(SCREENS)("zooming never makes anything hop or pop, $height px tall
     expect(lanes.size).toBeGreaterThan(height === ROOM.height ? 150 : height > 600 ? 80 : height === 568 ? 60 : 50);
   });
 
+  test("one without a name that no lane has room for is counted, and never leaves a bare \"and\"", () => {
+    const nameless = { ...span("", on(2009), on(2020)), id: "nameless" };
+    // As many longer stretches as there are lanes.
+    const longer = everything.rows.own.map((_, i) => span(`Since ${2008 - i}`, on(2008 - i), "ongoing"));
+    const prepared = make([...longer, nameless]);
+    let alone = 0;
+    for (const zoom of zooms(1.05, YEAR / 100, YEAR)) {
+      const view = viewAt(zoom, 0);
+      const { more } = layout(prepared, view, NOW);
+      if (more?.count !== 1 || moreItems(prepared, view, NOW)[0].id !== "nameless") continue;
+      alone++;
+      expect(more.name).toBeNull();
+    }
+    expect(alone).toBeGreaterThan(0);
+  });
+
   test("the words for how many more fade too", () => {
     const loose = Array.from({ length: 12 }, (_, i) => event(`Loose ${i}`, around(on(2021))));
     // Each from the middle of something, so that nothing leaves by the edge of the screen.

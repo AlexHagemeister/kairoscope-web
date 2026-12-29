@@ -129,6 +129,8 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     return when ? say(from, when, contextAt(Date.now(), zoneNow(), entries, id)) : from;
   });
   const [files, setFiles] = useState<Chosen[]>(() => [...(ways.get(start.unsaved?.draft ?? "")?.files ?? [])]);
+  /** What is picked outlives this screen, as long as the page does. */
+  const [staysPicked, setStaysPicked] = useState(() => ways.has(start.unsaved?.draft ?? ""));
   /** Chosen on an earlier visit, and gone with that page. Said until photos are chosen again. */
   const [gone, setGone] = useState(() => (files.length > 0 ? 0 : (start.unsaved?.photos ?? 0)));
   /** Sent, and no answer came. So it may be on the line, whatever the fields say now. */
@@ -347,6 +349,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
       return setSent(still.sent);
     }
     ways.delete(draft);
+    setStaysPicked(false);
     const { entry } = answer;
     const { put, left } = part(files, way.sent);
     if (put.length > 0) owner.album.add(entry.id, put);
@@ -556,6 +559,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     }
     const way: Way = { content: using.content, sent: new Set(good), files, isApart: false, here: null };
     ways.set(draft.draft, way);
+    setStaysPicked(true);
     isSent.current = true;
     const answer = await mine.entries.retry(draft);
     // The same person may have been signed out and in again meanwhile.
@@ -641,7 +645,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   const sentWords = isThere ? COPY.isThere : !unsure ? null : base ? COPY.changeMayBeKept : COPY.mayBeThere;
   const leavingWords = !keeps ? COPY.leaving : [
     sentWords ?? (base ? COPY.leavingChange : COPY.leaving), sentWords && isNewer && COPY.since,
-    !lasts ? COPY.notStored : files.length > 0 && COPY.photosNotKept(base !== null),
+    !lasts ? COPY.notStored : files.length > 0 && !staysPicked && COPY.photosNotKept(base !== null),
   ].filter(Boolean).join(" ");
   const signedOutWords = typed && !lasts ? COPY.signedOutNotKept
     : files.length > 0 ? `${typed ? COPY.signInFirst : COPY.signedOutPhotos} ${COPY.pickAgain}`

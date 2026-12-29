@@ -147,7 +147,7 @@ A deleted ID stays deleted. So when a person adds a photo again that was deleted
 
 **The entry of a photo that stands by itself** is worked out too, from the head of the file only, so that hundreds are quick:
 
-1. **The print** is the file's size in bytes, a space, and a hash in hex. For a file of up to 98,304 bytes it is the hash of the file. For a larger one it is the hash of three parts, one after another: the first 32,768 bytes, the 32,768 that begin at (size − 32,768) ÷ 2, rounded down, and the last 32,768.
+1. **The print** is the file's size in bytes, a space, and a hash in hex. This is a plain SHA-256, hashed once, and not the hash of the file from above. For a file of up to 98,304 bytes it is over all of its bytes. For a larger one it is over three parts, one after another: the first 32,768 bytes, the 32,768 that begin at (size − 32,768) ÷ 2, rounded down, and the last 32,768.
 2. The seed is `alone {person} {print} {n}`, and the ID comes from it as above.
 
 Count `n` up while the entry is deleted, says something by now, or has a photo already. One that says nothing and has no photo is what an earlier try left: use it. If its date is not the one the person gives now, read the photos first, and if it still has none, save it with the new date.

@@ -4,10 +4,10 @@ import { users } from "@/server/db/schema";
 import { emptyDatabase } from "@/server/db/test-database";
 import { handleSave } from "@/server/entries/handler";
 import {
-  handleAddPhoto, handleDeletePhoto, handleMovePhoto, handlePhotoChanges, handlePhotoLinks,
+  handleAddPhoto, handleDeleteIfUnfinished, handleDeletePhoto, handleMovePhoto, handlePhotoChanges, handlePhotoLinks,
 } from "@/server/photos/handler";
 import { testBucket } from "@/server/photos/test-files";
-import { createPhotosClient, type SendFile } from "./photos-client";
+import { createPhotosClient, type OnProgress, type SendFile } from "./photos-client";
 
 const ENTRY = "0b8f4c1e-5a53-4d0c-9d3e-2f6f3a8f1c11";
 /** Enough of a PNG to be one. */
@@ -46,6 +46,7 @@ async function send(path: string, init: RequestInit): Promise<Response> {
     : init.method === "POST" ? handlePhotoLinks(request, backend())
     : init.method === "PUT" ? handleAddPhoto(request, id, backend())
     : init.method === "PATCH" ? handleMovePhoto(request, id, backend())
+    : path.endsWith("/if-unfinished") ? handleDeleteIfUnfinished(request, id, backend())
     : handleDeletePhoto(request, id, backend()));
   if (fate === "answer lost") throw new TypeError("Load failed");
   return answer;
@@ -82,19 +83,22 @@ const lost = <T extends { ok: boolean }>(answer: T) => {
   return answer as Extract<T, { ok: false }>;
 };
 
+/** One photo to add, under an ID of its own. */
+const one = (file: Blob, { entryId = ENTRY, place = 1, id = crypto.randomUUID() as string } = {}) => ({ id, entryId, place, file });
+const idFor = async (file: Blob, entryId = ENTRY, nth = 0) => (await client().idFor(file, entryId, nth))!;
+
 describe("adding a photo", () => {
   test("sends the file as it was picked, and says how far it is", async () => {
     const photos = client();
     const steps: number[] = [];
     const file = picture();
-    const { photo } = must(await photos.add(file, ENTRY, 1, (part) => steps.push(part)));
+    const { photo } = must(await photos.add(one(file), (part) => steps.push(part)));
     expect(photo).toMatchObject({ entryId: ENTRY, place: 1, type: "image/png", bytes: file.size, width: 40, height: 30 });
     // The file has no date, and nothing else is passed off as one.
     expect(photo).not.toHaveProperty("taken");
     expect(steps[0]).toBe(0);
     expect(steps.at(-1)).toBe(1);
     expect(steps).toEqual([...steps].sort((a, b) => a - b));
-    expect(photos.unsent()).toEqual([]);
     expect(must(await photos.changes()).photos).toEqual([photo]);
   });
 
@@ -110,93 +114,103 @@ describe("adding a photo", () => {
   ])("when %s, the photo is kept, and a retry sends only what is missing", async (_, requests, files, all) => {
     const photos = client();
     [network, uploads] = [requests, files];
-    const { unsent, error } = lost(await photos.add(picture(), ENTRY, 1));
-    expect(error).toBe("unreachable");
-    expect(photos.unsent()).toEqual([unsent]);
-    const { photo } = must(await photos.retry(unsent));
-    expect(photo.id).toBe(unsent.id);
+    const picked = one(picture());
+    expect(lost(await photos.add(picked)).error).toBe("unreachable");
+    const { photo } = must(await photos.add(picked));
+    expect(photo.id).toBe(picked.id);
     expect(sent.sort()).toEqual(all);
     expect(shrunk).toBe(1);
-    expect(photos.unsent()).toEqual([]);
     expect(must(await photos.changes()).photos).toHaveLength(1);
   });
 
   test("a link that ran out is replaced without asking the person", async () => {
     uploads = ["link ran out"];
-    must(await client().add(picture(), ENTRY, 1));
+    must(await client().add(one(picture())));
     expect(sent).toEqual(["full", "small"]);
   });
 
   test("storage that refuses everything ends in an answer, not a loop", async () => {
     uploads = Array(20).fill("link ran out");
-    expect(lost(await client().add(picture(), ENTRY, 1)).error).toBe("not_stored");
+    expect(lost(await client().add(one(picture()))).error).toBe("not_stored");
     // Each try sends the whole file.
     expect(uploads).toHaveLength(18);
   });
 
   test("something that is not a photo never leaves the phone", async () => {
     const photos = client();
-    expect(lost(await photos.add(new Blob(["<svg/>"]), ENTRY, 1)).error).toBe("photo_type_unknown");
+    expect(lost(await photos.add(one(new Blob(["<svg/>"])))).error).toBe("photo_type_unknown");
     readable = false;
-    expect(lost(await photos.add(picture(), ENTRY, 1)).error).toBe("photo_unreadable");
+    expect(lost(await photos.add(one(picture()))).error).toBe("photo_unreadable");
     const large = Object.assign(picture(), {});
     Object.defineProperty(large, "size", { value: 100_000_001 });
-    expect(lost(await photos.add(large, ENTRY, 1)).error).toBe("photo_too_large");
+    expect(lost(await photos.add(one(large))).error).toBe("photo_too_large");
     expect(must(await photos.changes()).deleted).toEqual([]);
   });
 
+  test("a file the phone has let go of on the way is told as that, and not as a lost connection", async () => {
+    const file = picture();
+    const photos = client();
+    must(await photos.look(file));
+    must(await photos.glance(file));
+    uploads = ["lost"];
+    Object.assign(file, { slice: () => ({ arrayBuffer: async () => { throw new DOMException("gone", "NotReadableError"); } }) });
+    expect(lost(await photos.add(one(file))).error).toBe("photo_unreadable");
+    expect(await photos.idFor(file, ENTRY)).toBeNull();
+  });
+
   test("passes on what the server says", async () => {
-    const failure = lost(await client().add(picture(), crypto.randomUUID(), 1));
+    const failure = lost(await client().add(one(picture(), { entryId: crypto.randomUUID() })));
     expect(failure).toMatchObject({ error: "no_entry", message: "That entry is not here." });
   });
 });
 
 describe("the same photo picked again", () => {
-  const [one, other] = [picture(200_000), picture(200_001)];
+  const [sky, other] = [picture(200_000), picture(200_001)];
 
   test("asks for the same ID, on any device, and another photo, person or entry for another", async () => {
-    const [id, again] = await Promise.all([client().idFor(one, ENTRY), client().idFor(picture(200_000), ENTRY)]);
-    expect(again).toBe(id);
+    const id = await idFor(sky);
+    expect(await idFor(picture(200_000))).toBe(id);
     const bob = createPhotosClient({ userId: "bob", fetch: send });
-    const others = await Promise.all([client().idFor(other, ENTRY), bob.idFor(one, ENTRY), client().idFor(one, crypto.randomUUID()), client().idFor(one, ENTRY, 1)]);
+    const others = await Promise.all([idFor(other), bob.idFor(sky, ENTRY), idFor(sky, crypto.randomUUID()), idFor(sky, ENTRY, 1)]);
     expect(new Set([id, ...others]).size).toBe(5);
   });
 
   test("is there once, and nothing is sent the second time", async () => {
-    const first = must(await client().add(one, ENTRY, 1, undefined, await client().idFor(one, ENTRY))).photo;
+    const id = await idFor(sky);
+    const first = must(await client().add(one(sky, { id }))).photo;
     sent = [];
-    const second = must(await client().add(picture(200_000), ENTRY, 7, undefined, await client().idFor(one, ENTRY))).photo;
+    const second = must(await client().add(one(picture(200_000), { id, place: 7 }))).photo;
     expect(second).toEqual(first);
     expect(sent).toEqual([]);
     expect(must(await client().changes()).photos).toHaveLength(1);
   });
 
   test("goes on where a closed page was cut off", async () => {
-    const id = await client().idFor(one, ENTRY);
+    const id = await idFor(sky);
     uploads = ["ok", "lost"];
-    lost(await client().add(one, ENTRY, 1, undefined, id));
+    lost(await client().add(one(sky, { id })));
     // Another page, which knows nothing of the first.
-    must(await client().add(one, ENTRY, 1, undefined, id));
+    must(await client().add(one(sky, { id })));
     expect(sent).toEqual(["full", "small"]);
   });
 
   test("once deleted it can be put there again, under its next ID", async () => {
     const photos = client();
-    const { photo } = must(await photos.add(one, ENTRY, 1, undefined, await photos.idFor(one, ENTRY)));
+    const { photo } = must(await photos.add(one(sky, { id: await idFor(sky) })));
     must(await photos.remove(photo.id));
-    expect(lost(await photos.add(one, ENTRY, 1, undefined, photo.id)).error).toBe("deleted");
-    must(await photos.add(one, ENTRY, 1, undefined, await photos.idFor(one, ENTRY, 1)));
+    expect(lost(await photos.add(one(sky, { id: photo.id })))).toMatchObject({ error: "deleted", id: photo.id });
+    must(await photos.add(one(sky, { id: await idFor(sky, ENTRY, 1) })));
     expect(must(await photos.changes()).photos).toHaveLength(1);
   });
 
   test("two that differ only in the middle are told apart", async () => {
-    const bytes = new Uint8Array(await one.arrayBuffer());
+    const bytes = new Uint8Array(await sky.arrayBuffer());
     bytes[60_000] ^= 1;
     const twin = new Blob([bytes]);
-    const [a, b] = [must(await client().glance(one)), must(await client().glance(twin))];
+    const [a, b] = [must(await client().glance(sky)), must(await client().glance(twin))];
     expect(a.print).toBe(b.print);
-    expect(await client().sameFile(one, twin)).toBe(false);
-    expect(await client().sameFile(one, new Blob([await one.arrayBuffer()]))).toBe(true);
+    expect(await client().sameFile(sky, twin)).toBe(false);
+    expect(await client().sameFile(sky, new Blob([await sky.arrayBuffer()]))).toBe(true);
   });
 
   test("a large file is read a piece at a time", async () => {
@@ -220,79 +234,46 @@ test("a glance says when and what shape, and opens nothing", async () => {
   expect(lost(await client().glance(video)).error).toBe("video");
 });
 
-test("pausing stops what is on its way, and it goes on from there", async () => {
+test("stopping ends what is on its way, and it goes on from there", async () => {
   const photos = client();
   uploads = ["ok", "hangs"];
-  const adding = photos.add(picture(), ENTRY, 1);
+  const [stop, picked] = [new AbortController(), one(picture())];
+  const adding = photos.add(picked, undefined, stop.signal);
   while (sent.length === 0 || uploads.length > 0) await Bun.sleep(1);
-  photos.pause();
-  const { error, unsent } = lost(await adding);
-  expect(error).toBe("paused");
-  must(await photos.retry(unsent));
+  stop.abort();
+  expect(lost(await adding).error).toBe("stopped");
+  must(await photos.add(picked));
   expect(sent).toEqual(["full", "small"]);
   expect(must(await photos.changes()).deleted).toEqual([]);
 });
 
-describe("dropping a photo that is not kept", () => {
-  test("stops the upload and erases what had arrived", async () => {
+describe("giving up on a photo", () => {
+  test("erases what had arrived", async () => {
     const photos = client();
-    uploads = ["ok", "hangs"];
-    const adding = photos.add(picture(), ENTRY, 1);
-    while (sent.length === 0 || uploads.length > 0) await Bun.sleep(1);
-    must(await photos.discard(photos.unsent()[0]));
-    expect(lost(await adding).error).toBe("discarded");
-    expect(photos.unsent()).toEqual([]);
+    uploads = ["ok", "lost"];
+    const picked = one(picture());
+    lost(await photos.add(picked));
+    expect(bucket.stored.size).toBe(1);
+    expect(must(await photos.giveUp(picked.id)).deleted).toMatchObject({ id: picked.id });
     expect(bucket.stored.size).toBe(0);
     expect(must(await photos.changes()).photos).toEqual([]);
   });
 
-  test("when only the last answer was lost, takes back the photo that did arrive", async () => {
+  test("leaves one that is on the line, also when only the answer that said so was lost", async () => {
     const photos = client();
-    network = ["ok", "answer lost", "lost"];
-    const { unsent } = lost(await photos.add(picture(), ENTRY, 1));
-    // The server cannot be told yet, so it is not forgotten.
-    expect(lost(await photos.discard(unsent)).error).toBe("unreachable");
-    expect(photos.unsent()).toEqual([unsent]);
-    must(await photos.discard(unsent));
-    expect(must(await photos.changes()).photos).toEqual([]);
-    expect(bucket.stored.size).toBe(0);
-  });
-
-  test.each(["ok", "lost"] as const)("while the last answer is on its way, when the deletion is %s", async (deletion) => {
-    let release = () => {};
-    const held = new Promise<void>((resolve) => (release = resolve));
-    let puts = 0;
-    const photos = client(async (path, init) => {
-      const answer = await send(path, init);
-      if (init.method === "PUT" && ++puts === 2) await held;
-      return answer;
-    });
-    const adding = photos.add(picture(), ENTRY, 1);
-    while (puts < 2) await Bun.sleep(1);
-    network = [deletion];
-    const [unsent] = photos.unsent();
-    expect((await photos.discard(unsent)).ok).toBe(deletion === "ok");
-    release();
-    // The photo did arrive, but the person dropped it.
-    expect(lost(await adding).error).toBe("discarded");
-    expect(photos.unsent()).toHaveLength(deletion === "ok" ? 0 : 1);
-    must(await photos.discard(unsent));
-    expect(must(await photos.changes()).photos).toEqual([]);
-  });
-
-  test("one the server never heard of is just forgotten", async () => {
-    const photos = client();
-    readable = false;
-    const { unsent } = lost(await photos.add(picture(), ENTRY, 1));
-    network = ["lost"];
-    must(await photos.discard(unsent));
-    expect(photos.unsent()).toEqual([]);
+    network = ["ok", "answer lost"];
+    const picked = one(picture());
+    lost(await photos.add(picked));
+    const { deleted, photo } = must(await photos.giveUp(picked.id));
+    expect([deleted, photo?.id]).toEqual([null, picked.id]);
+    expect(must(await photos.changes()).photos).toEqual([photo!]);
+    expect(bucket.stored.size).toBe(2);
   });
 });
 
 test("moving, linking, deleting, and hearing what changed", async () => {
   const photos = client();
-  const { photo } = must(await photos.add(picture(), ENTRY, 1));
+  const { photo } = must(await photos.add(one(picture())));
   const start = must(await photos.changes());
   const moved = must(await photos.move(photo, 2)).photo;
   expect(lost(await photos.move(photo, 3))).toMatchObject({ error: "changed_elsewhere", photo: moved });
@@ -332,7 +313,7 @@ describe("an upload with nothing moving", () => {
       shrink: async () => ({ small: new Blob(["small"]), width: 40, height: 30 }),
     });
     const ended: string[] = [];
-    for (const name of ["moves", "waits"]) void photos.add(picture(), ENTRY, 1).then((answer) => ended.push(`${name} ${answer.ok}`));
+    for (const name of ["moves", "waits"]) void photos.add(one(picture())).then((answer) => ended.push(`${name} ${answer.ok}`));
     while (Request.all.length < 2) await Bun.sleep(1);
     jest.useFakeTimers();
     // Their clocks start again, on the made-up time.
@@ -341,7 +322,7 @@ describe("an upload with nothing moving", () => {
       moves.upload.onprogress!({ loaded: second });
       jest.advanceTimersByTime(20_000);
     }
-    expect(photos.unsent().length).toBe(2);
+    expect(ended).toEqual([]);
     const given: number[] = [];
     Request.all.forEach((one, i) => {
       const end = one.onloadend;

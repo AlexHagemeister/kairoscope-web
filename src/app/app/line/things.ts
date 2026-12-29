@@ -7,7 +7,7 @@ import {
   hits, layout, moreItems, NAME_RISE_PX, openGroup, picturesIn, prepare, SHEETS, trace, widthOf,
   type Entry, type Hit, type Item, type Layout, type Mark, type Picture, type Prepared, type Room, type Stack,
 } from "@/core/layout";
-import { diffSeconds, earliest, hasPlace, labelBaseline, spanReach, type EntryTiming, type GivenDate, type Moment, type View } from "@/core/time";
+import { diffSeconds, earliest, hasPlace, labelBaseline, type EntryTiming, type GivenDate, type Moment, type View } from "@/core/time";
 import { intlZones } from "@/core/time/intl-zones";
 import { momentAt, rest, viewOf, type Gaze } from "@/core/view";
 import { lookAt, lookAtPlaced, lookedAt, pointedAt } from "@/core/when";
@@ -157,8 +157,8 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   /** What is being added or changed, shown on the line itself while it has no lane. */
   let draft: EntryTiming | null = null;
   let draftEntry: Entry | null = null;
-  /** When it is several photos, where each will be. */
-  let draftMarks: readonly Moment[] = [];
+  /** When it is several photos, each time there is among them, and how many are of it. */
+  let draftTimes: readonly { entry: Entry; count: number }[] = [];
   let draftShown = 0;
   let composing = false;
   /** Where they were looking when they began to add something, to go back to if they do not. */
@@ -370,8 +370,15 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
       if (on) drawTrace(brush, on, opened, true);
       if (goneFrom(spread, view, now) > PUT_BACK_PX) events.onClose();
     }
-    if (draftMarks.length > 0 && draftShown > 0) {
-      drawMarks(brush, draftMarks.map((when) => view.width / 2 + diffSeconds(when, view.center) / view.secPerPx).filter((x) => x > -10 && x < view.width + 10), draftShown);
+    if (draftTimes.length > 0 && draftShown > 0) {
+      const small: { x: number; count: number }[] = [];
+      for (const { entry, count } of draftTimes) {
+        const on = trace(entry, view, now);
+        // A loose time is as wide and as soft as it is for one photo. A mark is for what is narrower than one.
+        if (on?.dot === 1 && draftTimes.length > 1) small.push({ x: on.center, count });
+        else if (on) drawTrace(brush, on, draftShown, draftTimes.length === 1);
+      }
+      drawMarks(brush, small, draftShown);
     } else if (draftEntry && draftShown > 0) {
       const on = trace(draftEntry, view, now);
       if (on) drawTrace(brush, on, draftShown, true);
@@ -404,10 +411,21 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     return reads(momentAt(x, view), view, { now, zones: intlZones, tz: zoneName(), locale });
   };
   const pointed = (x: number) => meant(x, pointedAt);
+  function timesOf(each: readonly EntryTiming[], now: Moment) {
+    const times = new Map<string, { timing: EntryTiming; count: number }>();
+    for (const timing of each) {
+      const key = JSON.stringify(timing);
+      times.set(key, { timing, count: (times.get(key)?.count ?? 0) + 1 });
+    }
+    return [...times.values()].flatMap(({ timing, count }) => {
+      const entry = hasPlace(timing) && entryFor(timing, now);
+      return entry ? [{ entry, count }] : [];
+    });
+  }
   function setDraft(timing: EntryTiming | null, each: readonly EntryTiming[] = []) {
     draft = timing;
     // They stay while the marks fade.
-    if (timing) draftMarks = last ? each.map(({ start, end }) => spanReach(start, end ?? "unknown", intlZones, last!.now).from) : [];
+    if (timing) draftTimes = last ? timesOf(each, last.now) : [];
     if (timing && hasPlace(timing) && last && ready) draftEntry = entryFor(timing, last.now);
     else if (timing) draftEntry = null;
   }

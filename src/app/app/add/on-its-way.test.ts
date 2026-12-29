@@ -103,10 +103,18 @@ test("refused, it is still kept with its photos, and is no longer said to be on 
   expect(added).toEqual([]);
 });
 
-test("photos without a date wait as something not kept yet, with their files", () => {
-  const files = [photo("sky"), photo("sea")];
-  wait(owner.entries, files, content.timing);
-  const added = drafts.find(({ draft }) => draft !== "d")!;
-  expect(added).toMatchObject({ content: { name: "" }, base: null, photos: 2, chosen: false });
-  expect(ways.get(added.draft)?.files).toEqual(files);
+test("photos without a date wait in one pile, each once, however often some are left, and leave it when they go up", async () => {
+  const [sky, sea, rain] = [photo("sky"), photo("sea"), photo("rain")];
+  const isSame = async (a: File, b: File) => (await a.text()) === (await b.text());
+  const pile = () => drafts.filter(({ draft }) => draft !== "d").map(({ draft, photos }) => [photos, ways.get(draft)!.files.map(({ key }) => key)]);
+  await wait(owner.entries, [sky, sea], [], content.timing, isSame);
+  expect(pile()).toEqual([[2, ["sky", "sea"]]]);
+  expect(drafts.at(-1)).toMatchObject({ content: { name: "" }, base: null, chosen: false });
+  // The same photo again, picked anew.
+  await wait(owner.entries, [photo("sky"), rain], [], content.timing, isSame);
+  expect(pile()).toEqual([[3, ["sky", "sea", "rain"]]]);
+  await wait(owner.entries, [], [photo("sea").file], content.timing, isSame);
+  expect(pile()).toEqual([[2, ["sky", "rain"]]]);
+  await wait(owner.entries, [], [sky.file, rain.file], content.timing, isSame);
+  expect([pile(), drafts.length]).toEqual([[], 1]);
 });

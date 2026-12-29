@@ -27,7 +27,7 @@ type ErrorCode = keyof typeof API_ERRORS | EntryProblem | PhotoProblem;
 const HEADERS = { "Cache-Control": "private, no-store" };
 export const answer = (body: object, status = 200) => Response.json(body, { status, headers: HEADERS });
 
-export function refuse(code: ErrorCode, more: { entry?: Entry; photo?: Photo } = {}): Response {
+export function refuse(code: ErrorCode, more: { entry?: Entry; photo?: Photo; id?: string } = {}): Response {
   const [status, message] =
     code in API_ERRORS
       ? API_ERRORS[code as keyof typeof API_ERRORS]

@@ -32,11 +32,36 @@ export interface Way {
 /** By draft. One that was thrown away, or put up again, is not there any more, or is another. */
 export const ways = new Map<string, Way>();
 
-/** Photos that nobody has said a date for stay as something not kept yet, and hold up none of the others. */
-export function wait(entries: Pick<EntriesClient, "keep">, files: readonly Chosen[], timing: EntryTiming): void {
+/** How many photos there are to something not kept yet that is nothing else, while their files are here. */
+export const onlyPhotos = ({ base, content, when, draft }: Unsaved): number =>
+  base || content.name || content.words || when ? 0 : ways.get(draft)?.files.length ?? 0;
+
+/**
+ * Photos that nobody has said a date for stay as something not kept yet, and hold up none of the others. However often
+ * some are left, they are one pile with one answer, each in it once, and without those in `went`, which go up now.
+ */
+export async function wait(
+  entries: Pick<EntriesClient, "keep" | "unsaved" | "discard">, files: readonly Chosen[], went: readonly File[], timing: EntryTiming,
+  isSame: (a: File, b: File) => Promise<boolean>,
+): Promise<void> {
+  const piles = entries.unsaved().filter((one) => one.chosen === false && onlyPhotos(one) > 0);
+  const taken = [...went];
+  const all: Chosen[] = [];
+  for (const one of [...piles.flatMap(({ draft }) => ways.get(draft)!.files), ...files]) {
+    let isIn = false;
+    for (const other of taken) isIn ||= await isSame(one.file, other);
+    if (isIn) continue;
+    taken.push(one.file);
+    all.push(one);
+  }
+  for (const pile of piles) {
+    entries.discard(pile);
+    ways.delete(pile.draft);
+  }
+  if (all.length === 0) return;
   const content: EntryContent = { name: "", timing };
-  const { draft } = entries.keep({ id: crypto.randomUUID(), content, base: null, photos: files.length, chosen: false });
-  ways.set(draft, { content, sent: new Set(), files, isApart: true, here: null });
+  const { draft } = entries.keep({ id: crypto.randomUUID(), content, base: null, photos: all.length, chosen: false });
+  ways.set(draft, { content, sent: new Set(), files: all, isApart: true, here: null });
 }
 
 /** A screen is open for it, until what this returns is called with what is picked by then. */

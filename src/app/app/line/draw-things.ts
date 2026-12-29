@@ -83,9 +83,9 @@ export function drawTrace(brush: Brush, trace: Mark, opacity: number, glows: boo
 /** Closer than this, marks are one, and the more there are in it the larger it is. */
 const MARK_PX = 3;
 /** Where many photos will be, on the line itself: a small dot for each place, up to about the size of one thing alone. */
-export function drawMarks({ ctx, cy }: Brush, places: readonly number[], opacity: number) {
+export function drawMarks({ ctx, cy }: Brush, places: readonly { x: number; count: number }[], opacity: number) {
   const counts = new Map<number, number>();
-  for (const x of places) counts.set(Math.round(x / MARK_PX), (counts.get(Math.round(x / MARK_PX)) ?? 0) + 1);
+  for (const { x, count } of places) counts.set(Math.round(x / MARK_PX), (counts.get(Math.round(x / MARK_PX)) ?? 0) + count);
   ctx.fillStyle = `rgb(${GOLD_BRIGHT})`;
   for (const [at, count] of counts) {
     const share = Math.min(1, Math.log2(count) / 5);
@@ -207,7 +207,10 @@ export function drawStack({ ctx, cy }: Brush, { x, y, size, sheets, cover }: Sta
       box(ctx, 0, 0, width, size, ROUND_PX);
       ctx.clip();
       ctx.globalAlpha = share * shown.strength * (PICTURE_STRENGTH + (1 - PICTURE_STRENGTH) * lit(entryId));
-      ctx.drawImage(shown.image, -width / 2, -size / 2, width, size);
+      // Cut and never stretched, while the shape it was drawn for is not the one it turned out to have.
+      const { image } = shown;
+      const [wide, high] = [Math.min(image.width, (image.height * width) / size), Math.min(image.height, (image.width * size) / width)];
+      ctx.drawImage(image, (image.width - wide) / 2, (image.height - high) / 2, wide, high, -width / 2, -size / 2, width, size);
       ctx.restore();
     }
     // A picture taken at night still has an end.

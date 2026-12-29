@@ -13,7 +13,8 @@ import {
 } from "../typed-early";
 import styles from "./add.module.css";
 import { Deliberate, DOUBLE_TAP_MS, isRepeat } from "./deliberate";
-import { ways } from "./on-its-way";
+import { cannotWords, countOf } from "./counts";
+import { onlyPhotos } from "./on-its-way";
 import { Composer, type ComposerHandle, type Early, type Start } from "./composer";
 
 const COPY = {
@@ -30,8 +31,8 @@ const COPY = {
   goOn: "go on",
   again: "try again",
   leaveOut: "leave them out",
-  refused: "They cannot be stored right now.",
-  unread: "could not be read",
+  notStored: (one: boolean) => (one ? "It cannot be stored right now." : "They cannot be stored right now."),
+  notWorking: "Kairoscope is not working right now.",
   undated: (one: boolean) => (one ? "has no date" : "have no date"),
 };
 /**
@@ -215,9 +216,9 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
   }
 
   // One thing at a time in the corner, the most pressing first.
-  const { going } = album;
-  const stuck = album.sending.find((one) => one.problem && !one.retries);
-  const moving = album.sending.length;
+  const { going, about } = album;
+  const stuck = album.sending.find(({ turn }) => turn === "failed");
+  const moving = about.length;
   useAwake(moving > 0 && going === "on");
   // Photos by themselves are one number, wherever each was going.
   const lostAlone = album.lost.filter(({ entryId, count }) => count > 0 && (entryId === NO_ENTRY || isBare(entries.get(entryId) ?? { name: "?" })));
@@ -226,15 +227,15 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
   const lostFrom = lost && entries.get(lost.entryId);
   const [draft, ...others] = waiting;
   // Where several photos by themselves are going is all over the line, so there is nowhere to go to.
-  const opens = moving > 0 && (moving === 1 || !album.sending[0].bare) ? album.sending[0].entryId : undefined;
+  const opens = moving > 0 && (moving === 1 || !about[0].bare) ? about[0].entryId : undefined;
   const left = countOf(moving);
   const corner: { text: string; opens?: string; does?: "read" | "pick again"; resumes?: Unsaved; claims?: Note; actions?: "stop" | "go on" | "again" } | null =
-    stuck ? { text: "a photo was not added", opens: stuck.entryId }
-    : going === "refused" ? { text: `${left} not added. ${COPY.refused}`, opens, actions: "again" }
+    going === "refused" ? { text: `${left} not added. ${album.no === "not_stored" ? COPY.notStored(moving === 1) : COPY.notWorking}`, opens, actions: "again" }
     : going === "stopped" ? { text: `${left} waiting`, opens, actions: "go on" }
     : going === "waiting" ? { text: `${left} waiting, stay here`, opens, actions: moving > 1 ? "stop" : undefined }
     : moving ? { text: `adding ${left}, stay here`, opens, actions: moving > 1 ? "stop" : undefined }
-    : album.unread > 0 ? { text: `${countOf(album.unread)} ${COPY.unread}`, does: "read" }
+    : stuck ? { text: "a photo was not added", opens: stuck.entryId }
+    : album.cannot.length > 0 ? { text: cannotWords(album.cannot), does: "read" }
     : lostCount > 0 ? { text: `${countOf(lostCount)} not added`, does: "pick again" }
     : lost && lostFrom ? { text: `${countOf(lost.count)} not added to “${short(lineName(lostFrom))}”`, does: "read", opens: lostFrom.id }
     : draft ? { text: draftWords(draft, others.length), resumes: draft }
@@ -255,7 +256,7 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
     if (corner?.claims) setClaiming(corner.claims);
     if (corner?.does === "pick again") pickAgain();
     if (corner?.does === "read") {
-      if (album.unread > 0) mine?.album.forgetUnread();
+      if (album.cannot.length > 0) mine?.album.forgetCannot();
       else if (lost) mine?.album.forgetLost([lost.entryId]);
     }
     if (corner?.opens) onOpen(corner.opens);
@@ -367,12 +368,10 @@ function adopt(mine: Mine, { name = "", words, timing, ...typed }: Typed): Unsav
 }
 const whenWritten = ({ at }: Note) =>
   new Intl.DateTimeFormat(undefined, { month: "long", day: "numeric", hour: "numeric", minute: "2-digit" }).format(at);
-const countOf = (photos: number) => (photos === 1 ? "1 photo" : `${photos} photos`);
 const short = (text: string) => (text.length > 24 ? `${text.slice(0, 22).trimEnd()}…` : text);
 /** Photos that only wait for a date are still here, and that is what there is to say of them. */
 const draftWords = (draft: Unsaved, others: number) => {
-  const { name, words } = draft.content;
-  const waiting = !draft.base && !name && !words && !draft.when && ways.get(draft.draft)?.files.length;
+  const waiting = onlyPhotos(draft);
   return waiting ? `${countOf(waiting)} ${COPY.undated(waiting === 1)}${more(others)}` : notKept({ ...draft.content, when: draft.when, photos: draft.photos }, others);
 };
 const more = (others: number) => (others > 0 ? `, and ${others} more` : "");

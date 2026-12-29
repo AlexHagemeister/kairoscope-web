@@ -6,8 +6,8 @@ import {
   type DeletedPhoto, type Photo, type PhotoCopy, type PhotoFacts,
 } from "@/core/photo";
 import { readPhotoFile, type PhotoFileInfo } from "@/core/photo/file";
-import { aloneSeed, HASHED_PIECE, hexOf, idOf, photoSeed, printedParts } from "@/core/photo/identity";
-import { createAsk, refusal, unavailable, unreachable, type Answer, type Failure, type Send } from "./api-client";
+import { aloneIdOf, hashOf, photoIdOf, printOf, type Sha256 } from "@/core/photo/identity";
+import { createAsk, refusal, unavailable, unreachable, type Answer, type Send } from "./api-client";
 import { shrink, type Shrunk } from "./small-copy";
 
 /** What the server asks for: one file, and where it goes. */
@@ -31,15 +31,13 @@ export type SendFile = (
   signal: AbortSignal,
 ) => Promise<SendResult>;
 
-/** A photo the person picked that the server does not have yet. It holds their file until it does. */
-export interface Unsent {
+/** A photo the person picked, on its way to an entry. */
+export interface Outgoing {
   id: string;
   entryId: string;
   place: number;
   file: Blob;
 }
-/** A photo that failed stays in `unsent()`, to pass to `retry` or `discard`. */
-export type AddAnswer = { ok: true; photo: Photo } | (Failure & { unsent: Unsent });
 /** From 0 to 1, of everything there is to send. */
 export type OnProgress = (sent: number) => void;
 
@@ -60,9 +58,8 @@ export interface PhotosClientOptions {
   shrink?: (file: Blob) => Promise<Shrunk | null>;
 }
 
-/** The error of an `add` or `retry` that `discard` stopped, and of one that `pause` did. */
-const DISCARDED = "discarded";
-const PAUSED = "paused";
+/** The error of an `add` that its signal ended. */
+export const STOPPED = "stopped";
 /** Storage said no, and to a new link too. It may be full. */
 export const NOT_STORED = "not_stored";
 /** The most links the server gives at once. */
@@ -83,24 +80,15 @@ export interface Look {
   small: Blob;
 }
 
-/** What is known about a photo while it is being added. */
-interface Work extends Unsent {
-  /** Whether the server may have heard of it. */
-  asked: boolean;
-  /** Stops the try that is running. */
-  stop?: AbortController;
-}
-
 export type PhotosClient = ReturnType<typeof createPhotosClient>;
 
 export function createPhotosClient({
   userId,
-  fetch: send,
+  fetch: request,
   sendFile = sendByXhr,
   shrink: makeSmall = shrink,
 }: PhotosClientOptions) {
-  const ask = createAsk(userId, send);
-  const waiting = new Map<string, Work>();
+  const ask = createAsk(userId, request);
   const pathOf = (id: string) => `/api/v1/photos/${id}`;
 
   /** Kept for as long as the file is. What failed may work the next time. */
@@ -119,22 +107,17 @@ export function createPhotosClient({
   async function readHead(file: Blob): Promise<Answer<Glance>> {
     if (file.size > MAX_PHOTO_BYTES) return refusal("photo_too_large", PHOTO_PROBLEMS.photo_too_large);
     try {
-      const { type, isVideo, ...said } = await readPhotoFile((start, end) => bytesOf(file, start, end));
+      const { type, isVideo, ...said } = await readPhotoFile(bytesOf(file));
       if (!type) return isVideo ? refusal("video", "No videos yet.") : refusal("photo_type_unknown", PHOTO_PROBLEMS.photo_type_unknown);
-      const parts = await Promise.all(printedParts(file.size).map(([start, end]) => bytesOf(file, start, end)));
-      return { ok: true, ...said, type, print: `${file.size} ${hexOf(await digest(new Blob(parts)))}` };
+      return { ok: true, ...said, type, print: await printOf(bytesOf(file), file.size, sha256) };
     } catch {
       return unreadable();
     }
   }
 
   const hashes = new WeakMap<Blob, Promise<string>>();
-  /** Of the whole file, a piece at a time, so that a large one is never in memory whole. */
-  const hash = (file: Blob) => once(hashes, file, () => inLine(async () => {
-    const pieces: Uint8Array<ArrayBuffer>[] = [];
-    for (let at = 0; at < file.size; at += HASHED_PIECE) pieces.push(await digest(file.slice(at, at + HASHED_PIECE)));
-    return hexOf(await digest(new Blob(pieces)));
-  }), () => true);
+  /** Of the whole file. Null when it cannot be read, such as when the phone has let go of it. */
+  const hash = (file: Blob) => once(hashes, file, () => inLine(() => hashOf(bytesOf(file), file.size, sha256)), () => true).catch(() => null);
 
   // One photo at a time: a few large ones open at once can use up a phone's memory.
   let line: Promise<unknown> = Promise.resolve();
@@ -159,7 +142,7 @@ export function createPhotosClient({
     return { ok: true, facts: { ...(taken && { taken }), type, bytes: file.size, width, height }, small };
   }
 
-  async function run(work: Work, onProgress: OnProgress, signal: AbortSignal): Promise<Answer<{ photo: Photo }>> {
+  async function send(work: Outgoing, onProgress: OnProgress, signal: AbortSignal): Promise<Answer<{ photo: Photo }>> {
     const ready = await look(work.file);
     if (!ready.ok) return ready;
     const { facts, small } = ready;
@@ -169,7 +152,6 @@ export function createPhotosClient({
     let refusals = 0;
     for (let round = 0; round < ROUNDS; round++) {
       if (signal.aborted) return unreachable();
-      work.asked = true;
       const answer = await ask<{ photo?: Photo; uploads: Upload[] }>("PUT", pathOf(work.id), "uploads", {
         entryId: work.entryId,
         place: work.place,
@@ -187,7 +169,8 @@ export function createPhotosClient({
       for (const upload of answer.uploads) {
         const file = files[upload.copy];
         const result = await sendFile(upload, file, (sent) => onProgress((done + Math.min(sent, file.size)) / all), signal);
-        if (result === "failed") return unreachable();
+        // The phone may have let go of the file, and then trying again brings nothing.
+        if (result === "failed") return (await isReadable(file)) ? unreachable() : unreadable();
         if (result === "busy") return unavailable();
         // The first may be a link that ran out. Each try sends the whole photo, so there is no third.
         if (result === "refused" && ++refusals > 1) return refusal(NOT_STORED, "Photos cannot be stored right now.");
@@ -198,72 +181,41 @@ export function createPhotosClient({
     return unavailable();
   }
 
-  async function attempt(work: Work, onProgress: OnProgress = () => {}): Promise<AddAnswer> {
-    // A second try of the same photo takes over from the first.
-    work.stop?.abort();
-    const stop = (work.stop = new AbortController());
-    waiting.set(work.id, work);
-    const answer = await run(work, (sent) => stop.signal.aborted || onProgress(sent), stop.signal);
-    // Whatever the network said last. `discard` decides what becomes of it now.
-    if (stop.signal.reason === PAUSED && !answer.ok) return { ...refusal(PAUSED, "Waiting to be added."), unsent: work };
-    if (stop.signal.reason === DISCARDED) return { ...refusal(DISCARDED, "That photo was not added."), unsent: work };
-    if (answer.ok) waiting.delete(work.id);
-    return answer.ok ? answer : { ...answer, unsent: work };
-  }
-
   return {
     /** When a photo was taken and what shape it has, from its file's head. Quick enough for hundreds. */
     glance,
     /** Whether two files hold the same photo, byte for byte. */
-    sameFile: async (a: Blob, b: Blob) => a === b || (a.size === b.size && (await hash(a)) === (await hash(b))),
+    sameFile: async (a: Blob, b: Blob) => a === b || (a.size === b.size && (await hash(a)) !== null && (await hash(a)) === (await hash(b))),
     /**
-     * The ID a photo has on an entry. It is made from the file, so the same photo picked again asks for
-     * the same one, and the server keeps one. `nth` is how many such IDs have been deleted.
+     * The ID a photo has on an entry, or null when its file cannot be read. It is made from the file, so the
+     * same photo picked again asks for the same one, and the server keeps one. `nth` is how many such IDs have been deleted.
      */
-    idFor: async (file: Blob, entryId: string, nth = 0) => idOf(await digest(new Blob([photoSeed(userId, entryId, await hash(file), nth)]))),
+    async idFor(file: Blob, entryId: string, nth = 0): Promise<string | null> {
+      const its = await hash(file);
+      return its && photoIdOf(userId, entryId, its, nth, sha256);
+    },
     /** The same for the entry of a photo that stands by itself. It takes only a glance. */
-    aloneIdFor: async ({ print }: Glance, nth = 0) => idOf(await digest(new Blob([aloneSeed(userId, print, nth)]))),
+    aloneIdFor: ({ print }: Glance, nth = 0) => aloneIdOf(userId, print, nth, sha256),
 
     /** Reads a photo before it is added: when it was taken, and a small copy to show. Adding it then does not read it again. */
     look,
 
     /**
-     * Adds a photo to an entry the server already has. `place` orders an entry's photos, lowest
-     * first: one more than the last to put it at the end, or between two to put it there. After
-     * any failure the photo stays in `unsent()` until `retry` adds it or `discard` drops it. That
-     * lasts while the page is open, and what was half uploaded is cleaned up by the server. With the ID
-     * from `idFor`, a photo that is there already is found and not added twice.
+     * Adds a photo to an entry the server already has, under the ID from `idFor`, so one that is there already
+     * is found and not added twice. `place` orders an entry's photos, lowest first: one more than the last to put
+     * it at the end, or between two to put it there. After any failure ask again with the same ID, and what had
+     * arrived is not sent twice. `signal` ends it with "stopped", unless it had arrived.
      */
-    add: (file: Blob, entryId: string, place: number, onProgress?: OnProgress, id: string = crypto.randomUUID()): Promise<AddAnswer> =>
-      attempt({ id, entryId, place, file, asked: false }, onProgress),
-
-    /** Stops everything on its way, which stays in `unsent()`. Each `add` answers "paused". */
-    pause() {
-      for (const { stop } of waiting.values()) stop?.abort(PAUSED);
+    async add(photo: Outgoing, onProgress: OnProgress = () => {}, signal: AbortSignal = new AbortController().signal): Promise<Answer<{ photo: Photo }>> {
+      const answer = await send(photo, (sent) => signal.aborted || onProgress(sent), signal);
+      return !answer.ok && signal.aborted ? refusal(STOPPED, "Waiting to be added.") : answer;
     },
-
-    /** Tries a photo again. What already arrived is not sent twice. */
-    retry: ({ id, entryId, place, file }: Unsent, onProgress?: OnProgress): Promise<AddAnswer> =>
-      attempt(waiting.get(id) ?? { id, entryId, place, file, asked: true }, onProgress),
-
-    /** What the person picked that is not kept yet, the ones being sent included. */
-    unsent: (): Unsent[] => [...waiting.values()],
 
     /**
-     * Drops a photo that is not kept yet, and stops sending it: its `add` answers "discarded". When
-     * the server cannot be told, it stays in `unsent()`, because it may have arrived in full with
-     * only the answer lost. Discard it again then. A retry can find it deleted already.
+     * Drops an upload that is not finished, and what had arrived of it. A photo that is on the line stays, and
+     * is the answer: only the server knows, since the answer that said so may have been lost.
      */
-    async discard({ id }: Unsent): Promise<Answer<object>> {
-      const work = waiting.get(id);
-      work?.stop?.abort(DISCARDED);
-      if (work?.asked !== false) {
-        const answer = await ask<{ deleted: DeletedPhoto }>("DELETE", pathOf(id), "deleted");
-        if (!answer.ok) return answer;
-      }
-      waiting.delete(id);
-      return { ok: true };
-    },
+    giveUp: (id: string) => ask<{ deleted: DeletedPhoto | null; photo?: Photo }>("DELETE", `${pathOf(id)}/if-unfinished`, "deleted"),
 
     /** Deletes a photo for good, both its files included. */
     remove: (id: string) => ask<{ deleted: DeletedPhoto }>("DELETE", pathOf(id), "deleted"),
@@ -313,8 +265,9 @@ export function createPhotosClient({
 }
 
 const unreadable = () => refusal("photo_unreadable", "That photo could not be read.");
-const bytesOf = async (file: Blob, start: number, end: number) => new Uint8Array(await file.slice(start, end).arrayBuffer());
-const digest = async (blob: Blob) => new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer()));
+const bytesOf = (file: Blob) => async (start: number, end: number) => new Uint8Array(await file.slice(start, end).arrayBuffer());
+const isReadable = (file: Blob) => bytesOf(file)(0, 1).then(() => true, () => false);
+const sha256: Sha256 = async (bytes) => new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
 
 /** Longest with nothing moving, in ms. A slow upload is fine. A stuck one is not. */
 const STALLED = 30_000;

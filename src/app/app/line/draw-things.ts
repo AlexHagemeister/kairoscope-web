@@ -1,6 +1,6 @@
 // Draws what is on the line. Where everything goes is worked out in core/layout.
 
-import { LIFE_PX, NAME_RISE_PX, type Group, type Layout, type Mark, type ShapeStop } from "@/core/layout";
+import { NAME_RISE_PX, type Group, type Layout, type Mark, type ShapeStop } from "@/core/layout";
 import type { Beginning } from "./beginning";
 import { BIG_BANG_ID } from "./describe";
 import { litFrom } from "./draw";
@@ -21,6 +21,8 @@ const LOOKS = {
 } as const;
 /** A loose event is a soft stretch, thicker than a span, since it is one thing somewhere in there. */
 const LOOSE_PX = 5;
+/** A whole life gets its stretch once that is this short. By then the names under it are gone. */
+const WHOLE_LIFE_PX = 50;
 export interface Brush {
   ctx: CanvasRenderingContext2D;
   /** The line's place, in px from the top. */
@@ -133,7 +135,7 @@ export function drawCounts({ ctx, cy }: Brush, groups: readonly Group[], more: L
     if (count < total) continue;
     // A whole life against the ages: how much of the line it is.
     const from = Math.min(left, right - 5);
-    ctx.globalAlpha = opacity * strength * Math.min(1, Math.max(0, (LIFE_PX - (right - left)) / 15));
+    ctx.globalAlpha = opacity * strength * Math.min(1, Math.max(0, (WHOLE_LIFE_PX - (right - left)) / 15));
     ctx.fillStyle = `rgb(${GOLD_BRIGHT})`;
     ctx.beginPath();
     ctx.roundRect(from, cy + y + height / 2 + 4, right - from, 3, 1.5);

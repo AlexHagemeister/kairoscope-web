@@ -8,7 +8,7 @@ import {
   formatGiven, isNearBigBang, isSpan, sinceWords, unclippedExtent, UTC, type EntryTiming, type GivenDate,
 } from "../time";
 import { justNow, type WhenContext } from "./build";
-import { inTheirWords, isPossible, readWhen, type Possible, type Unread } from "./read";
+import { inTheirWords, isPossible, readWhen, type Happened, type Possible, type Unread } from "./read";
 import { trail } from "./steps";
 
 export type Side = "start" | "end";
@@ -19,6 +19,15 @@ export interface Giving {
   side: Side;
   /** Said by the person, and not only where the line happened to be. */
   chosen: boolean;
+  /**
+   * What happened, when they said that too: "born", of "born March 3rd, 1984". It stays with every
+   * later answer about when, until other words take its place (`told`).
+   */
+  name?: string;
+  /** `timing` without that name. `timing` itself keeps all their words. */
+  apart?: EntryTiming;
+  /** The same for words that still wait for a place. */
+  happened?: Happened;
   /** What is in the field for their own words. */
   words: string;
   /** Why those words have no place yet. They are kept, and go with the next place given. */
@@ -34,12 +43,12 @@ export interface Giving {
   /** What it was before it turned from a moment into a stretch or back, until something else is said. */
   turned: Giving | null;
 }
-type Answer = Pick<Giving, "timing" | "side" | "chosen" | "at">;
-const answerOf = ({ timing, side, chosen, at }: Giving): Answer => ({ timing, side, chosen, at });
+type Answer = Pick<Giving, "timing" | "side" | "chosen" | "at" | "name">;
+const answerOf = ({ timing, side, chosen, at, name }: Giving): Answer => ({ timing, side, chosen, at, name });
 
-const NO_WORDS = { words: "", unread: null, years: undefined, unplaced: false, before: null, turned: null };
+const NO_WORDS = { apart: undefined, happened: undefined, words: "", unread: null, years: undefined, unplaced: false, before: null, turned: null };
 /** Words still waiting for a place stay in the field, whatever else is tapped. */
-const waiting = ({ words, unread, years, unplaced }: Giving) => (unplaced ? { ...NO_WORDS, words, unread, years, unplaced } : NO_WORDS);
+const waiting = ({ words, unread, years, unplaced, happened }: Giving) => (unplaced ? { ...NO_WORDS, words, unread, years, unplaced, happened } : NO_WORDS);
 
 /** `chosen` when the person pointed at it or said it before. The steps then go on from there. */
 export function given(timing: EntryTiming, chosen: boolean): Giving {
@@ -48,6 +57,25 @@ export function given(timing: EntryTiming, chosen: boolean): Giving {
   const date = current(state);
   // From a single minute there is no going on, only back up through everything.
   return chosen && date?.from.minute === undefined ? { ...state, at: date } : state;
+}
+
+/**
+ * What this says of a thing that has this title so far, and the state to go on from. Without one, what
+ * happened is its title, and the date keeps only what is left of their words. A title they gave is
+ * theirs: then the date keeps all of them, so that nothing they said is lost, and nothing is there twice.
+ */
+export function told(state: Giving, title: string): { title: string; giving: Giving } {
+  if (title.trim() || !state.name) return { title, giving: state };
+  return { title: state.name, giving: state.apart ? { ...state, timing: state.apart, apart: undefined } : state };
+}
+
+/**
+ * They wrote in the title, and from then on it is theirs, whatever it says and also when it is empty,
+ * until they say something else about when. The date stays as it stands (`told`), and the field is
+ * free, but for words that still wait for a place.
+ */
+export function takeName(state: Giving): Giving {
+  return { ...state, ...waiting(state), name: undefined };
 }
 
 /** The date on the side being answered, when there is one. */
@@ -72,29 +100,44 @@ export function say(state: Giving, words: string, context: WhenContext): Giving 
   if (!read.ok) {
     // They have shown where these words go, and are only changing how they put it.
     const placed = state.unread && !state.unplaced ? current(state) : null;
-    if (placed && read.reason !== "ahead" && isPossible(placed, read.years)) return { ...state, words, unread: read.reason, timing: put(state.timing, state.side, inTheirWords(placed, words)) };
+    if (placed && read.reason !== "ahead" && isPossible(placed, read.years)) return { ...state, ...named(state, placed, words, read.happened, before.name), words, unread: read.reason };
     const { start } = before.timing;
     // An end is only looked for after the beginning.
     const near = read.near && !(before.side === "end" && typeof start === "object" && (read.near.to ?? read.near.from).year < start.from.year) ? read.near : null;
-    return { ...state, ...before, ...(near && { at: near }), before, turned: null, words, unread: read.reason, years: read.years, unplaced: true };
+    // What an end is called says nothing about the whole.
+    const happened = before.side === "end" ? undefined : read.happened;
+    return { ...state, ...before, ...(near && { at: near }), before, apart: undefined, happened, turned: null, words, unread: read.reason, years: read.years, unplaced: true };
   }
-  const { timing } = read;
-  const next: Giving = { ...state, ...before, before, turned: null, words, chosen: true, unread: null, years: undefined, unplaced: false };
+  const { timing, apart } = read;
+  const next: Giving = { ...state, ...before, before, apart: undefined, happened: undefined, turned: null, words, chosen: true, unread: null, years: undefined, unplaced: false };
   if (isSpan(timing)) {
     const side = timing.start === "unknown" ? "end" : "start";
-    return { ...next, timing, side, at: current({ ...next, timing, side }) };
+    return { ...next, timing, side, ...apart && { name: apart.name, apart: apart.timing }, at: current({ ...next, timing: apart?.timing ?? timing, side }) };
   }
   const date = timing.start as GivenDate;
-  return { ...next, timing: put(before.timing, before.side, date), at: date };
+  if (!apart || before.side === "end") return { ...next, timing: put(before.timing, before.side, date), at: date };
+  const plainly = apart.timing.start as GivenDate;
+  return { ...next, timing: put(before.timing, before.side, date), name: apart.name, apart: put(before.timing, before.side, plainly), at: plainly };
 }
 
-/** Pointed at, or stepped to. Words that could not be read stay with it: that is what they are for. */
+/** Words that could not be read, on the date they were given: as when it was, or as what happened then. */
+function named({ timing, side }: Giving, date: GivenDate, words: string, happened: Happened | undefined, name: string | undefined): Pick<Giving, "timing" | "name" | "apart" | "happened"> {
+  const all = put(timing, side, inTheirWords(date, words));
+  if (!happened) return { timing: all, name, apart: undefined, happened };
+  const plainly = { ...date };
+  delete plainly.said;
+  return { timing: all, name: happened.name, apart: put(timing, side, happened.said ? inTheirWords(plainly, happened.said) : plainly), happened };
+}
+
+/** Given a date some other way than in words. Words that could not be read stay with it: that is what they are for. */
 export function place(state: Giving, date: GivenDate): Giving {
   const { words, unread, years } = state;
-  const answer: Answer = { timing: put(state.timing, state.side, date), side: state.side, at: date, chosen: true };
-  // "Tomorrow" says nothing about a day that has been, nor "before 1995" about one in 2009.
+  const name = state.unplaced ? state.before?.name ?? state.name : state.name;
+  const answer: Answer = { timing: put(state.timing, state.side, date), side: state.side, at: date, chosen: true, name };
+  // "Tomorrow" says nothing about a day that has been, but "dentist" of "dentist tomorrow" does. Nor does "before 1995" about one in 2009.
+  if (unread === "ahead" && state.happened) return { ...answer, ...NO_WORDS, name: state.happened.name };
   if (!unread || unread === "ahead" || !isPossible(date, years)) return { ...answer, ...NO_WORDS };
-  return { ...answer, timing: put(state.timing, state.side, inTheirWords(date, words)), words, unread, years, unplaced: false, before: answer, turned: null };
+  return { ...answer, ...named(state, date, words, state.happened, state.before?.name), words, unread, years, unplaced: false, before: { ...answer, name: state.before?.name }, turned: null };
 }
 
 /** One step back toward the beginning. The answer gets looser with it, until there is nothing looser. */
@@ -107,7 +150,7 @@ export function back(state: Giving, context: WhenContext): Giving {
 export function leaveOpen(state: Giving, side: Side, as: "unknown" | "ongoing"): Giving {
   const { timing } = state;
   const next: EntryTiming = side === "end" ? { ...timing, end: as } : { ...timing, start: "unknown" };
-  return { timing: next, side, at: null, chosen: true, ...NO_WORDS };
+  return { timing: next, side, at: null, chosen: true, name: state.name, ...NO_WORDS };
 }
 
 export function turnTo(state: Giving, side: Side): Giving {

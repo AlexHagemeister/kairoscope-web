@@ -5,7 +5,9 @@
 // Every write is a batch that takes the person's turn first. Deleting an entry
 // takes the same turn, so a photo cannot slip onto an entry as it is deleted.
 
-import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, exists, gt, inArray, ne, sql, type SQL } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import type { DeletedEntry } from "@/core/entry";
 import type { DeletedPhoto, Photo, PhotoFacts } from "@/core/photo";
 import type { Db } from "@/server/db/client";
 import { lastNumber, numberTaken, serverTime, takeNumber } from "@/server/db/counter";
@@ -143,16 +145,54 @@ export async function movePhoto(db: Db, ownerId: string, id: string, place: numb
   return { kind: row.place === place ? "saved" : "changed_elsewhere", photo: toPhoto(row) };
 }
 
+// An entry that says nothing is its photos (`isBare` in core). It cannot be seen without one, so it
+// never stays behind: it goes with its last photo, and the daily run finds those whose photo never came.
+
+/** An entry's row that holds no words of anybody's. */
+export const isBareRow = sql<boolean>`(${entries.name} = '' and ${entries.words} is null)`;
+/** Whether an entry has a photo, kept or on its way. The ones that are deleted name no entry. */
+export const hasPhotos = (db: Db, except?: string) => {
+  const its = alias(photos, "its");
+  return exists(db.select({ id: its.id }).from(its)
+    .where(and(eq(its.ownerId, entries.ownerId), eq(its.entryId, entries.id), except ? ne(its.id, except) : undefined)));
+};
+
+/** Deletes an entry that says nothing, and never another, as a statement for a batch that has taken the turn. */
+const deleteBare = (db: Db, ownerId: string, which: SQL | undefined) =>
+  db
+    .update(entries)
+    .set({ name: null, timing: null, words: null, createdAt: null, deleted: true, version: numberTaken(db, ownerId), changedAt: serverTime })
+    .where(and(eq(entries.ownerId, ownerId), eq(entries.deleted, false), isBareRow, which))
+    .returning({ id: entries.id, changedAt: entries.changedAt });
+
+/** Deletes entries that say nothing and whose photo never came: longer ago than an upload's links last, and the day it then has to land. */
+export async function deleteEmptyEntries(db: Db, most = 200): Promise<number> {
+  const isEmpty = and(sql`${entries.changedAt} < now() - interval '2 days'`, sql`not ${hasPhotos(db)}`);
+  const rows = await withoutValues(async () =>
+    db.select({ ownerId: entries.ownerId, id: entries.id }).from(entries).where(and(eq(entries.deleted, false), isBareRow, isEmpty)).limit(most),
+  );
+  let count = 0;
+  for (const { ownerId, id } of rows) {
+    // Looked at again in its turn: a photo may have come, or a name.
+    const [, gone] = await withoutValues(async () =>
+      db.batch([takeNumber(db, ownerId), deleteBare(db, ownerId, and(eq(entries.id, id), isEmpty))]));
+    count += gone.length;
+  }
+  return count;
+}
+
 /**
  * Leaves the mark that a photo was deleted, and its files on the list to erase.
  * An ID that was never used gets the mark too: its first request may still be
- * on the way.
+ * on the way. An entry that was nothing but this photo goes with it.
  */
-export async function deletePhoto(db: Db, ownerId: string, id: string): Promise<DeletedPhoto> {
+export async function deletePhoto(db: Db, ownerId: string, id: string): Promise<{ deleted: DeletedPhoto; entry?: DeletedEntry }> {
   const mark = { stage: "deleted" as const, version: numberTaken(db, ownerId), changedAt: serverTime };
-  const [, , [row]] = await withoutValues(async () =>
+  const its = db.select({ id: photos.entryId }).from(photos).where(isPhoto(ownerId, id));
+  const [, [entry], , [row]] = await withoutValues(async () =>
     db.batch([
       takeNumber(db, ownerId),
+      deleteBare(db, ownerId, and(inArray(entries.id, its), sql`not ${hasPhotos(db, id)}`)),
       db
         .insert(photos)
         .values({ ownerId, id, ...mark })
@@ -164,7 +204,7 @@ export async function deletePhoto(db: Db, ownerId: string, id: string): Promise<
       db.select().from(photos).where(isPhoto(ownerId, id)),
     ]),
   );
-  return toDeleted(row);
+  return { deleted: toDeleted(row), ...(entry && { entry: { id: entry.id, deletedAt: entry.changedAt.toISOString() } }) };
 }
 
 /**

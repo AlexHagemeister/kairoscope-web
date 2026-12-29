@@ -13,7 +13,7 @@ import {
 
 /** What a person gives. */
 export interface EntryContent {
-  /** What it is, in a few words. The one thing besides a date that an entry must have. */
+  /** What it is, in a few words. Empty when they gave none. */
   name: string;
   /** When. Event or span follows from it, and is not stored. */
   timing: EntryTiming;
@@ -43,7 +43,7 @@ export const MAX_WORDS_LENGTH = 50_000;
 /** Why an entry cannot be saved, and what to tell the person. Codes are part of the API. */
 export const ENTRY_PROBLEMS = {
   invalid_request: "That did not work.",
-  name_missing: "Say what it is, in a few words.",
+  name_missing: "There is nothing here yet. A few words will do.",
   name_too_long: "That name is too long.",
   words_too_long: "That is more than one entry can hold.",
   text_unreadable: "Some of those characters cannot be saved.",
@@ -69,7 +69,30 @@ export interface SaveCheck {
   slackSeconds?: number;
 }
 
-/** Checks the name and the words. Words with nothing to see in them are no words. */
+/**
+ * An entry that says nothing. All there is of it is its photos: it does not show before one is
+ * there, and it goes with the last one.
+ */
+export const isBare = ({ name, words }: Pick<EntryContent, "name" | "words">) => !name && !words;
+
+/** More than a line ever shows. */
+const LINE_LETTERS = 80;
+/** What stands for an entry on the line: its name, or how its words begin. Only shown, never stored. Empty for a bare one. */
+export function lineName({ name, words }: Pick<EntryContent, "name" | "words">): string {
+  if (name || !words) return name;
+  const text = words.slice(0, 40 * LINE_LETTERS).trim().replace(/\s+/g, " ");
+  // Letters as a person sees them: an emoji made of several parts stays whole.
+  const letters = Array.from(new Intl.Segmenter().segment(text), ({ segment }) => segment);
+  return letters.length <= LINE_LETTERS ? text : `${letters.slice(0, LINE_LETTERS).join("").trimEnd()}…`;
+}
+/** The same for a list or a voice, which have no picture to show: "a photo", "3 photos". */
+export const spokenName = (entry: Pick<EntryContent, "name" | "words">, photos = 1) =>
+  lineName(entry) || (photos === 1 ? "a photo" : `${photos} photos`);
+
+/**
+ * Checks the name and the words. What has nothing to see in it counts as not given. Both may be
+ * empty, for an entry that is only photos: whether there are any is for the caller to know.
+ */
 export function parseText(name: unknown, words: unknown): Parsed<{ name: string; words?: string }, EntryProblem> {
   if (name === undefined || name === null) return { ok: false, problem: "name_missing" };
   if (typeof name !== "string") return { ok: false, problem: "invalid_request" };
@@ -77,11 +100,11 @@ export function parseText(name: unknown, words: unknown): Parsed<{ name: string;
     return { ok: false, problem: "invalid_request" };
   }
   if (!isStorableText(name) || (words && !isStorableText(words))) return { ok: false, problem: "text_unreadable" };
-  if (!isVisibleText(name)) return { ok: false, problem: "name_missing" };
-  if (name.length > MAX_NAME_LENGTH) return { ok: false, problem: "name_too_long" };
-  if (!words || !isVisibleText(words)) return { ok: true, value: { name } };
+  const given = isVisibleText(name) ? name : "";
+  if (given.length > MAX_NAME_LENGTH) return { ok: false, problem: "name_too_long" };
+  if (!words || !isVisibleText(words)) return { ok: true, value: { name: given } };
   if (words.length > MAX_WORDS_LENGTH) return { ok: false, problem: "words_too_long" };
-  return { ok: true, value: { name, words } };
+  return { ok: true, value: { name: given, words } };
 }
 
 /**

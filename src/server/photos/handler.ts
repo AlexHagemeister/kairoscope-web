@@ -4,7 +4,7 @@ import { parseEntryId } from "@/core/entry";
 import { isPlace, parseNewPhoto, SMALL_TYPE, type PhotoCopy } from "@/core/photo";
 import { answer, answerFor, isVersion, LIVE, readBody, readSince, refuse, writeNext } from "@/server/api";
 import { abandonOldUploads, eraseFiles } from "./erase";
-import { deletePhoto, keepPhoto, movePhoto, photosSince, photosToShow, placePhoto } from "./store";
+import { deleteEmptyEntries, deletePhoto, keepPhoto, movePhoto, photosSince, photosToShow, placePhoto } from "./store";
 
 /** GET /api/v1/photos?since= */
 export const handlePhotoChanges = (request: Request, backend = LIVE) =>
@@ -66,9 +66,9 @@ export const handleDeletePhoto = (request: Request, rawId: string, backend = LIV
   answerFor("photos", request, backend, async (db, ownerId) => {
     const id = parseEntryId(rawId);
     if (!id) return refuse("invalid_request");
-    const deleted = await deletePhoto(db, ownerId, id);
+    const { deleted, entry } = await deletePhoto(db, ownerId, id);
     await eraseFiles(db, backend.files, { ownerId, ids: [id] });
-    return answer({ deleted });
+    return answer({ deleted, ...(entry && { deletedEntry: entry }) });
   });
 
 export const MOST_LINKS = 100;
@@ -101,9 +101,10 @@ export async function handleDailyErase(request: Request, secret = process.env.CR
   }
   try {
     const abandoned = await abandonOldUploads(backend.db());
+    const emptied = await deleteEmptyEntries(backend.db());
     const erased = await eraseFiles(backend.db(), backend.files, null, DAILY_MS);
     // An error status is what shows up in Vercel's logs.
-    return answer({ abandoned, ...erased }, erased.failed > 0 ? 500 : 200);
+    return answer({ abandoned, emptied, ...erased }, erased.failed > 0 ? 500 : 200);
   } catch (error) {
     console.error("the daily erase failed:", error instanceof Error ? error.message : "unknown error");
     return answer({ error: "failed" }, 500);

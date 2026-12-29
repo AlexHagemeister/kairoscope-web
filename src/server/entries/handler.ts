@@ -28,7 +28,7 @@ export const handleSave = (request: Request, rawId: string, backend = LIVE) =>
     if (!parsed.ok) return refuse(parsed.problem);
 
     const outcome = await saveEntry(db, ownerId, id, parsed.value, body.version ?? null);
-    if (outcome.kind === "deleted") return refuse("deleted");
+    if (outcome.kind === "deleted" || outcome.kind === "name_missing") return refuse(outcome.kind);
     if (outcome.kind === "changed_elsewhere") return refuse("changed_elsewhere", { entry: outcome.entry });
     return answer({ entry: outcome.entry });
   });

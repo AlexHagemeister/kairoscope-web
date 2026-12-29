@@ -3,12 +3,12 @@
 // failure never logs what somebody wrote.
 
 import { and, asc, eq, gt, lte, or, sql } from "drizzle-orm";
-import { sameContent, type DeletedEntry, type Entry, type EntryContent } from "@/core/entry";
+import { isBare, sameContent, type DeletedEntry, type Entry, type EntryContent } from "@/core/entry";
 import type { Db } from "@/server/db/client";
 import { lastNumber, serverTime, takeNumber } from "@/server/db/counter";
 import { withoutValues } from "@/server/db/errors";
 import { entries } from "@/server/db/schema";
-import { markPhotosDeleted } from "@/server/photos/store";
+import { hasPhotos, isBareRow, markPhotosDeleted } from "@/server/photos/store";
 
 type Row = typeof entries.$inferSelect;
 
@@ -46,6 +46,8 @@ export type SaveOutcome =
   | { kind: "saved"; entry: Entry }
   /** Somebody saved a different version since the one this save was made from. */
   | { kind: "changed_elsewhere"; entry: Entry }
+  /** It would leave an entry with neither words nor photos. */
+  | { kind: "name_missing" }
   | { kind: "deleted" };
 
 /**
@@ -93,7 +95,9 @@ export async function saveEntry(
         },
         // Taking an edit back can leave the content as it was. The version moves
         // anyway, so the edit taken back is refused if it is still on its way.
-        setWhere: sql`not ${entries.deleted} and ${entries.version} = ${version}::bigint`,
+        // Taking all its words from an entry that has no photo would leave something nobody can see.
+        setWhere: sql`not ${entries.deleted} and ${entries.version} = ${version}::bigint
+          and (${!isBare(content)}::boolean or ${isBareRow} or ${hasPhotos(db)})`,
       })
       .returning(),
   );
@@ -104,6 +108,7 @@ export async function saveEntry(
   if (!row) throw new Error("An entry was neither saved nor found");
   if (row.deleted) return { kind: "deleted" };
   const entry = toEntry(row);
+  if (isBare(content) && !isBare(entry) && row.version === version) return { kind: "name_missing" };
   // The same save again, such as after an answer that got lost.
   return { kind: sameContent(entry, content) ? "saved" : "changed_elsewhere", entry };
 }

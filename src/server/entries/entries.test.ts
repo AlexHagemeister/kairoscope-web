@@ -153,6 +153,31 @@ describe("saving", () => {
   });
 });
 
+describe("an entry without a name", () => {
+  const words = "Everything smelled of it.";
+  test("can hold words alone, or nothing, and comes back with an empty name", async () => {
+    expect((await save("ada", ID, { name: " ", timing, words })).entry).toMatchObject({ name: "", words });
+    const bare = await save("ada", OTHER_ID, { name: "", timing });
+    expect(bare.entry).toMatchObject({ name: "" });
+    expect(await save("ada", OTHER_ID, { name: "", timing, words: " " })).toEqual(bare);
+    expect((await read("ada")).entries).toEqual([expect.objectContaining({ words }), bare.entry!]);
+  });
+
+  test("can be named later, and an old request does not take the name again", async () => {
+    const { entry } = await save("ada", ID, { name: "", timing });
+    const named = await save("ada", ID, { ...rain, version: entry!.version });
+    expect(named.entry!.name).toBe("Rain");
+    expect(await save("ada", ID, { name: "", timing })).toMatchObject({ status: 409, entry: named.entry! });
+  });
+
+  test("the last of what it says cannot be taken from one with no photo", async () => {
+    const { entry } = await save("ada", ID, rain);
+    expect(await save("ada", ID, { name: "", timing, version: entry!.version })).toMatchObject({ status: 422, error: "name_missing" });
+    expect((await read("ada")).entries).toEqual([entry!]);
+    expect((await save("ada", ID, { name: "", words, timing, version: entry!.version })).entry).toMatchObject({ name: "", words });
+  });
+});
+
 describe("an entry stored before the rules became stricter", () => {
   const odd = { start: { v: 1, from: { year: 9999, mood: "?" }, about: false }, end: "someday" };
   beforeEach(async () => {

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { fixedZone, fromUnixMs, UTC, type EntryTiming } from "../time";
 import {
-  MAX_NAME_LENGTH, MAX_WORDS_LENGTH, parseEntryId, parseText, parseWhen, sameContent, type EntryProblem,
+  isBare, lineName, MAX_NAME_LENGTH, MAX_WORDS_LENGTH, parseEntryId, parseText, parseWhen, sameContent, spokenName, type EntryProblem,
 } from "./index";
 
 const check = { zones: { viewer: UTC, named: () => undefined }, now: fromUnixMs(Date.UTC(2026, 11, 27, 12)) };
@@ -21,7 +21,6 @@ describe("the name and the words", () => {
   test.each<[unknown, unknown, EntryProblem]>([
     [undefined, undefined, "name_missing"],
     [null, undefined, "name_missing"],
-    [" \u200b", undefined, "name_missing"],
     [7, undefined, "invalid_request"],
     ["Rain", 7, "invalid_request"],
     ["a\0", undefined, "text_unreadable"],
@@ -32,8 +31,33 @@ describe("the name and the words", () => {
     expect(parseText(name, words)).toEqual({ ok: false, problem });
   });
 
+  test("either is enough, and what has nothing to see in it is not there", () => {
+    expect(parseText(" \u200b", "Everything smelled of rain.")).toEqual({ ok: true, value: { name: "", words: "Everything smelled of rain." } });
+    expect(parseText("", " \n")).toEqual({ ok: true, value: { name: "" } });
+  });
+
   test("may be exactly as long as the limit", () => {
     expect(parseText("x".repeat(MAX_NAME_LENGTH), "x".repeat(MAX_WORDS_LENGTH)).ok).toBe(true);
+  });
+});
+
+describe("what stands for it on the line", () => {
+  test("is its name, or how its words begin, in one line", () => {
+    expect(lineName({ name: "Rain", words: "All day." })).toBe("Rain");
+    expect(lineName({ name: "", words: "\n All day.\n\nThen  it stopped." })).toBe("All day. Then it stopped.");
+    expect(lineName({ name: "" })).toBe("");
+  });
+
+  test("ends in a sign that there is more, and never inside a letter", () => {
+    const family = "👨‍👩‍👧";
+    expect(lineName({ name: "", words: family.repeat(81) })).toBe(`${family.repeat(80)}…`);
+    expect(lineName({ name: "", words: family.repeat(80) })).toBe(family.repeat(80));
+    expect(lineName({ name: "", words: "x".repeat(50_000) })).toBe(`${"x".repeat(80)}…`);
+  });
+
+  test("when it says nothing, a voice says that it is a photo", () => {
+    expect([isBare({ name: "" }), isBare({ name: "", words: "Hail" }), isBare({ name: "Rain" })]).toEqual([true, false, false]);
+    expect([spokenName({ name: "" }), spokenName({ name: "" }, 3), spokenName({ name: "", words: "Hail" }, 3)]).toEqual(["a photo", "3 photos", "Hail"]);
   });
 });
 

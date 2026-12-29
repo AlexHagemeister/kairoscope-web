@@ -2,9 +2,8 @@
  * A photo on an entry: the rules for adding one, shared by the server and every app.
  * src/app/api/v1/API.md describes how one travels. `file.ts` reads what a photo file says of itself.
  */
-import { parseEntryId } from "../entry";
-import { sameTiming } from "../entry";
-import { parseGivenDate, type EntryTiming, type GivenDate, type Parsed } from "../time";
+import { parseEntryId, parseWhen, sameTiming, type SaveCheck } from "../entry";
+import { compare, parseGivenDate, spanReach, type EntryTiming, type GivenDate, type Parsed } from "../time";
 
 /** What a device says about a photo when it adds one. None of it but `place` ever changes. */
 export interface PhotoFacts {
@@ -79,6 +78,32 @@ export function toMinute({ from, about }: GivenDate): GivenDate {
   delete rest.second;
   delete rest.ms;
   return { v: 1, from: rest, about };
+}
+
+/**
+ * When a photo that stands by itself was, or null when its file does not say. A camera's clock can
+ * run ahead, and a day that has not come says nothing either.
+ */
+export function ownTime(taken: GivenDate | undefined, check: SaveCheck): EntryTiming | null {
+  if (!taken) return null;
+  const when = parseWhen({ start: toMinute(taken), end: null }, check);
+  return when.ok ? when.value : null;
+}
+
+/** From the first to the last of some moments, by the day: what several photos cover together. */
+export function covering(timings: readonly EntryTiming[], { zones, now }: Pick<SaveCheck, "zones" | "now">): EntryTiming | null {
+  if (timings.length <= 1) return timings[0] ?? null;
+  const dates = timings.flatMap(({ start, end }) => [start, end].filter((date) => date !== null && typeof date === "object"));
+  const reaches = dates.map((date) => ({ date, ...spanReach(date, "unknown", zones, now) }));
+  const first = reaches.toSorted((a, b) => compare(a.from, b.from))[0];
+  const last = reaches.toSorted((a, b) => compare(b.to, a.to))[0];
+  if (!first || !last) return timings[0];
+  const [start, end] = [toDay(first.date), toDay(last.date)];
+  return { start, end: sameTiming({ start, end: null }, { start: end, end: null }) ? null : end };
+}
+function toDay(date: GivenDate): GivenDate {
+  const { year, month, day, hour } = date.from;
+  return hour === undefined ? date : { v: 1, from: { year, month, day }, about: date.about };
 }
 
 /** A photo someone picked for an entry. */

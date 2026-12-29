@@ -483,7 +483,9 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
       }
       // While they were small there was less to scroll.
       if (page.current && page.current.scrollTop !== at) page.current.scrollTop = at;
-      if (document.activeElement === nameField.current) nameField.current?.scrollIntoView({ block: "nearest" });
+      // With what comes under it: "More" under the title, and the title under a sentence that says when.
+      const active = document.activeElement;
+      if (active !== wordsField.current && active?.matches("textarea, input") && page.current?.contains(active)) active.scrollIntoView({ block: "nearest" });
     }
     grow();
     const watch = new ResizeObserver(grow);

@@ -4,10 +4,10 @@
 // not saved is the client's to keep (entries-client.ts).
 
 import { useSyncExternalStore } from "react";
-import { learn, NOTHING_KNOWN, without, type DeletedEntry, type Entry, type Known } from "@/core/entry";
+import { isBare, learn, NOTHING_KNOWN, without, type DeletedEntry, type Entry, type Known } from "@/core/entry";
 import { createEntriesClient, type EntriesClient } from "../entries-client";
 import { createPhotosClient, type PhotosClient } from "../photos-client";
-import { createAlbum, type Album, type AlbumStore } from "./album";
+import { createAlbum, type Album, type AlbumStore, type BareEntries } from "./album";
 import { rememberPerson } from "./typed-early";
 
 const COPY = {
@@ -145,10 +145,11 @@ export function createPerson({ ask, clientFor, mineFor, tryAgainMs = TRY_AGAIN_M
       if (old) known = without(known, old);
       old = null;
       known = learn(known, answer.entries, answer.deleted);
-      // Photos still on their way to something deleted elsewhere have nowhere to go.
+      // Photos still on their way to something deleted elsewhere have nowhere to go, and the album says so.
       for (const { id } of answer.deleted) person.mine?.album.entryGone(id);
       next = answer.next;
-      return set({ entries: known.items, note: null });
+      set({ entries: known.items, note: null });
+      return person.mine?.album.entriesRead();
     }
     if (answer.error === "signed_out" || answer.error === "another_person") {
       forget("out", COPY.signedOut);
@@ -171,11 +172,11 @@ export function createPerson({ ask, clientFor, mineFor, tryAgainMs = TRY_AGAIN_M
     },
     refresh,
     /** What a save or a deletion here was answered with. The next read brings it again, and changes nothing. */
-    takeIn(mine: Mine, { entry, deleted }: { entry?: Entry; deleted?: DeletedEntry }) {
+    takeIn(mine: Mine, { entry, deleted, wasErasedHere }: { entry?: Entry; deleted?: DeletedEntry; wasErasedHere?: boolean }) {
       // Someone else may have signed in while the answer was on its way.
       if (person.mine !== mine) return;
       known = learn(known, entry ? [entry] : [], deleted ? [deleted] : []);
-      if (deleted) mine.album.entryGone(deleted.id);
+      if (deleted) mine.album.entryGone(deleted.id, wasErasedHere);
       set({ entries: known.items });
     },
     /** The person signed out here. */
@@ -207,6 +208,25 @@ async function whoIsThere(): Promise<Who> {
   return null;
 }
 
+/** What the album needs of entries. Whether one is empty is for the server to say, and never for what was read here. */
+export const bareEntriesOf = (
+  client: Pick<EntriesClient, "placeBare" | "hasUnsaved" | "removeIfEmpty">,
+  takeIn: (news: { entry?: Entry; deleted?: DeletedEntry }) => void,
+): BareEntries => ({
+  async make(id, timing) {
+    const answer = await client.placeBare(id, timing);
+    if (answer.ok) takeIn({ entry: answer.entry });
+    return answer;
+  },
+  hasDraft: client.hasUnsaved,
+  async drop(id) {
+    const answer = await client.removeIfEmpty(id);
+    if (!answer.ok) return "unreachable";
+    takeIn({ entry: answer.entry, deleted: answer.deleted ?? undefined });
+    return answer.deleted ? "gone" : answer.entry && isBare(answer.entry) ? "photo" : "kept";
+  },
+});
+
 // One for the page, like the session it mirrors. It asks nothing until a screen looks at it.
 const shared = createPerson({
   ask: whoIsThere,
@@ -214,7 +234,14 @@ const shared = createPerson({
   clientFor: (userId) => createEntriesClient({ userId }),
   mineFor(userId, entries) {
     const photos = createPhotosClient({ userId });
-    return { entries: entries as EntriesClient, photos, album: createAlbum({ userId, client: photos, onDeleted: () => void shared.refresh() }) };
+    const client = entries as EntriesClient;
+    const bareEntries = bareEntriesOf(client, (news) => shared.takeIn(mine, news));
+    const album = createAlbum({
+      userId, client: photos, bareEntries,
+      onStale: () => void shared.refresh(),
+    });
+    const mine: Mine = { entries: client, photos, album };
+    return mine;
   },
 });
 let watchers = 0;
@@ -244,7 +271,7 @@ export const takeIn = shared.takeIn;
 /** Reads what is new now, without waiting for the next time the page is looked at. */
 export const readNow = () => void shared.refresh();
 
-const EMPTY_ALBUM: Album = { photos: new Map(), sending: [], lost: [], isRead: false, arrived: new Map() };
+const EMPTY_ALBUM: Album = { photos: new Map(), sending: [], lost: [], isRead: false, arrived: new Map(), bare: new Map(), awaited: new Set() };
 const nothing = () => () => {};
 export const useAlbum = (album: AlbumStore | undefined): Album =>
   useSyncExternalStore(album?.subscribe ?? nothing, album?.get ?? (() => EMPTY_ALBUM), () => EMPTY_ALBUM);

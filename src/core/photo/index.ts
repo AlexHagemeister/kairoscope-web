@@ -2,9 +2,8 @@
  * A photo on an entry: the rules for adding one, shared by the server and every app.
  * src/app/api/v1/API.md describes how one travels. `file.ts` reads what a photo file says of itself.
  */
-import { parseEntryId } from "../entry";
-import { sameTiming } from "../entry";
-import { parseGivenDate, type EntryTiming, type GivenDate, type Parsed } from "../time";
+import { parseEntryId, parseWhen, sameTiming, type SaveCheck } from "../entry";
+import { compare, parseGivenDate, spanReach, type EntryTiming, type GivenDate, type Parsed } from "../time";
 
 /** What a device says about a photo when it adds one. None of it but `place` ever changes. */
 export interface PhotoFacts {
@@ -79,6 +78,52 @@ export function toMinute({ from, about }: GivenDate): GivenDate {
   delete rest.second;
   delete rest.ms;
   return { v: 1, from: rest, about };
+}
+
+/**
+ * When a photo that stands by itself was, or null when its file does not say. A camera's clock can
+ * run ahead, and a day that has not come says nothing either.
+ */
+export function ownTime(taken: GivenDate | undefined, check: SaveCheck): EntryTiming | null {
+  if (!taken) return null;
+  const when = parseWhen({ start: toMinute(taken), end: null }, check);
+  return when.ok ? when.value : null;
+}
+
+/**
+ * What the person said about when, for photos that stand by themselves. "undated" is for the ones that
+ * do not say themselves, and "all" is for all of them.
+ */
+export interface SaidWhen {
+  timing: EntryTiming;
+  of: "undated" | "all";
+}
+
+/** Whom an answer is for: those without a date, while there are any. A place held on the line is for all. */
+export const answerIsOf = (own: readonly (EntryTiming | null)[], isHeld: boolean): SaidWhen["of"] =>
+  !isHeld && own.includes(null) ? "undated" : "all";
+
+/** When each photo that stands by itself is, or null while nobody has said. `own` is the `ownTime` of each. */
+export const photoTimes = (own: readonly (EntryTiming | null)[], said: SaidWhen | null): (EntryTiming | null)[] =>
+  own.map((time) => (time && said?.of !== "all" ? time : said?.timing ?? null));
+
+/** From the first to the last of some moments, by the day: what several photos cover together. */
+export function covering(timings: readonly EntryTiming[], { zones, now }: Pick<SaveCheck, "zones" | "now">): EntryTiming | null {
+  if (timings.every((one) => sameTiming(one, timings[0]))) return timings[0] ?? null;
+  const dates = timings.flatMap(({ start, end }) => [start, end].filter((date) => date !== null && typeof date === "object"));
+  const reaches = dates.map((date) => ({ date, ...spanReach(date, "unknown", zones, now) }));
+  const first = reaches.toSorted((a, b) => compare(a.from, b.from))[0];
+  const last = reaches.toSorted((a, b) => compare(b.to, a.to))[0];
+  if (!first || !last) return timings[0];
+  const start = toDay(first.date);
+  if (timings.some(({ end }) => end === "ongoing")) return { start, end: "ongoing" };
+  const end = toDay(last.date);
+  if (!sameTiming({ start, end: null }, { start: end, end: null })) return { start, end };
+  return { start, end: timings.some(({ end }) => end === "unknown") ? "unknown" : null };
+}
+function toDay(date: GivenDate): GivenDate {
+  const { year, month, day, hour } = date.from;
+  return hour === undefined ? date : { v: 1, from: { year, month, day }, about: date.about };
 }
 
 /** A photo someone picked for an entry. */

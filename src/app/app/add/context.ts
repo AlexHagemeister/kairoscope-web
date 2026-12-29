@@ -19,5 +19,5 @@ export const zoneNow = () => new Intl.DateTimeFormat().resolvedOptions().timeZon
 
 /** What saying when goes by. `id` is the entry it is for, which is not a time to name itself by. */
 export const contextAt = (now: number, tz: string, entries: ReadonlyMap<string, Entry>, id: string): WhenContext => ({
-  now: fromUnixMs(now), zones: intlZones, tz, locale, dayFirst, weekStart, known: [...entries.values()].filter((one) => one.id !== id),
+  now: fromUnixMs(now), zones: intlZones, tz, locale, dayFirst, weekStart, known: [...entries.values()].filter((one) => one.id !== id && one.name),
 });

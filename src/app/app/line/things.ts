@@ -277,7 +277,8 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
       placed.settledAt ??= time;
       if (placed.settledAt === time && !mine.marks.some((mark) => mark.item.id === id && mark.opacity > 0.4) && !mine.stacks.some(({ sheets: [top] }) => top.picture.entryId === id && top.opacity > 0.4)) {
         placed = null;
-        events.onUnseen(id);
+        // One that is only photos shows as them.
+        if (own.own.some(({ item }) => item.id === id && item.name)) events.onUnseen(id);
       } else if (time - placed.settledAt > PLACED_MS) placed = null;
     } else if (time - since > PLACING_MS) placed = null;
   }
@@ -470,10 +471,10 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
       if (gaze) events.goTo(gaze);
       events.onOpen([id]);
     },
-    /** It is saved, and will be among the entries at once. */
-    place(id: string, timing: EntryTiming) {
+    /** It is saved, and will be among the entries at once. `all` is what there is to see, when it was one of several. */
+    place(id: string, timing: EntryTiming, all = timing) {
       cameFrom = null;
-      const gaze = last && lookAtPlaced(timing, last.view, intlZones, last.now);
+      const gaze = last && lookAtPlaced(all, last.view, intlZones, last.now);
       if (gaze) events.goTo(gaze);
       placed = { id, timing: JSON.stringify(timing), since: performance.now(), settledAt: null };
     },

@@ -2,13 +2,13 @@
 // can reach only their rows. Every query goes through withoutValues, so a
 // failure never logs what somebody wrote.
 
-import { and, asc, eq, gt, lte, or, sql } from "drizzle-orm";
-import { sameContent, type DeletedEntry, type Entry, type EntryContent } from "@/core/entry";
+import { and, asc, eq, gt, lte, or, sql, type SQL } from "drizzle-orm";
+import { isBare, sameContent, type DeletedEntry, type Entry, type EntryContent } from "@/core/entry";
 import type { Db } from "@/server/db/client";
-import { lastNumber, serverTime, takeNumber } from "@/server/db/counter";
+import { lastNumber, numberTaken, serverTime, takeNumber } from "@/server/db/counter";
 import { withoutValues } from "@/server/db/errors";
 import { entries } from "@/server/db/schema";
-import { markPhotosDeleted } from "@/server/photos/store";
+import { hasPhotos, isBareRow, markPhotosDeleted } from "@/server/photos/store";
 
 type Row = typeof entries.$inferSelect;
 
@@ -25,7 +25,6 @@ function toEntry(row: Row): Entry {
 }
 const toDeleted = (row: Row): DeletedEntry => ({ id: row.id, deletedAt: row.changedAt.toISOString() });
 
-const nextNumber = (db: Db, ownerId: string) => db.$with("turn").as(takeNumber(db, ownerId));
 
 /** The row an insert tried to add. */
 const given = (column: { name: string }) => sql`excluded.${sql.identifier(column.name)}`;
@@ -46,6 +45,8 @@ export type SaveOutcome =
   | { kind: "saved"; entry: Entry }
   /** Somebody saved a different version since the one this save was made from. */
   | { kind: "changed_elsewhere"; entry: Entry }
+  /** It would leave an entry with neither words nor photos. */
+  | { kind: "name_missing" }
   | { kind: "deleted" };
 
 /**
@@ -59,26 +60,10 @@ export async function saveEntry(
   content: EntryContent,
   version: number | null,
 ): Promise<SaveOutcome> {
-  const turn = nextNumber(db, ownerId);
-  const [saved] = await withoutValues(async () =>
-    db
-      .with(turn)
+  const { name, timing, words = null } = content;
+  const save = db
       .insert(entries)
-      .select(
-        db
-          .select({
-            ownerId: sql<string>`${ownerId}::text`.as("owner_id"),
-            id: sql<string>`${id}::uuid`.as("id"),
-            name: sql<string>`${content.name}::text`.as("name"),
-            timing: sql<Row["timing"]>`${JSON.stringify(content.timing)}::jsonb`.as("timing"),
-            words: sql<string | null>`${content.words ?? null}::text`.as("words"),
-            version: sql<number>`${turn.last}`.as("version"),
-            changedAt: serverTime.as("changed_at"),
-            createdAt: serverTime.as("created_at"),
-            deleted: sql<boolean>`false`.as("deleted"),
-          })
-          .from(turn),
-      )
+      .values({ ownerId, id, name, timing, words, version: numberTaken(db, ownerId), changedAt: serverTime, createdAt: serverTime, deleted: false })
       .onConflictDoUpdate({
         target: [entries.ownerId, entries.id],
         set: {
@@ -93,10 +78,13 @@ export async function saveEntry(
         },
         // Taking an edit back can leave the content as it was. The version moves
         // anyway, so the edit taken back is refused if it is still on its way.
-        setWhere: sql`not ${entries.deleted} and ${entries.version} = ${version}::bigint`,
+        // Taking all its words from an entry that has no photo would leave something nobody can see.
+        setWhere: sql`not ${entries.deleted} and ${entries.version} = ${version}::bigint
+          and (${!isBare(content)}::boolean or ${isBareRow} or ${hasPhotos(db)})`,
       })
-      .returning(),
-  );
+      .returning();
+  // The turn is a statement of its own, so that the save sees what was committed while it waited.
+  const [, [saved]] = await withoutValues(async () => db.batch([takeNumber(db, ownerId), save]));
   if (saved) return { kind: "saved", entry: toEntry(saved) };
 
   // Nothing was written. The row says why, and a row never goes away.
@@ -104,6 +92,7 @@ export async function saveEntry(
   if (!row) throw new Error("An entry was neither saved nor found");
   if (row.deleted) return { kind: "deleted" };
   const entry = toEntry(row);
+  if (isBare(content) && !isBare(entry) && row.version === version) return { kind: "name_missing" };
   // The same save again, such as after an answer that got lost.
   return { kind: sameContent(entry, content) ? "saved" : "changed_elsewhere", entry };
 }
@@ -114,38 +103,43 @@ export async function saveEntry(
  * Its photos are marked deleted at the same time, and `eraseFiles` does the rest.
  */
 export async function deleteEntry(db: Db, ownerId: string, id: string): Promise<{ deleted: DeletedEntry; photoIds: string[] }> {
-  const turn = nextNumber(db, ownerId);
-  const empty = { name: null, timing: null, words: null, createdAt: null, deleted: true };
-  const mark = db
-    .with(turn)
-    .insert(entries)
-    .select(
-      db
-        .select({
-          ownerId: sql<string>`${ownerId}::text`.as("owner_id"),
-          id: sql<string>`${id}::uuid`.as("id"),
-          name: sql<null>`null::text`.as("name"),
-          timing: sql<null>`null::jsonb`.as("timing"),
-          words: sql<null>`null::text`.as("words"),
-          version: sql<number>`${turn.last}`.as("version"),
-          changedAt: serverTime.as("changed_at"),
-          createdAt: sql<null>`null::timestamptz`.as("created_at"),
-          deleted: sql<boolean>`true`.as("deleted"),
-        })
-        .from(turn),
-    )
-    .onConflictDoUpdate({
-      target: [entries.ownerId, entries.id],
-      set: { ...empty, version: given(entries.version), changedAt: given(entries.changedAt) },
-      setWhere: sql`not ${entries.deleted}`,
-    })
-    .returning();
   // The first one takes this person's turn, so no photo can be added in between.
-  const [[deleted], doomed] = await withoutValues(async () => db.batch([mark, markPhotosDeleted(db, ownerId, id)]));
+  const [, [deleted], doomed] = await withoutValues(async () =>
+    db.batch([takeNumber(db, ownerId), mark(db, ownerId, id), markPhotosDeleted(db, ownerId, id)]));
   const row = deleted ?? (await find(db, ownerId, id));
   if (!row) throw new Error("An entry was neither deleted nor found");
   return { deleted: toDeleted(row), photoIds: doomed.rows.map((photo) => photo.id) };
 }
+
+/**
+ * Deletes an entry only while it has no name, no words, and no photo, kept or on its way. Otherwise
+ * nothing changes, and the answer is the entry. A device that clears up after itself cannot know what
+ * another one has written or added since, so the condition is looked at here, in this person's turn.
+ */
+export async function deleteIfEmpty(db: Db, ownerId: string, id: string): Promise<{ deleted: DeletedEntry | null; entry?: Entry }> {
+  const [, , [row]] = await withoutValues(async () =>
+    db.batch([
+      takeNumber(db, ownerId),
+      mark(db, ownerId, id, sql`${isBareRow} and not ${hasPhotos(db)}`),
+      db.select().from(entries).where(and(eq(entries.ownerId, ownerId), eq(entries.id, id))),
+    ]));
+  return row.deleted ? { deleted: toDeleted(row) } : { deleted: null, entry: toEntry(row) };
+}
+
+/** The mark that an entry was deleted, as a statement for a batch that has taken the turn. */
+const mark = (db: Db, ownerId: string, id: string, onlyIf: SQL = sql`true`) => {
+  const empty = { name: null, timing: null, words: null, createdAt: null, deleted: true };
+  const now = { version: numberTaken(db, ownerId), changedAt: serverTime };
+  return db
+    .insert(entries)
+    .values({ ownerId, id, ...empty, ...now })
+    .onConflictDoUpdate({
+      target: [entries.ownerId, entries.id],
+      set: { ...empty, ...now },
+      setWhere: sql`not ${entries.deleted} and ${onlyIf}`,
+    })
+    .returning();
+};
 
 export interface Changes {
   entries: Entry[];

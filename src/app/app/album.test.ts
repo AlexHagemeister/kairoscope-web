@@ -1,7 +1,8 @@
 import { beforeEach, expect, test } from "bun:test";
 import type { Photo } from "@/core/photo";
+import type { EntryTiming } from "@/core/time";
 import type { Unsent } from "../photos-client";
-import { createAlbum } from "./album";
+import { createAlbum, NO_ENTRY } from "./album";
 
 const photo = (id: string, entryId: string, place: number, version = 1): Photo =>
   ({ id, entryId, place, version, type: "image/jpeg", bytes: 1, width: 4, height: 3, changedAt: "" });
@@ -21,12 +22,23 @@ let refusals: string[];
 let [busy, most] = [0, 0];
 let offline: boolean;
 let slow: boolean;
+/** The server hears of a photo before it has arrived. */
+let known: boolean;
 let refused: number;
 /** The pages that are open, and who waits for each to close. */
 let open: Map<string, (() => void)[]>;
+/** The entries of photos by themselves that the server has, and those that say something by now. */
+let bare: Set<string>;
+let named: Set<string>;
+/** The entries something is typed for that is not saved. */
+let drafts: Set<string>;
+/** Those with a photo the server still waits for. */
+let awaited: Set<string>;
+const moment: EntryTiming = { start: { v: 1, from: { year: 2009, month: 6, day: 14 }, about: false }, end: null };
 beforeEach(() => {
+  [bare, named, drafts, awaited] = [new Set(), new Set(), new Set(), new Set()];
   open = new Map();
-  offline = slow = false;
+  offline = slow = known = false;
   refused = 0;
   [refusals, busy, most] = [[], 0, 0];
   [items, unsent, fates, calls, there, loads] = [new Map(), [], [], [], [], 0];
@@ -47,7 +59,24 @@ function album(userId = "ada", againMs = 60_000) {
     userId,
     againMs,
     mostHeld: 150,
-    onDeleted: () => refused++,
+    onStale: () => refused++,
+    bareEntries: {
+      hasDraft: (id) => drafts.has(id),
+      async make(id) {
+        calls.push("make");
+        if (offline) return failure("unreachable");
+        bare.add(id);
+        return { ok: true };
+      },
+      async drop(id) {
+        calls.push("drop");
+        if (offline) return "unreachable";
+        if (named.has(id)) return "kept";
+        if (awaited.has(id) || there.some((one) => one.entryId === id)) return "photo";
+        bare.delete(id);
+        return "gone";
+      },
+    },
     storage: {
       getItem: (key) => items.get(key) ?? null,
       setItem: (key, value) => void items.set(key, value),
@@ -69,9 +98,10 @@ function album(userId = "ada", againMs = 60_000) {
       return new Blob([url]);
     },
     client: {
-      look: async () => ({ ok: true, small: new Blob(["small"]), facts: { type: "image/jpeg", bytes: 1, width: 4, height: 3 } }),
-      add(file, entryId, place) {
-        const one = { id: `p${place}`, entryId, place, file };
+      look: async (file) => file.size === 0 ? failure("photo_unreadable") : ({ ok: true, small: new Blob(["small"]), facts: { type: "image/jpeg", bytes: 1, width: 4, height: 3 } }),
+      add(file, entryId, place, onProgress) {
+        if (known) onProgress?.(0);
+        const one = { id: bare.has(entryId) ? `p of ${entryId}` : `p${place}`, entryId, place, file };
         unsent.push(one);
         calls.push(`add ${place}`);
         return send(one);
@@ -272,7 +302,7 @@ test("a photo left out while offline is never added when the connection is back"
   offline = false;
   await mine.refresh();
   await soon();
-  expect([calls.filter((call) => !call.startsWith("changes")), mine.get().sending, idsOf(mine, "e")]).toEqual([["add 1", "discard 1", "discard 1"], [], []]);
+  expect([calls.filter((call) => !call.startsWith("changes") && call !== "drop"), mine.get().sending, idsOf(mine, "e")]).toEqual([["add 1", "discard 1", "discard 1"], [], []]);
 });
 
 test("a photo left out does not come back when only the server's answer to it was lost", async () => {
@@ -356,8 +386,36 @@ test("an entry that is erased takes its photos along, sent or not", async () => 
   const mine = album();
   await mine.refresh();
   mine.add("e", [file()]);
+  mine.entryGone("e", true);
+  expect([idsOf(mine, "e"), idsOf(mine, "f"), mine.get().sending, unsent, mine.get().lost]).toEqual([[], ["b"], [], [], []]);
+});
+
+test("photos waiting for an entry that was erased elsewhere are not added, and the person is told, also on the next visit", async () => {
+  fates = ["hangs", "hangs"];
+  const mine = album();
+  // The last two have not been sent yet.
+  mine.add("e", [file(), file(), file(), file()]);
+  await soon();
   mine.entryGone("e");
-  expect([idsOf(mine, "e"), idsOf(mine, "f"), mine.get().sending, unsent]).toEqual([[], ["b"], [], []]);
+  await soon();
+  const told = [{ entryId: NO_ENTRY, count: 4 }];
+  expect([mine.get().sending, mine.get().lost]).toEqual([[], told]);
+  mine.entryGone("e");
+  expect(mine.get().lost).toEqual(told);
+  closePages();
+  expect(album().get().lost).toEqual(told);
+});
+
+test("an entry is looked at when its last two photos are deleted at the same time", async () => {
+  there = [photo("p1", "e", 1), photo("p2", "e", 2)];
+  const mine = album();
+  await mine.refresh();
+  const both = [mine.remove("p1"), mine.remove("p2")];
+  expect(calls).not.toContain("drop");
+  there = [];
+  await Promise.all(both);
+  await soon();
+  expect(calls.filter((call) => call === "drop")).toHaveLength(1);
 });
 
 test("after signing out nothing more is taken in", async () => {
@@ -406,4 +464,240 @@ test("a photo that is read from the server before its own answer comes keeps its
   await mine.refresh();
   expect(mine.get().sending).toHaveLength(1);
   expect([...mine.get().arrived]).toEqual([["p1", key]]);
+});
+
+// --- photos by themselves ---
+
+const alone = (...files: Blob[]) => files.map((file) => ({ file, timing: moment }));
+
+test("a photo by itself gets an entry of its own, made right before it is sent", async () => {
+  const mine = album();
+  const placed = mine.addBare(alone(file(), file(), file()));
+  expect([...mine.get().bare]).toEqual(placed.map(({ id }) => [id, moment]));
+  await soon(20);
+  expect(calls.filter((call) => call === "make")).toHaveLength(3);
+  expect(calls.slice(0, 3)).not.toEqual(["make", "make", "make"]);
+  expect([...bare].sort()).toEqual(placed.map(({ id }) => id).sort());
+  for (const { id } of placed) expect(mine.get().photos.get(id)).toHaveLength(1);
+  expect([mine.get().sending, mine.get().bare.size, items.size]).toEqual([[], 0, 0]);
+});
+
+test("one that cannot be read never gets an entry", async () => {
+  const mine = album();
+  mine.addBare(alone(new Blob([])));
+  await soon(20);
+  expect(mine.get().sending).toMatchObject([{ problem: "photo_unreadable" }]);
+  expect(calls).toEqual([]);
+});
+
+test("a lost connection before its entry was made is tried again by itself, and the rest follow", async () => {
+  offline = true;
+  const mine = album("ada", 10);
+  mine.addBare(alone(file(), file(), file()));
+  await soon(5);
+  expect(mine.get().sending.every(({ retries }) => retries)).toBe(true);
+  offline = false;
+  await soon(60);
+  expect(mine.get().sending).toEqual([]);
+  expect(bare.size).toBe(3);
+});
+
+test("leaving it out takes its entry too, also once the connection is back", async () => {
+  fates = ["unreachable"];
+  const mine = album("ada", 10);
+  mine.addBare(alone(file()));
+  await soon(3);
+  expect(bare.size).toBe(1);
+  offline = true;
+  mine.drop(mine.get().sending[0].key);
+  expect(mine.get().bare.size).toBe(0);
+  offline = false;
+  await soon(40);
+  expect([bare.size, calls.includes("drop")]).toEqual([0, true]);
+});
+
+test("a page that closes leaves no entry without its photo, and the next one says how many never came", async () => {
+  fates = ["hangs", "hangs"];
+  const placed = album().addBare(alone(file(), file(), file()));
+  await soon(5);
+  expect(bare.size).toBe(2);
+  // The first arrived after all, with only the answer lost, and the second was given a name meanwhile.
+  there = [photo("p1", placed[0].id, 1)];
+  named.add(placed[1].id);
+  closePages();
+  const next = album();
+  await next.refresh();
+  await soon();
+  expect(next.get().lost).toEqual([]);
+  next.entriesRead();
+  await soon();
+  expect(next.get().lost).toEqual([{ entryId: placed[1].id, count: 1 }, { entryId: NO_ENTRY, count: 1 }]);
+  next.forgetLost(NO_ENTRY);
+  expect(next.get().lost).toHaveLength(1);
+});
+
+test("what another page leaves behind is looked at anew, since its photo may have landed at the last moment", async () => {
+  fates = ["hangs"];
+  const [placed] = album().addBare(alone(file()));
+  await soon();
+  const other = album();
+  other.entriesRead();
+  await other.refresh();
+  closePages();
+  await soon();
+  expect([refused, other.get().lost]).toEqual([1, []]);
+  there = [photo("p1", placed.id, 1)];
+  other.takeIn(there[0]);
+  other.entriesRead();
+  await other.refresh();
+  await soon();
+  expect([bare.size, other.get().lost]).toEqual([1, []]);
+});
+
+test("what a page left behind is settled too when that is noticed in the middle of the first read", async () => {
+  fates = ["hangs"];
+  album().addBare(alone(file()));
+  await soon();
+  const next = album();
+  next.entriesRead();
+  const reading = next.refresh();
+  closePages();
+  next.entriesRead();
+  await reading;
+  await soon();
+  expect([bare.size, next.get().lost]).toEqual([0, [{ entryId: NO_ENTRY, count: 1 }]]);
+});
+
+test("an entry is looked at once its last photo is deleted, and never while another is on its way", async () => {
+  there = [photo("p1", "e", 1), photo("p2", "f", 1), photo("p3", "f", 2)];
+  const mine = album();
+  await mine.refresh();
+  await mine.remove("p2");
+  await soon();
+  expect(calls).not.toContain("drop");
+  // A new one waits in the place of the old one.
+  fates = ["unreachable"];
+  mine.add("e", [file()]);
+  await soon();
+  await mine.remove("p1");
+  await soon();
+  expect([calls.includes("drop"), mine.get().sending.length, mine.get().awaited.has("e")]).toEqual([false, 1, true]);
+  mine.drop(mine.get().sending[0].key);
+  await soon();
+  expect(calls.filter((call) => call === "drop")).toHaveLength(1);
+});
+
+test("an entry somebody writes on, or typed something for, stays when its photo is left out", async () => {
+  fates = ["unreachable", "unreachable"];
+  const mine = album();
+  const [one, two] = mine.addBare(alone(file(), file()));
+  await soon();
+  const done = mine.write(one.id);
+  drafts.add(two.id);
+  for (const { key } of mine.get().sending) mine.drop(key);
+  await soon(20);
+  expect([bare.size, calls.includes("drop")]).toEqual([2, false]);
+  done();
+  await soon();
+  expect([...bare]).toEqual([two.id]);
+  // Also when this page closes, and until the words are saved or thrown away.
+  closePages();
+  const next = album();
+  await next.refresh();
+  next.entriesRead();
+  await soon();
+  expect([bare.size, next.get().lost]).toEqual([1, []]);
+  drafts.clear();
+  await next.refresh();
+  await soon();
+  expect(bare.size).toBe(0);
+});
+
+test("the next page says what never came, also when words typed for it keep its entry", async () => {
+  fates = ["hangs"];
+  const [placed] = album().addBare(alone(file()));
+  await soon();
+  drafts.add(placed.id);
+  closePages();
+  const next = album();
+  await next.refresh();
+  next.entriesRead();
+  await soon();
+  expect([bare.size, next.get().lost]).toEqual([1, [{ entryId: placed.id, count: 1 }]]);
+});
+
+test("an entry whose photo a closed page was sending is looked at once a visit, until the server gives that photo up", async () => {
+  fates = ["hangs"];
+  const [placed] = album().addBare(alone(file()));
+  await soon();
+  awaited.add(placed.id);
+  const visit = async () => {
+    closePages();
+    calls = [];
+    const next = album();
+    await next.refresh();
+    next.entriesRead();
+    await next.refresh();
+    await soon();
+    return [bare.size, calls.filter((call) => call === "drop").length, next.get().lost];
+  };
+  const [told, nowhere] = [placed.id, NO_ENTRY].map((entryId) => [{ entryId, count: 1 }]);
+  expect(await visit()).toEqual([1, 1, told]);
+  expect(await visit()).toEqual([1, 1, told]);
+  awaited.clear();
+  expect(await visit()).toEqual([0, 1, nowhere]);
+  expect(await visit()).toEqual([0, 0, nowhere]);
+});
+
+test("an entry whose photo came after all is not looked at again", async () => {
+  fates = ["hangs"];
+  const [placed] = album().addBare(alone(file()));
+  await soon();
+  closePages();
+  there = [photo("p1", placed.id, 1)];
+  const next = album();
+  await next.refresh();
+  next.entriesRead();
+  await soon();
+  closePages();
+  calls = [];
+  const last = album();
+  await last.refresh();
+  last.entriesRead();
+  await soon();
+  expect([bare.size, calls.includes("drop"), last.get().lost]).toEqual([1, false, []]);
+});
+
+test("an entry that lost its words while its only photo was on its way is looked at too", async () => {
+  fates = ["hangs"];
+  album().add("e", [file()]);
+  await soon();
+  closePages();
+  const next = album();
+  await next.refresh();
+  next.entriesRead();
+  await soon();
+  expect([calls.includes("drop"), next.get().lost]).toEqual([true, [{ entryId: NO_ENTRY, count: 1 }]]);
+});
+
+test("one can wait until the server knows of a photo, or that none got there", async () => {
+  known = true;
+  fates = ["hangs"];
+  const mine = album();
+  mine.add("e", [file()]);
+  expect(await mine.hasOne("e")).toBe(true);
+  fates = ["unreachable"];
+  known = false;
+  mine.add("f", [file()]);
+  expect(await mine.hasOne("f")).toBe(false);
+  // Others that are stuck do not hold it up, and the rest of its own wait for their turn.
+  fates = ["hangs", "hangs", "hangs"];
+  known = true;
+  const stuck = album();
+  stuck.add("g", [file(), file(), file()]);
+  stuck.add("h", [file(), file()]);
+  await soon();
+  calls = [];
+  expect(await stuck.hasOne("h")).toBe(true);
+  expect(calls).toEqual(["add 1"]);
 });

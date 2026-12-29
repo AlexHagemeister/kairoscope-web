@@ -8,7 +8,7 @@ import { fromUnixMs, SERVER_SLACK_SECONDS, UTC, type Parsed } from "@/core/time"
 import { namedZone } from "@/core/time/intl-zones";
 import { answer, answerFor, isVersion, LIVE, readBody, readSince, refuse, writeNext } from "@/server/api";
 import { eraseFiles } from "@/server/photos/erase";
-import { changesSince, deleteEntry, findEntry, saveEntry } from "./store";
+import { changesSince, deleteEntry, deleteIfEmpty, findEntry, saveEntry } from "./store";
 
 /** GET /api/v1/entries?since= */
 export const handleChanges = (request: Request, backend = LIVE) =>
@@ -28,7 +28,7 @@ export const handleSave = (request: Request, rawId: string, backend = LIVE) =>
     if (!parsed.ok) return refuse(parsed.problem);
 
     const outcome = await saveEntry(db, ownerId, id, parsed.value, body.version ?? null);
-    if (outcome.kind === "deleted") return refuse("deleted");
+    if (outcome.kind === "deleted" || outcome.kind === "name_missing") return refuse(outcome.kind);
     if (outcome.kind === "changed_elsewhere") return refuse("changed_elsewhere", { entry: outcome.entry });
     return answer({ entry: outcome.entry });
   });
@@ -41,6 +41,13 @@ export const handleDelete = (request: Request, rawId: string, backend = LIVE) =>
     const { deleted, photoIds } = await deleteEntry(db, ownerId, id);
     await eraseFiles(db, backend.files, { ownerId, ids: photoIds });
     return answer({ deleted });
+  });
+
+/** DELETE /api/v1/entries/{id}/if-empty */
+export const handleDeleteIfEmpty = (request: Request, rawId: string, backend = LIVE) =>
+  answerFor("entries", request, backend, async (db, ownerId) => {
+    const id = parseEntryId(rawId);
+    return id ? answer(await deleteIfEmpty(db, ownerId, id)) : refuse("invalid_request");
   });
 
 interface SaveBody {

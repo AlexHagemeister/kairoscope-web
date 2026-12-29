@@ -193,6 +193,17 @@
   color: var(--label);
   font-style: italic;
 }
+/* Over a keyboard on a small phone "add photos" is still clear of the foot. */
+:global([data-typing][data-low]) .page {
+  padding-top: 2px;
+  mask-image: linear-gradient(#000 calc(100% - 8px), transparent);
+}
+:global([data-typing][data-low]) .page .name {
+  padding: 0;
+}
+:global([data-typing][data-low]) .page .words {
+  padding: 2px 0;
+}
 /* What a photo says about when. Nobody has said when yet, so it may ask for a look. */
 .offer p,
 .page .note {

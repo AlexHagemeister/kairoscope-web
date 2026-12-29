@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { flushSync } from "react-dom";
-import { MAX_NAME_LENGTH, type Entry } from "@/core/entry";
+import { isBare, lineName, MAX_NAME_LENGTH, type Entry } from "@/core/entry";
 import { fromUnixMs, givenAt, type EntryTiming, type GivenDate } from "@/core/time";
 import { deviceZone } from "@/core/time/intl-zones";
 import { createEntriesClient, type Unsaved } from "../../entries-client";
+import { NO_ENTRY } from "../album";
 import { useErasing } from "../erasing";
 import { useAlbum, usePerson, type Mine } from "../person";
 import { goSignIn } from "../sign-in";
@@ -49,7 +50,8 @@ interface Props {
   onTiming(timing: EntryTiming | null): void;
   /** The corner says something, or no longer does. */
   onNoted(on: boolean): void;
-  onSaved(entry: Entry): void;
+  /** Several when photos were put there by themselves. */
+  onSaved(entries: { id: string; timing: EntryTiming }[]): void;
   onOpen(entryId: string): void;
   onOpenPhoto(entryId: string, photoId: string): void;
 }
@@ -132,7 +134,8 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
       if (composing) composer.current?.point(date);
       else if (!hidden && where !== "none") add(date, true);
     },
-    edit: (entry) => begin({ base: entry, timing: entry.timing, chosen: true }, false),
+    // One that says nothing was opened to say something.
+    edit: (entry) => begin({ base: entry, timing: entry.timing, chosen: true }, isBare(entry)),
   }));
 
   // Back from signing in, to what they were about to do.
@@ -204,13 +207,14 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
   // One thing at a time in the corner, the most pressing first.
   const stuck = album.sending.find((one) => one.problem && !one.retries);
   const moving = album.sending.length;
-  const lost = album.lost.find(({ entryId }) => entries.has(entryId));
+  const lost = album.lost.find(({ entryId }) => (entryId === NO_ENTRY || entries.has(entryId)));
+  const lostFrom = lost && entries.get(lost.entryId);
   const [draft, ...others] = waiting;
-  const corner: { text: string; opens?: string; resumes?: Unsaved; claims?: Note } | null =
+  const corner: { text: string; opens?: string; forgets?: string; resumes?: Unsaved; claims?: Note } | null =
     stuck ? { text: "a photo was not added", opens: stuck.entryId }
     : moving && album.sending.every((one) => one.retries) ? { text: `${countOf(moving)} waiting, stay here`, opens: album.sending[0].entryId }
     : moving ? { text: `adding ${countOf(moving)}, stay here`, opens: album.sending[0].entryId }
-    : lost ? { text: `${countOf(lost.count)} not added to “${short(entries.get(lost.entryId)!.name)}”`, opens: lost.entryId }
+    : lost ? { text: `${countOf(lost.count)} not added${lostFrom && !isBare(lostFrom) ? ` to “${short(lineName(lostFrom))}”` : ""}`, forgets: lost.entryId, opens: lostFrom && !isBare(lostFrom) ? lostFrom.id : undefined }
     : draft ? { text: notKept({ ...draft.content, when: draft.when, photos: draft.photos }, others.length), resumes: draft }
     : !mine && early.length > 0 ? { text: notKept(early[0], early.length - 1) }
     : where === "out" && ownerless.length > 0 ? { text: COPY.waits }
@@ -222,9 +226,8 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
   function follow() {
     if (corner?.resumes) resume(corner.resumes);
     if (corner?.claims) setClaiming(corner.claims);
-    if (!corner?.opens) return;
-    if (corner.opens === lost?.entryId && !moving) mine?.album.forgetLost(lost.entryId);
-    onOpen(corner.opens);
+    if (corner?.forgets !== undefined) mine?.album.forgetLost(corner.forgets);
+    if (corner?.opens) onOpen(corner.opens);
   }
 
   return (
@@ -232,7 +235,7 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
       {(where === "in" || where === "out" || where === "asking") && (
         <div className={`${styles.corner} ${hidden || isOpen ? styles.away : ""}`} inert={hidden || isOpen}>
           <p role="status">
-            {corner && (corner.opens || corner.resumes || corner.claims ? <button type="button" onClick={follow}><span>{corner.text}</span></button> : <span>{corner.text}</span>)}
+            {corner && (corner.opens || corner.forgets !== undefined || corner.resumes || corner.claims ? <button type="button" onClick={follow}><span>{corner.text}</span></button> : <span>{corner.text}</span>)}
           </p>
           <button
             ref={button}
@@ -278,10 +281,10 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
           entries={entries}
           onTiming={onTiming}
           onOpenPhoto={onOpenPhoto}
-          onSaved={(entry) => {
+          onSaved={(saved) => {
             closed();
-            setSaidSaved(entry.id);
-            onSaved(entry);
+            setSaidSaved(saved[0].id);
+            onSaved(saved);
           }}
           onClose={closed}
         />

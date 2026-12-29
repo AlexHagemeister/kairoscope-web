@@ -1,9 +1,41 @@
 import { useMemo, useState } from "react";
-import type { Picture } from "@/core/layout";
+import { isBare, sameTiming, spokenName, type Entry } from "@/core/entry";
+import type { Item, Picture } from "@/core/layout";
 import type { Photo } from "@/core/photo";
 import type { Album, Sending } from "../album";
 import type { Mine } from "../person";
 import type { LoadPicture } from "./pictures";
+
+/**
+ * What there is of the person's own: their entries, and those of photos by themselves that are still
+ * being made. One that says nothing shows only with a photo, also one that is still on its way or was not added.
+ */
+export function useOwnEntries(entries: ReadonlyMap<string, Entry>, { photos, bare, awaited }: Album): ReadonlyMap<string, Entry> {
+  return useMemo(() => new Map([
+    ...Array.from(bare, ([id, timing]): [string, Entry] => [id, { id, name: "", timing, version: 0, changedAt: "" }]),
+    ...[...entries].filter(([id, entry]) => !isBare(entry) || photos.has(id) || awaited.has(id)),
+  ]), [entries, photos, bare, awaited]);
+}
+
+/** The same for the layout. A new list only when it says something else, since every one is laid out again. */
+export function useOwnItems(entries: ReadonlyMap<string, Entry>, pictures: ReadonlyMap<string, OwnPicture> | null): readonly Item[] {
+  const [items, setItems] = useState<readonly Item[]>([]);
+  const next = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const { entryId } of pictures?.values() ?? []) counts.set(entryId, (counts.get(entryId) ?? 0) + 1);
+    return Array.from(entries.values(), (entry): Item & Pick<Entry, "timing"> =>
+      ({ id: entry.id, kind: "own", name: spokenName(entry, counts.get(entry.id)), ...(isBare(entry) && { unnamed: true }), timing: entry.timing }));
+  }, [entries, pictures]);
+  const was = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
+  if (next === items) return items;
+  const isSame = next.length === items.length && next.every(({ id, name, unnamed, timing }) => {
+    const old = was.get(id);
+    return old !== undefined && old.name === name && old.unnamed === unnamed && sameTiming(old.timing as typeof timing, timing);
+  });
+  if (isSame) return items;
+  setItems(next);
+  return next;
+}
 
 /** A photo on the line: one the server has, or one still on its way. */
 export type OwnPicture = Picture & ({ photo: Photo; sending?: undefined } | { photo?: undefined; sending: Sending });

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { Entry } from "@/core/entry";
 import type { Answer } from "../api-client";
 import type { Changes } from "../entries-client";
-import { createPerson, type Mine, type Who } from "./person";
+import { bareEntriesOf, createPerson, type Mine, type Who } from "./person";
 
 const entry = (id: string, version = 1): Entry =>
   ({ id, version, name: id, timing: { start: "unknown", end: "ongoing" }, changedAt: "2026-01-01T00:00:00.000Z" });
@@ -11,7 +11,7 @@ const page = (entries: Entry[], next = "1", deleted: string[] = []): Answer<Chan
 const failure = (error: string): Answer<Changes> => ({ ok: false, error, message: error });
 const soon = (ms = 1) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const mine = { album: { refresh: async () => {}, entryGone() {}, stop() {} } } as unknown as Mine;
+const mine = { album: { refresh: async () => {}, entryGone() {}, entriesRead() {}, stop() {} } } as unknown as Mine;
 
 /** Answers in the order they are asked for. The last one repeats. */
 function setUp(whos: Who[], answers: (Answer<Changes> | Promise<Answer<Changes>>)[], tryAgainMs = [5]) {
@@ -169,4 +169,24 @@ test("the phone is told who is here, and that nobody is, but not that nobody cou
   expect(other.told).toEqual(["ana", null]);
   other.person.stop();
   person.stop();
+});
+
+test("whether an entry is empty is asked of the server, and what it says is taken in", async () => {
+  const [empty, named] = [{ ...entry("a"), name: "" }, entry("a")];
+  const answers = [
+    { ok: true, deleted: { id: "a", deletedAt: "" } }, { ok: true, deleted: null, entry: empty },
+    { ok: true, deleted: null, entry: named }, { ok: false, error: "unreachable", message: "" },
+  ] as const;
+  const asked: string[] = [];
+  const news: object[] = [];
+  let next = 0;
+  const bare = bareEntriesOf({
+    placeBare: async () => ({ ok: true, entry: empty }),
+    hasUnsaved: () => false,
+    removeIfEmpty: async (id) => (asked.push(id), answers[next++]),
+  }, (some) => news.push(some));
+  const became = [];
+  for (let i = 0; i < answers.length; i++) became.push(await bare.drop("a"));
+  expect(became).toEqual(["gone", "photo", "kept", "unreachable"]);
+  expect([asked.length, news]).toEqual([4, [{ entry: undefined, deleted: { id: "a", deletedAt: "" } }, { entry: empty, deleted: undefined }, { entry: named, deleted: undefined }]]);
 });

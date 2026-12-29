@@ -89,13 +89,15 @@ export function Near({ scroller = "ul", children }: { scroller?: string; childre
 }
 
 /** An entry's photos in a row: what is there, and what is on its way. */
-export function Strip({ photos, sending, album, client, chosen, onOpen }: {
+export function Strip({ photos, sending, album, client, chosen, large = false, onOpen }: {
   photos: readonly Photo[];
   sending: readonly Sending[];
   album: AlbumStore;
   client: PhotosClient;
   /** The one they came here by, on the line. It is in view, and lit for a moment. */
   chosen?: string;
+  /** They are all there is. */
+  large?: boolean;
   onOpen(id: string): void;
 }) {
   const [asked, setAsked] = useState<string | null>(null);
@@ -134,7 +136,7 @@ export function Strip({ photos, sending, album, client, chosen, onOpen }: {
   if (count === 0) return null;
   return (
     <div className={styles.photos} onClick={(event) => event.stopPropagation()}>
-      <ul ref={strip} className={`${styles.strip} ${past.left ? styles.pastLeft : ""} ${past.right ? styles.pastRight : ""}`} onScroll={look}>
+      <ul ref={strip} className={`${styles.strip} ${large ? styles.large : ""} ${past.left ? styles.pastLeft : ""} ${past.right ? styles.pastRight : ""}`} onScroll={look}>
         {photos.map((photo, i) => {
           const words = photoWords(photo, i, photos.length);
           const wide = Math.min(1.6, Math.max(0.6, photo.width / photo.height));
@@ -160,8 +162,8 @@ export function Strip({ photos, sending, album, client, chosen, onOpen }: {
           </li>
         ))}
       </ul>
-      {/* Three that fill the row look like all there are. */}
-      {(past.left || past.right) && <p className={styles.count}>{count} photos</p>}
+      {/* Three that fill the row look like all there are. Large ones never do, and when they were stands in its place. */}
+      {!large && (past.left || past.right) && <p className={styles.count}>{count} photos</p>}
       {about && (
         <p ref={trouble} className={styles.trouble} role="status">
           {about.problem ?? COPY.moving}{" "}

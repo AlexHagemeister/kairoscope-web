@@ -1,10 +1,11 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
+import type { Entry } from "@/core/entry";
 import type { DeletedPhoto, Photo } from "@/core/photo";
 import type { Db } from "@/server/db/client";
 import { changeCounters, entries, photos, users } from "@/server/db/schema";
 import { emptyDatabase } from "@/server/db/test-database";
-import { handleDelete, handleSave } from "@/server/entries/handler";
+import { handleChanges, handleDelete, handleDeleteIfEmpty, handleSave } from "@/server/entries/handler";
 import type { UploadLink } from "./files";
 import {
   handleAddPhoto, handleDailyErase, handleDeletePhoto, handleMovePhoto, handlePhotoChanges, handlePhotoLinks,
@@ -285,6 +286,80 @@ describe("deleting", () => {
   test("the database refuses a deleted photo that still holds something", async () => {
     await add("ada", ID);
     await expect((async () => db.update(photos).set({ stage: "deleted" }))()).rejects.toThrow();
+  });
+});
+
+describe("an entry that is only photos", () => {
+  const timing = { start: { v: 1, from: { year: 2009 }, about: true }, end: null };
+  const save = async (user: string, id: string, body: object) =>
+    reply<{ status: number; entry?: Entry }>(await handleSave(request("PUT", `entries/${id}`, { timing, ...body }), id, backend(user)));
+  const entriesOf = async (user: string) =>
+    (await reply<{ status: number; entries: Entry[]; deleted: { id: string }[] }>(await handleChanges(request("GET", "entries"), backend(user))));
+  const BARE = "11111111-1111-4111-8111-111111111111";
+  const bare = { entryId: BARE };
+  beforeEach(async () => void (await save("ada", BARE, { name: "" })));
+
+  const ifEmpty = async (user: string, id: string) =>
+    reply<{ status: number; deleted: { id: string } | null; entry?: Entry }>(await handleDeleteIfEmpty(request("DELETE", `entries/${id}/if-empty`), id, backend(user)));
+
+  test("can be deleted on the condition that it is empty, and not while it has a photo, kept or on its way", async () => {
+    await ask("ada", ID, bare);
+    expect(await ifEmpty("ada", BARE)).toMatchObject({ status: 200, deleted: null, entry: { id: BARE } });
+    await add("ada", ID, bare);
+    expect(await ifEmpty("ada", BARE)).toMatchObject({ deleted: null, entry: { id: BARE } });
+    // Deleting its last photo leaves it, for whoever did so to clear up.
+    await remove("ada", ID);
+    expect((await entriesOf("ada")).entries).toHaveLength(2);
+    const gone = await ifEmpty("ada", BARE);
+    expect(gone).toMatchObject({ status: 200, deleted: { id: BARE } });
+    expect(gone).not.toHaveProperty("entry");
+    expect(await ifEmpty("ada", BARE)).toEqual(gone);
+    expect(await entriesOf("ada")).toMatchObject({ entries: [{ id: ENTRY }], deleted: [gone.deleted!] });
+    expect(await ask("ada", crypto.randomUUID(), bare)).toMatchObject({ status: 410 });
+  });
+
+  test("stays once it says something, in a name or in words", async () => {
+    for (const body of [{ name: "Rain" }, { name: "", words: "Rain" }]) {
+      const id = crypto.randomUUID();
+      const { entry } = await save("ada", id, body);
+      expect(await ifEmpty("ada", id)).toEqual({ status: 200, deleted: null, entry: entry! });
+    }
+    expect((await entriesOf("ada")).deleted).toEqual([]);
+  });
+
+  test("that was never saved cannot come late, and a wrong ID is refused", async () => {
+    const id = crypto.randomUUID();
+    expect(await ifEmpty("ada", id)).toMatchObject({ deleted: { id } });
+    expect(await save("ada", id, { name: "" })).toMatchObject({ status: 410 });
+    expect(await ifEmpty("ada", "x")).toMatchObject({ status: 400 });
+  });
+
+  test("can lose its name while it has a photo", async () => {
+    const { entry } = await save("ada", BARE, { name: "Rain", version: (await entriesOf("ada")).entries.find(({ id }) => id === BARE)!.version });
+    await add("ada", ID, bare);
+    expect((await save("ada", BARE, { name: "", version: entry!.version })).entry).toMatchObject({ name: "" });
+  });
+
+  test("nobody else's goes with it, even under the same ID", async () => {
+    await save("grace", BARE, { name: "" });
+    await add("ada", ID, bare);
+    await remove("grace", ID);
+    await remove("ada", ID);
+    await ifEmpty("ada", BARE);
+    expect((await entriesOf("grace")).entries).toMatchObject([{ id: BARE }]);
+  });
+
+  test("is never deleted by the daily run, however long its photo has not come", async () => {
+    const waits = crypto.randomUUID();
+    await save("ada", waits, { name: "" });
+    await ask("ada", ID, { entryId: waits });
+    await db.execute(sql`update entries set changed_at = changed_at - interval '90 days'`);
+    await later(90);
+    expect(await daily()).toMatchObject({ status: 200, abandoned: 1 });
+    await daily();
+    const { entries: left, deleted } = await entriesOf("ada");
+    expect(left.map(({ id }) => id).sort()).toEqual([ENTRY, BARE, waits].sort());
+    expect(deleted).toEqual([]);
   });
 });
 

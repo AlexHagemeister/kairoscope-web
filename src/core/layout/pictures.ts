@@ -118,8 +118,8 @@ export function placePictures(photos: readonly Picture[], own: readonly Entry[],
 }
 
 /** What a photo's entry is called under its picture. The name leaves where the entry without photos would have left its lane. */
-export const momentOf = ({ profile, text, nameWidth, length }: Entry): Caption | null =>
-  (profile.span ? null : { text, nameWidth, closest: length > LOOSE_SECONDS ? length / (EVENT_LEAVES_SCREENS * PHONE_PX) : 0 });
+export const momentOf = ({ item, profile, text, nameWidth, length }: Entry): Caption | null =>
+  (profile.span ? null : { text: item.unnamed ? "" : text, nameWidth: item.unnamed ? 0 : nameWidth, closest: length > LOOSE_SECONDS ? length / (EVENT_LEAVES_SCREENS * PHONE_PX) : 0 });
 
 const sizeOf = ({ first, end }: Node) => end - first;
 

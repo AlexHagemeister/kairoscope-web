@@ -5,7 +5,8 @@
 // Every write is a batch that takes the person's turn first. Deleting an entry
 // takes the same turn, so a photo cannot slip onto an entry as it is deleted.
 
-import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, exists, gt, inArray, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import type { DeletedPhoto, Photo, PhotoFacts } from "@/core/photo";
 import type { Db } from "@/server/db/client";
 import { lastNumber, numberTaken, serverTime, takeNumber } from "@/server/db/counter";
@@ -142,6 +143,15 @@ export async function movePhoto(db: Db, ownerId: string, id: string, place: numb
   // The place it was to go to: moved just now, or by the same request before.
   return { kind: row.place === place ? "saved" : "changed_elsewhere", photo: toPhoto(row) };
 }
+
+/** An entry's row that holds no words of anybody's. */
+export const isBareRow = sql<boolean>`(${entries.name} = '' and ${entries.words} is null)`;
+/** Whether an entry has a photo, kept or on its way. The ones that are deleted name no entry. */
+export const hasPhotos = (db: Db) => {
+  const its = alias(photos, "its");
+  return exists(db.select({ id: its.id }).from(its)
+    .where(and(eq(its.ownerId, entries.ownerId), eq(its.entryId, entries.id))));
+};
 
 /**
  * Leaves the mark that a photo was deleted, and its files on the list to erase.

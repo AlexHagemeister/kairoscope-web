@@ -50,7 +50,7 @@ export function Opened({ things, spread, more, foot, onPick, onClose, onCover }:
     return () => sizes.disconnect();
   }, [shown, spreadShown]);
   useLayoutEffect(() => {
-    // Photos find their own place.
+    // Photos do it themselves, before they fly.
     if (isOpen && !isSpread) page.current?.scrollTo(0, 0);
   }, [which, isSpread, isOpen]);
 
@@ -72,11 +72,9 @@ export function Opened({ things, spread, more, foot, onPick, onClose, onCover }:
           ref={page}
           data-page
           className={`${styles.page} ${scrolls ? styles.scrolls : ""}`}
-          onScroll={({ currentTarget: { scrollTop, clientHeight, dataset } }) => {
+          onScroll={({ currentTarget: { scrollTop, clientHeight } }) => {
             if (!isOpen) return;
-            // While photos are as they opened, nothing is over the line yet (spread.tsx).
-            const past = dataset.asOpened === undefined ? scrollTop : 0;
-            onCover(Math.min(1, past / (clientHeight * COVERS)), Math.min(1, past / REACHES_PX));
+            onCover(Math.min(1, scrollTop / (clientHeight * COVERS)), Math.min(1, scrollTop / REACHES_PX));
           }}
         >
           {spreadShown && <div key={which} className={styles.text} onClick={onClose}>{spreadShown.photos(isOpen)}</div>}

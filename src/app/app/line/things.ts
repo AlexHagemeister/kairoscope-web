@@ -44,7 +44,11 @@ const PHOTOS_MS = 700;
 /** A stack that is spread out goes back once the line has gone this far, a zoom by a factor of e counting as 120 px. */
 const PUT_BACK_PX = 24;
 /** Photos that show at once when a stack is spread out, and a row more. */
-const FIRST_SEEN = 20;
+export const FIRST_SEEN = 20;
+/** The photos of a stack that stand side by side when it is spread out. */
+export const ACROSS = 4;
+/** Where a stack begins when it is spread out: at its top picture, or at its first photo when both stand in one row. */
+export const beginsAt = (top: number) => (top < ACROSS ? 0 : top);
 /** Longest to wait for the font before measuring names without it. */
 const FONT_MS = 3000;
 
@@ -481,8 +485,8 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
         pressed = { ids: litBy(first.stack, own, last.view), until: performance.now() + PRESS_MS };
         // It is known only a little later that this is a tap. What it would show is on its way by then.
         const inside = own?.pictures ? picturesIn(own.pictures, first.stack, last.view) : [];
-        const top = inside.findIndex(({ id }) => id === first.stack.sheets[0].picture.id);
-        pictures.hurry(inside.slice(Math.max(0, Math.min(top - 3, inside.length - FIRST_SEEN)), Math.max(FIRST_SEEN, top - 3 + FIRST_SEEN))
+        const begin = beginsAt(inside.findIndex(({ id }) => id === first.stack.sheets[0].picture.id));
+        pictures.hurry(inside.slice(begin, begin + FIRST_SEEN)
           .map((picture) => ({ id: picture.id, ratio: widthOf(picture, 1) })));
       }
     },

@@ -8,25 +8,21 @@ import type { Mine } from "../person";
 import { describeEntry } from "./describe";
 import type { OwnPicture } from "./own-pictures";
 import styles from "./spread.module.css";
-import type { Lying } from "./things";
+import { ACROSS, beginsAt, FIRST_SEEN, type Lying } from "./things";
 
 const OUT_MS = 460;
 const BACK_MS = 320;
 /** One after the other, so that it is a stack that opens and not a page that comes. */
 const STAGGER_MS = 14;
 const MOST_STAGGERED = 12;
-/** Scrolled by more than this, it is no longer as it opened. */
-const STIRS_PX = 4;
-/** The soft edge at the foot of the page. */
-const CLEAR_PX = 20;
 /** Between two tiles, a finger means the nearest. */
 const NEAR_MISS_PX = 10;
 /** Names said above the photos. Those of the rest are a number. */
 const NAMED = 2;
 
 /**
- * The photos of a stack, spread out from where it lies, in time order. When its top picture is far down, it opens there,
- * and there is only room for the earlier ones above until it is scrolled, so that the line stays clear.
+ * The photos of a stack, spread out from where it lies, in time order from its top picture on. The first tile brings
+ * the earlier ones, and only a tap on it adds anything.
  */
 export function Spread({ pictures, entries, from, isOpen, mine, held, onPick }: {
   pictures: readonly OwnPicture[];
@@ -40,22 +36,26 @@ export function Spread({ pictures, entries, from, isOpen, mine, held, onPick }: 
 }) {
   const whole = useRef<HTMLDivElement>(null);
   const grid = useRef<HTMLUListElement>(null);
-  /** Those above the row it opened at, and the room they take. */
-  const [earlier, setEarlier] = useState<{ ids: ReadonlySet<string>; px: number }>({ ids: new Set(), px: 0 });
-  /** It is as it opened: the earlier ones are not there yet. */
-  const [isBelow, setBelow] = useState(false);
-  /** Where it opens. Changes meanwhile move nothing. */
-  const [opensAt] = useState(() => pictures.findIndex(({ id }) => id === from.sheets[0]));
+  /** Those before its top picture. Changes meanwhile move nothing. */
+  const [earlier] = useState<ReadonlySet<string>>(() =>
+    new Set(pictures.slice(0, beginsAt(pictures.findIndex(({ id }) => id === from.sheets[0]))).map(({ id }) => id)));
+  const [isWhole, setWhole] = useState(false);
+  /** A tile, and where it stood when the earlier ones were asked for. */
+  const stood = useRef<{ tile: Element; top: number } | null>(null);
 
-  function uncover(page: HTMLElement) {
-    delete page.dataset.asOpened;
-    setBelow(false);
-  }
-  function goUp() {
-    const page = whole.current!.closest<HTMLElement>("[data-page]")!;
-    uncover(page);
-    // By one row: several more come into sight over the line, and the one it opened at stays.
-    page.scrollBy({ top: -grid.current!.children[0].clientHeight, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  useLayoutEffect(() => whole.current!.closest("[data-page]")!.scrollTo(0, 0), []);
+  useLayoutEffect(() => {
+    if (!stood.current) return;
+    const { tile, top } = stood.current;
+    whole.current!.closest("[data-page]")!.scrollTop += tile.getBoundingClientRect().top - top;
+  }, [isWhole]);
+  function bringEarlier() {
+    const tile = grid.current!.lastElementChild!;
+    stood.current = { tile, top: tile.getBoundingClientRect().top };
+    // Those that will be in sight, the nearest first, ahead of the ones further up.
+    const near = pictures.filter(({ id }) => earlier.has(id)).slice(-FIRST_SEEN).reverse();
+    for (const { photo } of near) if (photo) void mine.album.small(photo.id).catch(() => {});
+    setWhole(true);
   }
 
   const touched = useRef<PointerEvent | null>(null);
@@ -64,33 +64,6 @@ export function Spread({ pictures, entries, from, isOpen, mine, held, onPick }: 
     document.addEventListener("pointerdown", onDown, true);
     return () => document.removeEventListener("pointerdown", onDown, true);
   }, []);
-
-  useLayoutEffect(() => {
-    const page = whole.current!.closest<HTMLElement>("[data-page]")!;
-    page.scrollTo(0, 0);
-    const tiles = [...grid.current!.children];
-    const tile = tiles[opensAt];
-    if (!tile || tile.getBoundingClientRect().bottom <= page.getBoundingClientRect().bottom - CLEAR_PX) return;
-    const down = (one: Element) => one.getBoundingClientRect().top - tiles[0].getBoundingClientRect().top;
-    const start = Math.min(down(tile), page.scrollHeight - page.clientHeight);
-    const count = tiles.findIndex((one) => down(one) >= start - 1);
-    setEarlier({ ids: new Set(tiles.slice(0, count).map((one) => (one as HTMLElement).dataset.photo!)), px: down(tiles[count]) });
-    setBelow(true);
-    page.dataset.asOpened = "";
-    page.scrollTo(0, start);
-    // A browser scrolls by itself too, when what is on the page changes.
-    const gone = new AbortController();
-    let isTheirs = false;
-    for (const by of ["touchmove", "wheel", "keydown"]) page.addEventListener(by, () => void (isTheirs = true), { passive: true, signal: gone.signal });
-    // Ahead of what the page itself does as it scrolls (opened.tsx).
-    page.addEventListener("scroll", () => {
-      if (isTheirs && Math.abs(page.scrollTop - start) > STIRS_PX) uncover(page);
-    }, { capture: true, signal: gone.signal });
-    return () => {
-      gone.abort();
-      delete page.dataset.asOpened;
-    };
-  }, [opensAt]);
 
   useLayoutEffect(() => {
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -107,13 +80,13 @@ export function Spread({ pictures, entries, from, isOpen, mine, held, onPick }: 
       const isEmpty = !tile.querySelector("canvas, img");
       return tile.animate(isOpen ? [isEmpty ? { ...there, opacity: 0 } : lying, there] : [there, { ...lying, opacity: 0 }], {
         duration: isOpen ? OUT_MS : BACK_MS,
-        delay: isOpen && sheet < 0 ? Math.min(Math.abs(i - opensAt), MOST_STAGGERED) * STAGGER_MS : 0,
+        delay: isOpen && sheet < 0 ? Math.min(i, MOST_STAGGERED) * STAGGER_MS : 0,
         easing: isOpen ? "cubic-bezier(0.2, 0.7, 0.2, 1)" : "ease-in",
         fill: isOpen ? "backwards" : "both",
       });
     });
     return () => moving.forEach((one) => one.cancel());
-  }, [isOpen, from, opensAt]);
+  }, [isOpen, from]);
 
   const locale = new Intl.DateTimeFormat().resolvedOptions().locale;
   const counts = new Map<string, number>();
@@ -122,39 +95,45 @@ export function Spread({ pictures, entries, from, isOpen, mine, held, onPick }: 
   const theirs = [...counts].sort((a, b) => b[1] - a[1]).flatMap(([id]) => entries.get(id) ?? []).map(describeEntry);
   const [first] = theirs;
   const others = theirs.length - NAMED;
-  const above = pictures.filter(({ id }) => earlier.ids.has(id)).length;
+  const above = pictures.filter(({ id }) => earlier.has(id)).length;
+  const across = Math.min(ACROSS, pictures.length);
   return (
-    <div ref={whole} className={styles.spread} style={{ marginTop: isBelow ? earlier.px : 0 }}>
+    <div ref={whole} className={styles.spread}>
       <p className={styles.names}>
         {/* A name can hold a comma. */}
         {[...theirs.slice(0, NAMED).map(({ name }) => name), ...(others > 0 ? [`and ${others} more`] : [])].join(" · ")}
         {theirs.length === 1 && <span>{first.when}</span>}
-        {/* Its room stays when it goes, or the photos would jump. */}
-        {above > 0 && (
-          <button type="button" style={{ visibility: isBelow ? "visible" : "hidden" }} onClick={(event) => { event.stopPropagation(); goUp(); }}>
-            {above} earlier, above
-          </button>
-        )}
       </p>
       <ul
-        ref={grid} className={styles.grid} style={{ "--across": Math.min(4, pictures.length) } as React.CSSProperties}
+        ref={grid} className={styles.grid} style={{ "--across": across } as React.CSSProperties}
         onClick={(event) => {
           // Safari gives a tile a touch that was well beside it, and says it was on it. A key or VoiceOver has no finger.
           const finger = touched.current && event.timeStamp - touched.current.timeStamp < 1000 ? touched.current : null;
           const near = finger ? nearest(event.currentTarget, finger.clientX, finger.clientY) : (event.target as Element).closest("li");
+          if (near && near === grid.current!.querySelector("[data-earlier]")) {
+            event.stopPropagation();
+            return bringEarlier();
+          }
           const picture = pictures.find(({ id }) => id === (near as HTMLElement | null | undefined)?.dataset.photo);
           if (!picture) return;
           event.stopPropagation();
           onPick(picture);
         }}
       >
+        {above > 0 && !isWhole && (
+          <li data-earlier>
+            <button type="button" className={styles.earlier} aria-label={`show ${above} earlier photos`}><b>{above}</b> earlier</button>
+          </li>
+        )}
         {pictures.map((picture, i) => {
           const { id, entryId, taken, photo, sending } = picture;
-          if (isBelow && earlier.ids.has(id)) return null;
+          if (!isWhole && earlier.has(id)) return null;
+          // The last of the earlier ones takes the place of the tile that brought them, and the rest stay where they are.
+          const column = i === 0 && above > 0 ? 1 + ((across - ((above - 1) % across)) % across) : undefined;
           const when = taken ? `taken ${formatTiming({ start: toMinute(taken), end: null }, locale, intlZones)}` : null;
           const words = [`photo ${i + 1} of ${pictures.length}`, entries.get(entryId)?.name, when].filter(Boolean).join(", ");
           return (
-            <li key={id} data-photo={id} className={id === from.sheets[0] ? styles.top : undefined}>
+            <li key={id} data-photo={id} className={id === from.sheets[0] ? styles.top : undefined} style={{ gridColumnStart: column }}>
               <button type="button" aria-label={words} className={sending ? styles.sending : undefined}>
                 <Held id={id} held={held} />
                 <Near scroller="[data-page]">{photo ? <Small photo={photo} album={mine.album} alt="" /> : <Picked file={sending!.file} photos={mine.photos} alt="" />}</Near>

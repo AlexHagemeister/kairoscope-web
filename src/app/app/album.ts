@@ -542,13 +542,14 @@ export function createAlbum({
     /** Erases a photo for good. An entry that was nothing else goes after it. */
     async remove(id: string) {
       const entryId = known.items.get(id)?.entryId;
-      const isLast = entryId !== undefined && album.photos.get(entryId)?.length === 1;
       // Before anything can go wrong, such as the page closing in between.
-      if (isLast) emptied.add(entryId);
+      if (entryId && album.photos.get(entryId)?.length === 1) emptied.add(entryId);
       remember();
       const answer = await client.remove(id);
       if (answer.ok) takeIn([], [answer.deleted]);
-      if (isLast) void tidy();
+      // Another one may have been deleted meanwhile, and then this was the last.
+      if (entryId && !album.photos.has(entryId)) emptied.add(entryId);
+      void tidy();
       return answer;
     },
     /** While somebody writes on an entry it is not cleaned up. Call what this returns when they are done. */
@@ -574,8 +575,11 @@ export function createAlbum({
       listeners.add(look);
       look();
     }),
-    /** The entry is erased, and its photos with it. */
-    entryGone(entryId: string) {
+    /**
+     * The entry is erased, and its photos with it. Unless the person did that here, they are told of
+     * photos that were still on their way to it.
+     */
+    entryGone(entryId: string, wasErasedHere = false) {
       const theirs = album.sending.filter((one) => one.entryId === entryId);
       emptied.delete(entryId);
       halfSent.delete(entryId);
@@ -585,7 +589,8 @@ export function createAlbum({
         if (unsent) void client.discard(unsent);
       }
       const others = <T extends { entryId: string }>(all: readonly T[]) => all.filter((one) => one.entryId !== entryId);
-      set({ sending: others(album.sending), lost: others(album.lost) });
+      const untoldOf = wasErasedHere || theirs.length === 0 ? [] : [{ entryId: NO_ENTRY, count: theirs.length }];
+      set({ sending: others(album.sending), lost: merge([...others(album.lost), ...untoldOf]) });
       remember();
       takeIn([], (album.photos.get(entryId) ?? []).map(({ id }) => ({ id })));
     },

@@ -4,6 +4,8 @@ import styles from "./opened.module.css";
 
 /** Words longer than this read better from a straight left edge. */
 const SHORT = 160;
+/** Scrolled by this share of their room, words have the place to themselves. Less, and they print over the ruler's. */
+const COVERS = 0.2;
 
 /**
  * What a tap on the line opened, under the ruler, where the person's own things were: one thing to read, several to
@@ -65,7 +67,7 @@ export function Opened({ things, spread, more, foot, onPick, onClose, onCover }:
           ref={page}
           data-page
           className={`${styles.page} ${scrolls ? styles.scrolls : ""}`}
-          onScroll={({ currentTarget: { scrollTop, clientHeight } }) => isOpen && onCover(Math.min(1, scrollTop / (clientHeight * 0.3)))}
+          onScroll={({ currentTarget: { scrollTop, clientHeight } }) => isOpen && onCover(Math.min(1, scrollTop / (clientHeight * COVERS)))}
         >
           {spreadShown && <div key={which} className={styles.text} onClick={onClose}>{spreadShown.photos(isOpen)}</div>}
           {shown.length === 1 && (

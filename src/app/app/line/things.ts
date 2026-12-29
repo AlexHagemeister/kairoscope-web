@@ -121,6 +121,8 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   /** 0 to 1, each easing on its own: everything else dims, a person's own things make room, and history does. */
   let opened = 0;
   let ownAway = 0;
+  /** Photos leave more slowly while a stack is spread out, so that it is still there as they come from it. */
+  let photosAway = 0;
   let worldAway = 0;
   /** The corner says something, right where `more` stands. */
   let noted = false;
@@ -291,6 +293,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     // leave altogether, for a finger too. While adding, the line stands too near the top for history.
     const makesRoom = isOpen() || composing;
     ownAway = ease(ownAway, makesRoom ? 1 : 0, makesRoom ? CLEAR_MS : EASE_MS);
+    photosAway = ease(photosAway, makesRoom ? 1 : 0, makesRoom && !spread ? CLEAR_MS : EASE_MS);
     worldAway = ease(worldAway, composing ? 1 : 0);
     moreAway = ease(moreAway, noted ? 1 : 0);
     messageShown = ease(messageShown, message.on ? 1 : 0);
@@ -303,7 +306,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     const shown: Layout = {
       marks: [...fade(world.marks, historyOpacity).map((mark) => (messageShown > 0 && isUnderMessage(mark) ? { ...mark, opacity: mark.opacity * (1 - messageShown) } : mark)), ...fade(mine.marks, ownOpacity)],
       groups: fade(mine.groups, ownOpacity),
-      stacks: ownOpacity === 1 ? mine.stacks : ownOpacity === 0 ? [] : mine.stacks.map((stack) => ({ ...stack, counted: stack.counted * ownOpacity, sheets: fade(stack.sheets, ownOpacity) })),
+      stacks: photosAway === 0 ? mine.stacks : photosAway === 1 ? [] : mine.stacks.map((stack) => ({ ...stack, counted: stack.counted * (1 - photosAway), sheets: fade(stack.sheets, 1 - photosAway) })),
       more: mine.more && { ...mine.more, opacity: mine.more.opacity * ownOpacity * (1 - moreAway) },
     };
     last = { view, now, time, height, layout: shown };

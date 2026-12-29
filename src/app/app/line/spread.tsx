@@ -54,8 +54,8 @@ export function Spread({ pictures, entries, from, isOpen, mine, onPick }: {
   return (
     <div className={styles.spread}>
       <p className={styles.names}>
-        {theirs.slice(0, NAMED).map(({ name }) => name).join(", ")}
-        {others > 0 && `, and ${others} more`}
+        {/* A name can hold a comma. */}
+        {[...theirs.slice(0, NAMED).map(({ name }) => name), ...(others > 0 ? [`and ${others} more`] : [])].join(" · ")}
         {theirs.length === 1 && <span>{first.when}</span>}
       </p>
       <ul ref={grid} className={styles.grid} style={{ "--across": Math.min(4, pictures.length) } as React.CSSProperties}>

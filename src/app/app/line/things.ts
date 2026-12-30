@@ -100,8 +100,6 @@ export type Things = ReturnType<typeof createThings>;
 export function createThings(canvas: HTMLCanvasElement, history: readonly Item[], events: ThingsEvents) {
   const { fontFamily } = getComputedStyle(canvas);
   const ruler = document.createElement("canvas").getContext("2d")!;
-  // The other answer for what one is far inside of (DESIGN.md). To remove it, delete this, and `staysInside` wherever it goes.
-  const staysInside = new URLSearchParams(location.search).get("inside") === "stays";
   let widths = new Map<string, number>();
   const measure = (text: string) => {
     let width = widths.get(text);
@@ -199,7 +197,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
       ownNext = null;
       if (own) settleTo(null);
     } else {
-      preparer.ask({ items, photos: photos ?? [], now, room: events.room(), measure, staysInside });
+      preparer.ask({ items, photos: photos ?? [], now, room: events.room(), measure });
     }
   }
 

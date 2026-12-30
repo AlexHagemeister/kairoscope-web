@@ -243,7 +243,7 @@ function whereIsEach(prepared: Prepared, own: Item[], zoom: number, back: number
   return where;
 }
 
-describe.each(SCREENS)("a person's own never disappears, $height px tall", ({ height, room, make, everything }) => {
+describe.each(SCREENS)("a person's own never disappears, $height px tall", ({ height, make, everything }) => {
   const from = new Map(everything.own.map((e) => [e.item.id, diffSeconds(e.from, NOW)]));
   const to = new Map(everything.own.map((e) => [e.item.id, fromNow(e.to)]));
 
@@ -303,19 +303,6 @@ describe.each(SCREENS)("a person's own never disappears, $height px tall", ({ he
     }
     // Only an entry growing too long for its group may dip, for a moment.
     expect(faint / samples).toBeLessThan(0.001);
-  });
-
-  test("where one stays inside of things, something still being lived shows at the present whenever there is any", () => {
-    const next = random(5);
-    const date = () => on(1985 + Math.floor(41 * next()), 1 + Math.floor(12 * next()));
-    for (let i = 0; i < 300; i++) {
-      const spans = Array.from({ length: 1 + Math.floor(20 * next()) }, (_, k) =>
-        span(`${k}`, date(), next() < 0.5 ? "ongoing" : date()));
-      const own = next() < 0.5 ? spans : [...spans, ...life.filter((e) => e.timing.end === null)];
-      const ongoing = spans.filter((s) => s.timing.end === "ongoing").length;
-      const shown = layout(prepare(own, { zones, now: NOW, room, measure, staysInside: true }), viewAt(1 / 60), NOW).marks.filter((m) => m.span).length;
-      if (shown < Math.min(1, ongoing)) throw new Error(`life ${i}: ${shown} of ${ongoing} ongoing spans at home`);
-    }
   });
 
   test("a number on its way out or in is faint", () => {
@@ -672,17 +659,11 @@ describe("overlapping spans", () => {
     expect(flat!.shape.widest / flat!.name!.widest).toBeGreaterThan(1.2);
   });
 
-  test("one goes through a long span, and in the other answer it stays as the setting", () => {
+  test("one goes through a long span, and what is in it is there", () => {
     const some = [span("Home", on(1990), "ongoing"), event("Lunch", on(2026, 12, 27, 12))];
     expect(at(some, 60).marks.map((m) => m.item.name)).toEqual(["Lunch"]);
-    const { marks } = layout(prepare(some, { zones, now: NOW, room: ROOM, measure, staysInside: true }), viewAt(60, 150), NOW);
-    expect(marks.map((m) => m.item.name).sort()).toEqual(["Home", "Lunch"]);
-    const home = marks.find((m) => m.span)!;
-    expect(home.stops.every((s) => s.alpha === 1)).toBe(true);
-    expect(home.name).toMatchObject({ left: NAME_INSET_PX, opacity: 1 });
   });
 });
-
 describe("the big stretches of a life win the space", () => {
   test("zoomed out to a whole life, nearly all of its ten longest spans show, most by name", () => {
     // The last one also has something from long before the life began.
@@ -779,15 +760,13 @@ describe("shapes", () => {
   test("a loose date stays loose however far you zoom in", () => {
     const item = span("x", around(on(2009)), "ongoing");
     const middleOf2009 = fromUnixMs(Date.UTC(2009, 6, 2));
-    // Closer in one has gone through it. In the other answer it is there however near.
-    for (const [staysInside, zooms] of [[false, [YEAR / 490, YEAR / 520, YEAR / 550]], [true, [DAY / 3, 3600, 1, 0.001]]] as const) {
-      const prepared = prepare([item], { zones, now: NOW, room: ROOM, measure, staysInside });
-      for (const zoom of zooms) {
-        const [mark] = layout(prepared, viewAt(zoom, diffSeconds(NOW, middleOf2009) / zoom), NOW).marks;
-        const here = mark.stops.filter((s) => s.x >= -40 && s.x <= WIDTH + 40).map((s) => s.alpha);
-        expect(Math.max(...here)).toBeLessThan(1);
-        expect(Math.min(...here)).toBeGreaterThan(0);
-      }
+    // Closer in one has gone through it.
+    const prepared = prepare([item], { zones, now: NOW, room: ROOM, measure });
+    for (const zoom of [YEAR / 490, YEAR / 520, YEAR / 550]) {
+      const [mark] = layout(prepared, viewAt(zoom, diffSeconds(NOW, middleOf2009) / zoom), NOW).marks;
+      const here = mark.stops.filter((s) => s.x >= -40 && s.x <= WIDTH + 40).map((s) => s.alpha);
+      expect(Math.max(...here)).toBeLessThan(1);
+      expect(Math.min(...here)).toBeGreaterThan(0);
     }
   });
 

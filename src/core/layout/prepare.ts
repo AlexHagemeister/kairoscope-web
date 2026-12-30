@@ -200,12 +200,10 @@ const apartFromBigBang = ({ start }: LineTiming, seconds: number) =>
 
 export function prepare(
   items: readonly Item[],
-  { zones, now, room, measure, photos = [], staysInside = false }: {
+  { zones, now, room, measure, photos = [] }: {
     zones: Zones; now: Moment; room: Room; measure: Measure;
     /** Of the person's own entries. */
     photos?: readonly Picture[];
-    /** The other answer for what a person is far inside of: it stays, and its name is held at the edge of the screen. */
-    staysInside?: boolean;
   },
 ): Prepared {
   const owners = new Set(items.map(({ id }) => id));
@@ -244,7 +242,7 @@ export function prepare(
   }
 
   /** Further out it is as good as now, and closer in one has gone through it. */
-  const limitsOf = (d: Draft): Window => staysInside ? { closest: 0, widest: Infinity } : ({
+  const limitsOf = (d: Draft): Window => ({
     closest: lasting(d) / (PASSED_SCREENS * PHONE_PX),
     widest: Math.max(LEAST_AGE_SECONDS, lasting(d), diffSeconds(now, d.from)) / FROM_DOT_PX,
   });
@@ -258,7 +256,7 @@ export function prepare(
     most: mostOf(d.item),
     scale: within(scale, limits),
     limits,
-    comesBy: staysInside || !d.profile.span || d.item.kind === "history" ? 0 : lasting(d) / (INSIDE_SCREENS * PHONE_PX),
+    comesBy: !d.profile.span || d.item.kind === "history" ? 0 : lasting(d) / (INSIDE_SCREENS * PHONE_PX),
     lanes,
   });
   // A person's own. First spans, the longest first, at the zooms where they are seen whole and their
@@ -332,19 +330,10 @@ export function prepare(
       }
     }
   };
-  const placeSpans = (first: Draft[]) => {
-    ownPlaces.clear();
-    ownLanes.length = 0;
-    placeOwn(first, anyZoom, nearHalf);
-    for (const d of spans) if (!ownPlaces.has(d)) placeOwn([d], seenWhole, rows.own.length, { scaleIn: spanIn(d), needName: true });
-    placeOwn(closeUp.filter((d) => !ownPlaces.has(d)), anyZoom, nearHalf);
-    if (!staysInside) nameWhilePassing();
-    stayWhenClose(placesOf(closeUp).filter((p) => p.lane < nearHalf), ownLanes);
-  };
-  placeSpans([]);
-  // Rarely, spans that ended hold every lane up close. Something still being lived must show at the present.
-  const ongoing = closeUp.filter((d) => d.ongoing);
-  if (staysInside && ongoing.length > 0 && !placesOf(ongoing).some((p) => p.shape.closest === 0)) placeSpans([ongoing[0]]);
+  for (const d of spans) placeOwn([d], seenWhole, rows.own.length, { scaleIn: spanIn(d), needName: true });
+  placeOwn(closeUp.filter((d) => !ownPlaces.has(d)), anyZoom, nearHalf);
+  nameWhilePassing();
+  stayWhenClose(placesOf(closeUp).filter((p) => p.lane < nearHalf), ownLanes);
 
   placeOwn(events.filter((d) => !ownPlaces.has(d)), from(EVENT_YIELDS_SCREENS), rows.own.length);
   // What is its picture needs a lane only where that has faded, and there only if it is dated to the day. It comes as the picture goes.

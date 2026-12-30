@@ -3,7 +3,7 @@
  * where things go and never draws them. A native app reuses it or rebuilds it from this note.
  *
  *   const prepared = prepare(items, { zones, now, room, measure, photos });  // when the data or height changes
- *   const { marks, groups, stacks, more } = layout(prepared, view, now);  // every frame
+ *   const { marks, groups, stacks, specks, more } = layout(prepared, view, now);  // every frame
  *   hits(...)                                                        // when a finger taps
  *   openGroup(...)                                                   // when what it means is a group
  *
@@ -54,16 +54,21 @@
  * middle of what it counts, up to about 100 px from any one entry. A moment that is its picture has no part in it. So an entry at the edge of the
  * screen can be counted by a number just past it.
  *
- * PICTURES. A person's photos have a row of their own, first under the ticks, and never leave
- * it. The row is there only when they have photos, and only where a lane or more is left. A picture's middle is
+ * ROWS. Down from the line: the ticks, the numbers, a person's lanes, then their photos, with the names of moments right under
+ * them. The photos stand under as many lanes as these entries make use of, and no more, so that no hole is left over them. That is
+ * worked out in `prepare`, once for all zooms: the row never moves while one zooms or travels, only when entries change.
+ *
+ * PICTURES. A person's photos have a row of their own, the lowest, and never leave
+ * it. The row is there only when they have photos, and only where a lane or more is left. On the line itself
+ * each photo is a speck at its own time, or a soft stretch where nobody knows it that closely (specks.ts). A picture's middle is
  * its time, and a stack's the mean of what it shows, at every zoom: beside the dot half of it reaches past the dot. A photo stands
  * at the time it was taken if that lies inside its entry's time, and otherwise at its entry's place. A
  * place is a claim, so once the time it may be from is two screens wide it fades: the rule for a loose
  * event, and stricter, since a picture is no wider for being vague. Its entry can then still show it.
  *
  * MOMENTS WITH PHOTOS are their pictures: no lane, and nothing counts them (`Entry.pictured`). The name stands
- * under the picture, in the row of the numbers, as long as all the stack shows is of that one moment, and gives
- * way to a number or picture near it, and to a name that stands apart from further out. A name leaves where its
+ * under the picture, as long as all the stack shows is of that one moment, and gives
+ * way to a picture near it, or sideways a number, and to a name that stands apart from further out. A name leaves where its
  * own moment is too loose to stand at one place, whatever its photo knows. A moment dated to the day whose
  * photos have all faded, close in, has a lane from there on, or is in `more`, and the one fades in as the
  * other goes. A span keeps its lane.
@@ -73,9 +78,11 @@
  * parts neighbors. As two near, both slide to where the joined one will stand, and the smaller goes
  * under the larger, so the picture on top never changes. A photo that has faded holds no place in it.
  *
- * HELD SIDEWAYS (`SIDEWAYS_PX`) there is little height and much width. Photos go before lanes there: one lane stays beside
- * them, and "and 3 more" stands level with it, by the button on the right. In the rows that are as low as the buttons in the corners
- * (`Rows.insets`), names, numbers, and dots keep clear of those, and fade near one as they would at the edge of the screen.
+ * HELD SIDEWAYS (`SIDEWAYS_PX`) there is little height and much width. Photos go before lanes there: one lane stays over
+ * them, and the names of moments have no row of their own. They stand over their photos, in the row of the numbers, between
+ * the lane and the photos. "and 3 more" stands level with the last lane, at the right, as it does upright for someone with photos.
+ * What is as low as the buttons in the corners keeps clear of them, and fades near one as it would at the edge of the screen. Which
+ * rows those are comes from `Room.corner` and `cornerRise` alone (`insetOf` in prepare.ts): with both at 0 every row has the whole width.
  * On the shortest screens the one lane of history reaches up beside the caption, and `clearOf` fades the names that would touch it.
  * A line runs on to that edge: an end that fades would say that nobody knows when.
  *
@@ -89,10 +96,11 @@
  */
 export { isOnlyNow, prepare, widthsOf, type Entry, type Item, type Measure, type Prepared, type Room, type Rows } from "./prepare";
 export { layout, membersOf, moreItems, trace, type Group, type Layout, type Mark, type ShapeStop } from "./frame";
-export { clearOf, type Box } from "./clear";
+export { clearOf, namesClearOf, type Box } from "./clear";
 export { hits, type Hit } from "./hit";
 export { openGroup } from "./open-group";
 export { buffersOf, pack, unpack, type Packed } from "./pack";
+export { type Speck } from "./specks";
 export { picturesIn, widthOf, type Picture, type Sheet, type Stack } from "./pictures";
 export { LARGEST_OF_ALL } from "./size";
-export { LARGEST, MOST_PICTURE_PX, NAME_TALL_PX, nameRise, SHEETS, SIDEWAYS_PX } from "./tuning";
+export { LARGEST, MOST_PICTURE_PX, NAME_TALL_PX, nameRise, SHEETS, SIDEWAYS_PX, SPECK_PX } from "./tuning";

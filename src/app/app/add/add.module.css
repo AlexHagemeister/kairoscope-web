@@ -64,7 +64,7 @@
   bottom: 40px;
   margin: 0;
   width: max-content;
-  max-width: min(250px, 100vw - 110px);
+  max-width: calc(100vw - 40px);
   font-size: 12px;
   line-height: 1.35;
   letter-spacing: 0.06em;
@@ -81,19 +81,24 @@
 }
 .corner .tells {
   display: flex;
-  flex-wrap: wrap;
   justify-content: flex-end;
   align-items: center;
-  gap: 0 22px;
+  gap: 0 20px;
+}
+/* Long words break beside what one can do about them, since photos lie right above. */
+.corner .tells > :first-child {
+  max-width: 250px;
 }
 /* "Go on" stands over the "+", and "leave them out" where no thumb slips. */
 .corner .tells div {
   display: flex;
+  flex: none;
   flex-direction: row-reverse;
-  gap: 26px;
+  gap: 18px;
 }
 .corner .tells div button {
   min-width: 44px;
+  white-space: nowrap;
 }
 .corner .tells div button:first-child {
   color: var(--gold);
@@ -112,18 +117,13 @@
     text-align: left;
     max-width: calc(50vw - 85px - max(20px, env(safe-area-inset-left, 0px) + 14px));
     min-height: 44px;
-    flex-wrap: nowrap;
     gap: 0 14px;
     line-height: 15px;
     letter-spacing: 0.04em;
   }
   .corner .tells div {
-    flex: none;
     flex-direction: row;
     gap: 12px;
-  }
-  .corner .tells div button {
-    white-space: nowrap;
   }
 }
 

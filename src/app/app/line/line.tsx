@@ -170,6 +170,7 @@ function Screen({ children }: { children?: ReactNode }) {
         const cornerRise = height - Math.min(plus ? plus.top - PLUS_REACH_PX : Infinity, help.top - HELP_REACH_PX);
         return { height, top: Math.max(said, account), bottom, corner, cornerRise };
       },
+      note: () => screen.current!.querySelector("[data-tells]")?.getBoundingClientRect() ?? null,
       header() {
         const boxOf = (element: Element) => element.getBoundingClientRect();
         // The hint and the return text take turns, and what is beside them on the right is theirs too.

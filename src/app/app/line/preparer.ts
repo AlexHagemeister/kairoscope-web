@@ -12,8 +12,6 @@ interface Request {
   now: Moment;
   room: Room;
   measure: Measure;
-  /** Of what one is far inside of. */
-  staysInside: boolean;
 }
 
 /**
@@ -30,9 +28,9 @@ export function createPreparer(onPrepared: (prepared: Prepared) => void) {
   let silences = 0;
   let patience: ReturnType<typeof setTimeout> | undefined;
 
-  function here({ items, photos, now, room, measure, staysInside }: Request) {
+  function here({ items, photos, now, room, measure }: Request) {
     busy = null;
-    onPrepared(prepare(items, { zones: intlZones, now, room, measure, photos, staysInside }));
+    onPrepared(prepare(items, { zones: intlZones, now, room, measure, photos }));
   }
 
   function start(request: Request) {
@@ -41,8 +39,8 @@ export function createPreparer(onPrepared: (prepared: Prepared) => void) {
     if (broken) return here(request);
     try {
       worker ??= open();
-      const { items, photos, now, room, measure, staysInside } = request;
-      worker.postMessage({ items, photos, now, room, staysInside, widths: widthsOf(items.map((item) => item.name), measure) } satisfies Job);
+      const { items, photos, now, room, measure } = request;
+      worker.postMessage({ items, photos, now, room, widths: widthsOf(items.map((item) => item.name), measure) } satisfies Job);
       patience = setTimeout(replace, ANSWER_MS);
     } catch {
       fail();

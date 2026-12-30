@@ -33,6 +33,9 @@ export interface PlacedPicture {
   readonly anchor: Moment;
   /** Shows only at zooms past this, in seconds a px. Closer in, where it stands would say more than is known. */
   readonly closest: number;
+  /** It is from somewhere between these two, and `anchor` need not be in the middle. */
+  readonly first: Moment;
+  readonly last: Moment;
   /** The moment it stands for, with its name as drawn. Null for a photo of a span, which has its line in a lane. */
   readonly moment: Caption | null;
 }
@@ -83,13 +86,15 @@ export interface Stack {
   readonly counted: number;
   /** Under it, when all it shows is of one moment. Its middle is the picture's, but at the edge of the screen. */
   readonly name: { readonly text: string; readonly left: number; readonly width: number; readonly y: number; readonly opacity: number; readonly size: number } | null;
+  /** 0 to 1: how much of it is clear of the buttons in the corners, where its row is as low as those. It is in all its other strengths already. */
+  readonly clear: number;
   /** For `picturesIn`: ranges of `Pictures.placed`. Empty when passing. */
   readonly ranges: readonly Range[];
 }
 
 export const widthOf = ({ ratio }: Picture, size: number) => size * Math.min(WIDEST_PICTURE, Math.max(NARROWEST_PICTURE, ratio));
 
-/** Where a photo stands, and how long the time is that it may be from. */
+/** Where a photo stands, how long the time is that it may be from, and from when to when that is, which is never past now. */
 function placeOf({ taken }: Picture, { profile, from, length, anchor }: Entry, zones: Zones, now: Moment) {
   if (taken) {
     const { from: first, to: last } = sinceTheBeginning(unclippedExtent(taken, zones));
@@ -98,29 +103,40 @@ function placeOf({ taken }: Picture, { profile, from, length, anchor }: Entry, z
     // A clock can be a zone away. One that is further ahead is wrong.
     if (isInside && diffSeconds(first, now) < DAY_SECONDS) {
       const seconds = diffSeconds(last, first);
-      return { anchor: earliest(now, add(first, seconds / 2)), seconds };
+      return { anchor: earliest(now, add(first, seconds / 2)), seconds, first: earliest(now, first), last: earliest(now, last) };
     }
   }
   // With an end that nobody knows, it may be from any time up to now, or up to a life ago.
   const known = profile.fadesAfter ? Math.max(length, diffSeconds(now, from)) : length;
-  return { anchor, seconds: profile.fadesBefore ? Math.max(known, LEAST_LIFE_YEARS * YEAR_SECONDS) : known };
+  const last = profile.fadesAfter ? now : earliest(now, add(from, length));
+  const lifeAgo = add(last, -LEAST_LIFE_YEARS * YEAR_SECONDS);
+  return {
+    anchor,
+    seconds: profile.fadesBefore ? Math.max(known, LEAST_LIFE_YEARS * YEAR_SECONDS) : known,
+    first: earliest(profile.fadesBefore ? earliest(from, lifeAgo) : from, last),
+    last,
+  };
 }
 
 /** Two begin to slide together this far apart, and by FADE_ZOOM closer they are one. */
 export const spacingFor = (size: number) => (WIDEST_PICTURE * size + PICTURE_GAP_PX) / FADE_ZOOM;
 
-export function placePictures(photos: readonly Picture[], own: readonly Entry[], size: number, zones: Zones, now: Moment): Pictures {
+/** Each at its time, in time order. */
+export function placePictures(photos: readonly Picture[], own: readonly Entry[], zones: Zones, now: Moment): PlacedPicture[] {
   const entries = new Map(own.map((entry) => [entry.item.id, entry]));
   const placed = photos.map((picture): PlacedPicture => {
     const entry = entries.get(picture.entryId)!;
-    const { anchor, seconds } = placeOf(picture, entry, zones, now);
-    return { picture, anchor, closest: seconds / (PICTURE_LEAVES_SCREENS * PHONE_PX), moment: momentOf(entry) };
+    const { anchor, seconds, first, last } = placeOf(picture, entry, zones, now);
+    return { picture, anchor, first, last, closest: seconds / (PICTURE_LEAVES_SCREENS * PHONE_PX), moment: momentOf(entry) };
   });
   const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
   placed.sort(({ anchor: a, picture: p }, { anchor: b, picture: q }) =>
     compare(a, b) || byText(p.entryId, q.entryId) || p.place - q.place || byText(p.id, q.id));
-  return inOrder(placed, buildTree(placed, spacingFor(size)));
+  return placed;
 }
+
+/** How they gather, at the size they are drawn at. */
+export const gatherPictures = (placed: readonly PlacedPicture[], size: number): Pictures => inOrder(placed, buildTree(placed, spacingFor(size)));
 
 /** What a photo's entry is called under its picture. The name leaves where the entry without photos would have left its lane. */
 export const momentOf = ({ item, profile, text, nameWidth, length }: Entry): Caption | null =>
@@ -220,7 +236,7 @@ interface Pile {
  * the smaller one's go under the larger one's. A stack stands at the middle of the photos that show, at
  * every zoom: beside the dot it reaches past it, since half a picture is wider than the time since it was taken.
  */
-export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { center, secPerPx: zoom, width }: View, { y, size, name: nameY }: NonNullable<Rows["pictures"]>, numbers: readonly TakenByNumber[] = [], inset: Inset = { left: 0, right: 0 }): Stack[] {
+export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { center, secPerPx: zoom, width }: View, { y, size, name: nameY, inset: corners }: NonNullable<Rows["pictures"]>, numbers: readonly TakenByNumber[] = [], inset: Inset = { left: 0, right: 0 }): Stack[] {
   if (!tree) return [];
   const n = placed.length;
   const shown = new Float64Array(n);
@@ -370,13 +386,15 @@ export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { cent
   });
   // Turned around, so that the ones that lie under others come first.
   return standing.flatMap(({ x, sheets, cover, ranges, count, sure, slid }, i): Stack[] => {
-    const { text } = named[i];
-    const { left, right, size: nameSize, opacity } = names[i];
-    if (sheets.length === 0 || Math.max(x + size, right) < 0 || Math.min(x - size, left) > width) return [];
+    const { text, wide } = named[i];
+    const { left, right, size: nameSize } = names[i];
+    const clear = shareInside(corners, width, x - wide / 2, x + wide / 2);
+    const opacity = names[i].opacity * clear;
+    if (sheets.length === 0 || Math.max(x + size, right) < 0 || Math.min(x - size, left) > width || clear < FAINT) return [];
     return [{
-      count, passing: count === 0, x, y, size, sheets, cover, ranges, name: opacity < FAINT ? null : { text, left, width: right - left, y: nameY + NAME_TALL_PX * (Math.min(nameSize, RISES_TO) - 1), opacity, size: nameSize },
+      count, passing: count === 0, x, y, size, sheets: clear === 1 ? sheets : sheets.map((sheet) => ({ ...sheet, opacity: sheet.opacity * clear })), cover, clear, ranges, name: opacity < FAINT ? null : { text, left, width: right - left, y: nameY + NAME_TALL_PX * (Math.min(nameSize, RISES_TO) - 1), opacity, size: nameSize },
       // Gone before the larger one is over it.
-      counted: clamp(sure - 1, 0, 1) * clamp(1 - 4 * slid, 0, 1),
+      counted: clamp(sure - 1, 0, 1) * clamp(1 - 4 * slid, 0, 1) * clear,
     }];
   }).reverse();
 }

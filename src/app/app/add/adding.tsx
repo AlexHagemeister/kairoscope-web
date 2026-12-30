@@ -269,7 +269,7 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
       {(where === "in" || where === "out" || where === "asking") && (
         <div className={`${styles.corner} ${hidden || isOpen ? styles.away : ""}`} inert={hidden || isOpen}>
           {/* A voice says what comes into it, but not every step of a count. */}
-          <div role="status" aria-live={moving > 0 && going === "on" ? "off" : "polite"} className={styles.tells}>
+          <div role="status" aria-live={moving > 0 && going === "on" ? "off" : "polite"} className={styles.tells} data-tells>
             {corner && (corner.opens || corner.does || corner.resumes || corner.claims ? <button type="button" onClick={follow}><span>{corner.text}</span></button> : <span>{corner.text}</span>)}
             {corner?.actions && (
               <div key={corner.actions}>

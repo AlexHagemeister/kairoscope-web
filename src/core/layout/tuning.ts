@@ -20,24 +20,29 @@ export const MAX_HISTORY_LANES = 4;
 export const HISTORY_GAP_PX = 30;
 export const MOST_HISTORY_GAP_PX = 40;
 /** From the tallest tick down to the numbers' rings, and up to MOST where that costs no lane. */
-export const GROUP_GAP_PX = 10;
+export const GROUP_GAP_PX = 9.75;
 export const MOST_GROUP_GAP_PX = 22;
-/** The row for groups, over a person's first lane. With photos it lies under them, and holds the names of moments too. */
+/** The row for groups, over a person's first lane. Held sideways with photos it lies under that lane, and holds the names of moments too. */
 export const GROUP_ROW_PX = 24;
 /** A number stands in a ring this tall, wider when it needs to be. The ring says that it holds something, and is not the ruler's. */
 export const RING_PX = 22;
 /** Between the digits and the ring's ends, both together. */
 export const RING_PAD_PX = 13;
-/** The row for what is only counted, below the last lane. Smaller, and a thumb meant for it finds what is under it. Its letters end 2 px above the end of it. */
+/** The row for what is only counted, below the last lane. With photos that stands beside the last lane, and this is the row for the names under them. Smaller, and a thumb meant for it finds what is under it. Its letters end 2 px above the end of it. */
 export const MORE_ROW_PX = 22;
 
-/** A person's photos stand in a row of their own, first under the ticks. They grow up to MOST, but leave a person's lanes half the room, and what is too little for a lane goes to them. Where they would be under LEAST there is no such row. One px more, and a phone 844 tall loses its fourth lane. */
+/** A person's photos stand in a row of their own, under their lanes. They grow up to MOST, but leave a person's lanes half the room, and what is too little for a lane goes to them. A lane more is worth making them as small as SPARED. Where they would be under LEAST there is no such row. Two px more than SPARED, and a phone 844 tall loses its fourth lane. */
 export const LEAST_PICTURE_PX = 36;
+export const SPARED_PICTURE_PX = 79;
 export const MOST_PICTURE_PX = 87;
 /** The row is this much taller than its pictures, for the corners of what lies fanned out in a stack. */
 export const PICTURE_ROW_PX = 3;
+/** And under a lane this much. So the line in it is more than twice as far from a picture as the picture is from its own name, and is not read as a title. */
+export const UNDER_LANE_PX = 11;
 /** The baseline of a moment's name, this far under its picture. */
 export const PICTURE_NAME_PX = 17;
+/** Held sideways it stands over its picture, on this baseline from the top of the row that it shares with the numbers. */
+export const NAME_OVER_PICTURE_PX = 19;
 /** A longer one is cut short. Then nearly every name fits as soon as its picture stands apart from the next. */
 export const MAX_PICTURE_NAME_PX = 130;
 /** Clear space around such a name, to other names and numbers, and to the pictures beside its own. It swells over the next px of it, and what its letters grow by. */
@@ -56,9 +61,16 @@ export const SHEETS = 3;
 /** Once the time a photo may be from is this many screens wide, it leaves: standing anywhere would say when. The same as a loose event's. */
 export const PICTURE_LEAVES_SCREENS = 2;
 
+/** In seconds a px. Closer in than this no photo shows: at best one is dated to a second, and leaves at PICTURE_LEAVES_SCREENS. */
+export const CLOSEST_PICTURED = 1.5 / (PICTURE_LEAVES_SCREENS * 390);
+/** With photos, someone with FEW entries gets as few lanes over them as keep names there for this share of the zooming that all lanes would. More, and photos hang under a void. Less, and names wait in numbers. The share grows to all of it by MANY, so that a life gets its lanes one by one as it fills. */
+export const KEEPS_NAMED = 0.85;
+export const FEW_ENTRIES = 60;
+export const MANY_ENTRIES = 240;
+
 /**
  * A screen this low is a phone held sideways, and there width is plenty and height is not. So photos go before lanes: one
- * lane stays beside them. The lowest rows stand between the buttons in the corners, and `more` beside the "+", level with
+ * lane stays over them. The lowest row stands between the buttons in the corners, and `more` at the right, level with
  * the last lane and not under it. The styles say the same number (line.module.css).
  */
 export const SIDEWAYS_PX = 440;
@@ -71,11 +83,18 @@ export const MORE_GAP_PX = 28;
 /** What comes near a button in a corner is gone before it is under it, over this much. */
 export const CORNER_FADE_PX = 24;
 
+/** Fainter than this, a thing is not there for a finger yet. */
+export const TOUCHABLE = 0.3;
 /** Half of a finger's 44 px: this near to a thing, it may be meant. */
 export const FINGER_PX = 22;
 
+/** On the line itself photos nearer to each other than this are one speck. */
+export const SPECK_PX = 3;
+
 /** Nothing on the line is drawn narrower than this. */
 export const MIN_SHAPE_PX = 6;
+/** From this width an event is a stretch and no longer a dot, and a span shows its slopes. */
+export const OPEN_PX = 3 * MIN_SHAPE_PX;
 /** Clear space between two neighbors in a lane. */
 export const GAP_PX = 14;
 /** A longer name is cut short with "…". */
@@ -108,7 +127,7 @@ export const FIRST_RATE = 0.34;
 export const LAST_RATE = 0.17;
 /** The numbers in rings, whose row holds no larger ones: from where one parts from its neighbor. */
 export const LARGEST_NUMBER = 1.1;
-/** The names under pictures, close over the first lane. Larger, and the two names read as one text. */
+/** The names of moments, close to their pictures. Larger, and one sideways reads as one text with the name in the lane over it. */
 export const LARGEST_PICTURE_NAME = 1.1;
 /** An item that would show for less than this factor of zoom does not show at all. It would only flicker. */
 export const LEAST_WINDOW = 3;

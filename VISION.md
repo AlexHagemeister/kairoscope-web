@@ -16,7 +16,7 @@ Most software shows a life as a feed, everything stacked. Kairoscope is a line. 
 
 Empty, it is still a clock.
 
-Kairoscope is a mobile app. It is a web app on the phone for now, and a native mobile app is where it is headed, with the web app as its spec.
+Kairoscope is a mobile app. It is a web app on the phone for now, and a native mobile app is where it is headed, with the web app as its spec. The Mac comes after the phone, as a second home for the same line: a place to sit down, journal, and reflect. For many people it might be the main way in.
 
 ## The line
 
@@ -55,7 +55,7 @@ Each invariant carries its reason. Work items cite them by number.
 8. **The social side stays out of sight until you want it.** Reason: the interface stays clean.
 9. **Only you can see your timeline until you choose to share.** Reason: people put private things on it.
 10. **Nothing built now blocks the social direction.** Reason: it is part of the long-term vision.
-11. **It is designed for the phone.** Every screen and gesture is made for a hand and a small screen, and a computer screen is an extra view at most. Reason: the phone is where people use it, and a design that starts on a computer carries the wrong shape into the mobile app.
+11. **It is designed for the phone first, and the Mac gets a design of its own.** Every screen and gesture on the phone is made for a hand and a small screen. The Mac comes after it, made for a keyboard and a wide screen, and is not the phone's screens stretched. Reason: the phone is where a moment is caught, and a design that starts on a computer carries the wrong shape into the mobile app. The Mac is where many people would sit down to write and look back.
 
 `DESIGN.md` holds the rules for how the instrument looks, sounds and moves.
 
@@ -64,7 +64,6 @@ Each invariant carries its reason. Work items cite them by number.
 - A feed.
 - Focused on productivity or planning. If people find it useful for that, great.
 - Something that nags: no streaks, no scores, no pressure to fill a gap.
-- A website for a computer.
 - A view of Alex's exocortex. It stands alone.
 
 ## Constraints
@@ -102,7 +101,7 @@ Nothing in this part is built or committed. When it is time for one of these, it
 
 **Where it runs**
 
-- A computer could be an extra view of the same line, in the browser or as a Mac app beside the phone app.
+- On the Mac it could be an app, or run in the browser.
 
 **The exocortex**
 
@@ -117,6 +116,7 @@ Nothing in this part is built or committed. When it is time for one of these, it
 - **Whether the line ever brings the past to you,** or always waits for you to look.
 - **Automatic sync versus a line that means something.** A whole photo library can bury the entries a person placed by hand.
 - **Whether Kairoscope promises to be a backup.** Storing photos is cheap. Being the place someone's only copy lives is a serious promise.
+- **How one writes on the Mac:** on the line itself, as on the phone, or on a quiet page with the line beside it.
 - **Clean and quiet versus social.** Other people's timelines add exactly what the interface leaves out.
 - **How recurring things work,** and whether they are events or spans.
 - **Which history is on the line by default,** and whose history it is.

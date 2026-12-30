@@ -965,7 +965,7 @@ describe("where photos are on the line itself", () => {
     expect(crowds(1000)[0]).toBeCloseTo(4);
   });
   /** Its radius as it is drawn: larger for more, and no larger past 32. */
-  const sizeOf = ({ crowd }: { crowd: number }) => 1.8 + (2.4 * Math.min(5, Math.log2(Math.max(1, crowd)))) / 5;
+  const sizeOf = ({ crowd }: { crowd: number }) => 1.8 + (0.8 * Math.min(5, Math.log2(Math.max(1, crowd)))) / 5;
   test("travel only moves them, and nothing blinks or hops while one zooms", () => {
     for (const [, items, some] of LIVES) {
       const prepared = prepareAt(ROOM, items, some);

@@ -95,6 +95,8 @@ export function drawTrace(brush: Brush, trace: Mark, opacity: number, glows: boo
 
 /** The more photos there are in one place on the line, the larger its mark: from the first of these for one to both together for 32. */
 const [ONE_PX, MANY_PX] = [1.8, 2.4];
+/** On the line for good they stay a thin strand: any larger, and a year of many photos is a bar like a stretch of time. */
+const CROWD_PX = 0.8;
 const shareOfMany = (count: number) => Math.min(1, Math.log2(Math.max(1, count)) / 5);
 /** Quieter than the dot of now, and solid, so that where two overlap they are one. It is bright when its picture is touched. */
 const SPECK = [208, 175, 94];
@@ -116,7 +118,7 @@ export function drawSpecks({ ctx, cy }: Brush, specks: readonly Speck[], nowX: n
     }
     ctx.fillStyle = `rgb(${SPECK.map((from, i) => Math.round(from + (SPECK_LIT[i] - from) * light)).join()})`;
     const beside = Math.min(1, Math.max(0, (Math.abs(x - nowX) - UNDER_DOT_PX) / (BESIDE_DOT_PX - UNDER_DOT_PX)));
-    circle(ctx, x, cy, (ONE_PX + MANY_PX * shareOfMany(crowd) + light * 0.8) * beside);
+    circle(ctx, x, cy, (ONE_PX + CROWD_PX * shareOfMany(crowd) + light * 0.8) * beside);
   }
 }
 /** Strongest in the middle and nothing at the ends, as a loose event is. */

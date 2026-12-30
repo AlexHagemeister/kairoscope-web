@@ -4,7 +4,7 @@ import { ENTRY_PROBLEMS, isBare as isBareEntry, lineName, MAX_WORDS_LENGTH, pars
 import { formatGiven, formatTiming, fromUnixMs, hasPlace, type EntryTiming, type GivenDate } from "@/core/time";
 import { answerIsFor, covering, ownTime, photoTimes, roughCover, whenTaken, type SaidWhen } from "@/core/photo";
 import { intlZones } from "@/core/time/intl-zones";
-import { given, place, say, takeName, told, type Giving } from "@/core/when";
+import { given, holds, notice, place, say, takeName, told, type Giving, type Noticed } from "@/core/when";
 import type { EntriesClient, SaveAnswer, Unsaved } from "../../entries-client";
 import { useErasing } from "../erasing";
 import { readNow, takeIn, useAlbum, type Mine } from "../person";
@@ -14,10 +14,10 @@ import { SHORT } from "../line/opened";
 import styles from "./add.module.css";
 import { contextAt, locale, zoneNow } from "./context";
 import { Deliberate, DOUBLE_TAP_MS, isRepeat } from "./deliberate";
-import { isTooLong, settle } from "./few-words";
+import { caretIn, isTooLong, settle } from "./few-words";
 import { countOf, kindsOf } from "./counts";
 import { arrive, asChange, onlyPhotos, part, standHere, wait, ways, type Chosen, type Way } from "./on-its-way";
-import { ClosesIcon, KeepsIcon, PhotosIcon, PutsUpIcon } from "./icons";
+import { ClosesIcon, KeepsIcon, PhotosIcon, PutsUpIcon, TakesIcon, UndoesIcon } from "./icons";
 import { Picked, Strip } from "./photos";
 import { UNPLACED, When } from "./when";
 
@@ -30,6 +30,9 @@ const COPY = {
   keep: "keep",
   keeping: "keeping",
   close: "close",
+  /** The date in the title is offered: a voice asks, and the screen shows only the date. */
+  wasIt: (when: string) => `was it ${when}?`,
+  undo: (when: string) => `undo ${when}`,
   photos: "photos",
   forLater: "keep it for later",
   throwAway: "throw it away",
@@ -133,6 +136,10 @@ const MANY = 12;
 const TOLD_MS = 150;
 /** Typing is kept on the phone this often at least, and at once when the page is left. */
 const KEEP_MS = 300;
+/** A date in the title is offered, or no longer, after a pause this long: not with every letter. */
+const NOTICE_MS = 500;
+/** Past this many letters it is offered smaller, to fit on its row. */
+const LONG_DATE = 16;
 /** After this long without a date in the words, the steps to tap are back. */
 const UNFOLDS_MS = 700;
 const SHORT_AGAIN = 120;
@@ -295,6 +302,48 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     const timer = setTimeout(() => setFolded(false), UNFOLDS_MS);
     return () => clearTimeout(timer);
   }, [isFolded, isUnderstood, giving.words]);
+
+  // --- a date in the title is offered, and never used by itself ---
+
+  const [noticed, setNoticed] = useState<Noticed | null>(null);
+  /** What a tap on it made of the two, and what they were. It can be undone until either is something else. */
+  const [took, setTook] = useState<{ title: string; answer: Giving; before: { title: string; answer: Giving; at: number } } | null>(null);
+  /** Whatever says when already wins: they do, or a photo that has a date. */
+  const mayNotice = !base && !answer.chosen && !answer.words && !first && isRead && !asking && ownTitle.trim() !== "";
+  const noticeNow = () => (mayNotice ? notice(answer, ownTitle, contextAt(Date.now(), zoneNow(), entries, id), start.unsaved !== undefined) : null);
+  const latestNotice = useRef(noticeNow);
+  useEffect(() => {
+    latestNotice.current = noticeNow;
+  });
+  useEffect(() => {
+    const timer = setTimeout(() => setNoticed(latestNotice.current()), NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [ownTitle, mayNotice]);
+  const wordsOfNoticed = ({ timing }: Noticed) => formatTiming(timing, locale, intlZones);
+  const isTaken = took !== null && took.answer === answer && took.title === ownTitle && !asking;
+  const notes = isTaken ? "undo" : mayNotice && noticed && holds(ownTitle, noticed) ? "offer" : null;
+  function takeNoticed() {
+    // What they wrote since it was shown may say something else.
+    const now = noticeNow();
+    if (!now || !noticed || wordsOfNoticed(now) !== wordsOfNoticed(noticed)) return setNoticed(now);
+    setMessage(null);
+    const at = nameField.current?.selectionStart ?? 0;
+    setTook({ title: now.title, answer: now.giving, before: { title: ownTitle, answer, at } });
+    become(now.title, now.giving, caretIn(now.title, ownTitle, at));
+  }
+  /** The field would put the caret at the end. */
+  function become(title: string, answer: Giving, at: number) {
+    flushSync(() => {
+      setName(title);
+      setGiving(answer);
+    });
+    if (document.activeElement === nameField.current) nameField.current?.setSelectionRange(at, at);
+  }
+  function undoNoticed() {
+    if (!took) return;
+    setTook(null);
+    become(took.before.title, took.before.answer, took.before.at);
+  }
 
   // --- what is typed is on the phone before anything can go wrong ---
 
@@ -506,6 +555,10 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     if (page.current) watch.observe(page.current.parentElement!);
     return () => watch.disconnect();
   }, [title, words, isLong]);
+  // While the title is written, and it and what stands over it both fit, neither lies over the other. "More" can wait.
+  useLayoutEffect(() => {
+    if (notes && page.current && nameField.current && document.activeElement === nameField.current && nameField.current.offsetTop + nameField.current.offsetHeight <= page.current.offsetTop + page.current.clientHeight) page.current.scrollTop = 0;
+  }, [notes, title]);
 
   // --- writing: one hand goes from the few words to more, and back ---
 
@@ -806,19 +859,37 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     <section role="dialog" aria-label={base ? "Change this" : "Add to the line"} data-moves={hasMoved || undefined} className={styles.composer}>
       <div className={styles.room} />
       <div ref={page} className={styles.page} data-asking={asking || undefined} data-folded={(asking && isFolded) || undefined} inert={saving} onFocus={() => setLeaving(false)} {...room}>
-        <button
-          type="button"
-          className={styles.whenLine}
-          aria-expanded={asking && !isFolded}
-          aria-label={`when: ${whenSays}`}
-          onClick={() => {
-            setNow(Date.now());
-            setMessage(null);
-            openWhen(!asking || isFolded);
-          }}
-        >
-          <span className={giving.unplaced && !asking ? styles.waiting : ""}>{whenSays}</span>
-        </button>
+        <div className={styles.whenRow} data-notes={notes ?? undefined}>
+          <button
+            type="button"
+            className={styles.whenLine}
+            aria-expanded={asking && !isFolded}
+            aria-label={`when: ${whenSays}`}
+            onClick={() => {
+              setNow(Date.now());
+              setMessage(null);
+              openWhen(!asking || isFolded);
+            }}
+          >
+            <span className={giving.unplaced && !asking ? styles.waiting : ""}>{whenSays}</span>
+          </button>
+          {/* Always there, like the one below. One button for both, so that a voice stays on it. */}
+          <div role="status" className={styles.notes}>
+            {notes && (
+              <button
+                type="button"
+                data-long={(!isTaken && wordsOfNoticed(noticed!).length > LONG_DATE) || undefined}
+                aria-label={isTaken ? COPY.undo(whenSays) : COPY.wasIt(wordsOfNoticed(noticed!))}
+                // The keyboard stays, and so does the caret.
+                onMouseDown={(event) => event.preventDefault()}
+                // The second tap of a double-tap would undo the first.
+                onClick={({ nativeEvent }) => !isRepeat(nativeEvent, DOUBLE_TAP_MS) && (isTaken ? undoNoticed() : takeNoticed())}
+              >
+                {isTaken ? <UndoesIcon /> : <><TakesIcon /><span>{wordsOfNoticed(noticed!)}</span></>}
+              </button>
+            )}
+          </div>
+        </div>
         {/* Always there, so that a voice says what comes into it. */}
         <div role="status" className={`${styles.offer} ${asking ? styles.small : ""}`}>
           {offered && (

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { settle } from "./few-words";
+import { caretIn, settle } from "./few-words";
 
 const LONG = "We walked up the hill before the fog had gone and the whole bay was white. ".repeat(3).trim();
 
@@ -35,4 +35,13 @@ test("several lines are more than a few words, and keep their own breaks", () =>
 test("with something in more, nothing moves and nothing is dropped", () => {
   expect(settle(LONG, "Later.")).toEqual({ name: LONG, words: "Later.", moved: false });
   expect(settle("One\nTwo", "Later.")).toEqual({ name: "One\nTwo", words: "Later.", moved: false });
+});
+
+test("the caret stays at its letter when a date is taken out", () => {
+  const all = "married on June 5, 2010 in Rome";
+  const left = "married in Rome";
+  expect([0, 3, 7, 14, all.length - 4, all.length].map((at) => caretIn(left, all, at))).toEqual([0, 3, 7, 8, left.length - 4, left.length]);
+  expect(caretIn("born", "born March 3rd, 1984", 20)).toBe(4);
+  expect(caretIn("we moved", "In 2015 we moved", 10)).toBe(2);
+  expect(caretIn("the wedding was in 2015", "the wedding was in 2015", 9)).toBe(9);
 });

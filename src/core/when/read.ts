@@ -23,6 +23,8 @@ export interface Apart {
   name: string;
   /** When, without the name. The reading's own `timing` keeps all the words, for a thing that is called something else. */
   timing: EntryTiming;
+  /** The words that said when, and the ones right before and after them. */
+  from: { when: string; before: string; after: string };
 }
 /** The same for words with no place yet: what they would call it, and what is left that says when. */
 export interface Happened {
@@ -47,22 +49,22 @@ const HOLIDAYS: Record<string, [number, number]> = {
   "new year's": [1, 1], halloween: [10, 31], "valentine's day": [2, 14], "fourth of july": [7, 4], "4th of july": [7, 4],
 };
 
-const MONTH = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?";
-const SEASON = "(spring|summer|autumn|fall|winter)";
-const WEEKDAY = `(${WEEKDAYS.map((day) => `${day.slice(0, 3)}(?:${day.slice(3)})?`).join("|")})`;
-const PART = "(morning|afternoon|evening|night)";
+export const MONTH = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?";
+export const SEASON = "(spring|summer|autumn|fall|winter)";
+export const WEEKDAY = `(${WEEKDAYS.map((day) => `${day.slice(0, 3)}(?:${day.slice(3)})?`).join("|")})`;
+export const PART = "(morning|afternoon|evening|night)";
 const PART_OF_A_MONTH = `(?:the )?(?:early|mid|middle|late|beginning|start|end)(?: of |[- ])${MONTH}`;
 /** "98" is a year. "12" could be a day or an hour, so from 0 to 31 it takes an apostrophe. */
 const BARE_YEAR = "3[2-9]|[4-9]\\d";
 const YEAR = `(\\d{4}|['’]\\d{2}|${BARE_YEAR})`;
 const DECADE = `(?:'?(\\d0)'?s|(\\d{2}[1-9]0)'?s|(${TENS.join("|")}))`;
 const DAY = "(\\d{1,2})(?:st|nd|rd|th)?";
-const CLOCK = "(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm|a\\.m\\.|p\\.m\\.)?";
-const COUNT = `(\\d{1,3}|${Object.keys(FEW).sort((a, b) => b.length - a.length).join("|")}|${NUMBERS.slice(1).join("|")})`;
+export const CLOCK = "(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm|a\\.m\\.|p\\.m\\.)?";
+export const COUNT = `(\\d{1,3}|${Object.keys(FEW).sort((a, b) => b.length - a.length).join("|")}|${NUMBERS.slice(1).join("|")})`;
 
-const HOLIDAY = Object.keys(HOLIDAYS).join("|");
+export const HOLIDAY = Object.keys(HOLIDAYS).join("|");
 /** Without its groups, for use where they would be counted. */
-const inside = (pattern: string) => pattern.replace(/\((?!\?)/g, "(?:");
+export const inside = (pattern: string) => pattern.replace(/\((?!\?)/g, "(?:");
 /** Words that say no more about when, wherever they stand after a doubt. After any other it may go on to say something: "not sure, early June", "not sure when, it lasted a year". */
 const IDLE = "(?:exactly|the|it|that|this|i|we|when|if|what|which|how|long|for|or|and|sure|any|more|anymore|though|precise|exact|actual|day|date|month|year|hour|time|was|were|is|did|had|have|been|may|might|end|ended|ends|stopped|finished|over|start|started|began|happened)\\b";
 /** "When we got married": what they do not know is told in any words, but for those that name a time or a length. */
@@ -326,7 +328,7 @@ function readApart(words: string[], at: number, to: number, text: string, contex
   return {
     ok: true,
     timing: span ? (start === first ? { start: all(first, false), end } : { start, end: all(last, false) }) : { start: all(first, true), end: null },
-    apart: { name, timing: { start: between.replace(/^the$/i, "") ? inTheirWords(first, `${between} ${when}`) : start, end } },
+    apart: { name, timing: { start: between.replace(/^the$/i, "") ? inTheirWords(first, `${between} ${when}`) : start, end }, from: { when, before: words[at - 1] ?? "", after: words[to] ?? "" } },
   };
 }
 
@@ -395,7 +397,7 @@ export function inTheirWords(date: GivenDate, words: string): GivenDate {
   return said && isVisibleText(said) && isStorableText(said) && said.length <= MAX_SAID_LENGTH ? { ...date, said } : date;
 }
 
-const tidy = (input: string) =>
+export const tidy = (input: string) =>
   input.replace(/[‘’]/g, "'").replace(/[“”"]/g, "").replace(/\s+/g, " ").trim().replace(/[.,;!]+$/, "");
 
 // --- a beginning and an end ---

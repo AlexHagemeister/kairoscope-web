@@ -1,5 +1,5 @@
-// What a person has said about when, while they are still saying it. Words, steps, and the line all
-// change the same thing. Pure: each function answers with the next state.
+// What a person has said about when, while they are still saying it. Words, the disc, and the line
+// all change the same thing. Pure: each function answers with the next state.
 //
 // A moment and a stretch are two shapes of one thing (VISION, open tensions): `timing.end` alone
 // tells them apart, and nothing else here or in storage knows of a type.
@@ -9,7 +9,6 @@ import {
 } from "../time";
 import { justNow, type WhenContext } from "./build";
 import { inTheirWords, isPossible, readWhen, type Happened, type Possible, type Unread } from "./read";
-import { trail } from "./steps";
 
 export type Side = "start" | "end";
 
@@ -36,7 +35,7 @@ export interface Giving {
   years?: Possible;
   /** The words above still wait for a place. */
   unplaced: boolean;
-  /** Where the steps stand, or null at the beginning of them. */
+  /** Where the disc stands while words wait for a place, and otherwise the answer. Null when there is neither. */
   at: GivenDate | null;
   /** The answer before the words in the field, so that a half-typed date never leaves anything behind. */
   before: Answer | null;
@@ -50,7 +49,7 @@ const NO_WORDS = { apart: undefined, happened: undefined, words: "", unread: nul
 /** Words still waiting for a place stay in the field, whatever else is tapped. */
 const waiting = ({ words, unread, years, unplaced, happened }: Giving) => (unplaced ? { ...NO_WORDS, words, unread, years, unplaced, happened } : NO_WORDS);
 
-/** `chosen` when the person pointed at it or said it before. The steps then go on from there. */
+/** `chosen` when the person pointed at it or said it before. The disc then stands there. */
 export function given(timing: EntryTiming, chosen: boolean): Giving {
   const side = timing.start === "unknown" && isSpan(timing) ? "end" : "start";
   const state: Giving = { timing, side, chosen, ...NO_WORDS, at: null };
@@ -157,12 +156,6 @@ export function place(state: Giving, date: GivenDate): Giving {
   return { ...answer, ...named(state, date, words, state.happened, state.before?.name), words, unread, years, unplaced: false, before: { ...answer, name: state.before?.name }, turned: null };
 }
 
-/** One step back toward the beginning. The answer gets looser with it, until there is nothing looser. */
-export function back(state: Giving, context: WhenContext): Giving {
-  const before = state.at && trail(state.at, context).at(-2);
-  return before ? place(state, before.date) : { ...state, at: null };
-}
-
 /** An end that has no date: still going, or nobody remembers. That settles it, so words for it have no place left. */
 export function leaveOpen(state: Giving, side: Side, as: "unknown" | "ongoing"): Giving {
   const { timing } = state;
@@ -202,7 +195,7 @@ export function reshape(state: Giving, stretch: boolean, context: WhenContext): 
 }
 
 export function toggleAround(state: Giving): Giving {
-  // While their words wait for a place, the steps may stand elsewhere than the answer.
+  // While their words wait for a place, the disc may stand elsewhere than the answer.
   const date = state.unplaced ? (state.at ?? current(state)) : current(state);
   if (!date) return state;
   const next = { ...date, about: !date.about };

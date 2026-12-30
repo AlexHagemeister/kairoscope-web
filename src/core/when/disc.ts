@@ -14,10 +14,10 @@ import {
 import { localBounds } from "../time/given-date";
 import { monthTickLabel } from "../time/labels";
 import { bigNumber, grouped, MILLION } from "../time/numbers";
-import { civilFromDays, daysFromCivil, daysInMonth, inYears, isAhead, PART_NAMES, PARTS, seasonOf, SEASONS, today, type Season, type WhenContext } from "./build";
+import { civilFromDays, daysFromCivil, daysInMonth, inYears, isAhead, PART_NAMES, PARTS, plain, seasonOf, SEASONS, today, type Season, type WhenContext } from "./build";
 import { deepYears, fromTo, large, type Years } from "./deep";
 import { covers, current, type Giving } from "./giving";
-import { dayStep, decade, hourStep, minuteStep, monthStep, partStep, seasonStep, yearStep } from "./steps";
+import { dayAt, decade, partIn, seasonIn, timeOn } from "./steps";
 
 /** What can be said, coarse to fine. A minute has no marks of its own: it stands between the hours. */
 export const GRAINS = ["far", "year", "season", "month", "day", "part", "hour", "minute"] as const;
@@ -138,26 +138,26 @@ function dateOf(disc: Disc, grain: Grain, i: number): GivenDate {
     case "far": {
       const { first, last, count, next } = disc.far[i];
       if (count !== undefined) return inYears(first, last - first + 1, `${fromTo(count, next!)} years ago`);
-      if (last - first === 9) return decade(first).date;
+      if (last - first === 9) return decade(first);
       return inYears(first, last - first + 1, first === 1 ? "the first century" : `the ${first}s`);
     }
     case "year": {
-      if (i >= 1) return yearStep(i, context).date;
+      if (i >= 1) return plain({ year: i });
       const { first, last, count } = deepAt(disc, i);
       return inYears(first, last - first + 1, `about ${large(count!)} years ago`);
     }
     case "season": {
       const [year, season] = [day(4), (Object.keys(SEASONS) as Season[])[i - day(4) * 4]];
       // "Winter 2027" would read as still to come while it is December 2026.
-      return year > today(context).year ? seasonOf(season, year, `${season} ${year - 1}–${String(year).slice(-2)}`) : seasonStep(year, season).date;
+      return year > today(context).year ? seasonOf(season, year, `${season} ${year - 1}–${String(year).slice(-2)}`) : seasonIn(year, season);
     }
-    case "month": return monthStep(day(12), i - day(12) * 12 + 1, context).date;
-    case "day": return dayStep(i, context).date;
-    case "part": return partStep(day(4), PART_NAMES[i - day(4) * 4], context).date;
-    case "hour": return hourStep(day(24), i - day(24) * 24 + PARTS.morning[0], context).date;
+    case "month": return plain({ year: day(12), month: i - day(12) * 12 + 1 });
+    case "day": return dayAt(i);
+    case "part": return partIn(day(4), PART_NAMES[i - day(4) * 4], context);
+    case "hour": return timeOn(day(24), i - day(24) * 24 + PARTS.morning[0], undefined, context);
     case "minute": {
       const hour = Math.floor((i - day(1440) * 1440) / 60) + PARTS.morning[0];
-      return minuteStep(day(1440) + Math.floor(hour / 24), hour % 24, i - Math.floor(i / 60) * 60, context).date;
+      return timeOn(day(1440) + Math.floor(hour / 24), hour % 24, i - Math.floor(i / 60) * 60, context);
     }
   }
 }

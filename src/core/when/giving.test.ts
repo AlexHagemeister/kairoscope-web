@@ -3,20 +3,29 @@ import { formatTiming, fromUnixMs } from "../time";
 import { intlZones, namedZone } from "../time/intl-zones";
 import { layout, prepare } from "../layout";
 import { viewOf } from "../view";
-import { back, covers, current, given, justNow, leaveOpen, lookAt, lookAtPlaced, lookAtShown, offers, place, reshape, say, takeName, toggleAround, told, turnTo, unsaid, type Giving, type WhenContext } from "./index";
+import { covers, current, dateAt, discAt, given, justNow, leaveOpen, limitsOf, lookAt, lookAtPlaced, lookAtShown, loosen, markAt, place, reshape, say, standing, takeName, tapped, toggleAround, told, turnTo, unsaid, type Giving, type WhenContext } from "./index";
 
 const now = fromUnixMs(Date.parse("2026-12-27T20:00:05.400Z"));
 const zones = { viewer: namedZone("America/Los_Angeles")!, named: intlZones.named };
 const context: WhenContext = { now, zones, locale: "en-US" };
 const begin = () => given({ start: justNow(context), end: null }, false);
 const says = ({ timing }: Giving) => formatTiming(timing, "en-US");
-/** Taps the first step with this label. */
-const tap = (state: Giving, label: string) => {
-  const after = state.side === "end" && typeof state.timing.start === "object" ? state.timing.start : undefined;
-  const step = offers(state.at, context, { after }).flatMap(({ steps }) => steps).find((one) => one.label === label);
-  if (!step) throw new Error(`No ${label}`);
-  return place(state, step.date);
+const disc = discAt(context);
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun"];
+/** Taps the mark with this name on the disc, where it stands. */
+const tap = (state: Giving, name: string) => {
+  const stand = standing(disc, state);
+  const [grain, i] = /s$/.test(name) ? ["far", disc.far.findIndex(({ first, last }) => first === parseInt(name) && last === first + 9)] as const
+    : /^\d+$/.test(name) ? ["year", Number(name)] as const
+    : name === "yesterday" ? ["day", markAt(disc, "day", disc.now) - 1] as const
+    : name === "evening" ? ["part", markAt(disc, "day", stand.at) * 4 + 2] as const
+    : ["month", markAt(disc, "year", stand.at) * 12 + MONTHS.indexOf(name)] as const;
+  const next = tapped(disc, stand, grain, i, limitsOf(state));
+  if (!next) throw new Error(`No ${name}`);
+  return place(state, dateAt(disc, next)!);
 };
+/** Lets go of the finest thing said. */
+const looser = (state: Giving) => place(state, dateAt(disc, loosen(standing(disc, state)))!);
 const type = (state: Giving, words: string) =>
   [...words].reduce((so, _, i) => say(so, words.slice(0, i + 1), context), state);
 
@@ -96,7 +105,7 @@ describe("saying when", () => {
     expect(type(before, "by the lake").at).toBeNull();
     // A year they rule out is not in those words.
     expect(says(tap(before, "1997"))).toBe("1997");
-    expect(says(back(tap(before, "1993"), context))).toBe("before 1995");
+    expect(says(looser(tap(before, "1993")))).toBe("before 1995");
     expect(says(tap(place(before, before.at!), "1997"))).toBe("1997");
     expect(says(toggleAround(before))).toBe("before 1995");
     expect(toggleAround(before).timing.start).toMatchObject({ from: { year: 1990 }, to: { year: 1999 }, about: true });
@@ -104,7 +113,7 @@ describe("saying when", () => {
     expect(type(end, "before 1995").at).toBeNull();
   });
 
-  test("words that name a year but no date start the steps there, and stay with what is picked", () => {
+  test("words that name a year but no date turn the disc there, and stay with what is picked", () => {
     const trips = type(begin(), "feb 30 2020");
     expect([trips.unplaced, trips.at]).toMatchObject([true, { from: { year: 2020 } }]);
     expect(says(tap(trips, "Feb"))).toBe("feb 30 2020");
@@ -126,12 +135,10 @@ describe("saying when", () => {
     expect(says(say(start, "2007", context))).toBe("2003 to 2007");
   });
 
-  test("going back loosens the answer", () => {
+  test("letting go loosens the answer", () => {
     const june = tap(tap(tap(begin(), "2000s"), "2009"), "Jun");
-    expect(says(back(june, context))).toBe("2009");
-    expect(says(back(back(june, context), context))).toBe("the 2000s");
-    const out = back(back(back(june, context), context), context);
-    expect([out.at, says(out)]).toEqual([null, "the 2000s"]);
+    expect(says(looser(june))).toBe("2009");
+    expect(says(looser(looser(june)))).toBe("the 2000s");
   });
 });
 
@@ -199,7 +206,7 @@ describe("what happened, said with when", () => {
   test("it stays with every other answer about when", () => {
     const june = { v: 1 as const, from: { year: 1984, month: 6 }, about: false };
     expect(stands(place(go(born), june))).toBe("born | June 1984");
-    expect(stands(back(go(born), context))).toBe("born | March 1984");
+    expect(stands(looser(go(born)))).toBe("born | March 1984");
     expect(stands(toggleAround(go(born)))).toBe("born | around March 3, 1984");
     const stretch = reshape(go(born), true, context);
     expect(stands(stretch)).toBe("born | from March 3, 1984");

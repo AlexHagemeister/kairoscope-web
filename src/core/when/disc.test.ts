@@ -8,7 +8,7 @@ import {
   type Disc, type Grain, type Stand,
 } from "./disc";
 import { given, goOn, justNow, leaveOpen, place, readWhen, reshape, say, toggleAround } from "./index";
-import { canBeAround, offers } from "./steps";
+import { canBeAround } from "./steps";
 
 const zones = { viewer: namedZone("America/Los_Angeles")!, named: intlZones.named };
 const at = (iso: string): WhenContext => ({ now: fromUnixMs(Date.parse(iso)), zones, tz: "America/Los_Angeles", locale: "en-US" });
@@ -27,44 +27,88 @@ const words = (one: Disc, stand: Stand | null) => {
 };
 const markOf = (grain: Grain, date: GivenDate) => markAt(disc, grain, standOf(disc, date).at);
 
-/** Everything the grid offered: each step, and every step after it. */
-function grid(from: WhenContext, after?: GivenDate): GivenDate[] {
-  const first = [0, 1, 2].flatMap((page) => offers(null, from, { page, after })).filter(({ kind }) => kind !== "recent").flatMap(({ steps }) => steps);
-  const all: GivenDate[] = [];
-  const go = (date: GivenDate) => {
-    all.push(date);
-    const { year, month, day, hour } = date.from;
-    // All of a few years is enough, and below a day all of a few days.
-    if (!date.to && month === undefined && year % 40 !== 0 && year < 2026) return;
-    if (day !== undefined && hour === undefined && day % 14 !== 1 && !(year >= 2026 && day >= 28)) return;
-    for (const { steps } of offers(date, from, { after })) for (const step of steps) if (step.date.from.minute === undefined) go(step.date);
-  };
-  for (const { date } of first) if (date.from.year >= 1800 && (date.from.year % 80 === 0 || date.from.year >= 2020)) go(date);
-  return all;
-}
-/** Which of them a grain says. */
-const grainOf = (one: Disc, date: GivenDate) => standOf(one, date).said!;
+/** A date as what it covers and the words it keeps. */
+const spelled = ({ from, to, said }: GivenDate) => {
+  const one = (part: GivenDate["from"]) => [part.year, part.month, part.day, part.hour, part.minute].filter((value) => value !== undefined).join("-");
+  return one(from) + (to ? `..${one(to)}` : "") + (said ? ` ${said}` : "");
+};
+/** One tap from just now, on the mark that this time is on. */
+const tapAt = (one: Disc, grain: Grain, [year, month = 1, day = 1, hour = 12]: number[]) => {
+  const time = { day: daysFromCivil(year, month, day), sec: (hour - 5) * 3600 };
+  const got = tapped(one, { at: one.now, said: null }, grain, markAt(one, grain, time), {});
+  return got && spelled(dateAt(one, got)!);
+};
 
-describe("the old grid", () => {
-  for (const [name, from] of NOWS) {
-    test(`one tap says each of its steps, as it said it: ${name}`, () => {
-      const one = discAt(from);
-      const start: Stand = { at: one.now, said: null };
-      const steps = grid(from);
-      expect(steps.length).toBeGreaterThan(900);
-      const wrong = steps.filter((date) => {
-        const grain = grainOf(one, date);
-        const got = tapped(one, start, grain, markAt(one, grain, standOf(one, date).at), {});
-        return !got || !Bun.deepEquals(dateAt(one, got), date);
-      });
-      expect(wrong).toEqual([]);
-    });
-  }
-  test("today and yesterday, also after midnight", () => {
-    for (const [, from] of NOWS) {
-      const one = discAt(from);
-      for (const date of offers(null, from)[0].steps.slice(1).map((step) => step.date)) expect(dateAt(one, standOf(one, date))).toEqual(date);
-    }
+describe("one tap", () => {
+  test.each<[Grain, number[], string | null]>([
+    ["far", [1994], "1990..1999 the 1990s"],
+    ["far", [2004], "2000..2009 the 2000s"],
+    ["far", [1804], "1800..1809 between 1800 and 1809"],
+    ["far", [1873], "1870..1879 the 1870s"],
+    ["far", [2026], "2020..2029 the 2020s"],
+    ["far", [1450], "1400..1499 the 1400s"],
+    ["far", [50], "1..99 the first century"],
+    ["year", [2009], "2009"],
+    ["year", [1984], "1984"],
+    ["year", [126], "126"],
+    ["year", [2027], null],
+    ["season", [2009, 1], "2008-12..2009-2 winter 2009"],
+    ["season", [2009, 4], "2009-3..2009-5 spring 2009"],
+    ["season", [2009, 7], "2009-6..2009-8 summer 2009"],
+    ["season", [2009, 10], "2009-9..2009-11 autumn 2009"],
+    ["season", [2008, 12], "2008-12..2009-2 winter 2009"],
+    ["season", [2026, 12], "2026-12..2027-2 winter 2026–27"],
+    ["month", [2009, 6], "2009-6"],
+    ["month", [2026, 12], "2026-12"],
+    ["month", [2027, 1], null],
+    ["day", [1984, 3, 3], "1984-3-3"],
+    ["day", [2024, 2, 29], "2024-2-29"],
+    ["day", [2026, 12, 29], "2026-12-29"],
+    ["day", [2026, 12, 28], "2026-12-28"],
+    ["day", [2026, 12, 30], null],
+    ["part", [2009, 6, 14, 8], "2009-6-14-5..2009-6-14-11 the morning of June 14, 2009"],
+    ["part", [2009, 6, 14, 14], "2009-6-14-12..2009-6-14-16 the afternoon of June 14, 2009"],
+    ["part", [2009, 6, 14, 18], "2009-6-14-17..2009-6-14-20 the evening of June 14, 2009"],
+    ["part", [2009, 6, 14, 23], "2009-6-14-21..2009-6-15-4 the night of June 14, 2009"],
+    ["part", [2026, 12, 29, 22], "2026-12-29-21..2026-12-29-22 the night of December 29, 2026"],
+    ["hour", [2009, 6, 14, 5], "2009-6-14-5"],
+    ["hour", [2009, 6, 14, 18], "2009-6-14-18"],
+    ["hour", [2009, 6, 14, 26], "2009-6-15-2"],
+    ["hour", [2026, 12, 29, 22], "2026-12-29-22"],
+    ["hour", [2026, 12, 29, 23], null],
+  ])("%s %p", (grain, time, expected) => expect(tapAt(disc, grain, time)).toBe(expected));
+
+  // A night belongs to the evening it began on, the date changes at midnight, and what is under way ends now.
+  test.each<[string, Grain, number[], string | null]>([
+    ["2 in the morning", "day", [2026, 12, 29], "2026-12-29"],
+    ["2 in the morning", "day", [2026, 12, 30], "2026-12-30"],
+    ["2 in the morning", "part", [2026, 12, 29, 22], "2026-12-29-21..2026-12-30-2 the night of December 29, 2026"],
+    ["2 in the morning", "hour", [2026, 12, 29, 26], "2026-12-30-2"],
+    ["2 in the morning", "part", [2026, 12, 30, 8], null],
+    ["1 AM on January 1", "far", [2024], "2020..2029 the 2020s"],
+    ["1 AM on January 1", "year", [2027], "2027"],
+    ["1 AM on January 1", "month", [2027, 1], "2027-1"],
+    ["1 AM on January 1", "day", [2027, 1, 1], "2027-1-1"],
+    ["1 AM on January 1", "day", [2026, 12, 31], "2026-12-31"],
+    ["1 AM on January 1", "part", [2026, 12, 31, 22], "2026-12-31-21..2027-1-1-1 the night of December 31, 2026"],
+    ["1 AM on January 1", "hour", [2026, 12, 31, 25], "2027-1-1-1"],
+    ["a leap day", "day", [2028, 2, 29], "2028-2-29"],
+    ["a leap day", "part", [2028, 2, 29, 8], "2028-2-29-5..2028-2-29-11 the morning of February 29, 2028"],
+    ["a leap day", "part", [2028, 2, 29, 13], "2028-2-29-12..2028-2-29-12 the afternoon of February 29, 2028"],
+    ["a leap day", "part", [2028, 2, 29, 18], null],
+    ["the clocks go back", "day", [2026, 11, 1], "2026-11-1"],
+    ["the clocks go back", "hour", [2026, 10, 31, 25], "2026-11-1-1"],
+    ["the clocks go back", "part", [2026, 10, 31, 22], "2026-10-31-21..2026-11-1-1 the night of October 31, 2026"],
+    ["a new decade", "far", [2030], "2030..2039 the 2030s"],
+    ["a new decade", "far", [2025], "2020..2029 the 2020s"],
+    ["a new decade", "year", [2030], "2030"],
+    ["a new decade", "season", [2030, 1], "2029-12..2030-2 winter 2030"],
+    ["a new decade", "part", [2030, 1, 1, 8], "2030-1-1-5..2030-1-1-6 the morning of January 1, 2030"],
+  ])("%s: %s %p", (name, grain, time, expected) => expect(tapAt(discAt(NOWS.find(([one]) => one === name)![1]), grain, time)).toBe(expected));
+
+  test("a night saved when it still ended at 3 is still that night", () => {
+    const old = { ...y(2009, { month: 6, day: 14, hour: 21 }), to: { year: 2009, month: 6, day: 15, hour: 3 }, said: "the night of June 14, 2009" };
+    expect(standOf(disc, old).said).toBe("part");
   });
 });
 

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { parseWhen } from "../entry";
 import { add, BIG_BANG, caption, countsFromBigBang, diffSeconds, formatTiming, fromUnixMs, ticks, unclippedExtent, UTC, YEAR_SECONDS, type EntryTiming, type GivenDate, type Moment } from "../time";
 import { intlZones, namedZone } from "../time/intl-zones";
-import { covers as spelled, justNow, lookAt, lookedAt, offers, pointedAt, readWhen, trail, type WhenContext } from "./index";
+import { covers as spelled, dateAt, discAt, given, justNow, lookAt, lookedAt, pointedAt, readWhen, standing, type WhenContext } from "./index";
 import { decadeOf } from "./read";
 
 // Sunday, December 27, 2026, 12:00:05 in Los Angeles.
@@ -73,22 +73,19 @@ describe("what cannot be placed", () => {
   test("tonight, in the evening, goes on until now", () =>
     expect(covers("tonight", { now: fromUnixMs(Date.parse("2026-12-28T02:00:00Z")) })).toBe("2026-12-27-17..2026-12-27-18"));
   test("a part of a day that is under way goes on until now, typed or tapped, and its steps still lead to it", () => {
-    for (const [at, words, days, hours] of [
-      ["2026-12-27T16:30:00Z", "this morning", "today", "2026-12-27-5..2026-12-27-8"], ["2026-12-27T16:30:00Z", "today in the morning", "today", "2026-12-27-5..2026-12-27-8"],
-      ["2026-12-28T02:30:00Z", "this evening", "today", "2026-12-27-17..2026-12-27-18"], ["2026-12-28T02:30:00Z", "this morning", "today", "2026-12-27-5..2026-12-27-11"],
-      ["2026-12-28T09:30:00Z", "last night", "yesterday", "2026-12-27-21..2026-12-28-1"], ["2026-12-28T09:30:00Z", "sunday night", "yesterday", "2026-12-27-21..2026-12-28-1"],
+    for (const [at, words, hours] of [
+      ["2026-12-27T16:30:00Z", "this morning", "2026-12-27-5..2026-12-27-8"], ["2026-12-27T16:30:00Z", "today in the morning", "2026-12-27-5..2026-12-27-8"],
+      ["2026-12-28T02:30:00Z", "this evening", "2026-12-27-17..2026-12-27-18"], ["2026-12-28T02:30:00Z", "this morning", "2026-12-27-5..2026-12-27-11"],
+      ["2026-12-28T09:30:00Z", "last night", "2026-12-27-21..2026-12-28-1"], ["2026-12-28T09:30:00Z", "sunday night", "2026-12-27-21..2026-12-28-1"],
     ] as const) {
       const there = { ...context, now: fromUnixMs(Date.parse(at)) };
       expect(covers(words, there)).toBe(hours);
       const { start } = timingOf(words, there) as { start: GivenDate };
-      const day = offers(null, there)[0].steps.find(({ label }) => label === days)!.date;
-      const part = trail(start, there).at(-1)!.label;
-      expect(offers(day, there)[0].steps.find(({ label }) => label === part)!.date).toEqual(start);
-      expect(offers(start, there)[0].kind).toBe("hours");
-      const own = { ...start, said: "over breakfast" };
-      expect(trail(own, there).at(-1)).toMatchObject({ label: part, date: own });
-      // The next day it is still that part of the day.
-      expect(trail(start, { ...there, now: add(there.now, 86_400) }).at(-1)).toMatchObject({ label: part, date: start });
+      // The disc stands at that part of the day, and says it with the same hours. The next day it is still that part.
+      const disc = discAt(there);
+      expect(dateAt(disc, standing(disc, given({ start, end: null }, true)))).toEqual(start);
+      const later = discAt({ ...there, now: add(there.now, 86_400) });
+      expect(standing(later, given({ start, end: null }, true)).said).toBe("part");
     }
   });
   test("tonight after midnight began the day before", () =>
@@ -614,86 +611,6 @@ describe("reading words", () => {
   });
 });
 
-describe("tapping", () => {
-  const labels = (...args: Parameters<typeof offers>) => offers(...args).map(({ steps }) => steps.map(({ label }) => label));
-  /** Follows labels from the start, and says where it ends up. */
-  function walk(path: string[]) {
-    let date = null as ReturnType<typeof justNow> | null;
-    for (const label of path) {
-      const step = offers(date, context).flatMap(({ steps }) => steps).find((one) => one.label === label);
-      if (!step) throw new Error(`No ${label} after ${JSON.stringify(date)}`);
-      date = step.date;
-    }
-    return date!;
-  }
-
-  test("goes from a decade to an hour, and every step can be saved", () => {
-    const path = ["2000s", "2009", "Jun", "14", "evening", "6 pm", "6:15 PM"];
-    for (let n = 1; n <= path.length; n++) {
-      const date = walk(path.slice(0, n));
-      expect(parseWhen({ start: date, end: null }, { zones, now }).ok).toBe(true);
-      expect(trail(date, context).map(({ label }) => label)).toEqual(path.slice(0, n));
-    }
-    expect(formatTiming({ start: walk(["2000s", "2009", "Jun"]), end: null }, "en-US")).toBe("June 2009");
-    expect(formatTiming({ start: walk(["yesterday", "evening"]), end: null }, "en-US")).toBe("the evening of December 26, 2026");
-  });
-
-  test("offers nothing that has not happened", () => {
-    expect(labels(null, context)[1][0]).toBe("2020s");
-    expect(labels(walk(["2020s"]), context)[0]).toEqual(["2020", "2021", "2022", "2023", "2024", "2025", "2026"]);
-    expect(labels(walk(["2020s", "2026", "Dec"]), context)[0].at(-1)).toBe("27");
-    expect(labels(walk(["today"]), context)).toEqual([["morning", "afternoon"]]);
-  });
-
-  test("days stand under their weekdays", () => {
-    // June 1, 2009 was a Monday.
-    const june = walk(["2000s", "2009", "Jun"]);
-    expect(offers(june, context)[0]).toMatchObject({ skip: 1, weekdays: ["S", "M", "T", "W", "T", "F", "S"] });
-    expect(offers(june, { ...context, weekStart: 1 })[0]).toMatchObject({ skip: 0, weekdays: ["M", "T", "W", "T", "F", "S", "S"] });
-  });
-
-  test("an end is looked for after its start", () => {
-    const after = walk(["2000s", "2003"]);
-    expect(labels(null, context, { after })).toEqual([
-      ["just now", "today", "yesterday"], ["2003", "2004", "2005", "2006", "2007", "2008", "2009", "2010"], ["2020s", "2010s"],
-    ]);
-  });
-
-  test("words and steps meet: what was typed can be stepped from", () => {
-    const read = readWhen("summer 2009", context);
-    if (!read.ok || read.timing.start === "unknown") throw new Error();
-    expect(trail(read.timing.start, context).map(({ label }) => label)).toEqual(["2000s", "2009", "summer"]);
-    expect(labels(read.timing.start, context)).toEqual([["Jun", "Jul", "Aug"]]);
-  });
-
-  test("every hour of the day has steps that lead to it", () => {
-    for (let hour = 0; hour < 24; hour++) {
-      const date = { v: 1 as const, from: { year: 2009, month: 6, day: 15, hour }, about: false };
-      for (const one of [date, { ...date, from: { ...date.from, minute: 20 } }]) {
-        const steps = trail(one, context);
-        expect(steps.at(-1)!.date).toEqual(one);
-        expect(steps.map(({ label }) => label)).toContain(hour < 5 || hour > 20 ? "night" : hour < 12 ? "morning" : hour < 17 ? "afternoon" : "evening");
-      }
-    }
-  });
-
-  test("a night saved when it still ended at 3 keeps its steps", () => {
-    const old = {
-      v: 1 as const, from: { year: 2009, month: 6, day: 14, hour: 21 }, to: { year: 2009, month: 6, day: 15, hour: 3 }, about: false,
-      said: "the night of June 14, 2009",
-    };
-    expect(trail(old, context).map(({ label }) => label)).toEqual(["2000s", "2009", "Jun", "14", "night"]);
-    expect(trail(old, context).at(-1)!.date).toEqual(old);
-    expect(labels(old, context)[0]).toHaveLength(8);
-  });
-
-  test("a time after midnight belongs to the night before", () => {
-    const read = readWhen("June 15 2009 at 2am", context);
-    if (!read.ok || read.timing.start === "unknown") throw new Error();
-    expect(trail(read.timing.start, context).map(({ label }) => label)).toEqual(["2000s", "2009", "Jun", "14", "night", "2 am"]);
-  });
-});
-
 describe("pointing", () => {
   const YEAR = YEAR_SECONDS;
   const at = (iso: string) => fromUnixMs(Date.parse(iso));
@@ -718,7 +635,6 @@ describe("pointing", () => {
       const date = pointed(add(BIG_BANG, years * YEAR), yearsPerPx * YEAR, context);
       if (!date) return null;
       expect(parseWhen({ start: date, end: null }, { zones, now }).ok).toBe(true);
-      expect(offers(date, context)).toEqual([]);
       return formatTiming({ start: date, end: null }, "en-US");
     };
     expect(after(-1e9, 7e7)).toBeNull();

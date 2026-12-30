@@ -235,7 +235,8 @@ function whereIsEach(prepared: Prepared, own: Item[], zoom: number, back: number
     // Far inside it, and closer in than it shows, or further out than one that comes in late. What no lane has room for is counted from further out.
     const most = !profile.span ? EVENT_LEAVES_SCREENS : item.timing.end === "ongoing" ? SPAN_YIELDS_SCREENS : OVER_YIELDS_SCREENS;
     const isLate = place && profile.span && length > most * WIDTH * place.shape.widest;
-    const inside = isLate ? length > most * WIDTH * zoom : place ? length > WIDTH * zoom && zoom <= Math.max(place.shape.closest * FADE_ZOOM, passesFrom({ closest: place.shape.closest, widest: (place.name ?? place.shape).widest }, length))
+    const passed = place ? zoom <= Math.max(place.shape.closest * FADE_ZOOM, passesFrom({ closest: place.shape.closest, widest: (place.name ?? place.shape).widest }, length)) : false;
+    const inside = isLate ? length > most * WIDTH * zoom && (passed || zoom > place.shape.widest / FADE_ZOOM) : place ? length > WIDTH * zoom && passed
       : length > (profile.span ? SPAN_YIELDS_SCREENS : EVENT_LEAVES_SCREENS) * WIDTH * zoom;
     if (!where.has(item.id) && seconds > GROUP_SPACING_PX * zoom && inside) where.set(item.id, "outside");
   }

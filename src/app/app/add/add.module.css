@@ -86,8 +86,10 @@
   align-items: center;
   gap: 0 22px;
 }
+/* "Go on" stands over the "+", and "leave them out" where no thumb slips. */
 .corner .tells div {
   display: flex;
+  flex-direction: row-reverse;
   gap: 26px;
 }
 .corner .tells div button {
@@ -117,6 +119,7 @@
   }
   .corner .tells div {
     flex: none;
+    flex-direction: row;
     gap: 12px;
   }
   .corner .tells div button {

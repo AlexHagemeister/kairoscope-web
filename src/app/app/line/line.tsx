@@ -5,6 +5,7 @@ import { covering } from "@/core/photo";
 import { formatGiven, fromUnixMs, type EntryTiming, type GivenDate } from "@/core/time";
 import { intlZones } from "@/core/time/intl-zones";
 import { Adding, type AddingHandle } from "../add/adding";
+import { DOUBLE_TAP_MS, isRepeat } from "../add/deliberate";
 import { OwnActions, OwnPhotos } from "../add/own";
 import { Viewer } from "../add/photos";
 import { useAlbum, usePerson } from "../person";
@@ -373,7 +374,8 @@ function Screen({ children }: { children?: ReactNode }) {
           className={`${styles.chip} ${styles.helpChip}`}
           aria-label={HELP_TITLE.toLowerCase()}
           aria-expanded={helpOpen}
-          onClick={() => setHelpOpen(true)}
+          // "Close" and "keep it for later" stood over it a moment ago, and a second tap on them is not for it.
+          onClick={({ nativeEvent }) => !isRepeat(nativeEvent, DOUBLE_TAP_MS) && setHelpOpen(true)}
         >
           ?
         </button>

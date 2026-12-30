@@ -69,7 +69,7 @@ function levelOf({ from, to, said }: GivenDate): Level {
   return minute === undefined ? { at: "hour", days, hour } : { at: "minute", days, hour, minute };
 }
 
-const decade = (year: number): Step => {
+export const decade = (year: number): Step => {
   const first = Math.floor(year / 10) * 10;
   return { label: `${first}s`, spoken: `the ${first}s`, date: inYears(first, 10, `the ${first}s`) };
 };
@@ -79,25 +79,25 @@ function step(label: string, date: GivenDate, { locale }: WhenContext): Step {
   return { label, spoken: formatGiven(date, locale), date };
 }
 
-const yearStep = (year: number, context: WhenContext) => step(yearLabel(year), plain({ year }), context);
-const monthStep = (year: number, month: number, context: WhenContext) =>
+export const yearStep = (year: number, context: WhenContext) => step(yearLabel(year), plain({ year }), context);
+export const monthStep = (year: number, month: number, context: WhenContext) =>
   step(monthTickLabel({ day: daysFromCivil(year, month, 1), sec: 0 }, context.locale), plain({ year, month }), context);
-const dayStep = (days: number, context: WhenContext) => step(String(dayOf(days).day), plain(dayOf(days)), context);
+export const dayStep = (days: number, context: WhenContext) => step(String(dayOf(days).day), plain(dayOf(days)), context);
 
 /** "the evening of June 14, 2009". The words are the step's own name, so they are what was picked. */
-function partStep(days: number, part: Part, context: WhenContext): Step {
+export function partStep(days: number, part: Part, context: WhenContext): Step {
   const said = `the ${part} of ${formatGiven(plain(dayOf(days)), context.locale)}`;
   return { label: part, spoken: said, date: partOf(days, part, said, context) };
 }
-function hourStep(days: number, hour: number, context: WhenContext): Step {
+export function hourStep(days: number, hour: number, context: WhenContext): Step {
   const local = { day: days + Math.floor(hour / 24), sec: (hour % 24) * 3600 };
   return step(clockTickLabel(local, 3600, context.locale), plain(clock(days, hour, undefined, context)), context);
 }
-function minuteStep(days: number, hour: number, minute: number, context: WhenContext): Step {
+export function minuteStep(days: number, hour: number, minute: number, context: WhenContext): Step {
   const local = { day: days, sec: hour * 3600 + minute * 60 };
   return step(clockTickLabel(local, 60, context.locale), plain(clock(days, hour, minute, context)), context);
 }
-const seasonStep = (year: number, season: Season): Step =>
+export const seasonStep = (year: number, season: Season): Step =>
   ({ label: season, spoken: `${season} ${year}`, date: seasonOf(season, year, `${season} ${year}`) });
 
 const count = (from: number, to: number) => Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => from + i);

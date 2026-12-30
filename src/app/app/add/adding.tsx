@@ -265,11 +265,14 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
     if (corner?.opens) onOpen(corner.opens);
   }
 
+  const isSecondTap = ({ timeStamp }: { timeStamp: number }) => timeStamp - openedAt.current < DOUBLE_TAP_MS;
+
   return (
     <div
       ref={holder} tabIndex={-1} className={styles.holder}
-      // Something else can stand under the "+" at once, and the second tap of a double-tap is not for that.
-      onClickCapture={(event) => event.timeStamp - openedAt.current < DOUBLE_TAP_MS && event.stopPropagation()}
+      // Something else can stand under the "+" at once, and the second tap of a double-tap is not for that. Nor does it take the keyboard away.
+      onMouseDownCapture={(event) => isSecondTap(event) && event.preventDefault()}
+      onClickCapture={(event) => isSecondTap(event) && event.stopPropagation()}
     >
       {(where === "in" || where === "out" || where === "asking") && (
         <div className={`${styles.corner} ${hidden || isOpen ? styles.away : ""}`} inert={hidden || isOpen}>

@@ -71,8 +71,8 @@
     padding-bottom: 44px;
   }
   /* The "?" stays in its corner, and what is in the middle of a wide page is clear of it already. */
-  .text {
-    padding-left: max(28px, env(safe-area-inset-left, 0px) + 14px, var(--clear-left) - (100% - 30em) / 2);
+  .frame .text {
+    padding-left: max(28px, env(safe-area-inset-left, 0px) + 14px, var(--clear-left) - max(0px, (100% - 30em) / 2));
   }
   .foot:not(:empty) {
     flex: 0 0 40%;

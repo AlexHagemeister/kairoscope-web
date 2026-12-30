@@ -310,7 +310,7 @@ How dates are read, said on the disc, and pointed at is in `src/core/when`. How 
 
 - **The tick is the present's heartbeat, not the ruler's.** One tick on every whole second, at every zoom. Alex's ruling: "the tick sound should always tick seconds, regardless of zoom level. its just that they should remain synced when you zoom in and see them pass through the dot." Whole seconds are where the 1-second ticks are drawn, so that follows by itself. An earlier design tied the sound to the ruler, slowing and silencing it as you zoomed out. Alex heard the gaps as a bug. The sound belongs to kairos, not chronos.
 - **It is the jewel, 4 semitones down,** as loud as on the disc, where the widest ring sounds the same. *Settled: Alex, 2026-12-30:* "can we make the tick the -4 jewel sound?" Before, it was a dull woody tap. The recipe is under [The jewel](#the-jewel).
-- **The jewel is the sound for what a person touches.** Alex, 2026-12-30: "I like that jewel sound, that might be the go to sound for interactions".
+- **The jewel may become the sound for all that a person touches** *(to judge)*. Alex, 2026-12-30: "I like that jewel sound, that might be the go to sound for interactions".
 - **One constant sound.** An alternating tick-tock was tried and Alex rejected it. The hollow, tube-like quality of an early draft came from too narrow a band (Q 8), and widening it fixed that, not pitch alone.
 - **Silent until the black of the intro has fully lifted** ("the ticking shouldnt start till the timeline actually appears"), then it swells in over 4 seconds. The same swell comes whenever ticking starts again, as after unmuting.
 - **The control** is a thin-stroke gold speaker at the upper right. Muting fades the waves out and a slash in. It began as dim "sound on/off" text at the bottom right, and Alex asked for the icon.
@@ -470,7 +470,7 @@ The icons are drawn in a 24 by 24 box and scaled with it, lines 1.3 of its units
 2. **The moment of touching:** noise for 4 ms, 0.075 × (x − 2a + b) × e^(−i/21.6), where a and b are the two x before (0 at first). s starts at 2207364822. For each sample s = (s × 1664525 + 1013904223) mod 2³², and x is s / 2³¹ − 1.
 3. **How loud:** the sum, scaled so that the root of (the sum of its squares / 2,880) is 0.005.
 
-The tick is p = −4. The rings of the disc are −4, −2, 0, 2, and 4, from the widest.
+The tick is p = −4. The rings of the disc are −4, −2, 0, 2, and 4, from the widest (the span is *to judge*).
 
 ### The tick
 

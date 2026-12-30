@@ -1,7 +1,5 @@
 // A click for every mark that goes by: one clean tap on a jewel, as inside a watch. The widest ring is the
-// lowest and each finer one is higher, so a finger hears how fine a ring is. It follows the app's own mute.
-
-import { recall } from "../../line/memory";
+// lowest and each finer one is higher, so a finger hears how fine a ring is. The app's mute is for the ticking and leaves it alone.
 
 const RATE = 48_000;
 /** Two are never closer than a crown's teeth. */
@@ -39,7 +37,6 @@ export function createClicks() {
   return {
     /** Call from a touch: a phone only lets sound start there. */
     unlock() {
-      if (recall("sound-off")) return;
       try {
         if (!audio) {
           const made = (audio = new AudioContext({ latencyHint: "interactive" }));

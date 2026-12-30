@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { formatGiven, formatTiming, isSpan, type EntryTiming } from "@/core/time";
 import {
-  canBeAround, current, goOn, justNow, leaveOpen, place, reshape, say, toggleAround, toldOf, turnedTo, turnTo, unsaid, wordsFor, type Giving, type Side, type WhenContext,
+  canBeAround, current, goOn, justNow, leaveOpen, place, reshape, say, saidNothing, toggleAround, toldOf, turnedTo, turnTo, unsaid, wordsFor, type Giving, type Side, type WhenContext,
 } from "@/core/when";
 import styles from "./add.module.css";
 import { isRepeat } from "./deliberate";
@@ -123,10 +123,11 @@ export function OnDisc({ giving, context, live, canBeNow, onSetAside, onChange: 
     if (field instanceof HTMLInputElement && field.type === "text") field.blur();
     onAnswer(next);
   }
-  function open(as: "unknown" | "ongoing") {
+  /** Their words go to "More" when they have no place left here. */
+  function letGo(next: Giving) {
     const words = wordsFor(giving, context);
-    if (words) onSetAside(words);
-    onChange(leaveOpen(giving, side, as));
+    if (words && !next.unplaced) onSetAside(words);
+    onChange(next);
   }
 
   return (
@@ -143,23 +144,20 @@ export function OnDisc({ giving, context, live, canBeNow, onSetAside, onChange: 
           )}
           {/* It slides to where the other was once that is tapped. */}
           {stretch && side === "end" && (
-            <button type="button" aria-label="still going" aria-pressed={timing.end === "ongoing"} onClick={(event) => !isRepeat(event.nativeEvent) && open("ongoing")}><NowIcon /></button>
+            <button type="button" aria-label="still going" aria-pressed={timing.end === "ongoing"} onClick={(event) => !isRepeat(event.nativeEvent) && letGo(leaveOpen(giving, side, "ongoing"))}><NowIcon /></button>
           )}
           {/* Where it starts, so it is only there to go back to. */}
           {stretch && (timing[side] !== "unknown" || unplaced) && (
-            <button type="button" aria-label="I don’t remember" onClick={() => open("unknown")}><span className={styles.unknown}>?</span></button>
+            <button type="button" aria-label="I don’t remember" onClick={() => letGo(leaveOpen(giving, side, "unknown"))}><span className={styles.unknown}>?</span></button>
           )}
         </div>
       </div>
       <Disc
         giving={giving}
         context={context}
+        canBeNow={canBeNow}
         onReading={(date) => live.set(date && turnedTo(giving, date))}
-        onSay={(date) => {
-          if (date) onChange(turnedTo(giving, date));
-          else if (stretch) open("unknown");
-          else if (canBeNow) onChange(unsaid(giving, context));
-        }}
+        onSay={(date) => (date ? onChange(turnedTo(giving, date)) : letGo(saidNothing(giving, context)))}
       />
     </>
   );

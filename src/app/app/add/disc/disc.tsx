@@ -22,9 +22,11 @@ const LONGEST_FRAME = 0.05;
  * Saying when by turning a disc. It is a view of the answer: only a finger on it, a key, or a voice makes
  * a date of where it stands, and an answer that comes some other way turns it there.
  */
-export function Disc({ giving, context, onReading, onSay }: {
+export function Disc({ giving, context, canBeNow, onReading, onSay }: {
   giving: Giving;
   context: WhenContext;
+  /** It can go back to nobody having said when. */
+  canBeNow: boolean;
   /** What it says while it turns, or null once it rests. As often as every frame. */
   onReading(date: GivenDate | null): void;
   /** Null when nothing is said any more. */
@@ -56,7 +58,7 @@ export function Disc({ giving, context, onReading, onSay }: {
   const reads = useEffectEvent((stand: Stand | null) => onReading(stand && dateAt(wheel.current!.disc, stand)));
   const begin = useEffectEvent(() => {
     const disc = discAt(context);
-    return { disc, limits: limitsOf(giving), stand: standing(disc, giving) };
+    return { disc, limits: limitsOf(giving, canBeNow), stand: standing(disc, giving) };
   });
 
   useLayoutEffect(() => {
@@ -152,7 +154,7 @@ export function Disc({ giving, context, onReading, onSay }: {
     turning.go(next.stand);
     tell();
   });
-  useEffect(() => turnToAnswer(), [answer, context]);
+  useEffect(() => turnToAnswer(), [answer, context, canBeNow]);
 
   // --- keys, and a voice ---
 
@@ -163,7 +165,7 @@ export function Disc({ giving, context, onReading, onSay }: {
     const here = markAt(disc, grain, stand.at);
     // Where nothing is said yet the first step says where it stands, unless it goes back.
     const i = to > here && !isLit(stand, grain) ? here : to;
-    if (isBlank(stand, grain) || (i === here && isLit(stand, grain)) || !tapped(disc, stand, grain, i, limitsOf(giving))) return tell();
+    if (isBlank(stand, grain) || (i === here && isLit(stand, grain)) || !tapped(disc, stand, grain, i, limitsOf(giving, canBeNow))) return tell();
     turning.tap(grain, i);
   }
   function press(grain: Grain, event: React.KeyboardEvent) {
@@ -174,7 +176,7 @@ export function Disc({ giving, context, onReading, onSay }: {
     } else if (event.key === "Escape" && turning.stand.said) {
       turning.finish();
       const { said: finest } = turning.stand;
-      if (finest === "minute") onSay(dateAt(turning.disc, loosen(turning.disc, turning.stand, limitsOf(giving))));
+      if (finest === "minute") onSay(dateAt(turning.disc, loosen(turning.disc, turning.stand, limitsOf(giving, canBeNow))!));
       else turning.tap(finest!, markAt(turning.disc, finest!, turning.stand.at));
     } else return;
     event.preventDefault();

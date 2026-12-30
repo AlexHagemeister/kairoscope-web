@@ -12,7 +12,7 @@ const evening = at("2026-12-30T06:10:00Z");
 type Cut = Exclude<Grain, "minute">;
 
 /** A finger on the disc. Every ring lies 60 px under the one before, and `s` is px along it from the middle. */
-function hand(typed: string | null, { context = evening, stretch = false, calm = false } = {}) {
+function hand(typed: string | null, { context = evening, stretch = false, calm = false, canBeNow = true } = {}) {
   const disc = discAt(context);
   let giving: Giving = given({ start: justNow(context), end: null }, false);
   if (typed) giving = say(giving, typed, context);
@@ -22,7 +22,7 @@ function hand(typed: string | null, { context = evening, stretch = false, calm =
     return date && formatGiven(date, "en-US");
   };
   const said: (string | null)[] = [];
-  const wheel = createWheel({ disc, limits: limitsOf(giving), stand: standing(disc, giving) }, () => calm, {
+  const wheel = createWheel({ disc, limits: limitsOf(giving, canBeNow), stand: standing(disc, giving) }, () => calm, {
     onReading() {}, onRest: (stand) => void said.push(show(stand)), click() {}, onMove() {},
   });
   let time = 1000;
@@ -32,7 +32,7 @@ function hand(typed: string | null, { context = evening, stretch = false, calm =
   };
   const y = (grain: Cut) => ringOf(grain) * 60;
   const self = {
-    wheel, said, run,
+    wheel, said, run, show,
     settle: () => {
       for (let i = 0; i < 2000 && wheel.isMoving; i++) run(10);
       return said.at(-1);
@@ -146,6 +146,25 @@ describe("tapping quickly", () => {
     one.wheel.up(1, 5500, false);
     expect(one.settle()).toBe("March 6, 1983");
   });
+  test("a finger that rests on a ring until the last tap is done turns it from where it is then", () => {
+    for (const [tapped, first] of [["far", 1990], ["year", 2007]] as const) for (const held of [100, 900, 1500]) {
+      const one = hand("June 14, 2009");
+      one.tap(tapped, one.where(tapped, tapped === "far" ? one.far(first) : first));
+      one.run(100);
+      one.wheel.down(1, "year", 0, 0, 60, 5000);
+      one.run(held);
+      const from = one.wheel.px(1);
+      one.wheel.move(1, 6, 6, 60, 5000 + held);
+      const began = one.wheel.px(1);
+      expect(Math.abs(began - from)).toBeLessThan(7);
+      one.wheel.move(1, 20, 20, 60, 5100 + held);
+      expect(one.wheel.px(1)).toBeCloseTo(began - 14, 5);
+      one.wheel.move(1, 6, 6, 60, 5200 + held);
+      one.run(300);
+      one.wheel.up(1, 5500 + held, false);
+      if (held > 500) expect(one.settle()).toBe(tapped === "far" ? "June 14, 1999" : "June 14, 2007");
+    }
+  });
   test("a finer ring that runs by meanwhile means the one that was tapped first", () => {
     for (const wait of [60, 160, 310]) for (const [typed, first, then, says] of [
       ["2026", ["year", 2009], ["month", 5], "June 2009"], ["June 14, 2009", ["year", 2012], ["part", 2], "the evening of June 14, 2012"],
@@ -191,6 +210,30 @@ describe("tapping quickly", () => {
     const said = Number(one.settle());
     expect(Math.abs(said - here / 58)).toBeLessThan(1.1);
   });
+});
+
+test("where something has to stay said, the last lit ring keeps its light", () => {
+  const kept = hand("the 1990s", { canBeNow: false });
+  kept.tap("far", 0);
+  kept.settle();
+  expect([kept.said, kept.wheel.stand.said]).toEqual([[], "far"]);
+  const free = hand("the 1990s");
+  free.tap("far", 0);
+  free.settle();
+  expect([free.said, free.wheel.stand.said]).toEqual([[null], null]);
+});
+
+test("what it stands at in the end is what it said last, wherever a turning ring is caught", () => {
+  for (const context of [evening, at("2027-01-01T09:00:00Z")]) for (const pace of [6, 12, 20, 30]) for (const wait of [30, 80, 150, 300]) for (const grain of ["hour", "month", "year"] as const) for (const s of [-60, 0, 60]) {
+    const one = hand("December 29, 2026", { context });
+    one.wheel.down(1, "day", 0, 0, 180, 1000);
+    for (let k = 1; k <= 6; k++) one.wheel.move(1, -k * pace, -k * pace, 180, 1000 + k * 16);
+    one.wheel.up(1, 1097, false);
+    one.run(wait);
+    one.tap(grain, s);
+    one.settle();
+    expect(one.said.at(-1) ?? "December 29, 2026").toBe(one.show(one.wheel.stand)!);
+  }
 });
 
 test("a drag still stops at the present", () => {

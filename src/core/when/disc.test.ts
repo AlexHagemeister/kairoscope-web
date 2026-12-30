@@ -7,7 +7,7 @@ import {
   dateAt, discAt, engraved, GRAINS, isBlank, isLit, limitsOf, loosen, markAt, placeAt, restAt, RINGS, spanOf, standing, standOf, take, tapped, timeAt, toldOf,
   type Disc, type Grain, type Stand,
 } from "./disc";
-import { given, goOn, justNow, leaveOpen, place, readWhen, reshape, say, toggleAround, turnedTo, turnTo, wordsFor } from "./index";
+import { given, goOn, justNow, leaveOpen, place, readWhen, reshape, say, saidNothing, toggleAround, told, turnedTo, turnTo, wordsFor } from "./index";
 import { canBeAround } from "./steps";
 
 const zones = { viewer: namedZone("America/Los_Angeles")!, named: intlZones.named };
@@ -200,7 +200,7 @@ describe("turning", () => {
 
 test("letting go goes looser one thing at a time, down to nothing", () => {
   const seen: (Grain | null)[] = [];
-  for (let stand: Stand = standOf(disc, y(2009, { month: 6, day: 14, hour: 15, minute: 15 })); ; stand = loosen(disc, stand, {})) {
+  for (let stand: Stand = standOf(disc, y(2009, { month: 6, day: 14, hour: 15, minute: 15 })); ; stand = loosen(disc, stand, {})!) {
     seen.push(stand.said);
     if (!stand.said) break;
   }
@@ -210,12 +210,28 @@ test("letting go goes looser one thing at a time, down to nothing", () => {
   expect([year.said, tapped(disc, year, "year", 2009, {})!.said, isLit(june, "season")]).toEqual(["year", "far", false]);
 });
 
+test("something that cannot go back to just now keeps the last thing that is said", () => {
+  const limits = limitsOf(read("the 1990s"), false);
+  const last = standOf(disc, read("the 1990s").timing.start as GivenDate);
+  expect([loosen(disc, last, limits), tapped(disc, last, "far", markAt(disc, "far", last.at), limits)]).toEqual([null, null]);
+  expect(loosen(disc, last, limitsOf(read("the 1990s"), true))!.said).toBeNull();
+  const year = standOf(disc, y(2009));
+  expect(words(disc, loosen(disc, year, limits))).toBe("the 2000s");
+  // An end of a stretch can always have no date.
+  expect(limitsOf(reshape(read("2009"), true, context), false).isNeeded).toBeUndefined();
+});
+test("when nothing is said any more, an end has no date and a moment is just now", () => {
+  const stretch = turnedTo(reshape(read("2003"), true, context), y(2010));
+  expect(saidNothing(stretch, context).timing).toEqual({ start: y(2003), end: "unknown" });
+  expect(saidNothing(read("2009"), context)).toMatchObject({ chosen: false, timing: { start: justNow(context), end: null } });
+});
+
 test("an end is never before its beginning, whichever is turned", () => {
   const stretch = reshape(given({ start: y(2009, { month: 6 }), end: null }, true), true, context);
-  const limits = limitsOf(stretch);
+  const limits = limitsOf(stretch, true);
   const nothing: Stand = { at: standOf(disc, y(2009, { month: 6 })).at, said: null };
   expect([2008, 2009, 2010].map((year) => words(disc, tapped(disc, nothing, "year", year, limits)))).toEqual([null, "2009", "2010"]);
-  expect(limitsOf({ ...stretch, side: "start", timing: { start: y(2009), end: y(2012) } })).toEqual({ before: y(2012) });
+  expect(limitsOf({ ...stretch, side: "start", timing: { start: y(2009), end: y(2012) } }, true)).toEqual({ before: y(2012) });
   expect([2011, 2012, 2013].map((year) => words(disc, tapped(disc, nothing, "year", year, { before: y(2012) })))).toEqual(["2011", "2012", null]);
 });
 
@@ -239,7 +255,7 @@ test("a mark that ends where the stretch begins is before it, and one that begin
 test("letting go of an end never puts it before its beginning", () => {
   const after = y(2009, { month: 6, day: 14 });
   const said: unknown[] = [];
-  for (let stand = standOf(disc, y(2009, { month: 6, day: 14, hour: 2 })); stand.said; stand = loosen(disc, stand, { after })) said.push(words(disc, stand));
+  for (let stand = standOf(disc, y(2009, { month: 6, day: 14, hour: 2 })); stand.said; stand = loosen(disc, stand, { after })!) said.push(words(disc, stand));
   // The night began on the 13th.
   expect(said).toEqual(["2009-6-14-2", "the night of June 13, 2009", "2009-6", "2009", "the 2000s"]);
   const night = standOf(disc, y(2009, { month: 6, day: 14, hour: 2 }));
@@ -257,7 +273,7 @@ describe("a winter under way", () => {
     const touched = tapped(one, { at: one.now, said: null }, "season", markAt(one, "season", one.now), {})!;
     for (const stand of [typed, touched]) {
       expect(stand.said).toBe("season");
-      const loose = loosen(one, stand, {});
+      const loose = loosen(one, stand, {})!;
       expect([words(one, loose), words(one, loosen(one, loose, {}))]).toEqual([year, decade]);
     }
   });
@@ -303,6 +319,14 @@ describe("what a finger says of what was said before", () => {
     const back = turnTo(turnTo(placed, "start"), "end");
     const kept = turnTo(given(placed.timing, true), "end");
     for (const state of [waiting, placed, back, kept]) expect(wordsFor(state, context)).toBe("when we moved out");
+    for (const [sentence, title, left] of [
+      ["party when I was eight", "", "when I was eight"], ["party when I was eight", "Mira", "party when I was eight"], ["born when it snowed", "", ""], ["born when it snowed", "Mira", "born when it snowed"], ["when we moved out", "", "when we moved out"],
+    ]) {
+      const placed = turnedTo(turnTo(reshape(read(sentence), true, context), "start"), y(1998));
+      expect(wordsFor(told(placed, title).giving, context)).toBe(left);
+      // Nothing of it is the title yet while it waits.
+      expect(wordsFor(told(turnTo(reshape(read(sentence), true, context), "start"), title).giving, context)).toBe(sentence);
+    }
     for (const state of [end, say(end, "2010", context), say(end, "summer 2009", context)]) expect(wordsFor(state, context)).toBe("");
   });
 });

@@ -68,6 +68,8 @@ export type Wheel = ReturnType<typeof createWheel>;
 export function createWheel(first: { disc: Disc; limits: Limits; stand: Stand }, isCalm: () => boolean, events: WheelEvents) {
   let { disc, limits, stand } = first;
   let gears: Gears = gearsOf(disc);
+  /** Where it stands has been said, or is where the answer is. */
+  let isTold = true;
   let at: DiscTime = stand.at;
   let turning: { turn: Turn; ring: number; carries: boolean } | null = null;
   let px = 0;
@@ -127,6 +129,7 @@ export function createWheel(first: { disc: Disc; limits: Limits; stand: Stand },
 
   function rest(next: Stand) {
     ({ at } = stand = next);
+    isTold = true;
     turning = motion = reading = null;
     events.onReading(null);
     events.onMove();
@@ -172,13 +175,20 @@ export function createWheel(first: { disc: Disc; limits: Limits; stand: Stand },
       }
     }
     const to = station(mark) ?? station(mark - 1) ?? station(mark + 1);
-    if (!to) return go(stand);
+    if (!to) {
+      // Nothing can be said on this ring. What a ring said that was caught before it came to rest is not lost.
+      const isNews = !isTold;
+      go(stand);
+      if (isNews) events.onRest(stand);
+      return;
+    }
     drift(to, 0.5 + Math.abs(to.px - px) / DRIFTS);
   }
   /** Where a ring drifts by itself, as after a tap, is known before it is there. So it counts from the moment a finger does the next thing. */
   function arrive() {
     if (!motion?.to || motion.runs || motion.quiet) return;
     stand = motion.to;
+    isTold = true;
     reading = null;
     events.onReading(null);
     events.onRest(stand);
@@ -197,7 +207,7 @@ export function createWheel(first: { disc: Disc; limits: Limits; stand: Stand },
     if (then !== i) at = add(spanOf(disc, UNITS[ring], then).from, diffSeconds(at, spanOf(disc, UNITS[ring], i).from));
     arrive();
     // Caught while it ran, what was said so far stays said.
-    stand = reading ?? stand;
+    if (reading) [stand, isTold] = [reading, false];
     motion = null;
     const turn = take(stand, grain);
     lead(turning?.ring === ring && turning.carries && turning.turn.grain === turn.grain ? turning.turn : turn, grain);
@@ -210,7 +220,7 @@ export function createWheel(first: { disc: Disc; limits: Limits; stand: Stand },
     if (hand?.moved) return;
     turning = reading = motion = null;
     events.onReading(null);
-    stand = to;
+    [stand, isTold] = [to, true];
     const [from, by] = [gears.place(0, at), gears.place(0, to.at) - gears.place(0, at)];
     if (isCalm() || compare(at, to.at) === 0) at = to.at;
     else motion = { runs: false, from, by, seconds: Math.abs(by) < 0.1 ? 0.35 : 0.7 + 0.5 * Math.min(1, Math.abs(by) / 1200), gone: 0, to, quiet: true };
@@ -282,7 +292,9 @@ export function createWheel(first: { disc: Disc; limits: Limits; stand: Stand },
         hand.moved = true;
         const isOnItsWay = motion !== null;
         if (!hand.caught) hold(hand.grain);
-        if (isOnItsWay) Object.assign(hand, { from: px, along });
+        // It may have turned under the finger since that came down.
+        hand.from = px;
+        if (isOnItsWay) hand.along = along;
         hand.trail = [[hand.seen, px]];
       }
       const wants = hand.from - (along - hand.along);

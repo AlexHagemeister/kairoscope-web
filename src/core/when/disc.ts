@@ -298,14 +298,18 @@ export function toldOf(date: GivenDate, context: WhenContext): string | null {
 
 // --- what a finger does ---
 
-/** The other end of a stretch: an end is never before its beginning, whichever of the two is turned. */
 export interface Limits {
+  /** The other end of a stretch: an end is never before its beginning, whichever of the two is turned. */
   after?: GivenDate;
   before?: GivenDate;
+  /** Something has to stay said, so the last of it is never let go of. */
+  isNeeded?: boolean;
 }
-export function limitsOf({ timing: { start, end }, side }: Giving): Limits {
+/** An end can be without a date. A moment only when it `canBeNow`: something on the line already was not just now. */
+export function limitsOf({ timing: { start, end }, side }: Giving, canBeNow: boolean): Limits {
+  if (end === null) return canBeNow ? {} : { isNeeded: true };
   if (side === "end") return typeof start === "object" ? { after: start } : {};
-  return end !== null && typeof end === "object" ? { before: end } : {};
+  return typeof end === "object" ? { before: end } : {};
 }
 
 /** How far a ring can be turned either way. */
@@ -408,10 +412,11 @@ export function alikeAt(disc: Disc, grain: Grain, i: number, at: DiscTime): numb
 
 const LOOSER: Record<Grain, Grain | null> = { far: null, year: "far", season: "year", month: "year", day: "month", part: "day", hour: "part", minute: "hour" };
 /** The same, or the next looser thing that fits: 2 AM on June 14 is in the night of June 13, and an end on June 14 cannot be June 13. */
-const fitting = (disc: Disc, stand: Stand, limits: Limits): Stand => (fits(disc, stand, limits) ? stand : loosen(disc, stand, limits));
-/** Lets go of the finest thing said. */
-export function loosen(disc: Disc, { at, said }: Stand, limits: Limits): Stand {
-  return fitting(disc, { at, said: said && LOOSER[said] }, limits);
+const fitting = (disc: Disc, stand: Stand, limits: Limits): Stand | null => (fits(disc, stand, limits) ? stand : loosen(disc, stand, limits));
+/** Lets go of the finest thing said, or null where that is all there is and something has to stay said. */
+export function loosen(disc: Disc, { at, said }: Stand, limits: Limits): Stand | null {
+  const looser = said && LOOSER[said];
+  return looser || !limits.isNeeded ? fitting(disc, { at, said: looser }, limits) : null;
 }
 
 /** A tap turns the ring to that mark. On the mark it stands at, it says just that much, and once more it lets go of it. */

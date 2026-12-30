@@ -164,10 +164,13 @@ export function turnedTo(state: Giving, date: GivenDate): Giving {
   return place(state, isAlike ? { ...date, about: true } : date);
 }
 
-/** Their words for the end being said that are more than a date. Without a date they have no place left there. */
+/**
+ * Their words for the end being said that are more than a date. Without a date they have no place left there.
+ * Once they have one, the date keeps what is not in the title (`told`).
+ */
 export function wordsFor(state: Giving, context: WhenContext): string {
-  const { unread, words } = goOn(state, context);
-  return unread ? words.trim() : "";
+  const { unread, words, unplaced } = goOn(state, context);
+  return !unread ? "" : unplaced ? words.trim() : (current(state)?.said ?? "");
 }
 
 /** An end that has no date: still going, or nobody remembers. That settles it, so words for it have no place left. */
@@ -182,6 +185,11 @@ export function unsaid(state: Giving, context: WhenContext): Giving {
   const name = state.unplaced ? state.before?.name ?? state.name : state.name;
   const next: Giving = { timing: { start: justNow(context), end: null }, side: "start", chosen: false, name, ...NO_WORDS, at: null };
   return state.unread ? say(next, state.words, context) : next;
+}
+
+/** The last of it was let go of on the disc: an end of a stretch then has no date, and a moment is just now. */
+export function saidNothing(state: Giving, context: WhenContext): Giving {
+  return isSpan(state.timing) ? leaveOpen(state, state.side, "unknown") : unsaid(state, context);
 }
 
 export function turnTo(state: Giving, side: Side): Giving {

@@ -20,12 +20,12 @@ const tap = (state: Giving, name: string) => {
     : name === "yesterday" ? ["day", markAt(disc, "day", disc.now) - 1] as const
     : name === "evening" ? ["part", markAt(disc, "day", stand.at) * 4 + 2] as const
     : ["month", markAt(disc, "year", stand.at) * 12 + MONTHS.indexOf(name)] as const;
-  const next = tapped(disc, stand, grain, i, limitsOf(state));
+  const next = tapped(disc, stand, grain, i, limitsOf(state, true));
   if (!next) throw new Error(`No ${name}`);
   return place(state, dateAt(disc, next)!);
 };
 /** Lets go of the finest thing said. */
-const looser = (state: Giving) => place(state, dateAt(disc, loosen(disc, standing(disc, state), limitsOf(state)))!);
+const looser = (state: Giving) => place(state, dateAt(disc, loosen(disc, standing(disc, state), limitsOf(state, true))!)!);
 const type = (state: Giving, words: string) =>
   [...words].reduce((so, _, i) => say(so, words.slice(0, i + 1), context), state);
 

@@ -16,7 +16,7 @@ export { canBeAround } from "./steps";
 export { lookAt, lookAtPlaced, lookAtShown } from "./look";
 export { holds, notice, type Noticed } from "./notice";
 export {
-  covers, current, given, goOn, leaveOpen, place, reshape, say, takeName, toggleAround, told, turnedTo, turnTo, unsaid, wordsFor, type Giving, type Side,
+  covers, current, given, goOn, leaveOpen, place, reshape, say, saidNothing, takeName, toggleAround, told, turnedTo, turnTo, unsaid, wordsFor, type Giving, type Side,
 } from "./giving";
 export {
   alikeAt, dateAt, discAt, engraved, GRAINS, isBlank, isLit, limitsOf, loosen, markAt, placeAt, restAt, RINGS, spanOf, standing, stops, take, tapped, timeAt, toldOf,

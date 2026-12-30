@@ -444,10 +444,14 @@
   text-wrap: balance;
   animation: arrive 0.6s ease;
 }
-/* The ways to say when are open under it, and need the room. */
+/* The ways to say when are open under it, and need the room. It stands right under the date, where the hint does, in the
+   room that is there for a longer one: so the words under it stay where they are when it goes. */
 .offer.small p {
   margin: 0;
   font-size: 15px;
+}
+.offer.small:has(p) {
+  min-height: calc(var(--when) - 36px);
 }
 .holder .putThere {
   display: block;
@@ -635,7 +639,7 @@
 .composer[data-asking]:has(.files, .many) {
   --says: 305px;
 }
-.composer[data-asking] .whenRow {
+.composer[data-asking] .whenRow:not(:has(+ .offer p)) {
   min-height: var(--when);
 }
 .composer[data-asking]:has(.ends) {

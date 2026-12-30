@@ -12,6 +12,9 @@ let places: (number | null)[];
 let lifts: number;
 /** The first taps, as they are told at once. */
 let firsts: number[];
+/** Whether a tap begins something, and whether that is still as it was. */
+let begins: boolean;
+let isUntouched: boolean;
 let hand: ReturnType<typeof createGestures>;
 
 beforeEach(() => {
@@ -24,10 +27,16 @@ beforeEach(() => {
   places = [];
   lifts = 0;
   firsts = [];
+  begins = false;
+  isUntouched = true;
   hand = createGestures({
     onTouch(at) { places.push(at && at.x); },
     onLift() { lifts++; },
-    onFirstTap(x) { firsts.push(x); },
+    onFirstTap(x) { firsts.push(x); return begins; },
+    onAlone() { seen.push("alone"); },
+    onSettled() { seen.push("settled"); },
+    mayTakeBack: () => isUntouched,
+    onTakenBack() { seen.push("taken back"); },
     onGrab() { grabs++; },
     onDrag(dx) { dragged += dx; },
     onSlideStart(turned) { seen.push(turned ? "turn" : "slide up or down"); },
@@ -435,4 +444,141 @@ test("a finger that holds tells of no tap", async () => {
   hand.up(1, 560);
   expect(seen).toEqual(["hold 100", "lift"]);
   expect([firsts, lifts]).toEqual([[], 1]);
+});
+
+test("a third tap right after a double-tap means nothing, nor a fourth, and a later one is a tap", async () => {
+  for (const at of [0, 150, 300, 450]) tap(100, at);
+  await settle();
+  expect(seen).toEqual(["double-tap"]);
+  expect(firsts).toEqual([100]);
+  expect(places).toEqual([100, null, null, null]);
+  tap(100, 1000);
+  await settle();
+  expect(seen).toEqual(["double-tap", "tap 100,400"]);
+  // Beside it, it is one too.
+  tap(100, 2000);
+  tap(100, 2150);
+  tap(200, 2300);
+  expect(firsts).toEqual([100, 100, 100, 200]);
+});
+
+test("the page hidden under a second tap leaves the first one standing", () => {
+  tap(100, 0);
+  hand.down(1, 100, 400, 200);
+  hand.takenAway();
+  expect(seen).toEqual(["taken", "tap 100,400"]);
+});
+
+// --- a tap that began something ---
+
+/** Ms after the tap that began it. The events say the same time as the clock. */
+async function begin(...after: number[]) {
+  begins = true;
+  const since = performance.now();
+  hand.down(1, 100, 400, -60);
+  hand.up(1, 0);
+  return async (then: (t: number) => void) => {
+    await Bun.sleep(after.shift()! - (performance.now() - since));
+    then(performance.now() - since);
+  };
+}
+
+test("it stands alone after 300 ms, and may be touched after 700", async () => {
+  const at = await begin(290, 320, 680, 720);
+  await at(() => expect(seen).toEqual([]));
+  await at(() => expect(seen).toEqual(["alone"]));
+  await at(() => expect(seen).toEqual(["alone"]));
+  await at(() => expect(seen).toEqual(["alone", "settled"]));
+});
+
+test.each([7, 60, 200, 280, 330, 450, 560, 650])("a second tap near it after %i ms takes it back, and nothing comes after", async (ms) => {
+  const at = await begin(ms, 760);
+  await at((t) => tap(130, t));
+  await at(() => expect(seen.filter((one) => one !== "alone")).toEqual(["taken back"]));
+  expect(seen.length).toBe(ms < 300 ? 1 : 2);
+  expect(firsts).toEqual([100]);
+});
+
+test.each([7, 200, 330, 650])("a tap beside it after %i ms does nothing, and neither does a third", async (ms) => {
+  const at = await begin(ms, 760);
+  await at((t) => {
+    tap(141, t);
+    tap(300, t + 100);
+  });
+  await at(() => expect(seen).toEqual(["alone", "settled"]));
+  expect([firsts, places]).toEqual([[100], [100]]);
+});
+
+test("once something was said there, a second tap does nothing", async () => {
+  isUntouched = false;
+  const at = await begin(200, 760);
+  await at((t) => tap(100, t));
+  await at(() => expect(seen).toEqual(["alone", "settled"]));
+});
+
+test("a drag, a slide, a pinch, and a hold in that time do nothing", async () => {
+  const at = await begin(20, 760);
+  await at((t) => {
+    flick(100, 250, t);
+    flick(300, 100, t + 70);
+    hand.down(1, 300, 600, t + 150);
+    go([300, 600], [300, 400], t + 150, 100);
+    hand.up(1, t + 250);
+    hand.down(1, 100, 400, t + 260);
+    hand.down(2, 200, 400, t + 270);
+    hand.move(2, 300, 400, t + 280);
+    hand.up(2, t + 290);
+    hand.up(1, t + 300);
+    hand.down(1, 300, 400, t + 310);
+  });
+  await at((t) => hand.up(1, t));
+  expect(seen).toEqual(["alone", "settled"]);
+  expect([dragged, slidBy, grabs, speeds.length]).toEqual([0, 0, 0, 0]);
+});
+
+test("a finger that comes down in time and lifts late is still the second tap", async () => {
+  const at = await begin(690, 780);
+  await at((t) => hand.down(1, 110, 400, t));
+  await at((t) => {
+    // It may be on its way back, so it is not there to be touched yet.
+    expect(seen).toEqual(["alone"]);
+    hand.up(1, t);
+  });
+  expect(seen).toEqual(["alone", "taken back"]);
+});
+
+test("and beside it, it is still nothing", async () => {
+  const at = await begin(690, 780);
+  await at((t) => hand.down(1, 300, 400, t));
+  await at((t) => {
+    expect(seen).toEqual(["alone"]);
+    hand.up(1, t);
+  });
+  expect(seen).toEqual(["alone", "settled"]);
+  expect(hand.isQuiet()).toBe(true);
+});
+
+test("a finger that is taken away, or lost, or the page hidden, never leaves it dead", async () => {
+  for (const [i, end] of [() => hand.cancel(1), () => hand.letGo(), () => hand.takenAway()].entries()) {
+    seen = [];
+    const at = await begin(200, 760);
+    await at((t) => {
+      hand.down(1, 100, 400, t);
+      if (i > 0) end();
+    });
+    await at(() => {
+      if (i === 0) end();
+      expect(seen).toEqual(["alone", "settled"]);
+    });
+  }
+});
+
+test("a third tap after one that was taken back begins nothing", async () => {
+  const at = await begin(100, 250, 700);
+  await at((t) => tap(100, t));
+  await at((t) => tap(100, t));
+  await at(() => expect(seen).toEqual(["taken back"]));
+  expect(firsts).toEqual([100]);
+  hand.down(1, 100, 400, 5000);
+  expect(hand.isQuiet()).toBe(false);
 });

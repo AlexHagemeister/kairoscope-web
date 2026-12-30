@@ -51,11 +51,14 @@ export interface AddingHandle {
   /** Whether a tap on the line would begin something. */
   canBegin(): boolean;
   /**
-   * A tap on the line, or on the dot when null. It opens at once, and until `keep` or `takeBack` it may have been
-   * the first of two: nothing here takes a touch, and no keyboard comes. True when it began something.
+   * A tap on the line, or on the dot when null. It opens at once. A keyboard comes with `mayType`, and nothing here
+   * takes a touch until `mayTouch`: before it can be seen, a finger means what stood there. True when it began something.
    */
   tap(date: GivenDate | null): boolean;
-  keep(): void;
+  mayType(): void;
+  mayTouch(): void;
+  /** Nothing has been said yet, so `takeBack` loses nothing. */
+  isUntouched(): boolean;
   takeBack(): void;
   edit(entry: Entry): void;
 }
@@ -88,8 +91,8 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
   const [inviting, setInviting] = useState<{ timing: EntryTiming; now: boolean } | null>(null);
   /** What was typed and not kept, and whose it is: nobody else is shown it. */
   const [drafts, setDrafts] = useState<{ of: Mine | null; all: Unsaved[] }>({ of: null, all: [] });
-  /** What is open began with a tap on the line, and that may still be the first of two. */
-  const [byTap, setByTap] = useState<"fresh" | "kept" | null>(null);
+  /** What is open began with a tap on the line: just now, or a keyboard may come, or it can be touched too. */
+  const [byTap, setByTap] = useState<"fresh" | "typing" | "settled" | null>(null);
   const isErasing = useErasing();
   // What is being erased takes what was typed for it along.
   const waiting = mine && drafts.of === mine ? drafts.all.filter(({ id }) => !isErasing(id).busy) : [];
@@ -174,15 +177,16 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
       add(date, date !== null, true);
       return true;
     },
-    keep: () => setByTap((is) => is && "kept"),
+    mayType: () => setByTap((is) => is && "typing"),
+    mayTouch: () => setByTap((is) => is && "settled"),
+    isUntouched: () => composer.current?.isBlank() ?? true,
     takeBack() {
-      // At once, so that the line is free to go home. What was typed in that moment, on a keyboard of its own, waits in the corner.
+      // At once, so that the line is free to go home.
       flushSync(() => {
         setComposing(null);
         setInviting(null);
         setByTap(null);
       });
-      lookForWaiting();
     },
     // One that says nothing was opened to say something.
     edit: (entry) => begin({ base: entry, timing: entry.timing, chosen: true }, isBare(entry)),
@@ -358,7 +362,7 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
           key={composing.key}
           ref={composer}
           start={composing.start}
-          isFresh={byTap === "fresh"}
+          waitsToType={byTap === "fresh"}
           mine={composing.mine}
           note={composing.key}
           early={composing.early}

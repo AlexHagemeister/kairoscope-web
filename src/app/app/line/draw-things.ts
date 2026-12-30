@@ -136,6 +136,37 @@ export function drawMarks({ ctx, cy }: Brush, places: readonly { x: number; coun
   }
 }
 
+/** How far the light under a finger reaches along the line, and up and down. A finger is wider than it is exact, so there is no point in it. */
+const [FINGER_ALONG_PX, FINGER_HIGH_PX] = [58, 26];
+/** And around the dot, where it means now. */
+const FINGER_DOT_PX = 34;
+
+/** Where a finger touches the line. It says that it was felt there, and not when that is. `onDot` is how far it has gone over to the dot, 0 to 1. */
+export function drawFinger({ ctx, cy, beginning }: Brush, x: number, nowX: number, onDot: number, opacity: number) {
+  const glow = (x: number, along: number, high: number, strength: number) => {
+    if (strength <= 0) return;
+    ctx.save();
+    ctx.translate(x, cy);
+    ctx.scale(along, high);
+    const light = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+    for (const [at, alpha] of SOFT) if (at >= 0) light.addColorStop(at * 2, `rgba(${GOLD_BRIGHT},${alpha})`);
+    ctx.globalAlpha = strength;
+    ctx.fillStyle = light;
+    ctx.fillRect(-1, -1, 2, 2);
+    ctx.restore();
+  };
+  ctx.save();
+  ctx.beginPath();
+  // There is no line before the beginning or after now.
+  ctx.rect(Math.max(-20, beginning.x), 0, Math.max(0, nowX - Math.max(-20, beginning.x)), 2 * cy);
+  ctx.clip();
+  glow(x, FINGER_ALONG_PX, FINGER_HIGH_PX, 0.22 * opacity * (1 - onDot));
+  // The line itself, brighter there.
+  glow(x, FINGER_ALONG_PX, 1.6, 0.8 * opacity * (1 - onDot));
+  ctx.restore();
+  glow(nowX, FINGER_DOT_PX, FINGER_DOT_PX, 0.4 * opacity * onDot);
+}
+
 function drawShape(
   ctx: CanvasRenderingContext2D,
   { item, left, right, stops, dot, center, span, size }: Mark,

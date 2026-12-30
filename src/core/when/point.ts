@@ -62,24 +62,6 @@ export function pointedAt(at: Moment, { center, secPerPx }: View, context: WhenC
   return inYears(from, first + count - from, sayYears(first, count));
 }
 
-/**
- * Which mark of the line a finger is on, for a click as it goes from one to the next: what it means there, and where
- * the ruler counts from the Big Bang, about a finger's width. `fine` counts from tens of years and more, 0, over
- * years, months, days and hours to what is finer still, 5. Null where a finger means nothing.
- */
-export function markUnder(at: Moment, view: View, context: WhenContext): { mark: string; fine: number } | null {
-  const date = pointedAt(at, view, context);
-  if (!date) return null;
-  const least = FINGER_PX * view.secPerPx;
-  if (countsFromBigBang(view.center, view.secPerPx)) {
-    const step = 2 ** Math.ceil(Math.log2(least));
-    return { mark: `${step} ${Math.floor(diffSeconds(at, BIG_BANG) / step)}`, fine: finenessOf(least) };
-  }
-  const unit = isDeep(date.from.year) ? undefined : UNITS.find(([, seconds]) => seconds >= least);
-  return { mark: JSON.stringify([date.from, date.to]), fine: finenessOf(unit?.[1] ?? Infinity) };
-}
-const finenessOf = (seconds: number) => 5 - UNITS.filter(([, unit]) => unit < seconds).length;
-
 /** From this wide, whole years are fine enough to say where a finger is. */
 const IN_YEARS = 20 * YEAR_SECONDS;
 

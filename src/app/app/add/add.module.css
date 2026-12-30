@@ -7,12 +7,15 @@
   pointer-events: none;
   outline: none;
 }
-/* It came with a tap on the line, which may be the first of two. The second finds the line, and until then nothing but the line has moved. */
-.holder[data-by-tap="fresh"] * {
+/* It came with a tap on the line. A finger in the first moments means the line that was there, or a second tap, and never what is still coming in. */
+.holder:is([data-by-tap="fresh"], [data-by-tap="typing"]) * {
   pointer-events: none !important;
 }
 .holder[data-by-tap] :is(.composer, .invite) {
   animation-delay: 0.3s;
+}
+.holder[data-by-tap="fresh"] .corner {
+  transition-delay: 0.16s;
 }
 .holder button {
   margin: 0;
@@ -926,5 +929,8 @@
   .composer[data-moves] .room,
   .corner {
     transition: none;
+  }
+  .holder[data-by-tap="fresh"] .corner {
+    opacity: 1;
   }
 }

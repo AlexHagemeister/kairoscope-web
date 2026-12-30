@@ -21,6 +21,8 @@ export interface View {
 
 export interface Tick {
   readonly at: Moment;
+  /** How many seconds apart its kind stand, about. */
+  readonly interval: number;
   /** Px from the left edge of the screen. Ticks a little past either edge are included. */
   readonly x: number;
   /** 0 for the smallest live tier, 1 for the largest. Height and stroke follow it. */
@@ -56,6 +58,19 @@ const LABEL_RISE_PX = 13;
 export function labelBaseline(topRank: number, screenHeight: number): number {
   return -(tickReach(topRank, screenHeight) + LABEL_RISE_PX);
 }
+
+/** A fainter tick is on its way in or out, and nobody sees it yet. */
+const SEEN = 0.12;
+
+/** The ticks that can be seen between two places, in the order they are passed on the way from one to the other. */
+export function ticksPassed({ ticks }: Ruler, fromX: number, toX: number): Tick[] {
+  const way = Math.sign(toX - fromX);
+  return ticks.filter(({ x, drawn, opacity }) => drawn && opacity >= SEEN && (x - fromX) * way > 0 && (toX - x) * way >= 0)
+    .sort((a, b) => (a.x - b.x) * way);
+}
+
+/** How fine a tick is: 0 for ten years and more, over a year, a month, a day, and an hour, to 5 for less. Those between count as the one before them: 6 hours as an hour. */
+export const finenessOf = (interval: number) => 5 - [3600, DAY_SECONDS, 28 * DAY_SECONDS, 0.99 * YEAR_SECONDS, 9.9 * YEAR_SECONDS].filter((from) => interval >= from).length;
 
 // --- the ladder ---
 
@@ -430,7 +445,7 @@ function ruler<T extends Labeled, M extends { at: Moment; index: number }>(
       if (drawn) own.push(bucket);
       if (drawn || label !== null) {
         const labelOpacity = label === null ? 0 : onScreen(x, width, label);
-        out.push({ at: mark.at, x, rank, opacity, drawn, labelTier: i === labelTier, label, rowOpacity, labelOpacity });
+        out.push({ at: mark.at, interval: live[i].interval, x, rank, opacity, drawn, labelTier: i === labelTier, label, rowOpacity, labelOpacity });
       }
     }
     // Only now, so ticks of one tier never hide each other.

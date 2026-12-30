@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { parseWhen } from "../entry";
 import { add, BIG_BANG, caption, countsFromBigBang, diffSeconds, formatTiming, fromUnixMs, ticks, unclippedExtent, UTC, YEAR_SECONDS, type EntryTiming, type GivenDate, type Moment } from "../time";
 import { intlZones, namedZone } from "../time/intl-zones";
-import { covers as spelled, dateAt, discAt, given, isOnTheDot, justNow, lookAt, lookedAt, markUnder, pointedAt, readWhen, standing, type WhenContext } from "./index";
+import { covers as spelled, dateAt, discAt, given, isOnTheDot, justNow, lookAt, lookedAt, pointedAt, readWhen, standing, type WhenContext } from "./index";
 import { decadeOf } from "./read";
 
 // Sunday, December 27, 2026, 12:00:05 in Los Angeles.
@@ -806,33 +806,6 @@ describe("pointing", () => {
   });
 });
 
-describe("the marks a finger goes over", () => {
-  /** Every mark of one slide across a screen, and how fine they are. */
-  const slide = (center: Moment, secPerPx: number) => {
-    const marks = Array.from({ length: 391 }, (_, x) => markUnder(add(center, (x - 195) * secPerPx), viewOn(center, secPerPx), context));
-    const passed = marks.filter((one, i) => i > 0 && one && marks[i - 1] && one.mark !== marks[i - 1]!.mark).length;
-    return { passed, fine: [...new Set(marks.flatMap((one) => one?.fine ?? []))] };
-  };
-  const ago = (years: number) => add(now, -years * YEAR_SECONDS);
-  test.each([
-    ["minutes", 1, 0.5, 5], ["hours", 1, 100, 4], ["days", 1, 2000, 3], ["months", 5, 60_000, 2], ["years", 30, YEAR_SECONDS / 40, 1],
-    ["tens of years", 300, YEAR_SECONDS / 4, 0], ["millions of years", 1e8, 1e5 * YEAR_SECONDS, 0],
-  ])("%s", (_, years, secPerPx, fine) => {
-    const { passed, fine: found } = slide(ago(years as number), secPerPx as number);
-    expect(found).toEqual([fine as number]);
-    expect(passed).toBeGreaterThan(1);
-    expect(passed).toBeLessThanOrEqual(15);
-  });
-  test("near the Big Bang they are about a finger wide, and not one for every px", () => {
-    for (const secPerPx of [0.01, 1, 1000, 1e6, 1e10, 1e13]) {
-      const { passed } = slide(add(BIG_BANG, 400 * secPerPx), secPerPx);
-      expect(passed).toBeGreaterThan(5);
-      expect(passed).toBeLessThanOrEqual(15);
-    }
-  });
-  test("there are none after now, and the dot is as wide as a finger", () => {
-    const view = viewOn(now, 1000);
-    expect(markUnder(add(now, 40_000), view, context)).toBeNull();
-    expect([-23, -22, 0, 22, 23].map((px) => isOnTheDot(add(now, px * 1000), view, now))).toEqual([false, true, true, true, false]);
-  });
+test("the dot is as wide as a finger", () => {
+  expect([-23, -22, 0, 22, 23].map((px) => isOnTheDot(add(now, px * 1000), viewOn(now, 1000), now))).toEqual([false, true, true, true, false]);
 });

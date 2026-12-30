@@ -7,12 +7,12 @@ import {
   clearOf, hits, isClear, isOnlyNow, LARGEST, LARGEST_OF_ALL, layout, moreItems, NAME_TALL_PX, namesClearOf, nameRise, openGroup, picturesIn, prepare, SHEETS, SIDEWAYS_PX, trace, widthOf,
   type Box, type Entry, type Hit, type Item, type Layout, type Mark, type Picture, type Prepared, type Room, type Speck, type Stack,
 } from "@/core/layout";
-import { diffSeconds, earliest, hasPlace, labelBaseline, tickReach, type EntryTiming, type GivenDate, type Moment, type View } from "@/core/time";
-import { intlZones } from "@/core/time/intl-zones";
-import { momentAt, rest, viewOf, type Gaze } from "@/core/view";
-import { isOnTheDot, lookAt, lookAtPlaced, lookAtShown, lookedAt, markUnder, pointedAt } from "@/core/when";
+import { diffSeconds, earliest, finenessOf, hasPlace, labelBaseline, tickReach, ticks, ticksPassed, type EntryTiming, type GivenDate, type Moment, type View } from "@/core/time";
+import { deviceZone, intlZones } from "@/core/time/intl-zones";
+import { momentAt, rest, viewOf, xOf, type Gaze } from "@/core/view";
+import { isOnTheDot, lookAt, lookAtPlaced, lookAtShown, lookedAt, pointedAt } from "@/core/when";
 import type { Beginning } from "./beginning";
-import { drawCounts, drawMark, drawMarks, drawPhotoCount, drawPhotoName, drawSpecks, drawStack, drawTrace, nameFont, type Brush } from "./draw-things";
+import { drawCounts, drawFinger, drawMark, drawMarks, drawPhotoCount, drawPhotoName, drawSpecks, drawStack, drawTrace, nameFont, type Brush } from "./draw-things";
 import { createPictures, type LoadPicture } from "./pictures";
 import { createPreparer } from "./preparer";
 import { between, NO_LAYOUT } from "./settle";
@@ -23,6 +23,15 @@ const SETTLE_MS = 700;
 const EASE_MS = 160;
 /** A person's own things are gone before the words that take their place can be read. */
 const CLEAR_MS = 50;
+/**
+ * A tap on the line is answered at once, but the line makes room only after this, since the tap may be the first of two.
+ * The same as in line.module.css. Without motion it would jump there and back, so then it waits until no second one comes.
+ */
+const MAKE_ROOM_MS = 160;
+/** The light under a finger comes this fast, and goes at EASE_MS. */
+const LIGHT_MS = 30;
+/** A finger counts as sliding for this long after it last moved. One that rests is not going over what flows by under it. */
+const SLIDING_MS = 100;
 /** A touched thing glows at once, before the wait that tells a tap from a double-tap is over. */
 const PRESS_MS = 450;
 /** Everything else, while something is open. */
@@ -73,14 +82,18 @@ export interface ThingsEvents {
    * `lifted` when it has chosen.
    */
   onPoint(date: GivenDate | null, lifted: boolean): void;
-  /** A finger that points went over a mark of the line. `fine` is how fine it is, as `markUnder` has it. */
+  /** A finger that points went over a tick of the line. `fine` is how fine it is, as `finenessOf` has it. */
   onMark(fine: number): void;
   /** Whether something can be added now. */
   canAdd(): boolean;
   /** A tap on the line itself, to put something there, or just now when null. At once, so it can be the first of two. True when that began something. */
   onAdd(date: GivenDate | null): boolean;
-  /** That tap stands alone, so what it began stays. */
-  onAddKept(): void;
+  /** No second tap followed it at once. */
+  onAddAlone(): void;
+  /** What it began can be touched from now on. */
+  onAddSettled(): void;
+  /** Whether nothing has been said there yet. */
+  isAddUntouched(): boolean;
   /** It was the first of two, and what it began is not wanted. */
   onAddTakenBack(): void;
   /** Something on the line opens under a finger. */
@@ -113,6 +126,7 @@ export type Things = ReturnType<typeof createThings>;
 
 export function createThings(canvas: HTMLCanvasElement, history: readonly Item[], events: ThingsEvents) {
   const { fontFamily } = getComputedStyle(canvas);
+  const calm = matchMedia("(prefers-reduced-motion: reduce)");
   const ruler = document.createElement("canvas").getContext("2d")!;
   let widths = new Map<string, number>();
   const measure = (text: string) => {
@@ -184,13 +198,15 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   let cameFrom: { gaze: Gaze; now: Moment } | null = null;
   let placed: { id: string; isOneOfMany: boolean; timing: string; since: number; settledAt: number | null; lookFrom: Gaze | null } | null = null;
   let arrivesBy = 0;
-  let held: { y: number; date: GivenDate | null; mark: string | undefined } | null = null;
+  /** A finger that points at a time. `under` is what was under it in the last frame, and `movedAt` when it last moved. */
+  let held: { x: number; y: number; date: GivenDate | null; isNow: boolean; under: Moment | null; movedAt: number } | null = null;
   /** The place on the line under a finger that may be tapping it. `isNow` on the dot. */
-  let touched: { date: GivenDate; isNow: boolean } | null = null;
-  /** A tap on the line has begun something, and a second one would take it back. */
-  let isFresh = false;
-  /** This finger came down within that time and beside it. It is no second tap, and says nothing about when either. */
-  let isStray = false;
+  let touched: { x: number; date: GivenDate; isNow: boolean } | null = null;
+  /** The light where a finger touches the line, also while it goes. `onDot` is how far it has gone over to the dot, 0 to 1. */
+  const finger = { x: 0, onDot: 0, shown: 0, isDown: false };
+  /** After a tap on the line, the line makes room from then on. `isDue` when it also has to go somewhere. */
+  let makesRoomAt = 0;
+  let isDue = false;
 
   /** When it is, as far as it was said while adding. */
   let drafted: EntryTiming | null = null;
@@ -338,6 +354,16 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   /** Until it is in its lane, its place on the line stays lit. */
   const isPlacing = () => placed !== null && placed.settledAt === null;
 
+  /** A click for each tick that a sliding finger has gone over since the last frame, also when it flowed by under the finger. */
+  function hearTicks(view: View, time: number) {
+    if (!held) return;
+    const under = held.date && momentAt(held.x, view);
+    if (under && held.under && time - held.movedAt < SLIDING_MS) {
+      for (const { interval } of ticksPassed(ticks(view, deviceZone, locale), xOf(held.under, view), held.x)) events.onMark(finenessOf(interval));
+    }
+    held.under = under;
+  }
+
   function draw(ctx: CanvasRenderingContext2D, view: View, now: Moment, height: number, beginning: Beginning) {
     const time = performance.now();
     const elapsed = last ? Math.min(100, time - last.time) : 0;
@@ -352,15 +378,17 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     }
 
     const pointing = held !== null;
-    opened = ease(opened, isOpen() || composing || pointing ? 1 : 0);
+    hearTicks(view, time);
+    const isAdding = composing && time >= makesRoomAt;
+    opened = ease(opened, isOpen() || isAdding || pointing ? 1 : 0);
     draftShown = ease(draftShown, (draft && (composing || pointing || touched)) || (draft && isPlacing() && settling === 1) ? 1 : 0);
     historyShown = past ? ease(historyShown, historyOn ? 1 : 0) : 0;
     // Words, and what is being added, come up under the ruler, where a person's own things are. Those
     // leave altogether, for a finger too. While adding, the line stands too near the top for history.
-    const makesRoom = isOpen() || composing;
+    const makesRoom = isOpen() || isAdding;
     ownAway = ease(ownAway, makesRoom ? 1 : 0, makesRoom ? CLEAR_MS : EASE_MS);
     photosAway = ease(photosAway, makesRoom ? 1 : 0, makesRoom && !spread ? CLEAR_MS : EASE_MS);
-    worldAway = ease(worldAway, composing ? 1 : 0);
+    worldAway = ease(worldAway, isAdding ? 1 : 0);
     noteShown = ease(noteShown, noted ? 1 : 0);
     // Where it was, while the names come back.
     if (noted) noteBox = events.note() ?? noteBox;
@@ -385,7 +413,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     };
     const isResized = last !== null && last.view.width !== view.width;
     last = { view, now, time, height, layout: shown };
-    if (isResized && composing) showDrafted();
+    if ((isResized && composing) || isDue) showDrafted();
 
     const lit = new Set(open);
     if (placed) lit.add(placed.id);
@@ -448,6 +476,13 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
       const on = trace(draftEntry, view, now);
       if (on) drawTrace(brush, on, draftShown, true);
     }
+    const down = held?.date ? held : touched;
+    if (down && !finger.isDown) finger.onDot = down.isNow ? 1 : 0;
+    if (down) finger.x = down.x;
+    finger.onDot = ease(finger.onDot, (down ? down.isNow : finger.onDot > 0.5) ? 1 : 0, LIGHT_MS);
+    finger.isDown = down !== null;
+    finger.shown = ease(finger.shown, down ? 1 : 0, down ? LIGHT_MS : EASE_MS);
+    if (finger.shown > 0) drawFinger(brush, finger.x, xOf(now, view), finger.onDot, finger.shown);
     ctx.restore();
 
     if (open.length > 0) {
@@ -476,7 +511,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     return reads(momentAt(x, view), view, { now, zones: intlZones, tz: zoneName(), locale });
   };
   const pointed = (x: number) => meant(x, pointedAt);
-  const markAt = (x: number) => last && markUnder(momentAt(x, last.view), last.view, { now: last.now, zones: intlZones, tz: zoneName(), locale });
+  const isNow = (x: number) => last !== null && isOnTheDot(momentAt(x, last.view), last.view, last.now);
   /** The line itself, as far up and down as its tallest tick, where nothing else is near. */
   const isOnLine = (x: number, y: number) =>
     last !== null && Math.abs(y - last.height / 2) <= tickReach(1, last.height) && covered < COVERED && isClear(last.layout, x, y - last.height / 2);
@@ -498,6 +533,8 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   }
   /** Also after the phone was turned, or the disc took a part of the width. */
   function showDrafted() {
+    isDue = performance.now() < makesRoomAt;
+    if (isDue) return;
     const heading = events.heading();
     const gaze = drafted && last && lookAt(drafted, heading ? viewOf(heading, last.now, last.view.width) : last.view, intlZones, last.now);
     if (gaze) events.goTo(gaze);
@@ -525,18 +562,16 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
       // On something that is there already, a finger is about that and not about adding.
       if (!date || isOpen() || (!composing && at(x, y).length > 0)) return false;
       touched = null;
-      held = { y, date, mark: markAt(x)?.mark };
+      held = { x, y, date, isNow: isNow(x), under: null, movedAt: -Infinity };
       point(date, false);
       return true;
     },
     holdMove(x: number, y: number) {
       if (!held) return;
       const date = Math.abs(y - held.y) > SLID_AWAY_PX ? null : pointed(x);
-      const under = date && markAt(x);
-      if (under && under.mark !== held.mark) {
-        held.mark = under.mark;
-        events.onMark(under.fine);
-      }
+      if (x !== held.x) held.movedAt = performance.now();
+      held.x = x;
+      held.isNow = isNow(x);
       if (JSON.stringify(date) === JSON.stringify(held.date)) return;
       held.date = date;
       point(date, false);
@@ -591,20 +626,24 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     },
 
     touch(x: number, y: number) {
-      isStray = isFresh;
       untouch();
       if (composing || isOpen() || !last || !isOnLine(x, y) || !events.canAdd()) return;
       const date = pointed(x);
       if (!date) return;
-      touched = { date, isNow: isOnTheDot(momentAt(x, last.view), last.view, last.now) };
+      touched = { x, date, isNow: isNow(x) };
       // What was just put up is still lit on its way to its lane.
       if (!isPlacing()) setDraft({ start: date, end: null });
     },
     untouch,
-    isFresh: () => isFresh,
+    alone() {
+      makesRoomAt = 0;
+      events.onAddAlone();
+    },
+    settled: events.onAddSettled,
+    mayTakeBack: events.isAddUntouched,
     takeBack(): Gaze | null {
-      if (!isFresh) return null;
-      isFresh = false;
+      makesRoomAt = 0;
+      isDue = false;
       const back = cameFrom && last && rest(cameFrom.gaze, cameFrom.now, last.now);
       // The return goes on from there, so nothing else brings them back.
       cameFrom = null;
@@ -612,13 +651,15 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
       return back;
     },
 
-    press(x: number, y: number) {
+    press(x: number, y: number): boolean {
       tapped = null;
-      if (composing || !last) return;
-      if (touched && events.onAdd(touched.isNow ? null : touched.date)) {
-        isFresh = true;
+      if (composing || !last) return false;
+      if (touched) {
+        makesRoomAt = calm.matches ? Infinity : performance.now() + MAKE_ROOM_MS;
+        const began = events.onAdd(touched.isNow ? null : touched.date);
         touched = null;
-        return;
+        if (began) return true;
+        makesRoomAt = 0;
       }
       // While photos are spread out, a finger beside them only puts them back.
       const found = spread ? [] : at(x, y);
@@ -635,16 +676,11 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
         pictures.hurry(inside.slice(begin, begin + FIRST_SEEN)
           .map((picture) => ({ id: picture.id, ratio: widthOf(picture, 1) })));
       }
+      return false;
     },
 
     tap(x: number) {
-      if (isFresh) {
-        isFresh = false;
-        events.onAddKept();
-        return;
-      }
       if (composing) {
-        if (isStray) return;
         const date = pointed(x);
         if (date) events.onSay(date);
         return;
@@ -684,6 +720,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
       } else {
         const inside = openGroup(own, first.group, view, now);
         if ("gaze" in inside) {
+          events.onTouched();
           events.onClose();
           events.goTo(inside.gaze);
         } else {

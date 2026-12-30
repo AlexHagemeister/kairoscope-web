@@ -34,9 +34,9 @@ const CLEAR_PX = 14;
 /** A finger finds the "+" this far outside its ring (add.module.css), and the "?" about as far. */
 const PLUS_REACH_PX = 8;
 const HELP_REACH_PX = 9;
-/** Semitones for a mark that goes by under a finger, from tens of years to minutes. The same as on the disc, and one step more. */
+/** Semitones for a tick that goes by under a finger, from tens of years to minutes. The same as on the disc, and one step more. */
 const PITCHES = [-4, -2, 0, 2, 4, 6];
-/** A mark on the line is softer than one on the disc. */
+/** A tick on the line is softer than one on the disc. */
 const MARK_LOUD = 0.5;
 /** Held sideways the return text is the lowest thing at the top. A finger finds it 4 px under its line, and names keep a little clear of that. */
 const UNDER_RETURN_PX = 7;
@@ -64,7 +64,7 @@ function Screen({ children }: { children?: ReactNode }) {
   const [helpOpen, setHelpOpen] = useState(false);
   const [historyOn, setHistoryOn] = useState(() => !recall("history-off"));
   const [historySeen, setHistorySeen] = useState(() => recall("history-seen"));
-  /** A finger has added something where it touched the line. */
+  /** Something that began with a finger on the line was put up. */
   const [hasTapped, setTapped] = useState(() => recall("tapped-line"));
   const [historySaid, setHistorySaid] = useState(false);
   const [openIds, setIds] = useState<string[]>([]);
@@ -85,6 +85,8 @@ function Screen({ children }: { children?: ReactNode }) {
   const [photo, setPhoto] = useState<{ entryId: string; id: string } | null>(null);
   const screen = useRef<HTMLDivElement>(null);
   const adding = useRef<AddingHandle>(null);
+  /** What is being added began with a finger on the line. */
+  const beganThere = useRef(false);
 
   const hint = useRef<HTMLParagraphElement>(null);
   const returnText = useRef<HTMLButtonElement>(null);
@@ -136,10 +138,6 @@ function Screen({ children }: { children?: ReactNode }) {
     // Asked once, since what is seen is told in every frame.
     let noted = recall("history-seen");
     let spreads = 0;
-    const learned = () => {
-      remember("tapped-line", true);
-      setTapped(true);
-    };
     const laid = createThings(canvas.current, HISTORY_ITEMS, {
       onOpen: setOpenIds,
       onClose: () => setOpenIds([]),
@@ -152,16 +150,15 @@ function Screen({ children }: { children?: ReactNode }) {
       onPoint(date, lifted) {
         setPointed(lifted ? null : date);
         if (!date || !lifted) return;
-        learned();
+        if (adding.current?.canBegin()) beganThere.current = true;
         adding.current?.at(date);
       },
       onMark: (fine) => player.click(PITCHES[fine], MARK_LOUD),
       canAdd: () => adding.current?.canBegin() ?? false,
-      onAdd: (date) => adding.current?.tap(date) ?? false,
-      onAddKept() {
-        learned();
-        adding.current?.keep();
-      },
+      onAdd: (date) => (beganThere.current = adding.current?.tap(date) ?? false),
+      onAddAlone: () => adding.current?.mayType(),
+      onAddSettled: () => adding.current?.mayTouch(),
+      isAddUntouched: () => adding.current?.isUntouched() ?? true,
       onAddTakenBack: () => adding.current?.takeBack(),
       onTouched: player.touch,
       // A tap while adding is not a finger resting on the line.
@@ -257,6 +254,7 @@ function Screen({ children }: { children?: ReactNode }) {
     // At once, before the line goes anywhere: this is the view they come back to.
     things.current?.setComposing(on);
     setComposing(on);
+    if (!on) beganThere.current = false;
   }, []);
   const closeHelp = useCallback(() => setHelpOpen(false), []);
   const close = useCallback(() => setOpenIds([]), [setOpenIds]);
@@ -272,6 +270,10 @@ function Screen({ children }: { children?: ReactNode }) {
   }, []);
   const onSaved = useCallback((placed: { id: string; timing: EntryTiming }[]) => {
     player.touch();
+    if (beganThere.current) {
+      remember("tapped-line", true);
+      setTapped(true);
+    }
     const { id, timing } = placed.at(-1)!;
     things.current?.place(id, timing, covering(placed.map((one) => one.timing), { zones: intlZones, now: fromUnixMs(Date.now()) }) ?? timing, placed.length > 1);
   }, []);
@@ -358,7 +360,7 @@ function Screen({ children }: { children?: ReactNode }) {
           {/* At the present, up close, nothing shows that the past is full. Until they have seen it, say so. */}
           <span>{historySeen || !historyOn ? "Slide up or down to zoom" : "Pinch to see all of time"}</span>
           <span className={styles.separator}> · </span>
-          {/* Nothing on the screen shows that the line can be tapped, so this does, until a finger has. */}
+          {/* Nothing on the screen shows that the line can be tapped, so this does, until something was added that way. */}
           <span>{mine && historySeen && !hasTapped ? "tap the line to add there" : "drag sideways to travel"}</span>
         </p>
 

@@ -10,7 +10,7 @@ import {
 import { diffSeconds, earliest, hasPlace, labelBaseline, type EntryTiming, type GivenDate, type Moment, type View } from "@/core/time";
 import { intlZones } from "@/core/time/intl-zones";
 import { momentAt, rest, viewOf, type Gaze } from "@/core/view";
-import { lookAt, lookAtPlaced, lookedAt, pointedAt } from "@/core/when";
+import { lookAt, lookAtPlaced, lookAtShown, lookedAt, pointedAt } from "@/core/when";
 import type { Beginning } from "./beginning";
 import { drawCounts, drawMark, drawMarks, drawPhotoCount, drawPhotoName, drawStack, drawTrace, nameFont, type Brush } from "./draw-things";
 import { createPictures, type LoadPicture } from "./pictures";
@@ -503,7 +503,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     /** Opens one of the person's own, wherever on the line it is. */
     visit(id: string) {
       const entry = own?.own.find(({ item }) => item.id === id);
-      const gaze = entry && last && lookAt(entry.item.timing, last.view, intlZones, last.now);
+      const gaze = entry && last && lookAtShown(entry.item.timing, last.view, intlZones, last.now);
       arrivesBy = performance.now() + ARRIVING_MS;
       if (gaze) events.goTo(gaze);
       events.onOpen([id]);

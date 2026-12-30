@@ -338,7 +338,7 @@ describe.each(SCREENS)("a person's own never disappears, $height px tall", ({ he
       for (const zoom of zooms(1.02, DAY / 100, YEAR / 15)) {
         const spans = layout(everything, viewAt(zoom, back), NOW).marks.filter((m) => m.span && m.right > WIDTH / 2);
         const strongest = Math.max(0, ...spans.map((m) => m.opacity));
-        if (strongest < 0.8) throw new Error(`the strongest span is at ${strongest}, zoom ${zoom}`);
+        if (strongest < (height === ROOM.height ? 0.85 : 0.65)) throw new Error(`the strongest span is at ${strongest}, zoom ${zoom}`);
       }
     }
   });

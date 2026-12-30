@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { formatTiming, fromUnixMs } from "../time";
 import { intlZones, namedZone } from "../time/intl-zones";
-import { back, covers, current, given, justNow, leaveOpen, lookAt, lookAtPlaced, offers, place, reshape, say, takeName, toggleAround, told, turnTo, type Giving, type WhenContext } from "./index";
+import { viewOf } from "../view";
+import { back, covers, current, given, justNow, leaveOpen, lookAt, lookAtPlaced, lookAtShown, offers, place, reshape, say, takeName, toggleAround, told, turnTo, type Giving, type WhenContext } from "./index";
 
 const now = fromUnixMs(Date.parse("2026-12-27T20:00:05.400Z"));
 const zones = { viewer: namedZone("America/Los_Angeles")!, named: intlZones.named };
@@ -242,6 +243,13 @@ describe("where to look", () => {
     const there = { center: { day: now.day + gaze.offset.day, sec: 0 }, secPerPx: gaze.secPerPx, width: 390 };
     expect(lookAt(year, there, zones, now)).toBeNull();
     expect(lookAt({ start: "unknown", end: "unknown" }, home, zones, now)).toBeNull();
+  });
+  test("goes far enough back to see around what is going on since nobody knows when", () => {
+    const timing = { start: "unknown", end: "ongoing" } as const;
+    const gaze = lookAtShown(timing, home, zones, now)!;
+    const across = (gaze.secPerPx * 390) / 31_556_952;
+    expect([across > 12, across < 30]).toEqual([true, true]);
+    expect(lookAtShown(timing, viewOf(gaze, now, 390), zones, now)).toBeNull();
   });
   test("draws back to show what just happened, with the present in its place", () => {
     const { timing } = begin();

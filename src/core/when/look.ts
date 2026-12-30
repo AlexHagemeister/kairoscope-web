@@ -1,7 +1,7 @@
 // Where to look so that a date can be seen on the line, or null when it can be already. A line that
 // moves with every answer is hard to follow, so it moves only when it must.
 
-import { add, diffSeconds, extent, hasPlace, isNearBigBang, spanReach, type EntryTiming, type LineTiming, type Moment, type View, type Zones } from "../time";
+import { add, diffSeconds, extent, hasPlace, isNearBigBang, spanReach, YEAR_SECONDS, type EntryTiming, type LineTiming, type Moment, type View, type Zones } from "../time";
 import { gazeOver, HOME, xOf, type Gaze } from "../view";
 
 /** Seen well enough: at least this wide, and at most this share of the screen. */
@@ -14,6 +14,9 @@ const STRETCH_SHARE = 0.6;
 const CLOSEST_SECONDS = 600;
 /** From either edge of the screen. */
 const EDGE_PX = 16;
+
+/** What is going on since nobody knows when is shown from this far back. Much closer in one has gone through it (core/layout). */
+const SINCE_SECONDS = 12 * YEAR_SECONDS;
 
 /** Something that just happened stands this far from the dot, so that it is seen beside it. */
 const FROM_DOT_PX = 120;
@@ -30,7 +33,15 @@ export function lookAtPlaced(timing: EntryTiming, view: View, zones: Zones, now:
     const ago = diffSeconds(now, from);
     if (ago < JUST_SECONDS) return ago / view.secPerPx > FROM_DOT_PX ? { ...HOME, secPerPx: ago / FROM_DOT_PX } : null;
   }
-  return lookAt(timing, view, zones, now);
+  return lookAtShown(timing, view, zones, now);
+}
+
+/** Where to look so that something that is on the line shows there. */
+export function lookAtShown(timing: LineTiming, view: View, zones: Zones, now: Moment): Gaze | null {
+  if (timing.start !== "unknown" || timing.end !== "ongoing") return lookAt(timing, view, zones, now);
+  const across = view.secPerPx * view.width;
+  const isSeen = Math.abs(xOf(now, view) - view.width / 2) < view.width / 2 - EDGE_PX && across > SINCE_SECONDS && across < 4 * SINCE_SECONDS;
+  return isSeen ? null : gazeOver(add(now, -SINCE_SECONDS), now, STRETCH_SHARE, now, view.width);
 }
 
 export function lookAt(timing: LineTiming, view: View, zones: Zones, now: Moment): Gaze | null {

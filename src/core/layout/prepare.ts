@@ -244,8 +244,8 @@ export function prepare(
   }
 
   /** Further out it is as good as now, and closer in one has gone through it. */
-  const limitsOf = (d: Draft): Window => ({
-    closest: staysInside ? 0 : lasting(d) / (PASSED_SCREENS * PHONE_PX),
+  const limitsOf = (d: Draft): Window => staysInside ? { closest: 0, widest: Infinity } : ({
+    closest: lasting(d) / (PASSED_SCREENS * PHONE_PX),
     widest: Math.max(LEAST_AGE_SECONDS, lasting(d), diffSeconds(now, d.from)) / FROM_DOT_PX,
   });
   const request = (d: Draft, scale: Window, lanes: number, limits = limitsOf(d)): Request => ({

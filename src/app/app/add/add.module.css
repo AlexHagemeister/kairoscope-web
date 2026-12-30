@@ -124,7 +124,6 @@
 .actions span,
 .invite button span,
 .whenLine span,
-.notes span,
 .putThere span {
   padding-bottom: 3px;
   border-bottom: 1px solid var(--dim);
@@ -339,47 +338,64 @@
   grid-column: 3;
   height: 0;
   min-height: 100%;
+  pointer-events: none;
 }
 .whenRow:not([data-notes]) .notes {
   position: absolute;
 }
+/* Quieter than the answer and with no line under it: it is not said yet. The plus is for taking it. */
 .notes button {
   position: relative;
   display: flex;
   align-items: center;
+  gap: 5px;
   height: 100%;
   min-width: 44px;
-  padding: 0 0 0 16px;
+  padding: 0 0 0 14px;
   text-align: left;
   font-size: 14px;
   line-height: 18px;
   letter-spacing: 0.04em;
-  color: var(--gold-bright);
+  color: var(--label);
   text-wrap: balance;
+  pointer-events: auto;
   animation: arrive 0.6s ease;
 }
 .notes button[data-long] {
-  padding-left: 12px;
+  gap: 2px;
+  padding-left: 7px;
   font-size: 12px;
   line-height: 14px;
   letter-spacing: 0.02em;
 }
-/* On one line with what stands in the middle. */
-.notes button:not([data-long]) span {
-  position: relative;
-  top: 1px;
-}
-.notes button[data-long] span {
-  padding-bottom: 0;
-}
 .notes svg {
+  flex: none;
   width: 20px;
   height: 20px;
-  stroke: var(--label);
+  stroke: currentColor;
   stroke-width: 1.3;
   stroke-linecap: round;
   stroke-linejoin: round;
   fill: none;
+}
+.notes button:has(span) svg {
+  width: 13px;
+  height: 13px;
+  stroke-width: 2;
+}
+.notes button[data-long] svg {
+  width: 11px;
+  height: 11px;
+}
+/* Taken, it brightens where the answer stands. */
+.whenRow[data-notes="undo"] .whenLine span {
+  animation: brighten 0.6s ease;
+}
+@keyframes brighten {
+  from {
+    color: var(--label);
+    border-color: transparent;
+  }
 }
 .whenLine {
   display: block;

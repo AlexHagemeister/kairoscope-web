@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { formatTiming, fromUnixMs } from "../time";
 import { intlZones, namedZone } from "../time/intl-zones";
-import { given, justNow, notice, say, takeName, told, type WhenContext } from "./index";
+import { given, holds, justNow, notice, say, takeName, told, type WhenContext } from "./index";
 
 // Sunday, December 27, 2026, 12:00:05 in Los Angeles.
 const now = fromUnixMs(Date.parse("2026-12-27T20:00:05.400Z"));
@@ -24,6 +24,13 @@ const SPLIT: [string, string][] = [
   ["Lisbon in summer 2009", "Lisbon | summer 2009"],
   ["Lisbon summer 2009", "Lisbon | summer 2009"],
   ["Lisbon June 2009", "Lisbon | June 2009"],
+  ["graduated May 2012", "graduated | May 2012"],
+  ["she graduated May 2012", "she graduated | May 2012"],
+  ["moved to Oakland in the rain, March 2015", "moved to Oakland in the rain | March 2015"],
+  ["Lisbon (summer 2009)", "Lisbon | summer 2009"],
+  ["Lisbon (in June 2009).", "Lisbon | June 2009"],
+  ["Lisbon in summer 2009 🌊", "Lisbon 🌊 | summer 2009"],
+  ["Lisbon in summer 2009. 👩‍👧🇵🇹", "Lisbon 👩‍👧🇵🇹 | summer 2009"],
   ["Lisbon, May 2009", "Lisbon | May 2009"],
   ["Lisbon in May 2009", "Lisbon | May 2009"],
   ["the parade in March 2017", "the parade | March 2017"],
@@ -46,6 +53,9 @@ const SPLIT: [string, string][] = [
 const WHOLE: [string, string][] = [
   ["March 3, 1984", "March 3, 1984 | March 3, 1984"],
   ["summer 2009", "summer 2009 | summer 2009"],
+  ["summer 2009 🌊", "summer 2009 🌊 | summer 2009"],
+  ["(June 2009)", "(June 2009) | June 2009"],
+  ["Lisbon (with Ana, June 2009)", "Lisbon (with Ana, June 2009) | June 2009"],
   ["home for christmas 2019", "home for christmas 2019 | christmas 2019"],
   ["the wedding was in 2015", "the wedding was in 2015 | 2015"],
   ["christmas 1998 at grandma's", "christmas 1998 at grandma's | christmas 1998"],
@@ -57,7 +67,8 @@ const NOTHING = [
   "Death Race 2000", "Highway 61", "Apollo 11", "Area 51", "Flight 1549", "party in 2030", "trip in June 2031", "Summer 2042", "room 1912", "1,984 steps", "the crash of 2008",
   "one in 2000", "1 in 2000", "in 1500 words", "In 2000 steps", "around 2000 people", "python 3.10.12", "9 to 5", "nine to five",
   // Names with a time in them.
-  "Theresa May 2019", "a protest march 2017", "women's march 2017", "Donna Summer 1979", "Brian May 1985", "Summer of 69", "Summer of '69", "bad fall 2009",
+  "Theresa May 2019", "Aunt May 2019", "Graduated May 2012", "graduated may 2012", "Dune (1984)", "Lisbon (2009) 🌊", "Lisbon in June 2009?",
+  "book about June 2009", "talk about June 5 1989", "wrote about Christmas 1998", "a protest march 2017", "women's march 2017", "Donna Summer 1979", "Brian May 1985", "Summer of 69", "Summer of '69", "bad fall 2009",
   "a dog called June 2015", "June", "April", "dinner with April", "coffee with May", "may", "I may", "as soon as I may", "march", "march on", "Long March", "sunday", "Sunday roast", "Bloody Sunday",
   "Palm Sunday walk", "Black Friday", "Friday market", "Taco Tuesday", "Ruby Tuesday", "(500) Days of Summer", "Fall semester", "Winter", "winter coat", "Christmas", "White Christmas",
   "Halloween party", "80s night", "90s party", "best of the 90s", "hot day in the 90s", "The Roaring Twenties", "Good Morning", "Saturday Night Fever", "Midnight in Paris",
@@ -83,11 +94,29 @@ describe("a date in a title", () => {
     // Where the day comes first, this is how it is written.
     expect(offers("lunch 3 may 2017", { dayFirst: true, locale: "en-GB" })).toBe("lunch | May 3, 2017");
   });
-  test("taken, it is as if it had been said in the field for when", () => {
-    for (const [title] of SPLIT) {
+  test("taken, the date is the one the field for when would give", () => {
+    for (const title of ["born March 3rd, 1984", "Lisbon in summer 2009", "college from 2008 to 2012", "dinner with Sam yesterday"]) {
+      const field = told(say(begin(), title, context), "");
       const found = notice(begin(), title, context)!;
-      expect(found).toMatchObject({ title: "", giving: say(begin(), title, context) });
+      expect([found.title, found.timing]).toEqual([field.title, field.giving.timing]);
     }
+  });
+  test("taken, the title is theirs whatever they say about when after that", () => {
+    const { title, giving } = notice(begin(), "born March 3rd, 1984", context)!;
+    expect([title, giving.words, giving.name]).toEqual(["born", "", undefined]);
+    for (const words of ["", "2009", "moved to Oslo in 2015"]) {
+      expect(told(say(say(giving, "19", context), words, context), title).title).toBe("born");
+    }
+    expect(shows(say(say(giving, "2009", context), "", context).timing)).toBe("March 3, 1984");
+  });
+  test("a title from an earlier day has another yesterday", () => {
+    expect(notice(begin(), "dinner with Sam yesterday", context, true)).toBeNull();
+    expect(notice(begin(), "born March 3rd, 1984", context, true)?.title).toBe("born");
+  });
+  test("it is held only as long as its words are there", () => {
+    for (const [title] of [...SPLIT, ...WHOLE]) expect([title, holds(title, notice(begin(), title, context)!)]).toEqual([title, true]);
+    const born = notice(begin(), "born March 3rd, 1984", context)!;
+    expect(["born March 3rd, 198", "born March 3rd, 19845", "born", "born March 3rd, 1984 in Rome"].map((title) => holds(title, born))).toEqual([false, false, false, true]);
   });
   test("a title that stays whole is not said again by the date", () => {
     const { giving } = notice(begin(), "the wedding was in 2015", context)!;

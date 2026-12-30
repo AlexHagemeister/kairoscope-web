@@ -10,7 +10,9 @@ import { CLOCK, COUNT, HOLIDAY, inside, MONTH, PART, readWhen, SEASON, tidy, WEE
 export interface Noticed {
   /** What to offer: the date as it would be stored. */
   timing: EntryTiming;
-  /** What the title and the answer become when it is taken. As from the field for when, an empty title means that `giving` has it (`told`). */
+  /** The words of the title that say it. */
+  when: string;
+  /** What the title and the answer become when it is taken. The title is theirs, so nothing said about when later takes it away. */
   title: string;
   giving: Giving;
 }
@@ -37,8 +39,9 @@ const RECENT = new RegExp(`^(?:${inside(`(?:the day before )?yesterday(?: ${PART
 /** After these the time belongs to what they say: "just like last year", "same time last week". */
 const HOLDS_ON = /^(?:like|unlike|same|time|was|is|were|not|every|any|one|called|named|titled|song|film|movie)$/i;
 
-/** Names and words as much as times: "Theresa May 2019", "a protest march 2017". A day settles it, or a pause. */
+/** Names and words as much as times: "Theresa May 2019", "a protest march 2017". A day settles it, or a pause, or a capital after a small letter: "graduated May 2012". */
 const ALSO_A_WORD = new RegExp(`^(?:may|mar(?:ch)?|spring|fall)\\b(?! (?:the )?${DAY}\\b)`, "i");
+const A_MONTH = /^(?:May|Mar(?:ch)?)\b/;
 /** "Donna Summer 1979". Nobody else writes it so in the middle of a line. */
 const A_NAME = /^(?:Spring|Summer|Autumn|Fall|Winter)\b/;
 /** A number of something, and no year: "one in 2000", "in 1500 words". */
@@ -51,24 +54,44 @@ function isFirm({ when, before, after }: { when: string; before: string; after: 
   if (RECENT.test(when)) return before !== "" && after === "" && /^[a-z\d]/.test(when) && !HOLDS_ON.test(before);
   if (!FIRM.test(when)) return false;
   if (/^(?:in|around) \d{4}$/i.test(when) && (A_NUMBER.test(before) || COUNTED.test(after))) return false;
-  return before === "" || /[,:;–—-]$/.test(before) || !(ALSO_A_WORD.test(when) || A_NAME.test(when));
+  // "A book about June 2009".
+  if (before !== "" && /^about\b/i.test(when)) return false;
+  return before === "" || /[,:;–—-]$/.test(before) || (A_MONTH.test(when) && /^[a-z]/.test(before)) || !(ALSO_A_WORD.test(when) || A_NAME.test(when));
 }
 
+/** What people put after a date without its being part of it: "summer 2009 🌊". */
+const ORNAMENT = /[\s.,;!]*((?:\p{Extended_Pictographic}|\p{Regional_Indicator}|\p{Emoji_Modifier}|[\u200D\uFE0F\s])+)[\s.,;!]*$/u;
+const IN_BRACKETS = /^(.*?)\s*[([]([^()[\]]+)[)\]][\s.,;!]*$/;
+
 /**
- * The date a title holds, with what taking it would make of the two, or null. It is taken as if it had
- * been said in the field for when. When that would leave nothing of the title, or something cut off, the
- * title stays whole. Nothing is offered once they have said when, or have begun to.
+ * The date a title holds, with what taking it would make of the two, or null. It is read as in the field
+ * for when. When taking it would leave nothing of the title, or something cut off, the title stays whole.
+ * Nothing is offered once they have said when, or have begun to. `isOld` when the title may be from an
+ * earlier day, whose "yesterday" was another one.
  */
-export function notice(state: Giving, title: string, context: WhenContext): Noticed | null {
+export function notice(state: Giving, title: string, context: WhenContext, isOld = false): Noticed | null {
   if (state.chosen || state.words) return null;
   // What is on their line has names too, and here a name is only a name.
   const plainly = { ...context, known: [] };
-  const read = readWhen(title, plainly);
+  const ornament = ORNAMENT.exec(title)?.[1].trim() ?? "";
+  const bare = ornament ? title.replace(ORNAMENT, "") : title;
+  const [, outside, within] = IN_BRACKETS.exec(bare) ?? [];
+  const text = within === undefined ? bare : outside ? `${outside}, ${within}` : within;
+  const read = readWhen(text, plainly);
   if (!read.ok) return null;
   const { apart } = read;
-  if (!isFirm(apart?.from ?? { when: tidy(title), before: "", after: "" })) return null;
-  const giving = say(state, title, plainly);
-  const timing = giving.apart ?? giving.timing;
-  if (apart && tidy(apart.name) !== tidy(title) && !IS_CUT.test(apart.name)) return { timing, title: "", giving };
-  return { timing, title, giving: takeName({ ...giving, timing, apart: undefined }) };
+  const from = apart?.from ?? { when: tidy(text), before: "", after: "" };
+  if (!isFirm(from) || (isOld && RECENT.test(from.when))) return null;
+  const said = say(state, text, plainly);
+  const timing = said.apart ?? said.timing;
+  const isClean = apart && tidy(apart.name) !== tidy(text) && !IS_CUT.test(apart.name) && (!outside || tidy(apart.name) === tidy(outside));
+  const left = isClean ? [apart.name, ornament].filter(Boolean).join(" ") : title;
+  return { timing, when: from.when, title: left, giving: takeName({ ...said, timing, apart: undefined }) };
+}
+
+/** Whether a title that was written on still has the words that say this date. */
+export function holds(title: string, { when }: Noticed): boolean {
+  const text = tidy(title);
+  const at = text.lastIndexOf(when);
+  return at >= 0 && !/[\p{L}\d]/u.test(text[at - 1] ?? "") && !/[\p{L}\d]/u.test(text[at + when.length] ?? "");
 }

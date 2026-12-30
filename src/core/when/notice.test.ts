@@ -25,6 +25,9 @@ const SPLIT: [string, string][] = [
   ["Lisbon summer 2009", "Lisbon | summer 2009"],
   ["Lisbon June 2009", "Lisbon | June 2009"],
   ["graduated May 2012", "graduated | May 2012"],
+  ["Graduated May 2012", "Graduated | May 2012"],
+  ["Moved March 2015", "Moved | March 2015"],
+  ["Born May 1984", "Born | May 1984"],
   ["she graduated May 2012", "she graduated | May 2012"],
   ["moved to Oakland in the rain, March 2015", "moved to Oakland in the rain | March 2015"],
   ["Lisbon (summer 2009)", "Lisbon | summer 2009"],
@@ -67,7 +70,7 @@ const NOTHING = [
   "Death Race 2000", "Highway 61", "Apollo 11", "Area 51", "Flight 1549", "party in 2030", "trip in June 2031", "Summer 2042", "room 1912", "1,984 steps", "the crash of 2008",
   "one in 2000", "1 in 2000", "in 1500 words", "In 2000 steps", "around 2000 people", "python 3.10.12", "9 to 5", "nine to five",
   // Names with a time in them.
-  "Theresa May 2019", "Aunt May 2019", "Graduated May 2012", "graduated may 2012", "Dune (1984)", "Lisbon (2009) 🌊", "Lisbon in June 2009?",
+  "Theresa May 2019", "Aunt May 2019", "Ted May 2019", "Fred May 2019", "Protest March 2017", "graduated may 2012", "Dune (1984)", "Lisbon (2009) 🌊", "Lisbon in June 2009?",
   "book about June 2009", "talk about June 5 1989", "wrote about Christmas 1998", "a protest march 2017", "women's march 2017", "Donna Summer 1979", "Brian May 1985", "Summer of 69", "Summer of '69", "bad fall 2009",
   "a dog called June 2015", "June", "April", "dinner with April", "coffee with May", "may", "I may", "as soon as I may", "march", "march on", "Long March", "sunday", "Sunday roast", "Bloody Sunday",
   "Palm Sunday walk", "Black Friday", "Friday market", "Taco Tuesday", "Ruby Tuesday", "(500) Days of Summer", "Fall semester", "Winter", "winter coat", "Christmas", "White Christmas",
@@ -128,6 +131,11 @@ describe("a date in a title", () => {
     expect(notice(say(begin(), "2009", context), title, context)).toBeNull();
     expect(notice(say(begin(), "by the lake", context), title, context)).toBeNull();
     expect(notice(takeName(notice(begin(), title, context)!.giving), title, context)).toBeNull();
+  });
+  test("a thumb left on the space bar does not hold up the screen", () => {
+    const start = performance.now();
+    for (const title of [`Lisbon${" ".repeat(190)}June`, `Lisbon ${"🌊 ".repeat(60)}June`]) offers(title);
+    expect(performance.now() - start).toBeLessThan(300);
   });
   test("letter by letter it does not run through dates", () => {
     for (const [title] of [...SPLIT, ...WHOLE]) {

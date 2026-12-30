@@ -42,6 +42,8 @@ const HOLDS_ON = /^(?:like|unlike|same|time|was|is|were|not|every|any|one|called
 /** Names and words as much as times: "Theresa May 2019", "a protest march 2017". A day settles it, or a pause, or a capital after a small letter: "graduated May 2012". */
 const ALSO_A_WORD = new RegExp(`^(?:may|mar(?:ch)?|spring|fall)\\b(?! (?:the )?${DAY}\\b)`, "i");
 const A_MONTH = /^(?:May|Mar(?:ch)?)\b/;
+/** A phone makes the first letter large, so "Graduated May 2012" is told from "Theresa May 2019" by its ending. */
+const HAPPENED = /^(?:[a-z]|(?:[A-Z][a-z]{2,}ed|Born|Met|Got|Left|Began|Went|Bought)$)/;
 /** "Donna Summer 1979". Nobody else writes it so in the middle of a line. */
 const A_NAME = /^(?:Spring|Summer|Autumn|Fall|Winter)\b/;
 /** A number of something, and no year: "one in 2000", "in 1500 words". */
@@ -56,11 +58,12 @@ function isFirm({ when, before, after }: { when: string; before: string; after: 
   if (/^(?:in|around) \d{4}$/i.test(when) && (A_NUMBER.test(before) || COUNTED.test(after))) return false;
   // "A book about June 2009".
   if (before !== "" && /^about\b/i.test(when)) return false;
-  return before === "" || /[,:;–—-]$/.test(before) || (A_MONTH.test(when) && /^[a-z]/.test(before)) || !(ALSO_A_WORD.test(when) || A_NAME.test(when));
+  return before === "" || /[,:;–—-]$/.test(before) || (A_MONTH.test(when) && HAPPENED.test(before)) || !(ALSO_A_WORD.test(when) || A_NAME.test(when));
 }
 
 /** What people put after a date without its being part of it: "summer 2009 🌊". */
-const ORNAMENT = /[\s.,;!]*((?:\p{Extended_Pictographic}|\p{Regional_Indicator}|\p{Emoji_Modifier}|[\u200D\uFE0F\s])+)[\s.,;!]*$/u;
+const ORNAMENT = /[\p{Extended_Pictographic}\p{Regional_Indicator}][\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\u200D\uFE0F\s]*$/u;
+const AT_THE_END = /[\s.,;!]+$/;
 const IN_BRACKETS = /^(.*?)\s*[([]([^()[\]]+)[)\]][\s.,;!]*$/;
 
 /**
@@ -73,8 +76,8 @@ export function notice(state: Giving, title: string, context: WhenContext, isOld
   if (state.chosen || state.words) return null;
   // What is on their line has names too, and here a name is only a name.
   const plainly = { ...context, known: [] };
-  const ornament = ORNAMENT.exec(title)?.[1].trim() ?? "";
-  const bare = ornament ? title.replace(ORNAMENT, "") : title;
+  const ornament = ORNAMENT.exec(title.replace(AT_THE_END, ""))?.[0] ?? "";
+  const bare = ornament ? title.slice(0, title.lastIndexOf(ornament)).replace(AT_THE_END, "") : title;
   const [, outside, within] = IN_BRACKETS.exec(bare) ?? [];
   const text = within === undefined ? bare : outside ? `${outside}, ${within}` : within;
   const read = readWhen(text, plainly);

@@ -12,6 +12,7 @@ import {
 import type { Beginning } from "./beginning";
 import { draw } from "./draw";
 import { createGestures } from "./gestures";
+import { player } from "../player";
 import { createSound } from "./sound";
 
 /**
@@ -61,10 +62,18 @@ export interface Things {
   draw(ctx: CanvasRenderingContext2D, view: View, now: Moment, height: number, beginning: Beginning): void;
   /** How strong the ruler's words are, 0 to 1, on a screen this tall. */
   rulerWords(height: number): number;
+  /** A finger came down there on a line that stood still, and may be a tap. */
+  touch(x: number, y: number): void;
+  /** It is no tap, or it is over. */
+  untouch(): void;
   /** Touched, and it may yet be a double-tap. */
   press(x: number, y: number): void;
   /** After `press`, once no second tap is coming. It means what the finger was on then. */
   tap(x: number): void;
+  /** The tap was the first of two after all. Where they were looking before it, when it began something. */
+  takeBack(): Gaze | null;
+  /** What a tap just began may still be taken back. */
+  isFresh(): boolean;
   /** A finger rests there. True when it means something. */
   hold(x: number, y: number): boolean;
   holdMove(x: number, y: number): void;
@@ -186,15 +195,19 @@ export function startInstrument(canvas: HTMLCanvasElement, returnText: HTMLEleme
   }
 
   const gestures = createGestures({
-    onTouch() {
+    onTouch(at) {
       caught = returning !== null || glide !== null || going !== null;
       glide = null;
       slid = false;
       // A return or a flight goes on under the finger until it is a drag, so there is nothing to go back to.
       found = returning || going || !lastNow ? null : { gaze, now: lastNow };
+      if (at && !caught) things.touch(at.x, at.y);
+      else things.untouch();
     },
+    onLift: () => things.untouch(),
     // Not on touch: the second tap on "double-tap to return" would stop the return the first began.
     onGrab() {
+      things.untouch();
       returning = null;
       going = null;
       zoomedOut = 0;
@@ -249,7 +262,15 @@ export function startInstrument(canvas: HTMLCanvasElement, returnText: HTMLEleme
     onTap(x) {
       if (!tapCaught) things.tap(x);
     },
-    onDoubleTap: returnToNow,
+    onDoubleTap() {
+      const back = things.takeBack();
+      // It may be on its way to what the first tap began, and closer in or further out. The return keeps the zoom they had.
+      if (back) correct(() => {
+        going = null;
+        gaze = back;
+      });
+      returnToNow();
+    },
     // A finger that came down to stop the line is not pointing at anything.
     onHold: (x, y) => !caught && things.hold(x, y),
     onHoldMove: (x, y) => things.holdMove(x, y),
@@ -332,7 +353,7 @@ export function startInstrument(canvas: HTMLCanvasElement, returnText: HTMLEleme
       gestures.takenAway();
       sound.sleep();
     } else {
-      sound.wake();
+      player.wake();
       frameId = requestAnimationFrame(frame);
     }
   }
@@ -371,6 +392,10 @@ export function startInstrument(canvas: HTMLCanvasElement, returnText: HTMLEleme
     surface.addEventListener("pointerup", (e) => gestures.up(e.pointerId, e.timeStamp), { signal });
     surface.addEventListener("pointercancel", (e) => gestures.cancel(e.pointerId), { signal });
   }
+  // A phone makes a click of a tap, after it. That would take the caret from what the tap opened, and with it the keyboard.
+  canvas.addEventListener("touchend", (e) => {
+    if (e.cancelable && things.isFresh()) e.preventDefault();
+  }, { signal, passive: false });
   // A drag that lifts on the text again is no tap on it.
   returnText.addEventListener("click", (e) => {
     if (textMoved && e.detail > 0) e.stopPropagation();
@@ -389,7 +414,8 @@ export function startInstrument(canvas: HTMLCanvasElement, returnText: HTMLEleme
 
   // A finger going down does not count as permission to play sound on a phone. Lifting it does.
   for (const type of ["pointerdown", "pointerup", "click"] as const) {
-    document.addEventListener(type, sound.unlock, { signal });
+    // Before anything else hears of it, so that this very touch can sound.
+    document.addEventListener(type, player.unlock, { signal, capture: true });
   }
   document.addEventListener("visibilitychange", run, { signal });
   window.addEventListener("pageshow", run, { signal });
@@ -411,7 +437,7 @@ export function startInstrument(canvas: HTMLCanvasElement, returnText: HTMLEleme
       sizes.disconnect();
       listening.abort();
       gestures.stop();
-      sound.close();
+      sound.sleep();
     },
   };
 }

@@ -4,8 +4,23 @@ import { FINGER_PX, LANE_PX, NAME_TALL_PX, nameRise, TOUCHABLE } from "./tuning"
 
 export type Hit = { readonly mark: Mark } | { readonly group: Group } | { readonly stack: Stack } | { readonly more: true };
 
+/** Fainter than this, and there is nothing to see. */
+const SEEN = 0.05;
+
 /** Two things this close to equally near a finger could each be the one meant. */
 const UNSURE_PX = 8;
+
+/** Whether a finger there is clear of everything that can be seen, also of what is too faint to be meant by it. */
+export function isClear({ marks, groups, stacks, more }: Layout, x: number, y: number): boolean {
+  const seen = <T extends { readonly opacity: number }>(thing: T): T => ({ ...thing, opacity: thing.opacity < SEEN ? 0 : 1 });
+  return hits({
+    marks: marks.map((mark) => ({ ...seen(mark), name: mark.name && seen(mark.name) })),
+    groups: groups.map((group) => ({ ...seen(group), passing: false })),
+    stacks: stacks.map((stack) => ({ ...stack, passing: false, clear: stack.sheets.some(({ opacity }) => opacity >= SEEN) ? 1 : 0 })),
+    more: more && seen(more),
+    specks: [],
+  }, x, y).length === 0;
+}
 
 /**
  * What a finger at `x`, `y` may mean, the nearest first. `y` is px from the line, negative above it.

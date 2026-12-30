@@ -17,6 +17,9 @@ const UNITS: readonly [Precision, number][] = [
   ["minute", 60], ["hour", 3600], ["day", DAY], ["month", 30 * DAY], ["year", YEAR_SECONDS],
 ];
 
+/** Whether a finger there is on the dot. */
+export const isOnTheDot = (at: Moment, { secPerPx }: View, now: Moment) => Math.abs(diffSeconds(at, now)) <= NOW_PX * secPerPx;
+
 /** Counts of years that read as one stretch. After a century they need not be as round to be plain. */
 const stretches = function* () {
   yield 10;
@@ -26,7 +29,7 @@ const stretches = function* () {
 /** What a finger at `at` means in a view, or null where nothing has happened yet, or before anything did. */
 export function pointedAt(at: Moment, { center, secPerPx }: View, context: WhenContext): GivenDate | null {
   const { now, zones, tz } = context;
-  if (Math.abs(diffSeconds(at, now)) <= NOW_PX * secPerPx) return justNow(context);
+  if (isOnTheDot(at, { center, secPerPx, width: 0 }, now)) return justNow(context);
   if (compare(at, now) > 0 || compare(at, BIG_BANG) < 0) return null;
   const least = FINGER_PX * secPerPx;
   // Where the ruler counts from the Big Bang, this does too, right across the screen: no calendar reaches that far.
@@ -58,6 +61,24 @@ export function pointedAt(at: Moment, { center, secPerPx }: View, context: WhenC
   const from = Math.max(first, begins);
   return inYears(from, first + count - from, sayYears(first, count));
 }
+
+/**
+ * Which mark of the line a finger is on, for a click as it goes from one to the next: what it means there, and where
+ * the ruler counts from the Big Bang, about a finger's width. `fine` counts from tens of years and more, 0, over
+ * years, months, days and hours to what is finer still, 5. Null where a finger means nothing.
+ */
+export function markUnder(at: Moment, view: View, context: WhenContext): { mark: string; fine: number } | null {
+  const date = pointedAt(at, view, context);
+  if (!date) return null;
+  const least = FINGER_PX * view.secPerPx;
+  if (countsFromBigBang(view.center, view.secPerPx)) {
+    const step = 2 ** Math.ceil(Math.log2(least));
+    return { mark: `${step} ${Math.floor(diffSeconds(at, BIG_BANG) / step)}`, fine: finenessOf(least) };
+  }
+  const unit = isDeep(date.from.year) ? undefined : UNITS.find(([, seconds]) => seconds >= least);
+  return { mark: JSON.stringify([date.from, date.to]), fine: finenessOf(unit?.[1] ?? Infinity) };
+}
+const finenessOf = (seconds: number) => 5 - UNITS.filter(([, unit]) => unit < seconds).length;
 
 /** From this wide, whole years are fine enough to say where a finger is. */
 const IN_YEARS = 20 * YEAR_SECONDS;

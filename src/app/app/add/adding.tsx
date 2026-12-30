@@ -7,6 +7,7 @@ import { createEntriesClient, type Unsaved } from "../../entries-client";
 import { NO_ENTRY } from "../album";
 import { useErasing } from "../erasing";
 import { useAlbum, usePerson, type Mine } from "../person";
+import { player } from "../player";
 import { goSignIn } from "../sign-in";
 import {
   forgetIntent, forgetNote, leaveIntent, likelyPerson, notes as notesHere, rememberIntent, takeIntent, type Note, type Typed,
@@ -47,6 +48,15 @@ const SAID_MS = 4000;
 export interface AddingHandle {
   /** Adds something where a finger pointed. While something is being added already, it says when. */
   at(date: GivenDate): void;
+  /** Whether a tap on the line would begin something. */
+  canBegin(): boolean;
+  /**
+   * A tap on the line, or on the dot when null. It opens at once, and until `keep` or `takeBack` it may have been
+   * the first of two: nothing here takes a touch, and no keyboard comes. True when it began something.
+   */
+  tap(date: GivenDate | null): boolean;
+  keep(): void;
+  takeBack(): void;
   edit(entry: Entry): void;
 }
 
@@ -78,6 +88,8 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
   const [inviting, setInviting] = useState<{ timing: EntryTiming; now: boolean } | null>(null);
   /** What was typed and not kept, and whose it is: nobody else is shown it. */
   const [drafts, setDrafts] = useState<{ of: Mine | null; all: Unsaved[] }>({ of: null, all: [] });
+  /** What is open began with a tap on the line, and that may still be the first of two. */
+  const [byTap, setByTap] = useState<"fresh" | "kept" | null>(null);
   const isErasing = useErasing();
   // What is being erased takes what was typed for it along.
   const waiting = mine && drafts.of === mine ? drafts.all.filter(({ id }) => !isErasing(id).busy) : [];
@@ -118,22 +130,27 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
     setNotes(notesHere());
   }, [mine]);
 
-  function begin(start: Start, type: boolean) {
+  function begin(start: Start, type: boolean, isTap = false) {
     // Not known yet, or not reached: what is typed is most likely by whoever was here last.
     const likely = userId ?? likelyPerson();
     // At once, because a phone opens its keyboard only for a field focused within the touch itself.
     flushSync(() => {
       setSaidSaved(null);
+      setByTap(isTap ? "fresh" : null);
       setComposing({ start, key: crypto.randomUUID(), userId: likely, mine, early: likely ? createEntriesClient({ userId: likely }) : null });
     });
     if (type) holder.current?.querySelector<HTMLElement>("[data-name]")?.focus({ preventScroll: true });
     else holder.current?.focus({ preventScroll: true });
   }
-  function add(date: GivenDate | null, chosen: boolean) {
+  function add(date: GivenDate | null, chosen: boolean, isTap = false) {
     const timing: EntryTiming = { start: date ?? now(), end: null };
-    if (isOut) setInviting({ timing, now: !date });
-    else begin({ base: null, timing, chosen, now: !date }, true);
+    if (isOut) flushSync(() => {
+      setByTap(isTap ? "fresh" : null);
+      setInviting({ timing, now: !date });
+    });
+    else begin({ base: null, timing, chosen, now: !date }, true, isTap);
   }
+  const canBegin = !isOpen && !hidden && where !== "none";
   function resume(seen: Unsaved) {
     // An answer may have come since the corner looked.
     const unsaved = mine?.entries.unsaved().find(({ draft }) => draft === seen.draft) ?? seen;
@@ -144,7 +161,27 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
   useImperativeHandle(ref, () => ({
     at(date) {
       if (composing) composer.current?.point(date);
-      else if (!hidden && where !== "none") add(date, true);
+      else if (!hidden && where !== "none") {
+        player.touch();
+        add(date, true);
+      }
+    },
+    canBegin: () => canBegin,
+    tap(date) {
+      if (!canBegin) return false;
+      // First, since opening takes a moment.
+      player.touch();
+      add(date, date !== null, true);
+      return true;
+    },
+    keep: () => setByTap((is) => is && "kept"),
+    takeBack() {
+      // At once, so that the line is free to go home. What was typed in that moment, on a keyboard of its own, waits in the corner.
+      flushSync(() => {
+        setComposing(null);
+        setInviting(null);
+      });
+      lookForWaiting();
     },
     // One that says nothing was opened to say something.
     edit: (entry) => begin({ base: entry, timing: entry.timing, chosen: true }, isBare(entry)),
@@ -265,7 +302,7 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
   }
 
   return (
-    <div ref={holder} tabIndex={-1} className={styles.holder}>
+    <div ref={holder} tabIndex={-1} className={styles.holder} data-by-tap={(isOpen && byTap) || undefined}>
       {(where === "in" || where === "out" || where === "asking") && (
         <div className={`${styles.corner} ${hidden || isOpen ? styles.away : ""}`} inert={hidden || isOpen}>
           {/* A voice says what comes into it, but not every step of a count. */}
@@ -320,6 +357,7 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
           key={composing.key}
           ref={composer}
           start={composing.start}
+          isFresh={byTap === "fresh"}
           mine={composing.mine}
           note={composing.key}
           early={composing.early}

@@ -7,6 +7,11 @@ let dragged: number;
 let slidBy: number;
 let grabs: number;
 let takesHold: boolean;
+/** Where a finger came down that may be tapping, and null for one that cannot. */
+let places: (number | null)[];
+let lifts: number;
+/** The first taps, as they are told at once. */
+let firsts: number[];
 let hand: ReturnType<typeof createGestures>;
 
 beforeEach(() => {
@@ -16,8 +21,13 @@ beforeEach(() => {
   slidBy = 0;
   grabs = 0;
   takesHold = true;
+  places = [];
+  lifts = 0;
+  firsts = [];
   hand = createGestures({
-    onTouch() {},
+    onTouch(at) { places.push(at && at.x); },
+    onLift() { lifts++; },
+    onFirstTap(x) { firsts.push(x); },
     onGrab() { grabs++; },
     onDrag(dx) { dragged += dx; },
     onSlideStart(turned) { seen.push(turned ? "turn" : "slide up or down"); },
@@ -349,4 +359,80 @@ test("a touch on a control slides the line, and leaves taps and holds to the con
   go([200, 780], [200, 600], 3000, 150);
   hand.up(1, 3150);
   expect(seen).toEqual(["slide up or down"]);
+});
+
+// --- a tap that is answered at once, on the line ---
+
+test("a tap is told at the lift, and that it stands alone once no second one follows", async () => {
+  hand.down(1, 100, 400, 0);
+  expect([places, firsts, lifts]).toEqual([[100], [], 0]);
+  hand.up(1, 60);
+  expect([firsts, lifts, seen]).toEqual([[100], 1, []]);
+  await settle();
+  expect(seen).toEqual(["tap 100,400"]);
+});
+
+test("the second tap of two points at nothing, whenever it comes in time", () => {
+  for (const [i, apart] of [60, 120, 200, 290, 300].entries()) {
+    const at = i * 10_000;
+    tap(100, at);
+    tap(120, at + 60 + apart);
+  }
+  expect(seen).toEqual(Array(5).fill("double-tap"));
+  expect(places).toEqual(Array(5).fill([100, null]).flat());
+  expect(firsts).toEqual(Array(5).fill(100));
+});
+
+test("a second tap too far away or too late is a tap of its own, and the first one stays", () => {
+  tap(100, 0);
+  tap(141, 200);
+  expect(seen).toEqual(["tap 100,400"]);
+  tap(141, 561);
+  expect(seen).toEqual(["tap 100,400", "tap 141,400"]);
+  expect(places).toEqual([100, 141, 141]);
+  expect(firsts).toEqual([100, 141, 141]);
+});
+
+test("a second tap that lingers is still one, and one that goes off leaves the first", async () => {
+  tap(100, 0);
+  hand.down(1, 100, 400, 200);
+  await settle();
+  expect(seen).toEqual([]);
+  hand.up(1, 640);
+  expect(seen).toEqual(["double-tap"]);
+  tap(100, 5000);
+  hand.down(1, 100, 400, 5200);
+  hand.move(1, 160, 400, 5220);
+  expect(seen).toEqual(["double-tap", "tap 100,400"]);
+});
+
+test("what is no tap is over once the last finger lifts, and tells of none", async () => {
+  flick(100, 200, 0);
+  hand.down(1, 100, 400, 1000);
+  hand.down(2, 200, 400, 1010);
+  hand.up(1, 1050);
+  expect(lifts).toBe(1);
+  hand.up(2, 1060);
+  hand.down(1, 100, 400, 2000);
+  hand.cancel(1);
+  hand.down(1, 100, 400, 3000);
+  hand.takenAway();
+  // The timer of a hold may come late.
+  hand.down(1, 100, 400, 4000);
+  hand.up(1, 4600);
+  hand.down(1, 100, 400, 5000, true, true);
+  hand.up(1, 5050);
+  expect(firsts).toEqual([]);
+  expect(lifts).toBe(6);
+  expect(places).toEqual([100, 100, null, 100, 100, 100, null]);
+  await settle();
+  expect(seen.filter((one) => one.startsWith("tap"))).toEqual([]);
+});
+
+test("a finger that holds tells of no tap", async () => {
+  hand.down(1, 100, 400, 0);
+  await Bun.sleep(540);
+  hand.up(1, 560);
+  expect(seen).toEqual(["hold 100", "lift"]);
+  expect([firsts, lifts]).toEqual([[], 1]);
 });

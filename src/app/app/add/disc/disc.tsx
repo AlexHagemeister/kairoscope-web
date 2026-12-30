@@ -4,7 +4,7 @@ import {
   dateAt, discAt, engraved, isBlank, isLit, limitsOf, loosen, markAt, RINGS, standing, stops, tapped,
   type Giving, type Grain, type Stand, type WhenContext,
 } from "@/core/when";
-import { createClicks } from "./clicks";
+import { player } from "../../player";
 import styles from "./disc.module.css";
 import { createFaces } from "./faces";
 import { createWheel, type Wheel } from "./wheel";
@@ -13,6 +13,8 @@ const NAMES: Record<Exclude<Grain, "minute">, string> = {
   far: "decade, or further back", year: "year", season: "season", month: "month", day: "day", part: "part of the day", hour: "hour",
 };
 const CUTS = RINGS.flat();
+/** The jewel clicks for every mark that goes by, lowest on the widest ring and higher on each finer one, so a finger hears how fine a ring is. In semitones. */
+const PITCHES = [-4, -2, 0, 2, 4];
 /** Before the year 1 the finer rings say nothing. */
 const FIRST = { day: daysFromCivil(1, 1, 1), sec: 0 };
 /** After a pause or a slow frame it goes on from where it was. */
@@ -68,7 +70,6 @@ export function Disc({ giving, context, canBeNow, onReading, onSay }: {
     const css = getComputedStyle(document.documentElement);
     const fonts = { words: `${css.getPropertyValue("--font-cormorant")}, Georgia, serif`, plain: `${css.getPropertyValue("--font-jost")}, system-ui, sans-serif` };
     const faces = createFaces(surface, fonts, isCalm);
-    const clicks = createClicks();
     let frame = 0;
     let before = 0;
     const draw = (time: number) => {
@@ -81,7 +82,7 @@ export function Disc({ giving, context, canBeNow, onReading, onSay }: {
     };
     // Nothing is drawn while it rests.
     const wake = () => void (frame ||= requestAnimationFrame(draw));
-    const turning = (wheel.current = createWheel(begin(), isCalm, { onReading: reads, onRest: said, click: clicks.click, onMove: wake }));
+    const turning = (wheel.current = createWheel(begin(), isCalm, { onReading: reads, onRest: said, click: (ring, loud, late) => player.click(PITCHES[ring], loud, late), onMove: wake }));
 
     const lay = () => {
       faces.lay(element.clientWidth, element.clientHeight, innerWidth > innerHeight && innerHeight < 520);
@@ -104,7 +105,7 @@ export function Disc({ giving, context, canBeNow, onReading, onSay }: {
     const over = new AbortController();
     const { signal } = over;
     element.addEventListener("pointerdown", (event) => {
-      clicks.unlock();
+      player.unlock();
       const [x, y] = at(event);
       const hit = faces.hit(x, y);
       if (turning.isHeld || event.button > 0 || !hit || isBlank({ at: turning.at, said: null }, hit)) return;
@@ -120,7 +121,7 @@ export function Disc({ giving, context, canBeNow, onReading, onSay }: {
       if (turning.isHeld) turning.move(event.pointerId, faces.along(grain, x, y), x, y, event.timeStamp);
     }, { signal });
     for (const [type, isTaken] of [["pointerup", false], ["pointercancel", true]] as const) element.addEventListener(type, (event) => {
-      clicks.unlock();
+      player.unlock();
       turning.up(event.pointerId, event.timeStamp, isTaken);
     }, { signal });
     // Neither the page nor the phone's own swipes take a finger that turns.
@@ -135,7 +136,6 @@ export function Disc({ giving, context, canBeNow, onReading, onSay }: {
       over.abort();
       sizes.disconnect();
       cancelAnimationFrame(frame);
-      clicks.close();
       wheel.current = null;
     };
   }, []);

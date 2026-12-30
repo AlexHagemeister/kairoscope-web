@@ -9,6 +9,7 @@ import { DOUBLE_TAP_MS, isRepeat } from "../add/deliberate";
 import { OwnActions, OwnPhotos } from "../add/own";
 import { Viewer } from "../add/photos";
 import { useAlbum, usePerson } from "../person";
+import { player } from "../player";
 import { describeEntry, describeHistory, HISTORY_ITEMS, type Description } from "./describe";
 import { Help } from "./help";
 import { startInstrument, type Instrument } from "./instrument";
@@ -33,6 +34,10 @@ const CLEAR_PX = 14;
 /** A finger finds the "+" this far outside its ring (add.module.css), and the "?" about as far. */
 const PLUS_REACH_PX = 8;
 const HELP_REACH_PX = 9;
+/** Semitones for a mark that goes by under a finger, from tens of years to minutes. The same as on the disc, and one step more. */
+const PITCHES = [-4, -2, 0, 2, 4, 6];
+/** A mark on the line is softer than one on the disc. */
+const MARK_LOUD = 0.5;
 /** Held sideways the return text is the lowest thing at the top. A finger finds it 4 px under its line, and names keep a little clear of that. */
 const UNDER_RETURN_PX = 7;
 
@@ -59,7 +64,8 @@ function Screen({ children }: { children?: ReactNode }) {
   const [helpOpen, setHelpOpen] = useState(false);
   const [historyOn, setHistoryOn] = useState(() => !recall("history-off"));
   const [historySeen, setHistorySeen] = useState(() => recall("history-seen"));
-  const [held, setHeld] = useState(() => recall("held"));
+  /** A finger has added something where it touched the line. */
+  const [hasTapped, setTapped] = useState(() => recall("tapped-line"));
   const [historySaid, setHistorySaid] = useState(false);
   const [openIds, setIds] = useState<string[]>([]);
   /** The photo on the line that they came to an entry by. */
@@ -116,7 +122,10 @@ function Screen({ children }: { children?: ReactNode }) {
       <Spread
         pictures={spreadPictures} entries={entries} from={spread.from} isOpen={isOpen} mine={mine}
         held={(id) => things.current?.held(id)} lies={(id) => things.current?.lies(id)}
-        onPick={({ id, entryId }) => setOpenIds([entryId], id)}
+        onPick={({ id, entryId }) => {
+          player.touch();
+          setOpenIds([entryId], id);
+        }}
       />
     ),
   } : null, [spread, spreadPictures, entries, mine, setOpenIds]);
@@ -127,6 +136,10 @@ function Screen({ children }: { children?: ReactNode }) {
     // Asked once, since what is seen is told in every frame.
     let noted = recall("history-seen");
     let spreads = 0;
+    const learned = () => {
+      remember("tapped-line", true);
+      setTapped(true);
+    };
     const laid = createThings(canvas.current, HISTORY_ITEMS, {
       onOpen: setOpenIds,
       onClose: () => setOpenIds([]),
@@ -139,10 +152,18 @@ function Screen({ children }: { children?: ReactNode }) {
       onPoint(date, lifted) {
         setPointed(lifted ? null : date);
         if (!date || !lifted) return;
-        remember("held", true);
-        setHeld(true);
+        learned();
         adding.current?.at(date);
       },
+      onMark: (fine) => player.click(PITCHES[fine], MARK_LOUD),
+      canAdd: () => adding.current?.canBegin() ?? false,
+      onAdd: (date) => adding.current?.tap(date) ?? false,
+      onAddKept() {
+        learned();
+        adding.current?.keep();
+      },
+      onAddTakenBack: () => adding.current?.takeBack(),
+      onTouched: player.touch,
       // A tap while adding is not a finger resting on the line.
       onSay: (date) => adding.current?.at(date),
       onUnseen: (id) => setOpenIds([id]),
@@ -250,6 +271,7 @@ function Screen({ children }: { children?: ReactNode }) {
     setNoted(on);
   }, []);
   const onSaved = useCallback((placed: { id: string; timing: EntryTiming }[]) => {
+    player.touch();
     const { id, timing } = placed.at(-1)!;
     things.current?.place(id, timing, covering(placed.map((one) => one.timing), { zones: intlZones, now: fromUnixMs(Date.now()) }) ?? timing, placed.length > 1);
   }, []);
@@ -307,7 +329,11 @@ function Screen({ children }: { children?: ReactNode }) {
               }}
             />
           )}
-          onPick={(id) => setOpenIds([id])} onClose={close}
+          onPick={(id) => {
+            player.touch();
+            setOpenIds([id]);
+          }}
+          onClose={close}
           onCover={onCover}
         />
         {/* One row, one thing to do next: how to move at the present, how to return away from it. */}
@@ -332,8 +358,8 @@ function Screen({ children }: { children?: ReactNode }) {
           {/* At the present, up close, nothing shows that the past is full. Until they have seen it, say so. */}
           <span>{historySeen || !historyOn ? "Slide up or down to zoom" : "Pinch to see all of time"}</span>
           <span className={styles.separator}> · </span>
-          {/* Nothing on the screen shows that a finger can rest on the line, so this does, until one has. */}
-          <span>{mine && historySeen && !held ? "hold the line to add there" : "drag sideways to travel"}</span>
+          {/* Nothing on the screen shows that the line can be tapped, so this does, until a finger has. */}
+          <span>{mine && historySeen && !hasTapped ? "tap the line to add there" : "drag sideways to travel"}</span>
         </p>
 
         <div ref={floor} className={styles.floor} />

@@ -5,8 +5,13 @@
 import { slid, TAP_PX, thumbDown, thumbTo, type Thumb } from "@/core/view";
 
 export interface GestureHandlers {
-  /** A finger touched the screen. A line still gliding from the last drag should stop. */
-  onTouch(): void;
+  /**
+   * A finger touched the screen. A line still gliding from the last drag should stop. `at` is where, for one
+   * that may be a tap of its own: not a second finger, the second tap of two, or a touch on a control.
+   */
+  onTouch(at: { x: number; y: number } | null): void;
+  /** The last finger is gone, whatever it did. Comes after what it did. */
+  onLift?(): void;
   /** The touch turned out to be a drag or a pinch, and not a tap. */
   onGrab(): void;
   onDrag(dx: number): void;
@@ -136,6 +141,38 @@ export function createGestures(handlers: GestureHandlers) {
     }
   }
 
+  function lifted(id: number, t: number) {
+    const point = fingers.get(id)!;
+    fingers.delete(id);
+    clearTimeout(holdTimer);
+    if (holding) {
+      holding = false;
+      handlers.onHoldEnd?.();
+      return;
+    }
+    if (fingers.size === 1) pinch.endedAt = t;
+    // Of three fingers, the two that stay are another pinch.
+    if (fingers.size === 2) handlers.onPinchStart(pair().x);
+    if (fingers.size > 0) return;
+    if (start) {
+      if (onControl) settleTap();
+      else if (t - start.t <= TAP_MS) finishTap(point, t);
+      else settleTap();
+      start = null;
+      return;
+    }
+    if (thumb?.means === "zoom") {
+      handlers.onRelease({ pxPerMs: 0, zoomPerMs: speed(t, "zoom"), x: null });
+      return;
+    }
+    const pinched = t - pinch.endedAt <= PINCH_LIFT_MS;
+    handlers.onRelease({
+      pxPerMs: pinched ? 0 : speed(t, "px"),
+      zoomPerMs: pinched ? speed(pinch.endedAt, "zoom") : 0,
+      x: pinch.x,
+    });
+  }
+
   return {
     /**
      * `mayZoom` is false where a slide up or down is not the line's. A touch that begins `onAControl` can
@@ -143,7 +180,8 @@ export function createGestures(handlers: GestureHandlers) {
      */
     down(id: number, x: number, y: number, t: number, mayZoom = true, onAControl = false) {
       fingers.set(id, { x, y });
-      handlers.onTouch();
+      const isSecondTap = lastTap !== null && Math.hypot(x - lastTap.x, y - lastTap.y) <= DOUBLE_TAP_PX && t - lastTap.t <= DOUBLE_TAP_MS;
+      handlers.onTouch(fingers.size > 1 || onAControl || isSecondTap ? null : { x, y });
       const held = holding;
       cancelHold();
       if (fingers.size > 1) {
@@ -160,8 +198,7 @@ export function createGestures(handlers: GestureHandlers) {
       steps = [];
       pinch.endedAt = -Infinity;
       if (lastTap) {
-        const near = Math.hypot(x - lastTap.x, y - lastTap.y) <= DOUBLE_TAP_PX;
-        if (near && !onControl && t - lastTap.t <= DOUBLE_TAP_MS) clearTimeout(lastTap.timer);
+        if (isSecondTap && !onControl) clearTimeout(lastTap.timer);
         else settleTap();
       }
       // A second tap that lingers is still a second tap.
@@ -216,36 +253,9 @@ export function createGestures(handlers: GestureHandlers) {
     },
 
     up(id: number, t: number) {
-      const point = fingers.get(id);
-      if (!point) return;
-      fingers.delete(id);
-      clearTimeout(holdTimer);
-      if (holding) {
-        holding = false;
-        handlers.onHoldEnd?.();
-        return;
-      }
-      if (fingers.size === 1) pinch.endedAt = t;
-      // Of three fingers, the two that stay are another pinch.
-      if (fingers.size === 2) handlers.onPinchStart(pair().x);
-      if (fingers.size > 0) return;
-      if (start) {
-        if (onControl) settleTap();
-        else if (t - start.t <= TAP_MS) finishTap(point, t);
-        else settleTap();
-        start = null;
-        return;
-      }
-      if (thumb?.means === "zoom") {
-        handlers.onRelease({ pxPerMs: 0, zoomPerMs: speed(t, "zoom"), x: null });
-        return;
-      }
-      const pinched = t - pinch.endedAt <= PINCH_LIFT_MS;
-      handlers.onRelease({
-        pxPerMs: pinched ? 0 : speed(t, "px"),
-        zoomPerMs: pinched ? speed(pinch.endedAt, "zoom") : 0,
-        x: pinch.x,
-      });
+      if (!fingers.has(id)) return;
+      lifted(id, t);
+      if (fingers.size === 0) handlers.onLift?.();
     },
 
     /** The system took the touch away: a notification pulled down, a call coming in. */
@@ -257,6 +267,7 @@ export function createGestures(handlers: GestureHandlers) {
       settleTap();
       steps = [];
       if (alone) handlers.onTaken?.();
+      if (fingers.size === 0) handlers.onLift?.();
     },
 
     /** The app left the screen, and took every finger with it. */
@@ -268,6 +279,7 @@ export function createGestures(handlers: GestureHandlers) {
     /** Every finger is gone, whatever was heard about them. */
     letGo() {
       cancelHold();
+      if (fingers.size > 0) handlers.onLift?.();
       fingers.clear();
       start = thumb = null;
     },

@@ -6,6 +6,7 @@
 // moves by itself. Of what fills the screen at a zoom, half came in within the last factor of 2. That is why few ever
 // reach their largest size, and why a thing cannot take long to be large enough to read.
 
+import type { Window } from "./lanes";
 import type { Item } from "./prepare";
 import { FADE_ZOOM, FIRST_RATE, INSIDE_SCREENS, LARGEST, LARGEST_SPAN, LAST_RATE, PASS_RATE, PASS_ZOOM, PHONE_PX, SMALLEST, SWELL_ZOOM, SWELLS_FROM } from "./tuning";
 
@@ -32,11 +33,12 @@ export function fittedAt(zoom: number, from: number, most: number, whole = grows
 }
 
 /**
- * The zoom from which one goes through a stretch of time, `length` seconds long and gone at `closest`: it is wider than the
- * screen by then, and swells and thins out until it is behind. 0 for one that is not left that way.
+ * The zoom from which one goes through a stretch of time, `length` seconds long, that comes in at `widest` and is gone at
+ * `closest`: it is wider than a phone held upright by then, and swells and thins out until it is behind. One that comes in later than
+ * that has come in full first. 0 for one that is not left that way.
  */
-export function passesFrom(closest: number, length: number): number {
-  const from = Math.min(closest * PASS_ZOOM, length / (INSIDE_SCREENS * PHONE_PX));
+export function passesFrom({ closest, widest }: Window, length: number): number {
+  const from = Math.min(closest * PASS_ZOOM, length / (INSIDE_SCREENS * PHONE_PX), widest / SWELL_ZOOM);
   return from >= closest * FADE_ZOOM ? from : 0;
 }
 

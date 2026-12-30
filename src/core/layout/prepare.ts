@@ -8,7 +8,7 @@ import { profileOf, SEEN, type Profile } from "./profile";
 import { mostOf } from "./size";
 import {
   CHAPTERS_YEARS, EARLIEST_SEC_PER_PX, EVENT_LANES, EVENT_LEAVES_SCREENS, EVENT_YIELDS_SCREENS, FADE_ZOOM, FINGER_PX, FURTHEST_SEC_PER_PX, GROUP_GAP_PX, GROUP_ROW_PX, GROUP_SPACING_PX, HISTORY_GAP_PX, HISTORY_FROM_BIG_BANG_PX, FROM_DOT_PX, INSIDE_SCREENS, PASSED_SCREENS, LANE_PX,
-  LEAST_AGE_SECONDS, LEAST_LIFE_YEARS, LEAST_PICTURE_PX, LIFE_PX, LOOSE_SECONDS, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MAX_PICTURE_NAME_PX, MIN_SHAPE_PX, MORE_ROW_PX, MOST_GROUP_GAP_PX, MOST_HISTORY_GAP_PX, MOST_PICTURE_PX, NAME_INSET_PX, NAME_RISE_PX, NAME_TALL_PX, PICTURE_NAME_PX, SIDEWAYS_GAP_PX, SIDEWAYS_HISTORY_GAP_PX, SIDEWAYS_PX, PICTURE_ROW_PX, OVER_YIELDS_SCREENS, PHONE_PX, RING_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS,
+  LEAST_AGE_SECONDS, LEAST_LIFE_YEARS, LEAST_PICTURE_PX, LIFE_PX, LOOSE_SECONDS, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MAX_PICTURE_NAME_PX, MIN_SHAPE_PX, MORE_ROW_PX, MOST_GROUP_GAP_PX, MOST_HISTORY_GAP_PX, MOST_PICTURE_PX, NAME_INSET_PX, NAME_RISE_PX, NAME_TALL_PX, PICTURE_NAME_PX, SIDEWAYS_GAP_PX, SIDEWAYS_HISTORY_GAP_PX, SIDEWAYS_PX, PICTURE_ROW_PX, OVER_YIELDS_SCREENS, PHONE_PX, RING_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS, STAYS_LONGER, CLOSEST_LATE, LATE_LANES,
   UNKNOWN_FADE_PX,
 } from "./tuning";
 
@@ -308,12 +308,37 @@ export function prepare(
   };
   /** Events hand the further lanes over one after the other, so that they are never all between the two. */
   const middleOfFar = (nearHalf + rows.own.length - 1) / 2;
+  const isPictured = (d: Draft) => picturedFrom.has(d.item.id);
+  const events = ownOrder.filter((d) => !d.profile.span && !isPictured(d));
+  const isNamed = (d: Draft) => Boolean(ownPlaces.get(d)?.name);
+  /**
+   * Whatever else holds the lanes, each chapter has its name on the line at some zoom. One that found no room for it
+   * comes in when one is inside it already, and if need be stays longer, since closer in the longer ones are gone. Loose
+   * moments go first: they leave at two screens wide, and have nowhere else.
+   */
+  const nameWhilePassing = () => {
+    if (spans.every(isNamed)) return;
+    placeOwn(events.filter((d) => d.length > LOOSE_SECONDS), from(EVENT_YIELDS_SCREENS), rows.own.length);
+    for (const lanes of [Math.min(LATE_LANES, rows.own.length), rows.own.length]) for (const longer of STAYS_LONGER) {
+      for (const d of closeUp) {
+        if (isNamed(d)) continue;
+        const old = ownPlaces.get(d);
+        if (old) ownLanes[old.lane].remove(old);
+        const usual = limitsOf(d);
+        const limits = { ...usual, closest: Math.max(usual.closest / longer, Math.min(usual.closest, CLOSEST_LATE)) };
+        const [found] = assignLanes([{ ...request(d, anyZoom(), lanes, limits), comesBy: 0 }], { needName: true, dot: now }, ownLanes);
+        if (found) ownPlaces.set(d, found);
+        else if (old) ownLanes[old.lane].add(old);
+      }
+    }
+  };
   const placeSpans = (first: Draft[]) => {
     ownPlaces.clear();
     ownLanes.length = 0;
     placeOwn(first, anyZoom, nearHalf);
     for (const d of spans) if (!ownPlaces.has(d)) placeOwn([d], seenWhole, rows.own.length, { scaleIn: spanIn(d), needName: true });
     placeOwn(closeUp.filter((d) => !ownPlaces.has(d)), anyZoom, nearHalf);
+    if (!staysInside) nameWhilePassing();
     stayWhenClose(placesOf(closeUp).filter((p) => p.lane < nearHalf), ownLanes);
   };
   placeSpans([]);
@@ -321,9 +346,7 @@ export function prepare(
   const ongoing = closeUp.filter((d) => d.ongoing);
   if (staysInside && ongoing.length > 0 && !placesOf(ongoing).some((p) => p.shape.closest === 0)) placeSpans([ongoing[0]]);
 
-  const isPictured = (d: Draft) => picturedFrom.has(d.item.id);
-  const events = ownOrder.filter((d) => !d.profile.span && !isPictured(d));
-  placeOwn(events, from(EVENT_YIELDS_SCREENS), rows.own.length);
+  placeOwn(events.filter((d) => !ownPlaces.has(d)), from(EVENT_YIELDS_SCREENS), rows.own.length);
   // What is its picture needs a lane only where that has faded, and there only if it is dated to the day. It comes as the picture goes.
   const bare = ownOrder.filter((d) => isPictured(d) && d.length <= LOOSE_SECONDS);
   placeOwn(bare, (d) => ({ closest: 0, widest: picturedFrom.get(d.item.id)! * FADE_ZOOM }), rows.own.length);
@@ -339,7 +362,7 @@ export function prepare(
     placeOwn([d], matters, rows.own.length, { scaleIn: anyZoom, needName: false });
     const moved = ownPlaces.get(d);
     // One that shows at the present stays there.
-    if (!old || (moved && !(d.ongoing && old.shape.closest === 0 && moved.shape.closest > 0))) continue;
+    if (!old || (moved && !(old.name && !moved.name) && !(d.ongoing && old.shape.closest === 0 && moved.shape.closest > 0))) continue;
     if (moved) ownLanes[moved.lane].remove(moved);
     ownLanes[old.lane].add(old);
     ownPlaces.set(d, old);

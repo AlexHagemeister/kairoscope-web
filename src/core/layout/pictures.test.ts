@@ -167,7 +167,7 @@ describe("the row", () => {
             // As strong as in the middle of the screen, where nothing is near.
             const entry = prepared.own.find((one) => one.item === item)!;
             const { shape } = entry.place!;
-            const passes = passesFrom(shape.closest, lasting(entry));
+            const passes = passesFrom({ closest: shape.closest, widest: (entry.place!.name ?? shape).widest }, lasting(entry));
             const goes = passes === 0 ? Math.log(zoom / shape.closest) / Math.log(FADE_ZOOM) : zoom >= passes ? 1 : 1 - (Math.log(passes / zoom) / Math.log(passes / shape.closest)) ** THINS_LATE;
             const whole = Math.min(1, goes, 1 - (1 - Math.min(1, Math.log(shape.widest / zoom) / Math.log(FADE_ZOOM))) ** ARRIVES_EARLY);
             expect(opacity).toBeCloseTo(whole, 6);

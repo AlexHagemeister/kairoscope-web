@@ -503,7 +503,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     /** Opens one of the person's own, wherever on the line it is. */
     visit(id: string) {
       const entry = own?.own.find(({ item }) => item.id === id);
-      const gaze = entry && last && lookAtShown(entry.item.timing, last.view, intlZones, last.now);
+      const gaze = entry && last && lookAtShown(entry.item.timing, last.view, intlZones, last.now, entry.place?.name);
       arrivesBy = performance.now() + ARRIVING_MS;
       if (gaze) events.goTo(gaze);
       events.onOpen([id]);

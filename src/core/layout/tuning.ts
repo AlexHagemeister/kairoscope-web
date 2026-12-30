@@ -141,8 +141,14 @@ export const SPAN_YIELDS_SCREENS = 3;
 export const OVER_YIELDS_SCREENS = 6;
 /** The lanes of spans are given up one after the other, this factor of zoom apart: one fade out and one in. */
 export const SPAN_STAGGER = FADE_ZOOM ** 2;
-/** What one is this many screens inside of has been passed, and is gone: a person's own and history alike. Larger, and a chapter is read closer in, but grows more slowly on the way there. */
+/** What one is this many screens inside of has been passed, a screen being a phone held upright here and in the rest of these, and is gone: a person's own and history alike. Larger, and a chapter is read closer in, but grows more slowly on the way there. */
 export const PASSED_SCREENS = 30;
+/** A chapter with no room for its name by then stays longer, by the first of these factors that gives it room. The first is for one that only comes in late. */
+export const STAYS_LONGER = [1, 3, 9, 27, 81, Infinity];
+/** But never closer in than this, in seconds a px: an hour across a phone. Further in there is only the running line. */
+export const CLOSEST_LATE = 3600 / 390;
+/** Those look for room in this many of the lanes nearest the line first. Larger, and in a life with many chapters moments lose their names for months across. */
+export const LATE_LANES = 4;
 /** One goes through it over this factor of zoom before that. Larger, and it is large and faint for longer. */
 export const PASS_ZOOM = 12;
 /** But from no narrower than this many screens, so that its name lies within its own line however large it gets. */

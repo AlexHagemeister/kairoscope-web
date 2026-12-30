@@ -141,7 +141,7 @@ function check(l: Layout, view: View, now: Moment) {
     const from = Math.min(left, name?.left ?? left);
     const to = Math.max(right, name ? name.left + name.width : right);
     // The middle of a dot is its time, and half of it can be past now.
-    if (Math.max(right, to) > dot + (isDot === 1 && item.kind === "own" ? MIN_SHAPE_PX / 2 : 0) + 1e-6 && left < view.width) throw new Error(`past the dot by ${to - dot}`);
+    if (Math.max(right, to - (name?.pastDot ?? 0)) > dot + (isDot === 1 && item.kind === "own" ? MIN_SHAPE_PX / 2 : 0) + 1e-6 && left < view.width) throw new Error(`past the dot by ${to - dot}`);
     // Beside a button names move, and as they do they fade, and what they would run into with them. Elsewhere nothing meets, however faint.
     if (!touch) put(item.id, y, from, to, 1);
     else {
@@ -233,7 +233,7 @@ function whereIsEach(prepared: Prepared, own: Item[], zoom: number, back: number
     const length = lasting(entry);
     const seconds = isOnlyNow(item) ? length : diffSeconds(from, now) < 0 ? fromNow(to, now) - fromNow(from, now) : diffSeconds(now, anchor);
     // Far inside it, and closer in than it shows. What no lane has room for is counted from further out.
-    const inside = place ? length > WIDTH * zoom && zoom <= Math.max(place.shape.closest * FADE_ZOOM, passesFrom(place.shape.closest, length))
+    const inside = place ? length > WIDTH * zoom && zoom <= Math.max(place.shape.closest * FADE_ZOOM, passesFrom({ closest: place.shape.closest, widest: (place.name ?? place.shape).widest }, length))
       : length > (profile.span ? SPAN_YIELDS_SCREENS : EVENT_LEAVES_SCREENS) * WIDTH * zoom;
     if (!where.has(item.id) && seconds > GROUP_SPACING_PX * zoom && inside) where.set(item.id, "outside");
   }
@@ -580,14 +580,56 @@ describe("overlapping spans", () => {
     expect([more, groups]).toEqual([null, []]);
   });
 
-  test("more than there are lanes for: the ones no zoom shows are counted", () => {
+  test("more than there are lanes for: each still has its name at some zoom, and is counted where it has not", () => {
     const many = Array.from({ length: 24 }, (_, i) => span(`Span ${i}`, on(2026 - i), "ongoing"));
     const prepared = make(many);
-    const never = prepared.own.filter((e) => !e.place).length;
-    expect(never).toBeGreaterThan(0);
+    expect(prepared.own.filter((e) => !e.place?.name)).toEqual([]);
     // Where they are in scale. Closer in one is inside of them all, and none is missing.
-    expect(layout(prepared, viewAt((12 * YEAR) / WIDTH), NOW).more!.count).toBeGreaterThanOrEqual(never);
+    const { marks, more } = layout(prepared, viewAt((12 * YEAR) / WIDTH), NOW);
+    // One that is half gone from its lane is not yet counted.
+    expect(marks.length + more!.count).toBeGreaterThanOrEqual(many.length - 1);
     expect(layout(prepared, viewAt(1), NOW)).toMatchObject({ marks: [], groups: [], more: null });
+  });
+
+  test("each chapter of a life has its name on the line for a good stretch of zoom, at half its strength or more", () => {
+    const few = [event("Graduation", on(2014, 6, 14)), event("Dinner with Jo", on(2026, 12, 25)), event("The coast", on(2026, 9, 23)), span("School", on(1998, 9), on(2010, 6)), span("The flat on Mill Road", on(2023, 3), "ongoing")];
+    // One lane, as on a phone 320 wide with photos, has no room for three that go on alongside each other.
+    const oneLane = ["Having a dog", "Living by the lake", "The studio"];
+    for (const own of [few, inventedLife(100), inventedLife(300), inventedLife(2000)]) {
+      const photo = { id: "p", entryId: own.find(({ timing }) => timing.end === null)!.id, place: 1, ratio: 1 };
+      for (const height of [844, 667, 664, 568] as const) {
+        for (const photos of [[], [photo]]) {
+          const prepared = prepare(own, { zones, now: NOW, room: ROOMS[height], measure, photos });
+          const missing = prepared.own.filter((entry) => {
+            if (!entry.profile.span) return false;
+            const named = entry.place?.name;
+            if (!named) return true;
+            const alone = { ...prepared, own: [entry], counted: [], tree: null, pictures: null };
+            const center = entry.item.timing.end === "ongoing" ? NOW : entry.anchor;
+            let strong = 0;
+            for (let zoom = named.closest; zoom < named.widest; zoom *= 1.05) {
+              const [mark] = layout(alone, { center, secPerPx: zoom, width: WIDTH }, NOW).marks;
+              strong += Number(mark?.name && mark.opacity * mark.name.opacity >= 0.5 && mark.name.left < WIDTH && mark.name.left + mark.name.width > 0);
+            }
+            return 1.05 ** strong < 2;
+          }).map(({ item }) => item.name).sort();
+          expect({ height, missing }).toEqual({ height, missing: prepared.rows.own.length === 1 && own !== few ? oneLane : [] });
+        }
+      }
+    }
+  });
+
+  test("what one goes through keeps its first letters on the screen as it swells", () => {
+    const prepared = make([span("The flat on Mill Road", on(2023, 3), "ongoing")]);
+    const { closest } = prepared.own[0].place!.shape;
+    let swollen = 0;
+    for (const zoom of zooms(1.05, closest * 1.05, closest * 12)) {
+      const { name } = layout(prepared, viewAt(zoom), NOW).marks[0];
+      if (!name) continue;
+      expect(name.left).toBeGreaterThan(5);
+      swollen += Number(name.left + name.width > WIDTH / 2);
+    }
+    expect(swollen).toBeGreaterThan(10);
   });
 
   test("up close, more than there are lanes for leave the closest in scale", () => {
@@ -710,11 +752,15 @@ describe("shapes", () => {
   test("a loose date stays loose however far you zoom in", () => {
     const item = span("x", around(on(2009)), "ongoing");
     const middleOf2009 = fromUnixMs(Date.UTC(2009, 6, 2));
-    for (const zoom of [YEAR / 490, YEAR / 520, YEAR / 550]) {
-      const mark = one(item, zoom, diffSeconds(NOW, middleOf2009) / zoom);
-      const here = mark.stops.filter((s) => s.x >= -40 && s.x <= WIDTH + 40).map((s) => s.alpha);
-      expect(Math.max(...here)).toBeLessThan(1);
-      expect(Math.min(...here)).toBeGreaterThan(0);
+    // Closer in one has gone through it. In the other answer it is there however near.
+    for (const [staysInside, zooms] of [[false, [YEAR / 490, YEAR / 520, YEAR / 550]], [true, [DAY / 3, 3600, 1, 0.001]]] as const) {
+      const prepared = prepare([item], { zones, now: NOW, room: ROOM, measure, staysInside });
+      for (const zoom of zooms) {
+        const [mark] = layout(prepared, viewAt(zoom, diffSeconds(NOW, middleOf2009) / zoom), NOW).marks;
+        const here = mark.stops.filter((s) => s.x >= -40 && s.x <= WIDTH + 40).map((s) => s.alpha);
+        expect(Math.max(...here)).toBeLessThan(1);
+        expect(Math.min(...here)).toBeGreaterThan(0);
+      }
     }
   });
 

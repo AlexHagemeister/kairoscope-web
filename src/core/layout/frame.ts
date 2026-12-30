@@ -48,6 +48,8 @@ export interface Mark {
     readonly opacity: number;
     /** Of its letters, as a share of what they are elsewhere. */
     readonly size: number;
+    /** Px it may reach past the dot, for one that swells as one goes through it. Left out for all others. */
+    readonly pastDot?: number;
   } | null;
 }
 
@@ -115,7 +117,10 @@ const strength = (window: Window | null, zoom: number, evenly = false, passes = 
   return Math.min(passes > 0 ? leaving(zoom, window, passes) : ramp(zoom / window.closest), evenly ? come : arriving(come));
 };
 /** Where one begins to go through an entry. A moment is no stretch, unless it is only known to a day or so. */
-const passesAt = (entry: Entry) => (entry.place ? passesFrom(entry.place.shape.closest, lasting(entry)) : 0);
+const passesAt = (entry: Entry) => {
+  const { place } = entry;
+  return place ? passesFrom({ closest: place.shape.closest, widest: (place.name ?? place.shape).widest }, lasting(entry)) : 0;
+};
 
 /** Where each own item is at a zoom. 0 when it shows, and otherwise one of these. */
 const IN_GROUP = 1;
@@ -192,12 +197,14 @@ export function layout(prepared: Prepared, view: View, now: Moment): Layout {
     const growth = isOnlyNow(entry.item) ? { passes: 0, until: place.shape.closest } : { passes, until: entry.profile.span ? passes : 0 };
     const sizeIn = ({ widest }: Window) => sizeAt(zoom, widest, most, growth);
     const nameSize = place.name ? sizeIn(place.name) : 1;
+    // What it swells by hangs over the dot, where nothing else is, so that it does not lose its first letters at the edge.
+    const swells = place.name && growth.passes > zoom && entry.item.timing.end === "ongoing" ? nameSize - sizeAt(growth.passes, place.name.widest, most, growth) : 0;
     // `markOf` drops what is off the screen, by its exact place. Thousands are worth a quick look first.
     const past = reach + entry.nameWidth * nameSize * zoom;
     if (diffSeconds(center, entry.to) > past || diffSeconds(earliest(entry.from, now), center) > past) return;
     // The mark's own strength is on it too. Both at once, and it would come in twice as fast.
     const nameOpacity = Math.min(1, strength(place.name, zoom, entry.pictured !== null, place.name?.closest === place.shape.closest ? passes : 0) / opacity);
-    const mark = markOf(entry, xOf, dotX, width, opacity, place.lane, laneRows[place.lane], nameOpacity, nameInset, sizeIn(place.shape), nameSize);
+    const mark = markOf(entry, xOf, dotX, width, opacity, place.lane, laneRows[place.lane], nameOpacity, nameInset, sizeIn(place.shape), nameSize, swells * entry.nameWidth);
     if (mark) marks.push(mark);
   };
   for (const entry of history) show(entry, rows.history, strength(entry.place && entry.place.shape, zoom, false, passesAt(entry)));
@@ -289,8 +296,8 @@ function besideButtons(marks: Mark[], first: number, lane: number, button: Inset
     const opacity = mark.opacity * (1 - dot * (1 - shareInside(inset, width, center - MIN_SHAPE_PX / 2, center + MIN_SHAPE_PX / 2)));
     marks[i] = { ...mark, opacity, touch: [Math.max(left, button.left), Math.min(right, width - button.right)] };
     if (!name) return;
-    // A name never passes the dot, and goes as its line leaves the part of the lane that names have.
-    const at = Math.min(clamp(name.left, low, Math.max(low, high - name.width)), dotX - name.width);
+    // A name passes the dot by no more than it swells, and goes as its line leaves the part of the lane that names have.
+    const at = Math.min(clamp(name.left, low, Math.max(low, high - name.width)), dotX + (name.pastDot ?? 0) - name.width);
     let free = Math.min(shareInside(inset, width, at, at + name.width), clamp(Math.min(right - low, high - left) / CORNER_FADE_PX + 1, 0, 1));
     row.forEach((other, n) => {
       if (n === k || (n > k && at <= name.left)) return;
@@ -332,6 +339,7 @@ function markOf(
   nameInset = NAME_INSET_PX,
   size = 1,
   nameSize = 1,
+  pastDot = 0,
 ): Mark | null {
   const nameWidth = whole * nameSize;
   const points = pointsOf(profile, xOf, dotX);
@@ -350,8 +358,8 @@ function markOf(
   const seen = points.filter((p) => p.alpha >= SEEN);
   const seenLeft = tiny ? left : Math.min(seen[0].x, right);
   const seenRight = tiny ? right : Math.min(seen[seen.length - 1].x, right);
-  let nameLeft = seenLeft + clamp(nameInset - seenLeft, 0, Math.max(0, seenRight - seenLeft - nameWidth));
-  nameLeft = Math.min(nameLeft, dotX - nameWidth);
+  let nameLeft = seenLeft + clamp(nameInset - seenLeft, 0, Math.max(0, seenRight + pastDot - seenLeft - nameWidth));
+  nameLeft = Math.min(nameLeft, dotX + pastDot - nameWidth);
   const named = nameOpacity >= FAINT;
   if (right < -EDGE_PX && (!named || nameLeft + nameWidth < 0)) return null;
   if (left > width + EDGE_PX && (!named || nameLeft > width)) return null;
@@ -377,7 +385,7 @@ function markOf(
     center: onScreen((left + right) / 2),
     size,
     opacity,
-    name: named ? { text, left: nameLeft, width: nameWidth, opacity: nameOpacity, size: nameSize } : null,
+    name: named ? { text, left: nameLeft, width: nameWidth, opacity: nameOpacity, size: nameSize, ...(pastDot > 0 && { pastDot }) } : null,
   };
 }
 

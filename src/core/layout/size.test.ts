@@ -51,10 +51,10 @@ describe.each([LARGEST, LARGEST_SPAN])("what grows to %d", (most) => {
 
 test("one goes through what is wider than the screen, and its name lies in its own line by then", () => {
   const year = YEAR_SECONDS;
-  for (const screens of [PASSED_SCREENS, 6, 3]) expect(year / passesFrom(year / (screens * PHONE_PX), year) / PHONE_PX).toBeGreaterThanOrEqual(INSIDE_SCREENS - 1e-9);
+  for (const screens of [PASSED_SCREENS, 6, 3]) expect(year / passesFrom({ closest: year / (screens * PHONE_PX), widest: year }, year) / PHONE_PX).toBeGreaterThanOrEqual(INSIDE_SCREENS - 1e-9);
   expect(MAX_NAME_PX * LARGEST_SPAN * MOST_PASSING).toBeLessThan(INSIDE_SCREENS * PHONE_PX);
   // One that leaves sooner makes way for something, and one that never leaves is not gone through.
-  expect([passesFrom(year / PHONE_PX, year), passesFrom(0, year)]).toEqual([0, 0]);
+  expect([passesFrom({ closest: year / PHONE_PX, widest: year }, year), passesFrom({ closest: 0, widest: year }, year)]).toEqual([0, 0]);
 });
 
 test("a person's own stretch stops growing sooner than a moment, since its name is there for longer", () => {

@@ -556,6 +556,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
 
   /** What outgrows the few words goes on below in one piece, and the caret stays at its letter. */
   function write(field: HTMLTextAreaElement, isComposing = false) {
+    setAsking(false);
     // It asked for what they are now writing.
     setFailure((failure) => (failure && /^name/.test(failure.error) ? null : failure));
     const text = field.value;
@@ -572,6 +573,8 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     wordsField.current?.focus();
     if (!next.name) wordsField.current?.setSelectionRange(at, at);
   }
+  /** On the way from the date to the disc a Tab goes through the words. Only a tap on them, or writing there, is the end of saying when. */
+  const isTabbing = useRef(false);
   function openWhen(open: boolean) {
     // The keyboard stands where the answers come.
     if (open) (document.activeElement as HTMLElement | null)?.blur?.();
@@ -812,7 +815,8 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   }, [question]);
   useEffect(() => {
     // What was tapped is a field now, or the other way round. A keyboard or a voice goes on from there.
-    if (asking && document.activeElement === document.body) whenRow.current?.focus({ preventScroll: true });
+    // The keyboard of the few words goes too, since the disc comes in its place.
+    if (asking && (document.activeElement === document.body || document.activeElement instanceof HTMLTextAreaElement)) whenRow.current?.focus({ preventScroll: true });
   }, [asking, giving.side]);
   const there = base ? undefined : entries.get(id);
   const isThere = there !== undefined;
@@ -888,7 +892,10 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   const closes = <button type="button" aria-label={COPY.close} onClick={close}><ClosesIcon /></button>;
 
   return (
-    <section role="dialog" aria-label={base ? "Change this" : "Add to the line"} data-moves={hasMoved || undefined} data-asking={(asking && !question) || undefined} className={styles.composer}>
+    <section role="dialog" aria-label={base ? "Change this" : "Add to the line"} data-moves={hasMoved || undefined} data-asking={(asking && !question) || undefined} className={styles.composer}
+      onKeyDown={({ key }) => void (isTabbing.current = key === "Tab")}
+      onKeyUp={() => void (isTabbing.current = false)}
+    >
       <div className={styles.room} />
       <div ref={page} className={styles.page} data-asking={asking || undefined} inert={saving} onFocus={() => setLeaving(false)} {...room}>
         <div ref={whenRow} tabIndex={-1} className={styles.whenRow} data-notes={notes ?? undefined}>
@@ -948,7 +955,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
           enterKeyHint="next"
           aria-label={COPY.name}
           placeholder={COPY.name}
-          onFocus={() => setAsking(false)}
+          onFocus={() => !isTabbing.current && setAsking(false)}
           onChange={(event) => write(event.target, (event.nativeEvent as InputEvent).isComposing)}
           onCompositionEnd={(event) => write(event.currentTarget)}
           onKeyDown={(event) => {
@@ -966,8 +973,11 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
           maxLength={MAX_WORDS_LENGTH}
           aria-label={COPY.words}
           placeholder={COPY.words}
-          onFocus={() => setAsking(false)}
-          onChange={(event) => setWords(event.target.value)}
+          onFocus={() => !isTabbing.current && setAsking(false)}
+          onChange={(event) => {
+            setAsking(false);
+            setWords(event.target.value);
+          }}
           onKeyDown={(event) => {
             if (event.key !== "Backspace" || words || event.nativeEvent.isComposing) return;
             event.preventDefault();

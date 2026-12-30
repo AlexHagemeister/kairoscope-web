@@ -1,5 +1,7 @@
-/* The window the disc is seen through. How it looks is drawn (faces.ts). */
+/* Where the disc stands. How it looks is drawn (faces.ts). */
 .disc {
+  --along: transparent, rgba(0, 0, 0, 0.16) 16px, rgba(0, 0, 0, 0.84) 48px, #000 64px, #000 calc(100% - 64px), rgba(0, 0, 0, 0.84) calc(100% - 48px), rgba(0, 0, 0, 0.16) calc(100% - 16px), transparent;
+  --foot: #000 calc(100% - 9px), transparent;
   position: relative;
   /* What the words leave of the screen is the rings'. */
   flex: 1 1 200px;
@@ -18,6 +20,9 @@
   display: block;
   width: 100%;
   height: 100%;
+  /* Nothing frames it. Its rings go into the dark at their ends, and a little at the innermost one. */
+  mask-image: linear-gradient(to right, var(--along)), linear-gradient(to bottom, var(--foot));
+  mask-composite: intersect;
 }
 /* There for a key and a voice. A finger turns the disc itself. */
 .disc input {
@@ -55,5 +60,8 @@
     left: calc(100% + 6px);
     width: var(--disc-wide);
     max-height: none;
+  }
+  .disc canvas {
+    mask-image: linear-gradient(to bottom, var(--along)), linear-gradient(to right, var(--foot));
   }
 }

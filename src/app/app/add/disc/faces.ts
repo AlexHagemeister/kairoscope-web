@@ -10,9 +10,6 @@ const INK = { bright: "#ffdf98", gold: "#c4a566", quiet: "#8f7c52" };
 /** How wide each ring wants to be, from the rim inward. They shrink together where there is less room. */
 const WANTS = { up: [46, 46, 66, 48, 64], side: [60, 54, 104, 50, 106] };
 const MARGIN = 14;
-/** How far it fades along the rings, and at the innermost one. */
-const SOFT = 64;
-const FOOT = 9;
 
 interface Setting { v: number; size: number; minor?: number; small?: number; arc?: number; tick?: number }
 /** Where the words stand across the rim, their size, and how many small ticks lie between marks. */
@@ -53,10 +50,9 @@ export function createFaces(canvas: HTMLCanvasElement, fonts: { words: string; p
   let rings: Ring[] = [];
   let sets = SET.up;
   let scale = 1;
-  /** What stays still: the metal under the engraving, the shade over it, and how much of both is there toward the edges. */
+  /** What stays still: the metal under the engraving, and the shade over it. */
   let under: HTMLCanvasElement | null = null;
   let over: HTMLCanvasElement | null = null;
-  let there: HTMLCanvasElement | null = null;
   const stamps = new Map<string, Stamp>();
   let texts = new Map<string, Engraved>();
   let of: Disc | null = null;
@@ -149,21 +145,9 @@ export function createFaces(canvas: HTMLCanvasElement, fonts: { words: string; p
     const across = isSide ? c.createLinearGradient(0, 0, 0, H) : c.createLinearGradient(0, 0, W, 0);
     for (let i = 0; i <= 16; i++) across.addColorStop(i / 16, `rgba(4,3,2,${0.9 * smooth(0.34, 1.04, Math.abs(i / 8 - 1))})`);
     c.fillStyle = across;
-    c.fillRect(0, 0, W, H);
-  }
-  /** Nothing frames the disc. It goes into the dark where the screen has no more room for it. */
-  function fade(c: CanvasRenderingContext2D) {
-    const into = (g: CanvasGradient, near: number, far: number) => {
-      for (let i = 0; i <= 8; i++) {
-        if (near) g.addColorStop((i / 8) * near, `rgba(0,0,0,${smooth(0, 1, i / 8)})`);
-        g.addColorStop(1 - (i / 8) * far, `rgba(0,0,0,${smooth(0, 1, i / 8)})`);
-      }
-      c.fillStyle = g;
-      c.fillRect(0, 0, W, H);
-    };
-    into(c.createLinearGradient(0, 0, W, 0), isSide ? 0 : SOFT / W, (isSide ? FOOT : SOFT) / W);
-    c.globalCompositeOperation = "destination-in";
-    into(c.createLinearGradient(0, 0, 0, H), isSide ? SOFT / H : 0, (isSide ? SOFT : FOOT) / H);
+    c.beginPath();
+    c.arc(cx, cy, rings[0].R + 8.5, 0, 7);
+    c.fill();
   }
 
   function put({ image, w, h }: Stamp, ring: number, at: number, v: number, alpha: number, run: number, copies: number) {
@@ -318,7 +302,6 @@ export function createFaces(canvas: HTMLCanvasElement, fonts: { words: string; p
       stamps.clear();
       under = layer(metal);
       over = layer(shade);
-      there = layer(fade);
       isFirst = true;
     },
     forgetWords: () => stamps.clear(),
@@ -338,7 +321,7 @@ export function createFaces(canvas: HTMLCanvasElement, fonts: { words: string; p
     where: (grain: Cut, s: number) => spot(ringOf(grain), s, sets[grain].v),
     /** True while something still eases. */
     draw(shown: Shown, seconds: number): boolean {
-      if (!under || !over || !there) return false;
+      if (!under || !over) return false;
       const { disc, at, stand } = shown;
       if (disc !== of) [of, texts] = [disc, new Map()];
       const ease = isCalm() || isFirst ? 1 : 1 - Math.exp(-seconds / 0.09);
@@ -380,9 +363,7 @@ export function createFaces(canvas: HTMLCanvasElement, fonts: { words: string; p
       g.restore();
       g.setTransform(1, 0, 0, 1, 0, 0);
       g.globalAlpha = 1;
-      g.globalCompositeOperation = "source-atop";
       g.drawImage(over, 0, 0);
-      g.globalCompositeOperation = "source-over";
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       // What the rings are read against: a hair that stands still, over the ticks and never over the words.
       for (let ring = 0; ring < 5; ring++) {
@@ -397,11 +378,7 @@ export function createFaces(canvas: HTMLCanvasElement, fonts: { words: string; p
         g.lineTo(c, d);
         g.stroke();
       }
-      g.setTransform(1, 0, 0, 1, 0, 0);
       g.globalAlpha = 1;
-      g.globalCompositeOperation = "destination-in";
-      g.drawImage(there, 0, 0);
-      g.globalCompositeOperation = "source-over";
       isFirst = false;
       return isEasing;
     },

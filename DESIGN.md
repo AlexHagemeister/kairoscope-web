@@ -586,7 +586,7 @@ The Big Bang is 13.787 billion years ago. All of it is laid over the ground at i
 | a date offered from the title | after 500 ms without a letter, 14 px muted gold, 12 px past 16 letters, with a plus of 13 or 11. The way back is drawn at 20 and 44 wide to a finger |
 | a tap on the line | 7 + min(65, 8.7% of h) up and down, as the tallest tick. 22 from anything seen (over 0.05). The line and the names wait 160 ms, and it glides for 0.54 s. The words come in 300 ms after it, over 0.5 s, and take a touch after 700. |
 | the light under a finger | 58 to each side and 26 up and down, 0.22 at its strongest, and the line itself 1.6 at 0.8. Around the dot 34, at 0.4. It comes in about 0.1 s and goes in about 0.5 |
-| a tick heard | from a strength of 0.12, while the finger has moved in the last 100 ms |
+| a tick heard | from a strength of 0.12, while the finger has gone 2 px in the last 200 ms |
 | hold | 500 ms. Sliding 130 px up or down lets go. |
 | a finger's width | 26. Within 22 of the dot it means now. |
 | the disc | as wide as the screen but 20 on each side, and 200 to 310 tall: what is left under 184 for the words, or 305 with photos. It stays that tall while it is open. Sideways 52 percent of the width, up to 386, and as tall as the screen but 20 |

@@ -30,8 +30,9 @@ const CLEAR_MS = 50;
 const MAKE_ROOM_MS = 160;
 /** The light under a finger comes this fast, and goes at EASE_MS. */
 const LIGHT_MS = 30;
-/** A finger counts as sliding for this long after it last moved. One that rests is not going over what flows by under it. */
-const SLIDING_MS = 100;
+/** A finger counts as sliding for this long after it last went this far. One that rests, and trembles, is not going over what flows by under it. */
+const SLIDING_MS = 200;
+const SLIDING_PX = 2;
 /** A touched thing glows at once, before the wait that tells a tap from a double-tap is over. */
 const PRESS_MS = 450;
 /** Everything else, while something is open. */
@@ -198,8 +199,8 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   let cameFrom: { gaze: Gaze; now: Moment } | null = null;
   let placed: { id: string; isOneOfMany: boolean; timing: string; since: number; settledAt: number | null; lookFrom: Gaze | null } | null = null;
   let arrivesBy = 0;
-  /** A finger that points at a time. `under` is what was under it in the last frame, and `movedAt` when it last moved. */
-  let held: { x: number; y: number; date: GivenDate | null; isNow: boolean; under: Moment | null; movedAt: number } | null = null;
+  /** A finger that points at a time. `under` is what was under it in the last frame, and `moved` where and when it last went somewhere. */
+  let held: { x: number; y: number; date: GivenDate | null; isNow: boolean; under: Moment | null; moved: { x: number; time: number } } | null = null;
   /** The place on the line under a finger that may be tapping it. `isNow` on the dot. */
   let touched: { x: number; date: GivenDate; isNow: boolean } | null = null;
   /** The light where a finger touches the line, also while it goes. `onDot` is how far it has gone over to the dot, 0 to 1. */
@@ -358,7 +359,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   function hearTicks(view: View, time: number) {
     if (!held) return;
     const under = held.date && momentAt(held.x, view);
-    if (under && held.under && time - held.movedAt < SLIDING_MS) {
+    if (under && held.under && time - held.moved.time < SLIDING_MS) {
       for (const { interval } of ticksPassed(ticks(view, deviceZone, locale), xOf(held.under, view), held.x)) events.onMark(finenessOf(interval));
     }
     held.under = under;
@@ -562,14 +563,14 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
       // On something that is there already, a finger is about that and not about adding.
       if (!date || isOpen() || (!composing && at(x, y).length > 0)) return false;
       touched = null;
-      held = { x, y, date, isNow: isNow(x), under: null, movedAt: -Infinity };
+      held = { x, y, date, isNow: isNow(x), under: null, moved: { x, time: -Infinity } };
       point(date, false);
       return true;
     },
     holdMove(x: number, y: number) {
       if (!held) return;
       const date = Math.abs(y - held.y) > SLID_AWAY_PX ? null : pointed(x);
-      if (x !== held.x) held.movedAt = performance.now();
+      if (Math.abs(x - held.moved.x) >= SLIDING_PX) held.moved = { x, time: performance.now() };
       held.x = x;
       held.isNow = isNow(x);
       if (JSON.stringify(date) === JSON.stringify(held.date)) return;

@@ -1,7 +1,7 @@
 // Where to look so that a date can be seen on the line, or null when it can be already. A line that
 // moves with every answer is hard to follow, so it moves only when it must.
 
-import { add, diffSeconds, extent, hasPlace, isNearBigBang, spanReach, type EntryTiming, type LineTiming, type Moment, type View, type Zones } from "../time";
+import { add, diffSeconds, extent, hasPlace, isNearBigBang, spanReach, YEAR_SECONDS, type EntryTiming, type LineTiming, type Moment, type View, type Zones } from "../time";
 import { gazeOver, HOME, xOf, type Gaze } from "../view";
 
 /** Seen well enough: at least this wide, and at most this share of the screen. */
@@ -15,6 +15,9 @@ const CLOSEST_SECONDS = 600;
 /** From either edge of the screen. */
 const EDGE_PX = 16;
 
+/** What is going on since nobody knows when is shown from this far back. Much closer in one has gone through it (core/layout). */
+const SINCE_SECONDS = 12 * YEAR_SECONDS;
+
 /** Something that just happened stands this far from the dot, so that it is seen beside it. */
 const FROM_DOT_PX = 120;
 const JUST_SECONDS = 600;
@@ -26,11 +29,26 @@ const JUST_SECONDS = 600;
 export function lookAtPlaced(timing: EntryTiming, view: View, zones: Zones, now: Moment): Gaze | null {
   const { start, end } = timing;
   if (end === null && start !== "unknown" && Math.abs(xOf(now, view) - view.width / 2) < 1) {
-    const { from } = extent(start, zones, now);
-    const ago = diffSeconds(now, from);
-    if (ago < JUST_SECONDS) return ago / view.secPerPx > FROM_DOT_PX ? { ...HOME, secPerPx: ago / FROM_DOT_PX } : null;
+    const { from, softFrom } = extent(start, zones, now);
+    if (diffSeconds(now, from) < JUST_SECONDS) {
+      // All of a loose one. Closer in one is inside it, and it is faint.
+      const reach = diffSeconds(now, softFrom);
+      return reach / view.secPerPx > FROM_DOT_PX ? { ...HOME, secPerPx: reach / FROM_DOT_PX } : null;
+    }
   }
-  return lookAt(timing, view, zones, now);
+  return lookAtShown(timing, view, zones, now);
+}
+
+/** Where to look so that something that is on the line shows there. `named` are the zooms at which it has its name there, in seconds a px. */
+export function lookAtShown(timing: LineTiming, view: View, zones: Zones, now: Moment, named?: { readonly closest: number; readonly widest: number } | null): Gaze | null {
+  if (timing.start !== "unknown" || timing.end !== "ongoing") return lookAt(timing, view, zones, now);
+  // It has no length to go by. Where others hold the lanes from that far back, it shows only closer in.
+  const zoom = SINCE_SECONDS / (STRETCH_SHARE * view.width);
+  const since = SINCE_SECONDS * (named ? Math.max(1.5 * named.closest, Math.min(zoom, named.widest / 2)) / zoom : 1);
+  const across = view.secPerPx * view.width;
+  const isSeen = Math.abs(xOf(now, view) - view.width / 2) < view.width / 2 - EDGE_PX
+    && (named ? view.secPerPx > 1.5 * named.closest && view.secPerPx < named.widest / 1.5 : across > since && across < 4 * since);
+  return isSeen ? null : gazeOver(add(now, -since), now, STRETCH_SHARE, now, view.width);
 }
 
 export function lookAt(timing: LineTiming, view: View, zones: Zones, now: Moment): Gaze | null {

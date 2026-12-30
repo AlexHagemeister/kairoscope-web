@@ -37,12 +37,12 @@
  * edge to edge says nothing about when. One dated to the day is not loose, and stays. History far out of scale always leaves, so up close the line
  * is a clock and the person's own.
  *
- * SIZE. Things grow as one goes closer, by the zoom and nothing else (size.ts). A name or a shape swells out of the line
- * where its window begins, then grows slowly until it is as wide as things of its kind get. What stands at one place grows on past
- * that as it thins out and one goes through it. What is held at the edge of the screen does not. Lanes are fitted for the size a name has at each zoom
- * once it has swelled, and that always grows more slowly than the room beside it, so names that stand apart stay apart closer in. Numbers grow from
- * where they part from a neighbor, and names under pictures swell as the room beside them opens. The places,
- * the lengths of shapes, the lanes, and the pictures do not grow.
+ * SIZE. Things grow as one goes closer, by the zoom and nothing else (size.ts). A name or a shape begins as a speck where its window
+ * begins, and grows from there at one rate for everything, so all that is on the screen grows and shrinks together from the first bit of
+ * a zoom. It stops at a largest size, which few reach, since at any zoom most of what shows came in not long before. Lanes are fitted for
+ * the size a name has at each zoom once it has swelled, and that always grows more slowly than the room beside it, so names that stand
+ * apart stay apart closer in. Numbers grow from where they part from a neighbor, and the one that parts from none shrinks as a whole life
+ * draws away. Names under pictures swell as the room beside them opens. The places, the lengths of shapes, the lanes, and the pictures do not grow.
  *
  * GROUPS. An own entry that does not show is counted at its place on the line, in a group. One that is
  * too long up close to have a place there is out of scale, and leaves: it shows, or for an event is
@@ -94,5 +94,5 @@ export { hits, type Hit } from "./hit";
 export { openGroup } from "./open-group";
 export { buffersOf, pack, unpack, type Packed } from "./pack";
 export { picturesIn, widthOf, type Picture, type Sheet, type Stack } from "./pictures";
-export { GROWS_LESS, GROWS_MORE, GROWTH, MOST_PICTURE_PX, NAME_TALL_PX, nameRise, SHEETS, SIDEWAYS_PX, type Growth } from "./tuning";
-export { largestOf } from "./size";
+export { LARGEST_OF_ALL } from "./size";
+export { LARGEST, MOST_PICTURE_PX, NAME_TALL_PX, nameRise, SHEETS, SIDEWAYS_PX } from "./tuning";

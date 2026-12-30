@@ -360,7 +360,7 @@ export const peoples: HistoryItem[] = [
     text: "In India, Brahmagupta writes down rules for doing arithmetic with nothing.",
     start: year(628),
     end: null,
-    importance: 2,
+    importance: 3,
     source: { title: "Brahmagupta, Wikipedia", url: "https://en.wikipedia.org/wiki/Brahmagupta" },
   },
   {

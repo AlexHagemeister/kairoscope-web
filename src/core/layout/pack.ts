@@ -7,13 +7,11 @@ import type { Node, Tree } from "./groups";
 import { inOrder, momentOf, type Picture, type PlacedPicture } from "./pictures";
 import { canBeCounted, type Entry, type Item, type Prepared, type Rows } from "./prepare";
 import type { Window } from "./lanes";
-import type { Growth } from "./tuning";
 import { profileOf, type Profile } from "./profile";
 
 /** A person's own only. History is short enough to prepare where it is drawn. */
 export interface Packed {
   readonly rows: Rows;
-  readonly growth: Growth;
   readonly digitWidth: number;
   /** ENTRY numbers for each entry. */
   readonly entries: Float64Array<ArrayBuffer>;
@@ -30,7 +28,7 @@ const PICTURE = 4; // photo, anchor in days and seconds, closest
 const NODE = 7; // first, end, center in days and seconds, joins, and the indexes of its two parts
 const NONE = -1;
 
-export function pack({ rows, growth, digitWidth, own, tree, pictures }: Prepared, items: readonly Item[], photos: readonly Picture[] = []): Packed {
+export function pack({ rows, digitWidth, own, tree, pictures }: Prepared, items: readonly Item[], photos: readonly Picture[] = []): Packed {
   const indexOf = new Map(items.map((item, i) => [item, i]));
   const entries = new Float64Array(own.length * ENTRY);
   const cut = new Map<number, string>();
@@ -42,7 +40,7 @@ export function pack({ rows, growth, digitWidth, own, tree, pictures }: Prepared
     ], i * ENTRY);
     if (text !== item.name) cut.set(i, text);
   });
-  return { rows, growth, digitWidth, entries, cut, tree: packTree(tree), pictures: pictures && { placed: packPlaced(pictures.placed, photos), tree: packTree(pictures.tree) } };
+  return { rows, digitWidth, entries, cut, tree: packTree(tree), pictures: pictures && { placed: packPlaced(pictures.placed, photos), tree: packTree(pictures.tree) } };
 }
 
 function packPlaced(placed: readonly PlacedPicture[], photos: readonly Picture[]): Float64Array<ArrayBuffer> {
@@ -55,7 +53,7 @@ export const buffersOf = ({ entries, tree, pictures }: Packed): ArrayBuffer[] =>
   [entries, tree, ...(pictures ? [pictures.placed, pictures.tree] : [])].map(({ buffer }) => buffer);
 
 /** `items` and `photos` are the ones it was prepared from, in the same order, and `zones` the same. */
-export function unpack({ rows, growth, digitWidth, entries, cut, tree, pictures }: Packed, items: readonly Item[], zones: Zones, photos: readonly Picture[] = []): Prepared {
+export function unpack({ rows, digitWidth, entries, cut, tree, pictures }: Packed, items: readonly Item[], zones: Zones, photos: readonly Picture[] = []): Prepared {
   const window = (at: number): Window | null =>
     entries[at] === NONE ? null : { closest: entries[at], widest: entries[at + 1] };
   const moment = (at: number): Moment => ({ day: entries[at], sec: entries[at + 1] });
@@ -79,7 +77,7 @@ export function unpack({ rows, growth, digitWidth, entries, cut, tree, pictures 
       place: shape && { lane: entries[at + 9], shape, name: window(at + 12) },
     };
   });
-  return { rows, growth, digitWidth, own, counted: own.filter(canBeCounted), tree: unpackTree(tree), history: [], pictures: pictures && unpackPictures(pictures, own, photos) };
+  return { rows, digitWidth, own, counted: own.filter(canBeCounted), tree: unpackTree(tree), history: [], pictures: pictures && unpackPictures(pictures, own, photos) };
 }
 
 function unpackPictures({ placed, tree }: NonNullable<Packed["pictures"]>, own: readonly Entry[], photos: readonly Picture[]) {

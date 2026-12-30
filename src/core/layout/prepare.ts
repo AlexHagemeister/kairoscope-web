@@ -3,12 +3,12 @@
 import { add, BIG_BANG, compare, diffSeconds, earliest, isSinceDate, labelBaseline, latest, tickReach, YEAR_SECONDS, type LineTiming, type Moment, type Zones } from "../time";
 import { buildTree, type Tree } from "./groups";
 import { placePictures, type Picture, type Pictures } from "./pictures";
-import { assignLanes, stayWhenClose, stayWhenFar, type Lane, type Place, type Placed, type Request, type Window } from "./lanes";
+import { assignLanes, stayWhenClose, stayWhenFar, within, type Lane, type Place, type Placed, type Request, type Window } from "./lanes";
 import { profileOf, SEEN, type Profile } from "./profile";
-import { statureOf } from "./size";
+import { mostOf } from "./size";
 import {
-  type Growth, GROWTH, CHAPTERS_YEARS, EARLIEST_SEC_PER_PX, EVENT_LANES, EVENT_LEAVES_SCREENS, EVENT_YIELDS_SCREENS, FADE_ZOOM, FINGER_PX, GROUP_GAP_PX, GROUP_ROW_PX, GROUP_SPACING_PX, HISTORY_GAP_PX, HISTORY_FROM_BIG_BANG_PX, HISTORY_FROM_DOT_PX, HISTORY_LEAVES_SCREENS, LANE_PX,
-  LEAST_LIFE_YEARS, LEAST_PICTURE_PX, LIFE_PX, LOOSE_SECONDS, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MAX_PICTURE_NAME_PX, MIN_SHAPE_PX, MORE_ROW_PX, MOST_GROUP_GAP_PX, MOST_HISTORY_GAP_PX, MOST_PICTURE_PX, NAME_INSET_PX, NAME_RISE_PX, NAME_TALL_PX, PICTURE_NAME_PX, SIDEWAYS_GAP_PX, SIDEWAYS_HISTORY_GAP_PX, SIDEWAYS_PX, PICTURE_ROW_PX, OVER_YIELDS_SCREENS, PHONE_PX, RING_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS,
+  CHAPTERS_YEARS, EARLIEST_SEC_PER_PX, EVENT_LANES, EVENT_LEAVES_SCREENS, EVENT_YIELDS_SCREENS, FADE_ZOOM, FINGER_PX, FURTHEST_SEC_PER_PX, GROUP_GAP_PX, GROUP_ROW_PX, GROUP_SPACING_PX, HISTORY_GAP_PX, HISTORY_FROM_BIG_BANG_PX, FROM_DOT_PX, INSIDE_SCREENS, PASSED_SCREENS, LANE_PX,
+  LEAST_AGE_SECONDS, LEAST_LIFE_YEARS, LEAST_PICTURE_PX, LIFE_PX, LOOSE_SECONDS, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MAX_PICTURE_NAME_PX, MIN_SHAPE_PX, MORE_ROW_PX, MOST_GROUP_GAP_PX, MOST_HISTORY_GAP_PX, MOST_PICTURE_PX, NAME_INSET_PX, NAME_RISE_PX, NAME_TALL_PX, PICTURE_NAME_PX, SIDEWAYS_GAP_PX, SIDEWAYS_HISTORY_GAP_PX, SIDEWAYS_PX, PICTURE_ROW_PX, OVER_YIELDS_SCREENS, PHONE_PX, RING_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS, STAYS_LONGER, CLOSEST_LATE, LATE_LANES,
   UNKNOWN_FADE_PX,
 } from "./tuning";
 
@@ -57,6 +57,11 @@ export interface Entry {
   readonly pictured: number | null;
 }
 
+/** Going on since nobody knows when: the dot is all there is of it on the line, and yet it is around one. */
+export const isOnlyNow = ({ timing }: Item) => timing.start === "unknown" && timing.end === "ongoing";
+/** For how long one is inside it. Where nobody knows, a life. */
+export const lasting = ({ item, length }: Pick<Entry, "item" | "length">) => (isOnlyNow(item) ? LEAST_LIFE_YEARS * YEAR_SECONDS : length);
+
 /** A moment that is its picture is not in any number: where that has faded it is too wide to be, and so in a lane or in `more`. */
 export const canBeCounted = ({ pictured }: Entry) => pictured === null;
 
@@ -72,7 +77,6 @@ export interface Prepared {
   readonly pictures: Pictures | null;
   readonly digitWidth: number;
   readonly rows: Rows;
-  readonly growth: Growth;
 }
 
 /** How far in from the screen's sides a row begins and ends. 0 for one that runs from edge to edge, and more for one that is as low as the buttons in the corners. */
@@ -196,12 +200,12 @@ const apartFromBigBang = ({ start }: LineTiming, seconds: number) =>
 
 export function prepare(
   items: readonly Item[],
-  { zones, now, room, measure, photos = [], growth = GROWTH }: {
+  { zones, now, room, measure, photos = [], staysInside = false }: {
     zones: Zones; now: Moment; room: Room; measure: Measure;
     /** Of the person's own entries. */
     photos?: readonly Picture[];
-    /** How names and shapes grow with the zoom. */
-    growth?: Growth;
+    /** The other answer for what a person is far inside of: it stays, and its name is held at the edge of the screen. */
+    staysInside?: boolean;
   },
 ): Prepared {
   const owners = new Set(items.map(({ id }) => id));
@@ -239,15 +243,22 @@ export function prepare(
     if (moment) picturedFrom.set(entryId, Math.min(closest, picturedFrom.get(entryId) ?? Infinity));
   }
 
-  const request = (d: Draft, scale: Window, lanes: number): Request => ({
+  /** Further out it is as good as now, and closer in one has gone through it. */
+  const limitsOf = (d: Draft): Window => staysInside ? { closest: 0, widest: Infinity } : ({
+    closest: lasting(d) / (PASSED_SCREENS * PHONE_PX),
+    widest: Math.max(LEAST_AGE_SECONDS, lasting(d), diffSeconds(now, d.from)) / FROM_DOT_PX,
+  });
+  const request = (d: Draft, scale: Window, lanes: number, limits = limitsOf(d)): Request => ({
     from: d.from,
     to: d.to,
     before: d.profile.fadesBefore ? UNKNOWN_FADE_PX : 0,
     after: d.profile.fadesAfter ? UNKNOWN_FADE_PX : 0,
     nameWidth: d.nameWidth,
     nameFrom: d.seen,
-    stature: statureOf(d.item, d.length),
-    scale,
+    most: mostOf(d.item),
+    scale: within(scale, limits),
+    limits,
+    comesBy: staysInside || !d.profile.span || d.item.kind === "history" ? 0 : lasting(d) / (INSIDE_SCREENS * PHONE_PX),
     lanes,
   });
   // A person's own. First spans, the longest first, at the zooms where they are seen whole and their
@@ -274,7 +285,7 @@ export function prepare(
   const ownPlaces = new Map<Draft, Placed>();
   const placeOwn = (order: Draft[], scale: (d: Draft) => Window, lanes: number, options?: { scaleIn: (scale: Window, lane: number) => Window; needName: boolean }) => {
     const requests = order.map((d) => request(d, scale(d), lanes));
-    assignLanes(requests, { needName: false, dot: now, growth, ...options }, ownLanes).forEach((found, i) => {
+    assignLanes(requests, { needName: false, dot: now, ...options }, ownLanes).forEach((found, i) => {
       if (found) ownPlaces.set(order[i], found);
     });
   };
@@ -297,22 +308,45 @@ export function prepare(
   };
   /** Events hand the further lanes over one after the other, so that they are never all between the two. */
   const middleOfFar = (nearHalf + rows.own.length - 1) / 2;
+  const isPictured = (d: Draft) => picturedFrom.has(d.item.id);
+  const events = ownOrder.filter((d) => !d.profile.span && !isPictured(d));
+  const isNamed = (d: Draft) => Boolean(ownPlaces.get(d)?.name);
+  /**
+   * Whatever else holds the lanes, each chapter has its name on the line at some zoom. One that found no room for it
+   * comes in when one is inside it already, and if need be stays longer, since closer in the longer ones are gone. Loose
+   * moments go first: they leave at two screens wide, and have nowhere else.
+   */
+  const nameWhilePassing = () => {
+    if (spans.every(isNamed)) return;
+    placeOwn(events.filter((d) => d.length > LOOSE_SECONDS), from(EVENT_YIELDS_SCREENS), rows.own.length);
+    for (const lanes of [Math.min(LATE_LANES, rows.own.length), rows.own.length]) for (const longer of STAYS_LONGER) {
+      for (const d of closeUp) {
+        if (isNamed(d)) continue;
+        const old = ownPlaces.get(d);
+        if (old) ownLanes[old.lane].remove(old);
+        const usual = limitsOf(d);
+        const limits = { ...usual, closest: Math.max(usual.closest / longer, Math.min(usual.closest, CLOSEST_LATE)) };
+        const [found] = assignLanes([{ ...request(d, anyZoom(), lanes, limits), comesBy: 0 }], { needName: true, dot: now }, ownLanes);
+        if (found) ownPlaces.set(d, found);
+        else if (old) ownLanes[old.lane].add(old);
+      }
+    }
+  };
   const placeSpans = (first: Draft[]) => {
     ownPlaces.clear();
     ownLanes.length = 0;
     placeOwn(first, anyZoom, nearHalf);
     for (const d of spans) if (!ownPlaces.has(d)) placeOwn([d], seenWhole, rows.own.length, { scaleIn: spanIn(d), needName: true });
     placeOwn(closeUp.filter((d) => !ownPlaces.has(d)), anyZoom, nearHalf);
+    if (!staysInside) nameWhilePassing();
     stayWhenClose(placesOf(closeUp).filter((p) => p.lane < nearHalf), ownLanes);
   };
   placeSpans([]);
   // Rarely, spans that ended hold every lane up close. Something still being lived must show at the present.
   const ongoing = closeUp.filter((d) => d.ongoing);
-  if (ongoing.length > 0 && !placesOf(ongoing).some((p) => p.shape.closest === 0)) placeSpans([ongoing[0]]);
+  if (staysInside && ongoing.length > 0 && !placesOf(ongoing).some((p) => p.shape.closest === 0)) placeSpans([ongoing[0]]);
 
-  const isPictured = (d: Draft) => picturedFrom.has(d.item.id);
-  const events = ownOrder.filter((d) => !d.profile.span && !isPictured(d));
-  placeOwn(events, from(EVENT_YIELDS_SCREENS), rows.own.length);
+  placeOwn(events.filter((d) => !ownPlaces.has(d)), from(EVENT_YIELDS_SCREENS), rows.own.length);
   // What is its picture needs a lane only where that has faded, and there only if it is dated to the day. It comes as the picture goes.
   const bare = ownOrder.filter((d) => isPictured(d) && d.length <= LOOSE_SECONDS);
   placeOwn(bare, (d) => ({ closest: 0, widest: picturedFrom.get(d.item.id)! * FADE_ZOOM }), rows.own.length);
@@ -328,7 +362,7 @@ export function prepare(
     placeOwn([d], matters, rows.own.length, { scaleIn: anyZoom, needName: false });
     const moved = ownPlaces.get(d);
     // One that shows at the present stays there.
-    if (!old || (moved && !(d.ongoing && old.shape.closest === 0 && moved.shape.closest > 0))) continue;
+    if (!old || (moved && !(old.name && !moved.name) && !(d.ongoing && old.shape.closest === 0 && moved.shape.closest > 0))) continue;
     if (moved) ownLanes[moved.lane].remove(moved);
     ownLanes[old.lane].add(old);
     ownPlaces.set(d, old);
@@ -347,14 +381,11 @@ export function prepare(
   // recent falls on the same few px.
   const historyOrder = [...history].sort((a, b) =>
     (a.item.importance ?? 3) - (b.item.importance ?? 3) || compare(a.from, b.from) || byId(a, b));
-  const historyPlaces = assignLanes(historyOrder.map((d) => request(
-    d,
-    {
-      closest: d.length / (HISTORY_LEAVES_SCREENS * PHONE_PX),
-      widest: Math.min(diffSeconds(now, d.from) / HISTORY_FROM_DOT_PX, apartFromBigBang(d.item.timing, diffSeconds(d.anchor, BIG_BANG))),
-    },
-    rows.history.length,
-  )), { needName: true, dot: now, growth }, []);
+  const historyScale = (d: Draft): Window => ({
+    closest: d.length / (PASSED_SCREENS * PHONE_PX),
+    widest: Math.min(FURTHEST_SEC_PER_PX, diffSeconds(now, d.from) / FROM_DOT_PX, apartFromBigBang(d.item.timing, diffSeconds(d.anchor, BIG_BANG))),
+  });
+  const historyPlaces = assignLanes(historyOrder.map((d) => request(d, historyScale(d), rows.history.length, historyScale(d))), { needName: true, dot: now }, []);
 
   const entries = own.map((d) => entry(d, ownPlaces.get(d) ?? null));
   const counted = entries.filter(canBeCounted);
@@ -368,6 +399,5 @@ export function prepare(
       .filter((e) => e.place !== null),
     digitWidth: measure("0"),
     rows,
-    growth,
   };
 }

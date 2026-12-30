@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { formatTiming, fromUnixMs } from "../time";
 import { intlZones, namedZone } from "../time/intl-zones";
-import { back, covers, current, given, justNow, leaveOpen, lookAt, lookAtPlaced, offers, place, reshape, say, takeName, toggleAround, told, turnTo, type Giving, type WhenContext } from "./index";
+import { layout, prepare } from "../layout";
+import { viewOf } from "../view";
+import { back, covers, current, given, justNow, leaveOpen, lookAt, lookAtPlaced, lookAtShown, offers, place, reshape, say, takeName, toggleAround, told, turnTo, type Giving, type WhenContext } from "./index";
 
 const now = fromUnixMs(Date.parse("2026-12-27T20:00:05.400Z"));
 const zones = { viewer: namedZone("America/Los_Angeles")!, named: intlZones.named };
@@ -243,9 +245,32 @@ describe("where to look", () => {
     expect(lookAt(year, there, zones, now)).toBeNull();
     expect(lookAt({ start: "unknown", end: "unknown" }, home, zones, now)).toBeNull();
   });
+  test("goes far enough back to see around what is going on since nobody knows when", () => {
+    const timing = { start: "unknown", end: "ongoing" } as const;
+    const gaze = lookAtShown(timing, home, zones, now)!;
+    const across = (gaze.secPerPx * 390) / 31_556_952;
+    expect([across > 12, across < 30]).toEqual([true, true]);
+    expect(lookAtShown(timing, viewOf(gaze, now, 390), zones, now)).toBeNull();
+    // Where it has its name only closer in, it goes there.
+    const named = { closest: 20, widest: 9000 };
+    const near = lookAtShown(timing, home, zones, now, named)!;
+    expect([near.secPerPx > 1.5 * named.closest, near.secPerPx <= named.widest / 1.5 + 1e-6]).toEqual([true, true]);
+    expect(lookAtShown(timing, viewOf(near, now, 390), zones, now, named)).toBeNull();
+  });
   test("draws back to show what just happened, with the present in its place", () => {
     const { timing } = begin();
     const gaze = lookAtPlaced(timing, { ...home, center: { ...now, sec: now.sec + 50 } }, zones, { ...now, sec: now.sec + 50 })!;
     expect([gaze.offset, gaze.secPerPx > 0.4, gaze.secPerPx < 1]).toEqual([{ day: 0, sec: 0 }, true, true]);
+  });
+  test("draws back further for what was around now, so that one is not inside of it", () => {
+    const at = { year: 2026, month: 12, day: 27, hour: 12, offsetMin: -480 };
+    for (const from of [{ ...at, minute: 0 }, at]) {
+      const timing = { start: { v: 1, from, about: true }, end: null } as const;
+      const gaze = lookAtPlaced(timing, home, zones, now)!;
+      const room = { height: 844, top: 149.83, bottom: 91.19, corner: 73, cornerRise: 80.2 };
+      const prepared = prepare([{ id: "a", kind: "own", name: "Tea", timing }], { zones, now, room, measure: (text) => text.length * 6 });
+      const [mark] = layout(prepared, viewOf(gaze, now, 390), now).marks;
+      expect([gaze.offset, mark.opacity, mark.name!.opacity]).toEqual([{ day: 0, sec: 0 }, 1, 1]);
+    }
   });
 });

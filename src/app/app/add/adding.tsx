@@ -38,8 +38,8 @@ const COPY = {
   undated: (one: boolean) => (one ? "has no date" : "have no date"),
 };
 /**
- * What the "+" means while the person is looking at the past: always just now, since holding the line
- * already adds there. True makes it mean the time in the middle of the screen, as it did at first.
+ * What the "+" means while the person is looking at the past: always just now, since a tap on the
+ * line adds there. True makes it mean the time in the middle of the screen, as it did at first.
  */
 const PLUS_ADDS_THERE: boolean = false;
 /** How long the line says that something was kept. */

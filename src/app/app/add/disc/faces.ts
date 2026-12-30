@@ -118,11 +118,6 @@ export function createFaces(canvas: HTMLCanvasElement, fonts: { words: string; p
   }
   function metal(c: CanvasRenderingContext2D) {
     const circle = (r: number) => { c.beginPath(); c.arc(cx, cy, r, 0, 7); };
-    c.beginPath();
-    c.roundRect(1, 1, W - 2, H - 2, 7);
-    c.clip();
-    c.fillStyle = "#020201";
-    c.fillRect(0, 0, W, H);
     // Brushed outward from the middle, so the light stands on it as a soft ray and stays while it turns.
     const sun = c.createConicGradient(isSide ? 0 : -1.5 * Math.PI, cx, cy);
     for (let i = 0; i <= 80; i++) {
@@ -151,17 +146,8 @@ export function createFaces(canvas: HTMLCanvasElement, fonts: { words: string; p
     for (let i = 0; i <= 16; i++) across.addColorStop(i / 16, `rgba(4,3,2,${0.9 * smooth(0.34, 1.04, Math.abs(i / 8 - 1))})`);
     c.fillStyle = across;
     c.beginPath();
-    c.roundRect(1, 1, W - 2, H - 2, 7);
+    c.arc(cx, cy, rings[0].R + 8.5, 0, 7);
     c.fill();
-    const lip = c.createLinearGradient(0, 0, 0, H);
-    lip.addColorStop(0, "rgba(232,197,106,.05)");
-    lip.addColorStop(0.6, "rgba(232,197,106,.09)");
-    lip.addColorStop(1, "rgba(255,215,128,.34)");
-    c.strokeStyle = lip;
-    c.lineWidth = 1;
-    c.beginPath();
-    c.roundRect(0.5, 0.5, W - 1, H - 1, 7.5);
-    c.stroke();
   }
 
   function put({ image, w, h }: Stamp, ring: number, at: number, v: number, alpha: number, run: number, copies: number) {
@@ -364,9 +350,6 @@ export function createFaces(canvas: HTMLCanvasElement, fonts: { words: string; p
       g.drawImage(under, 0, 0);
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.save();
-      g.beginPath();
-      g.roundRect(1, 1, W - 2, H - 2, 7);
-      g.clip();
       for (let ring = 0; ring < 5; ring++) {
         const isGone = ring > 1 && blank > 0.99;
         const p = isGone ? seen[ring] : shown.px(ring);

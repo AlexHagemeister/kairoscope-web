@@ -180,6 +180,7 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
       flushSync(() => {
         setComposing(null);
         setInviting(null);
+        setByTap(null);
       });
       lookForWaiting();
     },

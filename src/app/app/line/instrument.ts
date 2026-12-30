@@ -200,7 +200,7 @@ export function startInstrument(canvas: HTMLCanvasElement, returnText: HTMLEleme
 
   const gestures = createGestures({
     onTouch(at) {
-      caught = (returning !== null || glide !== null || going !== null) && !looksStill;
+      caught = glide !== null || ((returning !== null || going !== null) && !looksStill);
       glide = null;
       slid = false;
       // A return or a flight goes on under the finger until it is a drag, so there is nothing to go back to.

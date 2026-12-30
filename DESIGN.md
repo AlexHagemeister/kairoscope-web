@@ -550,7 +550,7 @@ The Big Bang is 13.787 billion years ago. All of it is laid over the ground at i
 | a finger's width | 26. Within 22 of the dot it means now. |
 | the disc | as wide as the screen but 20 on each side, and as tall as the words leave, 200 to 310. Sideways 52 percent of the width, up to 386, and as tall as the screen but 20 |
 | its rings | upright 46, 46, 66, 48 and 64 deep from the rim inward, sideways 60, 54, 104, 50 and 106, and all less where there is less room |
-| one mark on a ring | a decade 60 (48 before 1900), a year 58, a month 52, a day 40, an hour 26, a year before the year 1 50. Centuries 32 to 60, and before them 250 for each factor of ten |
+| one mark on a ring | a decade 60 (48 before 1900), a year 58, a month 52, a day 40, an hour 26, a year before the year 1 50. Centuries 32 to 56, and before them 250 for each factor of ten |
 | turning it | a finger that moved 5 px turns, a shorter one within 600 ms taps. Over 20 px a second it is let fly, up to 5,200, and loses speed as (1 − t)^2.5. It drifts to a mark over 0.5 s or more, at about 90 px a second |
 | the instrument glides up | over 0.7 s. From the top it keeps the safe area or 24, whichever is more, then R + 30 for the ruler's labels and the tallest tick, then the line, then R + 14 below it. When the keyboard leaves under 520 of the screen it keeps 36 below the line, so the labels stay and the feet of the tallest ticks go. Under 300 it keeps nothing. Over a keyboard, past 160 letters, the line is 38 from the top, or 18 under the safe area, and keeps 26 below. |
 | what cannot be taken back | answers after 0.6 s |

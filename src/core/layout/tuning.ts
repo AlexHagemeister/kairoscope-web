@@ -88,24 +88,22 @@ export const FADE_ZOOM = 1.5;
 /** How early in that what swells gets its strength: 1 for evenly. Larger, and it switches on small. */
 export const ARRIVES_EARLY = 1.5;
 
-/** How things grow as one goes closer (size.ts). Sizes are shares of what things are drawn at elsewhere: a name of 1 is 13 px. A rate is how much of the zoom a size takes on: at 0.3, twice as close is 1.23 times as large. */
-export interface Growth {
-  /** What it has room for where it comes in. Smaller, and more things show, too small to read. */
-  readonly smallest: number;
-  /** The share of that at which it begins. Smaller, and it comes from further off. */
-  readonly swells: number;
-  /** It is there in full once the zoom has changed by this factor. More, and more names are too small to read. Less, and they arrive instead of growing. */
-  readonly over: number;
-  /** The most it gets. Larger, and it reaches what is in the lane over it. */
-  readonly largest: number;
-  /** The same for a person's own spans, which are held at the edge of the screen up close. Larger, and they are the loudest thing at home. */
-  readonly largestSpan: number;
-  /** Its rate where it comes in, below 1. Larger, and it is soon as large as it gets, and stands still. */
-  readonly first: number;
-  /** Its rate by the time it is as large as it gets. Under 0.165 one no longer sees it grow. */
-  readonly last: number;
-}
-export const GROWTH: Growth = { smallest: 0.68, swells: 0.5, over: 1.8, largest: 1.6, largestSpan: 1.35, first: 0.3, last: 0.17 };
+// How things grow as one goes closer (size.ts). Sizes are shares of what things are drawn at elsewhere: a name of 1 is 13 px.
+// A rate is how much of the zoom a size takes on: at 0.3, twice as close is 1.23 times as large.
+/** What it has room for where it comes in. Smaller, and more things show, too small to read. */
+export const SMALLEST = 0.62;
+/** The share of that at which it begins, as a speck. Smaller, and it comes from further off. */
+export const SWELLS_FROM = 0.5;
+/** It has swelled in full once the zoom has changed by this factor. More, and more names are too small to read. Less, and they arrive instead of growing. */
+export const SWELL_ZOOM = 1.7;
+/** The most a moment gets. Larger, and its name reaches the line in the lane over it. */
+export const LARGEST = 1.55;
+/** The same for a span, whose name is held at the edge of the screen up close. Larger, and those are the loudest things there are. */
+export const LARGEST_SPAN = 1.4;
+/** Its rate where it comes in, below 1. Larger, and it is soon as large as it gets, and stands still. */
+export const FIRST_RATE = 0.38;
+/** Its rate by the time it is as large as it gets. Under 0.165 a name changes by less than 3 in 100 while the zoom changes by 1.2, and seems to stand still. */
+export const LAST_RATE = 0.17;
 /** The numbers in rings, whose row holds no larger ones: from where one parts from its neighbor. */
 export const LARGEST_NUMBER = 1.1;
 /** The names under pictures, close over the first lane. Larger, and the two names read as one text. */

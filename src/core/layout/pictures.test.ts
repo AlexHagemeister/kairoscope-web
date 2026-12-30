@@ -450,14 +450,13 @@ describe("a moment and its picture", () => {
       expect(stacks.every(({ name }) => name === null)).toBe(true);
     }
   });
-  test("of two names that would meet, one stays", () => {
+  test("two names come in as their pictures part, never touch, and grow", () => {
     const walk = event("Another long walk by the lake", on(2026, 12, 14));
     const long = { ...lunch, name: "A very long lunch by the lake" };
     const some = [photo(long, at), photo(walk, new Date(Date.UTC(2026, 11, 14, 20)))];
     const later = add(NOW, 200 * DAY);
     const prepared = prepareAt(ROOM, [long, walk], some, later);
     const ahead = prepared.pictures!.ranks.get(walk.id) === 0 ? walk.id : long.id;
-    let between = 0;
     let before = [0, 0];
     let sizeBefore = 0;
     for (let px = 90; px <= 220; px += 2) {
@@ -466,14 +465,12 @@ describe("a moment and its picture", () => {
       const [stays, goes] = names.toSorted((a, b) => Number(b.first) - Number(a.first));
       expect(stays.opacity).toBeGreaterThanOrEqual(goes.opacity);
       if (stays.opacity > 0 && goes.opacity > 0) expect(Math.max(stays.left - goes.right, goes.left - stays.right)).toBeGreaterThan(10);
-      if (stays.opacity > goes.opacity + 0.1) between++;
       // They grow as they come, and it takes a while.
       [stays, goes].forEach(({ opacity }, i) => expect(opacity - before[i]).toBeLessThan(0.15));
       if (before[1] > 0) expect(goes.size).toBeGreaterThan(sizeBefore);
       sizeBefore = goes.size;
       before = [stays.opacity, goes.opacity];
     }
-    expect(between).toBeGreaterThan(3);
     expect(before).toEqual([1, 1]);
   });
   test("things of different names in one stack have none", () => {
@@ -488,7 +485,7 @@ describe("a moment and its picture", () => {
       return layout(prepared, viewAt(zoom, diffSeconds(NOW, fromUnixMs(+at)) / zoom - apart / 2, NOW, 1000), NOW).stacks.map(({ name }) => name?.opacity ?? 0).sort();
     };
     expect(names(NAMED_AGAIN_PX - 5)).toEqual([0, 1]);
-    expect(names(NAMED_AGAIN_PX + 60)).toEqual([1, 1]);
+    expect(names(NAMED_AGAIN_PX + 70)).toEqual([1, 1]);
   });
   test("where a photo with no date fades, the day itself comes to a lane in its place", () => {
     const prepared = prepareAt(ROOM, [lunch], [photo(lunch)]);

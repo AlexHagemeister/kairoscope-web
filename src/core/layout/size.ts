@@ -7,30 +7,27 @@
 // reach their largest size, and why a thing cannot take long to be large enough to read.
 
 import type { Item } from "./prepare";
-import type { Growth } from "./tuning";
-
-const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
+import { FIRST_RATE, LARGEST, LARGEST_SPAN, LAST_RATE, SMALLEST, SWELL_ZOOM, SWELLS_FROM } from "./tuning";
 
 /** The most a thing in a lane grows to. */
-export const mostOf = ({ kind, timing }: Item, { largest, largestSpan }: Growth) => (kind === "own" && timing.end !== null ? largestSpan : largest);
+export const mostOf = ({ timing }: Item) => (timing.end === null ? LARGEST : LARGEST_SPAN);
 
-/** The zooming it takes to grow to `most`, as a natural log. The rate goes evenly from `first` to `last`, and there it is as large as it gets. */
-export const growsFor = (most: number, { smallest, first, last }: Growth) => (2 * Math.log(most / smallest)) / (first + last);
+/** The zooming it takes to grow to `most`, as a natural log. The rate goes evenly from the first to the last, and there it is as large as it gets. */
+export const growsFor = (most: number) => (2 * Math.log(most / SMALLEST)) / (FIRST_RATE + LAST_RATE);
 
 /**
  * The size that lanes keep room for, of what comes in at the zoom `from`. It grows more slowly than the room between things
  * does, so what once stands apart stays apart closer in. While it swells it is smaller, and that grows faster.
  */
-export function fittedAt(zoom: number, from: number, most: number, growth: Growth): number {
-  const { smallest, first, last } = growth;
-  if (zoom >= from) return smallest;
-  const whole = growsFor(most, growth);
+export function fittedAt(zoom: number, from: number, most: number): number {
+  if (zoom >= from) return SMALLEST;
+  const whole = growsFor(most);
   const gone = Math.min(whole, Math.log(from / zoom));
-  return smallest * Math.exp(gone * (first - ((first - last) * gone) / (2 * whole)));
+  return SMALLEST * Math.exp(gone * (FIRST_RATE - ((FIRST_RATE - LAST_RATE) * gone) / (2 * whole)));
 }
 
 /** What it is multiplied by while it swells out of the line, `share` of the way in. */
-export const swelling = (share: number, { swells }: Growth) => swells + (1 - swells) * share;
+export const swelling = (share: number) => SWELLS_FROM + (1 - SWELLS_FROM) * share;
 
-export const sizeAt = (zoom: number, from: number, most: number, growth: Growth): number =>
-  fittedAt(zoom, from, most, growth) * swelling(clamp(Math.log(from / zoom) / Math.log(growth.over), 0, 1), growth);
+export const sizeAt = (zoom: number, from: number, most: number): number =>
+  fittedAt(zoom, from, most) * swelling(Math.min(1, Math.max(0, Math.log(from / zoom) / Math.log(SWELL_ZOOM))));

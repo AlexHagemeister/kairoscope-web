@@ -166,7 +166,7 @@ function pxOnScreen({ from, to }: Entry, { center, secPerPx, width }: View, now:
 }
 
 export function layout(prepared: Prepared, view: View, now: Moment): Layout {
-  const { own, counted, history, rows, growth } = prepared;
+  const { own, counted, history, rows } = prepared;
   const { center, secPerPx: zoom, width } = view;
   const xOf = (at: Moment) => width / 2 + diffSeconds(at, center) / zoom;
   const dotX = xOf(now);
@@ -176,8 +176,8 @@ export function layout(prepared: Prepared, view: View, now: Moment): Layout {
   const show = (entry: Entry, laneRows: readonly number[], opacity: number, nameInset = NAME_INSET_PX) => {
     const { place } = entry;
     if (!place || opacity < FAINT) return;
-    const most = mostOf(entry.item, growth);
-    const sizeIn = ({ widest }: Window) => sizeAt(zoom, widest, most, growth);
+    const most = mostOf(entry.item);
+    const sizeIn = ({ widest }: Window) => sizeAt(zoom, widest, most);
     const nameSize = place.name ? sizeIn(place.name) : 1;
     // `markOf` drops what is off the screen, by its exact place. Thousands are worth a quick look first.
     const past = reach + entry.nameWidth * nameSize * zoom;
@@ -221,7 +221,7 @@ export function layout(prepared: Prepared, view: View, now: Moment): Layout {
   const numbers: TakenByNumber[] = [];
   const half = (width / 2 + EDGE_PX) * zoom;
   const weight = (first: number, end: number) => weights[end] - weights[first];
-  for (const g of gather(prepared.tree, zoom, center, half, counted, weight, growth)) {
+  for (const g of gather(prepared.tree, zoom, center, half, counted, weight)) {
     const holds = countIn(g.ranges);
     const count = holds || countIn(g.passing);
     if (count === 0 || (holds === 0 && g.opacity < FAINT)) continue;
@@ -248,7 +248,7 @@ export function layout(prepared: Prepared, view: View, now: Moment): Layout {
   return {
     marks: marks.filter(({ opacity }) => opacity >= FAINT),
     groups,
-    stacks: rows.pictures && prepared.pictures ? stacksAt(prepared.pictures, view, rows.pictures, numbers, rows.insets.groups, growth) : [],
+    stacks: rows.pictures && prepared.pictures ? stacksAt(prepared.pictures, view, rows.pictures, numbers, rows.insets.groups) : [],
     more,
   };
 }

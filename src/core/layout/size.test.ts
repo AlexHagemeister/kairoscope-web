@@ -1,63 +1,41 @@
 import { describe, expect, test } from "bun:test";
-import { add, type View } from "../time";
-import { layout, prepare, type Prepared } from "./index";
+import { add, YEAR_SECONDS, type View } from "../time";
+import { layout, prepare, type Mark, type Prepared } from "./index";
 import { historyItems, inventedLife, measure, NOW, ROOMS, zones } from "./invented-life.fixture";
-import { fittedAt, largestOf, ofMoment, sizeAt, statureOf } from "./size";
-import { FADE_ZOOM, GROWS_LESS, GROWS_MORE, GROWTH } from "./tuning";
+import { fittedAt, growsFor, mostOf, sizeAt } from "./size";
+import { FIRST_RATE, LARGEST, LARGEST_SPAN, LAST_RATE, SMALLEST, SWELL_ZOOM, SWELLS_FROM } from "./tuning";
 
-const GROWTHS = [["the default", GROWTH], ["more", GROWS_MORE], ["less", GROWS_LESS]] as const;
 const STEP = 1.02;
+const FROM = 1e6;
 
-describe.each(GROWTHS)("%s", (_, growth) => {
-  /** Windows from the shortest there is to one from a day to all of time, of what stands at one place and of what is held at the edge. */
-  const windows = [3, 20, 1e3, 1e8].flatMap((factor) => [0, 1e-3, 1, 50].flatMap((grown) => [0, 1e4].flatMap((wide) => [false, true].map((isOwnSpan) =>
-    ({ showing: { from: 100 * factor, gone: 100 }, stature: { grown: 100 * grown, wide, isOwnSpan } })))));
+describe.each([LARGEST, LARGEST_SPAN])("what grows to %d", (most) => {
+  /** How much of the zoom its size takes on, there. */
+  const rateAt = (zoom: number) => Math.log(sizeAt(zoom / 1.001, FROM, most) / sizeAt(zoom, FROM, most)) / Math.log(1.001);
 
-  test("things only grow as one goes closer, and are never smaller or larger than the limits", () => {
-    for (const { showing, stature } of windows) {
-      const most = stature.isOwnSpan ? growth.largestSpan : growth.largest;
-      let before = 0;
-      for (let zoom = showing.from; zoom > showing.gone; zoom /= STEP) {
-        const size = sizeAt(zoom, showing, stature, growth);
-        expect(size).toBeGreaterThanOrEqual(before - 1e-12);
-        expect(size).toBeLessThanOrEqual(fittedAt(zoom, showing, stature, growth) + 1e-12);
-        expect(size).toBeLessThanOrEqual((zoom >= showing.gone * FADE_ZOOM || stature.wide > 0 ? most : largestOf(growth)) + 1e-9);
-        before = size;
-      }
-      expect(sizeAt(showing.from, showing, stature, growth)).toBeCloseTo(growth.smallest * growth.swells, 9);
-      expect(sizeAt(showing.from / FADE_ZOOM, showing, stature, growth)).toBeGreaterThanOrEqual(growth.smallest - 1e-9);
-    }
+  test("it begins as a speck and grows without a stop until it is as large as it gets", () => {
+    expect(sizeAt(FROM, FROM, most)).toBeCloseTo(SMALLEST * SWELLS_FROM, 9);
+    const grown = FROM / Math.exp(growsFor(most));
+    for (let zoom = FROM / 1.0001; zoom > grown * 1.01; zoom /= STEP) expect(rateAt(zoom)).toBeGreaterThan(LAST_RATE - 1e-3);
+    expect(sizeAt(grown, FROM, most)).toBeCloseTo(most, 9);
+    expect(sizeAt(1e-6, FROM, most)).toBeCloseTo(most, 9);
+  });
+
+  test("that takes a factor of more than 15 in zoom", () => {
+    expect(Math.exp(growsFor(most))).toBeGreaterThan(15);
   });
 
   // Lanes rest on this: two that stand apart where one of them comes in stand apart from there on.
-  test("what they are fitted for grows more slowly than the room between them", () => {
-    for (const { showing, stature } of windows) {
-      for (let zoom = showing.from; zoom > showing.gone; zoom /= STEP) {
-        expect(fittedAt(zoom / STEP, showing, stature, growth) / fittedAt(zoom, showing, stature, growth)).toBeLessThan(STEP);
-      }
+  test("what it is fitted for grows more slowly than the room between things, and it is never larger", () => {
+    for (let zoom = FROM; zoom > 1; zoom /= STEP) {
+      expect(fittedAt(zoom / STEP, FROM, most) / fittedAt(zoom, FROM, most)).toBeLessThan(STEP);
+      expect(sizeAt(zoom, FROM, most)).toBeLessThanOrEqual(fittedAt(zoom, FROM, most) + 1e-12);
     }
   });
 });
 
-test("something keeps growing for as long as it is in scale", () => {
-  const size = (zoom: number) => sizeAt(zoom, { from: 1e4, gone: 0 }, ofMoment(1), GROWTH);
-  for (let zoom = 1e4; zoom > Math.E; zoom /= Math.E) expect(size(zoom / Math.E) / size(zoom)).toBeGreaterThan(1.02);
-  expect(size(1e-6)).toBe(GROWTH.largest);
-});
-
-test("history is largest at 30 screens, and a person's own once it gives way", () => {
-  const of = (kind: "own" | "history", end: null | "ongoing" | "unknown") => statureOf({ id: "", kind, name: "", timing: { start: "unknown", end } }, 390).grown ** -1;
-  expect([of("history", null), of("own", null), of("own", "ongoing"), of("own", "unknown")].map(Math.round)).toEqual([30, 2, 3, 6]);
-});
-
-test("a name that is held at the edge does not grow as it leaves, and one that is passed by does", () => {
-  const leaving = (length: number) => {
-    const stature = statureOf({ id: "", kind: "history", name: "", timing: { start: "unknown", end: null } }, length);
-    const size = (zoom: number) => sizeAt(zoom, { from: 1e9, gone: 1 }, stature, GROWTH);
-    return size(1.01) / size(FADE_ZOOM);
-  };
-  expect(leaving(30 * 390)).toBeLessThan(1.02);
-  expect(leaving(10)).toBeGreaterThan(1.15);
+test("a span stops growing sooner than a moment, since its name is held at the edge", () => {
+  const of = (end: null | "ongoing") => mostOf({ id: "", kind: "own", name: "", timing: { start: "unknown", end } });
+  expect([of(null), of("ongoing")]).toEqual([LARGEST, LARGEST_SPAN]);
 });
 
 /** By the screen's height, what history has no room for at any zoom. Before names grew it was the same. Shorten these when you can. */
@@ -65,18 +43,18 @@ const ONE_LANE = ["hydrogen-nuclei", "matter-remains", "antimatter-burns", "clea
 const THREE_LANES = ["green-sahara", "bantu", "indus-cities", "teotihuacan", "machu-picchu", "space-station"];
 const NO_ROOM: Record<string, readonly string[]> = { 844: ["bantu", "indus-cities", "space-station"], 667: THREE_LANES, 664: THREE_LANES };
 
-test.each(GROWTHS)("every other piece of history shows at some zoom on every screen, %s", (_, growth) => {
+test("every other piece of history shows at some zoom on every screen", () => {
   for (const [height, room] of Object.entries(ROOMS)) {
-    const { history } = prepare(historyItems, { zones, now: NOW, room, measure, growth });
+    const { history } = prepare(historyItems, { zones, now: NOW, room, measure });
     const shown = new Set(history.map(({ item }) => item.id));
     const missing = historyItems.map(({ id }) => id).filter((id) => !shown.has(id) && !(NO_ROOM[height] ?? ONE_LANE).includes(id));
     expect({ height, missing }).toEqual({ height, missing: [] });
   }
 });
 
-describe.each(GROWTHS)("on the line, %s", (_, growth) => {
+describe("on the line", () => {
   const items = [...inventedLife(300), ...historyItems];
-  const everything = ([[844, 390], [390, 844], [375, 667]] as const).map(([height, width]) => ({ width, prepared: prepare(items, { zones, now: NOW, room: ROOMS[height], measure, growth }) }));
+  const everything = ([[844, 390], [390, 844], [375, 667]] as const).map(([height, width]) => ({ width, prepared: prepare(items, { zones, now: NOW, room: ROOMS[height], measure }) }));
   const viewAt = (secPerPx: number, back: number, width: number): View => ({ center: add(NOW, -back * secPerPx), secPerPx, width });
   function* zooms(step: number) {
     for (let zoom = 0.001 / 40; zoom <= 2.7e15; zoom *= step) yield zoom;
@@ -92,7 +70,7 @@ describe.each(GROWTHS)("on the line, %s", (_, growth) => {
           for (const { y, left, right, name, touch } of look(prepared, zoom, back, width)) {
             // Beside the buttons in the corners names move, and fade as they meet.
             if (touch) continue;
-            if (name && !(name.size >= growth.smallest * growth.swells - 1e-9 && name.size <= largestOf(growth) + 1e-9)) throw new Error(`size ${name.size}`);
+            if (name && !(name.size >= SMALLEST * SWELLS_FROM - 1e-9 && name.size <= LARGEST + 1e-9)) throw new Error(`size ${name.size}`);
             const one = { from: Math.min(left, name?.left ?? left), to: Math.max(right, name ? name.left + name.width : right) };
             for (const other of lanes.get(y) ?? []) {
               pairs++;
@@ -106,8 +84,34 @@ describe.each(GROWTHS)("on the line, %s", (_, growth) => {
     expect(pairs).toBeGreaterThan(1000);
   });
 
+  // Alex: "it takes too long to kick in". A zoom by 1.2 is the first 20 px or so of a slide.
+  test("from the first bit of a zoom, nearly every name on the screen that is not held at its edge visibly grows", () => {
+    const isSeen = ({ name, opacity }: Mark, width: number) => name !== null && opacity * name.opacity >= 0.15 && name.left < width && name.left + name.width > 0;
+    let [seen, still, readable] = [0, 0, 0];
+    for (const { width, prepared } of everything) {
+      for (let zoom = (30 * 86400) / 390; zoom < (14e9 * YEAR_SECONDS) / 390; zoom *= 1.35) {
+        for (const back of [0.4, 1.2, 4]) {
+          const center = add(NOW, -back * 390 * zoom);
+          const closer = new Map(layout(prepared, { center, secPerPx: zoom / 1.2, width }, NOW).marks.map((mark) => [mark.item.id, mark]));
+          for (const mark of layout(prepared, { center, secPerPx: zoom, width }, NOW).marks) {
+            const next = closer.get(mark.item.id)?.name;
+            if (!isSeen(mark, width) || mark.left < 0 || !next) continue;
+            seen++;
+            still += Number(next.size / mark.name!.size < 1.03);
+            readable += Number(mark.name!.size * 13 >= 10);
+          }
+        }
+      }
+    }
+    expect(seen).toBeGreaterThan(1000);
+    // It was 0.7 when names grew slowly.
+    expect(still / seen).toBeLessThan(0.1);
+    // And yet most can be read where the zoom rests.
+    expect(readable / seen).toBeGreaterThan(0.6);
+  });
+
   /** The most that a size can change in one step, while it swells. */
-  const MOST = STEP ** (1 + (1 / growth.swells - 1) / Math.log(FADE_ZOOM));
+  const MOST = STEP ** (FIRST_RATE + (1 / SWELLS_FROM - 1) / Math.log(SWELL_ZOOM));
   test("a name only grows on the way in, little by little, in one lane, and is the same size wherever one looks from", () => {
     for (const { width, prepared } of everything) {
       let before = new Map<string, { size: number; name: number; lane: number }>();

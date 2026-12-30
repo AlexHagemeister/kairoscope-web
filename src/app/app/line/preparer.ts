@@ -1,4 +1,4 @@
-import { prepare, unpack, type Growth, widthsOf, type Item, type Measure, type Picture, type Packed, type Prepared, type Room } from "@/core/layout";
+import { prepare, unpack, widthsOf, type Item, type Measure, type Picture, type Packed, type Prepared, type Room } from "@/core/layout";
 import { parseGivenDate, parseTiming, type Moment } from "@/core/time";
 import { intlZones } from "@/core/time/intl-zones";
 import type { Job } from "./prepare.worker";
@@ -12,7 +12,6 @@ interface Request {
   now: Moment;
   room: Room;
   measure: Measure;
-  growth: Growth;
 }
 
 /**
@@ -29,9 +28,9 @@ export function createPreparer(onPrepared: (prepared: Prepared) => void) {
   let silences = 0;
   let patience: ReturnType<typeof setTimeout> | undefined;
 
-  function here({ items, photos, now, room, measure, growth }: Request) {
+  function here({ items, photos, now, room, measure }: Request) {
     busy = null;
-    onPrepared(prepare(items, { zones: intlZones, now, room, measure, photos, growth }));
+    onPrepared(prepare(items, { zones: intlZones, now, room, measure, photos }));
   }
 
   function start(request: Request) {
@@ -40,8 +39,8 @@ export function createPreparer(onPrepared: (prepared: Prepared) => void) {
     if (broken) return here(request);
     try {
       worker ??= open();
-      const { items, photos, now, room, measure, growth } = request;
-      worker.postMessage({ items, photos, now, room, growth, widths: widthsOf(items.map((item) => item.name), measure) } satisfies Job);
+      const { items, photos, now, room, measure } = request;
+      worker.postMessage({ items, photos, now, room, widths: widthsOf(items.map((item) => item.name), measure) } satisfies Job);
       patience = setTimeout(replace, ANSWER_MS);
     } catch {
       fail();

@@ -12,8 +12,8 @@ import { shareInside } from "./inside";
 import type { Entry, Inset, Rows } from "./prepare";
 import { fittedAt, swelling } from "./size";
 import {
-  EVENT_LEAVES_SCREENS, FADE_ZOOM, LARGEST_PICTURE_NAME, GROWTH, LEAST_LIFE_YEARS, LIFE_PX, LOOSE_SECONDS, NAME_INSET_PX, NAME_TO_PICTURE_PX, NAMED_AGAIN_PX, NARROWEST_PICTURE, PHONE_PX, PICTURE_GAP_PX, PICTURE_LEAVES_SCREENS,
-  PICTURE_NAME_FADE_PX, PICTURE_NAME_GAP_PX, NAME_TALL_PX, RISES_TO, SHEETS, WIDEST_PICTURE, type Growth,
+  EVENT_LEAVES_SCREENS, FADE_ZOOM, LARGEST_PICTURE_NAME, LEAST_LIFE_YEARS, LIFE_PX, LOOSE_SECONDS, NAME_INSET_PX, NAME_TO_PICTURE_PX, NAMED_AGAIN_PX, NARROWEST_PICTURE, PHONE_PX, PICTURE_GAP_PX, PICTURE_LEAVES_SCREENS,
+  PICTURE_NAME_FADE_PX, PICTURE_NAME_GAP_PX, NAME_TALL_PX, RISES_TO, SHEETS, WIDEST_PICTURE,
 } from "./tuning";
 
 /** A photo of one of the person's entries. */
@@ -223,7 +223,7 @@ interface Pile {
  * the smaller one's go under the larger one's. A stack stands at the middle of the photos that show, at
  * every zoom: beside the dot it reaches past it, since half a picture is wider than the time since it was taken.
  */
-export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { center, secPerPx: zoom, width }: View, { y, size, name: nameY }: NonNullable<Rows["pictures"]>, numbers: readonly TakenByNumber[] = [], inset: Inset = { left: 0, right: 0 }, growth: Growth = GROWTH): Stack[] {
+export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { center, secPerPx: zoom, width }: View, { y, size, name: nameY }: NonNullable<Rows["pictures"]>, numbers: readonly TakenByNumber[] = [], inset: Inset = { left: 0, right: 0 }): Stack[] {
   if (!tree) return [];
   const n = placed.length;
   const shown = new Float64Array(n);
@@ -320,7 +320,7 @@ export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { cent
     const wide = widthOf(picture, size);
     const { moment, strength } = onlyMoment(placed, shown, range!, picture.entryId);
     const { text, nameWidth: whole, closest } = moment ?? { text: "", nameWidth: 0, closest: 0 };
-    const nameSize = fittedAt(zoom, Math.min(LONE, apart.get(picture.entryId) ?? 0), LARGEST_PICTURE_NAME, growth);
+    const nameSize = fittedAt(zoom, Math.min(LONE, apart.get(picture.entryId) ?? 0), LARGEST_PICTURE_NAME);
     return {
       x, wide, entryId: picture.entryId, rank: ranks.get(picture.entryId)!, text, size: nameSize, width: whole * nameSize, strength: strength * strengthAt(zoom, { closest }),
       picture: { left: x - wide / 2, right: x + wide / 2, opacity: Math.min(1, weights[range![1]] - weights[range![0]]) },
@@ -350,7 +350,7 @@ export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { cent
   const shares: number[] = [];
   const anywhere = numbers.map((number) => ({ ...number, opacity: number.anywhere }));
   named.forEach(({ x, width: whole }, i) => {
-    const least = whole * swelling(0, growth);
+    const least = whole * swelling(0);
     shares.push(roomFor(i, around(x, least), homes, PICTURE_NAME_FADE_PX + (whole - least) / 2, shares, anywhere));
   });
   // Then where it is. At the edge of the screen it moves in, as far as its picture reaches, and goes as that leaves or as it meets another there.
@@ -363,7 +363,7 @@ export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { cent
   const names: { left: number; right: number; size: number; opacity: number }[] = [];
   const opacities: number[] = [];
   named.forEach((one, i) => {
-    const share = swelling(shares[i], growth);
+    const share = swelling(shares[i]);
     const at = placeIn(one, one.width * share);
     const { x, wide } = one;
     const seen = clamp((Math.min(width, x + wide / 2) - Math.max(0, x - wide / 2)) / (wide / 2), 0, 1) * shareInside(inset, width, at.left, at.right);

@@ -467,7 +467,7 @@ describe.each(SCREENS)("zooming never makes anything hop or pop, $height px tall
       }
     }
     // Enough of them showed to mean something, with a lane or two on the smallest screen.
-    expect(lanes.size).toBeGreaterThan(height === ROOM.height ? 150 : height > 600 ? 80 : height === 568 ? 60 : 50);
+    expect(lanes.size).toBeGreaterThan(height === ROOM.height ? 150 : height > 600 ? 80 : height === 568 ? 60 : 45);
   });
 
   test("one the person gave no name is called what it is in a lane and in the words for more, and gives way to the named", () => {

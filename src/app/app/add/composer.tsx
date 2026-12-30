@@ -138,6 +138,8 @@ const TOLD_MS = 150;
 const KEEP_MS = 300;
 /** A date in the title is offered, or no longer, after a pause this long: not with every letter. */
 const NOTICE_MS = 500;
+/** Past this many letters it is offered smaller, to fit on its row. */
+const LONG_DATE = 16;
 /** After this long without a date in the words, the steps to tap are back. */
 const UNFOLDS_MS = 700;
 const SHORT_AGAIN = 120;
@@ -546,6 +548,10 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     if (page.current) watch.observe(page.current.parentElement!);
     return () => watch.disconnect();
   }, [title, words, isLong]);
+  // When the title and what stands over it both fit, neither lies over the other. "More" can wait.
+  useLayoutEffect(() => {
+    if (notes && page.current && nameField.current && nameField.current.offsetTop + nameField.current.offsetHeight <= page.current.offsetTop + page.current.clientHeight) page.current.scrollTop = 0;
+  }, [notes, title]);
 
   // --- writing: one hand goes from the few words to more, and back ---
 
@@ -865,6 +871,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
             {notes && (
               <button
                 type="button"
+                data-long={(!isTaken && wordsOfNoticed(noticed!).length > LONG_DATE) || undefined}
                 aria-label={isTaken ? COPY.undo(whenSays) : COPY.wasIt(wordsOfNoticed(noticed!))}
                 // The keyboard stays, and so does the caret.
                 onMouseDown={(event) => event.preventDefault()}

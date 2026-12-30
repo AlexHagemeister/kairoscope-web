@@ -315,6 +315,19 @@
 .whenRow[data-notes] .whenLine {
   grid-column: 2;
 }
+/* Over a keyboard a long title scrolls it away. What is offered is seen whole, or it could be read as another date. */
+.whenRow[data-notes] {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--ground);
+  /* As wide as the words under it, which can be wider than this. */
+  box-shadow: 0 0 0 100vmax var(--ground);
+  clip-path: inset(-2px -100vmax);
+}
+.page:not([data-asking]):has(.whenRow[data-notes]) .name {
+  scroll-margin-bottom: 0;
+}
 /* It still answers all along its row. */
 .whenRow[data-notes] .whenLine::before {
   content: "";
@@ -345,8 +358,19 @@
   text-wrap: balance;
   animation: arrive 0.6s ease;
 }
-.notes button span {
-  padding-bottom: 1px;
+.notes button[data-long] {
+  padding-left: 12px;
+  font-size: 12px;
+  line-height: 14px;
+  letter-spacing: 0.02em;
+}
+/* On one line with what stands in the middle. */
+.notes button:not([data-long]) span {
+  position: relative;
+  top: 1px;
+}
+.notes button[data-long] span {
+  padding-bottom: 0;
 }
 .notes svg {
   width: 20px;

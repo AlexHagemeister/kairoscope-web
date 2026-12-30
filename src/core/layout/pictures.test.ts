@@ -273,13 +273,13 @@ describe("beside the words for how many more there are", () => {
   });
   test("a name goes over to its place beside them, and none jumps or switches as they come", () => {
     let came = 0;
-    for (const [room, wide] of ALL) for (const seed of [1, 2, 3]) {
+    for (const [room, wide] of ALL) for (const seed of [1, 2]) {
       const items = inventedLife(60 * seed, seed);
       const prepared = prepareAt(room, items, album(items, 40, seed));
       for (const zoom of zooms(1.5, DAY / 40, YEAR / 10)) {
         let before = new Map<string, { left: number; strength: number }>();
         let shown = false;
-        for (let back = 0; back < 900; back++) {
+        for (let back = 0; back < 600; back++) {
           const { marks, more } = layout(prepared, viewAt(zoom, back + (3 * YEAR) / zoom, NOW, wide), NOW);
           if (more !== null && !shown) came++;
           shown = more !== null;

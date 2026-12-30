@@ -19,7 +19,7 @@ import { countOf, kindsOf } from "./counts";
 import { arrive, asChange, onlyPhotos, part, standHere, wait, ways, type Chosen, type Way } from "./on-its-way";
 import { ClosesIcon, KeepsIcon, PhotosIcon, PutsUpIcon, TakesIcon, UndoesIcon } from "./icons";
 import { Picked, Strip } from "./photos";
-import { createLive, Says } from "./live";
+import { createLive } from "./live";
 import { InWords, OnDisc, UNPLACED } from "./when";
 
 const COPY = {
@@ -187,6 +187,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   const picker = useRef<HTMLInputElement>(null);
   const page = useRef<HTMLDivElement>(null);
   const foot = useRef<HTMLElement>(null);
+  const whenRow = useRef<HTMLDivElement>(null);
   /** Where a finger came down on the room under the words, or null when it was on something. */
   const onRoom = useRef<number | null>(null);
   const unsaved = useRef<Unsaved | undefined>(start.unsaved);
@@ -809,6 +810,10 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     // The button that was pressed is gone. A keyboard or a voice goes on from the question, and not from an answer.
     if (document.activeElement === document.body) foot.current?.focus({ preventScroll: true });
   }, [question]);
+  useEffect(() => {
+    // What was tapped is a field now, or the other way round. A keyboard or a voice goes on from there.
+    if (asking && document.activeElement === document.body) whenRow.current?.focus({ preventScroll: true });
+  }, [asking, giving.side]);
   const there = base ? undefined : entries.get(id);
   const isThere = there !== undefined;
   const asSent = parseText(title, words);
@@ -840,9 +845,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     onClick: (event: React.MouseEvent) => void (event.target === event.currentTarget && onRoom.current !== null && !asking && !question && !saving && wordsField.current?.focus()),
   };
 
-  // Their own words are in the field right under it.
-  const whenSays = asking && giving.unplaced ? "when?"
-    : !isBare || giving.unplaced ? whenWords(giving, start.now)
+  const whenSays = !isBare || giving.unplaced ? whenWords(giving, start.now)
     : !isRead && !said ? COPY.whenTaken
     : (asking && times.includes(null)) || !covered ? "when?"
     : (isMany && coverWords(covered, clockAt(now))) || formatTiming(covered, locale, intlZones);
@@ -888,21 +891,25 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     <section role="dialog" aria-label={base ? "Change this" : "Add to the line"} data-moves={hasMoved || undefined} data-asking={(asking && !question) || undefined} className={styles.composer}>
       <div className={styles.room} />
       <div ref={page} className={styles.page} data-asking={asking || undefined} inert={saving} onFocus={() => setLeaving(false)} {...room}>
-        <div className={styles.whenRow} data-notes={notes ?? undefined}>
+        <div ref={whenRow} tabIndex={-1} className={styles.whenRow} data-notes={notes ?? undefined}>
           {asking && !question && closes}
-          <button
-            type="button"
-            className={styles.whenLine}
-            aria-expanded={asking}
-            aria-label={`when: ${whenSays}`}
-            onClick={() => {
-              setNow(Date.now());
-              setMessage(null);
-              openWhen(!asking);
-            }}
-          >
-            <span className={giving.unplaced && !asking ? styles.waiting : ""}><Says live={live} says={(now) => whenWords(now)}>{whenSays}</Says></span>
-          </button>
+          {asking ? (
+            <InWords giving={giving} text={whenSays} said={message !== null} context={context} live={live} onChange={saidWhen} />
+          ) : (
+            <button
+              type="button"
+              className={styles.whenLine}
+              aria-expanded={false}
+              aria-label={`when: ${whenSays}`}
+              onClick={() => {
+                setNow(Date.now());
+                setMessage(null);
+                openWhen(true);
+              }}
+            >
+              <span className={giving.unplaced ? styles.waiting : ""}>{whenSays}</span>
+            </button>
+          )}
           {/* Always there, like the one below. One button for both, so that a voice stays on it. */}
           <div role="status" className={styles.notes}>
             {notes && (
@@ -931,9 +938,6 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
           {isBare && !isMany && undated > 0 && (!said || (isOf === "undated" && undated < readable.length)) && <p>{COPY.noDate(undated - ahead, ahead, readable.length)}</p>}
           {taken === "undated" && !isMany && <p>{COPY.noDate(readable.length - ahead, ahead, readable.length)}</p>}
         </div>
-        {asking && (
-          <InWords giving={giving} said={message !== null} context={context} live={live} onChange={saidWhen} />
-        )}
         <textarea
           ref={nameField}
           data-name

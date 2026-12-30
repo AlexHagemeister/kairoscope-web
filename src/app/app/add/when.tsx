@@ -1,6 +1,7 @@
-import { formatGiven, isSpan, type EntryTiming, type GivenDate } from "@/core/time";
+import { useRef, useState } from "react";
+import { formatGiven, formatTiming, isSpan, type EntryTiming, type GivenDate } from "@/core/time";
 import {
-  canBeAround, covers, current, justNow, leaveOpen, place, reshape, say, toggleAround, turnTo, unsaid, type Giving, type Side, type WhenContext,
+  canBeAround, current, goOn, justNow, leaveOpen, place, reshape, say, toggleAround, toldOf, turnTo, unsaid, type Giving, type Side, type WhenContext,
 } from "@/core/when";
 import styles from "./add.module.css";
 import { isRepeat } from "./deliberate";
@@ -22,51 +23,87 @@ interface Props {
   onChange(next: Giving): void;
 }
 
-/** Saying when in words, over the disc. Both change the same answer. */
-export function InWords({ giving, said, context, live, onChange }: Props & {
+/**
+ * Saying when in words: the date that stands there is the field. The disc under it changes the same
+ * answer and writes it here. Of a stretch, the end that is being said is the field.
+ */
+export function InWords({ giving, text, said, context, live, onChange }: Props & {
+  /** What stands there for a moment. */
+  text: string;
   /** Something is being said at the foot of the screen, so it is not said here too. */
   said: boolean;
 }) {
-  const { timing, side, words, unread, unplaced } = giving;
+  const { timing, side, unread, unplaced } = giving;
   const { locale } = context;
-  const stretch = isSpan(timing);
+  /** The shape holds while they write, so that the field stays under the caret. "2003 to 2007" is two ends after that. */
+  const [writing, setWriting] = useState<{ isStretch: boolean; before: Giving; typed: string; isMore: boolean } | null>(null);
+  /** The tap that came here is over. */
+  const isHere = useRef(false);
+  const isStretch = writing ? writing.isStretch : isSpan(timing);
+
   const date = current(giving);
-  // What was read from their words. What they turned to needs no telling.
-  const plainly = date && words && covers(date, locale);
-  return (
-    <div className={styles.when}>
-      {stretch && (
-        <div className={styles.ends} role="group" aria-label="which end">
-          {(["start", "end"] as const).map((one) => (
-            <button key={one} type="button" aria-pressed={side === one} onClick={() => onChange(turnTo(giving, one))}>
-              <span>{one === "start" ? "began" : "ended"}</span> <b><Says live={live} says={(now) => endWords(now.timing, one, locale)}>{endWords(timing, one, locale)}</Says></b>
-            </button>
-          ))}
-        </div>
-      )}
+  const isUnsaid = isSpan(timing) ? timing.start === "unknown" && timing.end === "unknown" : !giving.chosen;
+  const note = unplaced ? (unread && !said ? UNPLACED[unread] : null) : date && giving.chosen ? toldOf(date, context) : null;
+  const endSays = (now: Giving, end: Side) => (now.unplaced && now.side === end ? now.words.trim() : endWords(now.timing, end, locale));
+  const stands = isStretch ? endSays(giving, side) : text;
+  /** What stands there goes dim, and is there again if they write nothing. So it is replaced whole, and one more tap brings it back to be changed. */
+  const value = writing ? writing.typed : stands;
+  function write(typed: string) {
+    if (!writing) return;
+    onChange(typed.trim() || writing.isMore ? say(writing.typed && giving !== writing.before ? giving : goOn(giving, context), typed, context) : writing.before);
+    setWriting({ ...writing, typed });
+  }
+  const typed = (
+    <span className={styles.said} data-writing={writing !== null || undefined} data-waits={unplaced || undefined}>
+      <span aria-hidden="true"><b>{writing ? value || stands : <Says live={live} says={(now) => (isStretch ? endSays(now, side) : formatTiming(now.timing, locale, context.zones))}>{stands}</Says>}</b></span>
       <input
-        className={styles.said}
+        id="when-in-words"
         type="text"
-        value={words}
+        value={value}
+        placeholder={stands}
         maxLength={200}
         autoComplete="off"
         autoCapitalize="off"
         enterKeyHint="done"
-        aria-label={stretch ? (side === "start" ? "when it began, in your words" : "when it ended, in your words") : "when, in your words"}
-        placeholder={stretch ? "or say it, like “2003 to 2007”" : "or say it, like “around 2009”"}
-        onChange={(event) => onChange(say(giving, event.target.value, context))}
-        onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
+        aria-label={!isStretch ? "when, in your words" : side === "start" ? "when it began, in your words" : "when it ended, in your words"}
+        onFocus={() => setWriting({ isStretch, before: giving, typed: "", isMore: false })}
+        onClick={() => {
+          if (isHere.current && writing && !writing.typed && giving.chosen && (date || unplaced)) setWriting({ ...writing, typed: stands, isMore: true });
+          isHere.current = true;
+        }}
+        onBlur={() => {
+          isHere.current = false;
+          setWriting(null);
+        }}
+        onChange={(event) => write(event.target.value)}
+        onKeyDown={(event) => event.key === "Enter" && !event.nativeEvent.isComposing && event.currentTarget.blur()}
       />
-      <p className={styles.read} role="status">
-        {/* That it has no place yet can be seen: over the field it says "when?". */}
-        {unplaced && unread ? !said && <span className={unread === "unclear" ? styles.spoken : ""}>{UNPLACED[unread]}</span> : plainly}
+    </span>
+  );
+  return (
+    <>
+      {!isStretch ? typed : (
+        <div className={styles.ends} role="group" aria-label="which end">
+          {(["start", "end"] as const).map((end) => {
+            const name = <span>{end === "start" ? "began" : "ended"}</span>;
+            return side === end ? <div key={end}>{name} {typed}</div> : (
+              <button key={end} type="button" onClick={() => onChange(turnTo(giving, end))}>{name} <b>{endWords(timing, end, locale)}</b></button>
+            );
+          })}
+        </div>
+      )}
+      <p className={styles.hint} role="status">
+        {/* A tap on it writes too. */}
+        {note ?? (isUnsaid && !unplaced && !writing?.typed && (
+          <label htmlFor="when-in-words" aria-hidden="true">or type it, like {isStretch ? "“2003 to 2007”" : "“around 2009”"}</label>
+        ))}
       </p>
-    </div>
+    </>
   );
 }
 
 /** The disc, and the few signs for what a disc cannot say. The sign that puts it up stands among them, right over it. */
-export function OnDisc({ giving, context, live, canBeNow, onSetAside, onChange, children }: Props & {
+export function OnDisc({ giving, context, live, canBeNow, onSetAside, onChange: onAnswer, children }: Props & {
   /** Nobody has to say when: it is something new, from just now. */
   canBeNow: boolean;
   /** Words for an end that turned out to have no date. They go with the rest of what they wrote. */
@@ -78,6 +115,12 @@ export function OnDisc({ giving, context, live, canBeNow, onSetAside, onChange, 
   const date = unplaced ? null : current(giving);
   const about = date && !date.said && canBeAround({ ...date, said: undefined });
 
+  /** A tap on any of it is the end of typing. */
+  function onChange(next: Giving) {
+    const field = document.activeElement;
+    if (field instanceof HTMLInputElement && field.type === "text") field.blur();
+    onAnswer(next);
+  }
   function open(as: "unknown" | "ongoing") {
     if (unplaced) onSetAside(words.trim());
     onChange(leaveOpen(giving, side, as));

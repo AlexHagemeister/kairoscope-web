@@ -120,6 +120,23 @@ export function say(state: Giving, words: string, context: WhenContext): Giving 
   return { ...next, timing: put(before.timing, before.side, date), name: apart.name, apart: put(before.timing, before.side, plainly), at: plainly };
 }
 
+/**
+ * They go back to the field, and what they write there now is said on top of the answer as it stands.
+ * Words that could not be read are gone on with, also those of something that is on the line already.
+ */
+export function goOn(state: Giving, context: WhenContext): Giving {
+  if (state.unread) return state;
+  const clean: Giving = { ...state, ...NO_WORDS };
+  const date = current(clean);
+  if (date?.said === undefined) return clean;
+  const read = readWhen(date.said, context);
+  if (read.ok) return clean;
+  // Taken away, they leave the date they were given.
+  const plainly = { ...date };
+  delete plainly.said;
+  return { ...clean, words: date.said, unread: read.reason, years: read.years, before: { ...answerOf(clean), timing: put(state.timing, state.side, plainly), at: plainly } };
+}
+
 /** Words that could not be read, on the date they were given: as when it was, or as what happened then. */
 function named({ timing, side }: Giving, date: GivenDate, words: string, happened: Happened | undefined, name: string | undefined): Pick<Giving, "timing" | "name" | "apart" | "happened"> {
   const all = put(timing, side, inTheirWords(date, words));

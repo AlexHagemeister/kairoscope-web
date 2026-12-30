@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { formatTiming, fromUnixMs } from "../time";
 import { intlZones, namedZone } from "../time/intl-zones";
-import { back, covers, current, given, justNow, leaveOpen, lookAt, lookAtPlaced, offers, place, reshape, say, takeName, toggleAround, told, turnTo, type Giving, type WhenContext } from "./index";
+import { back, covers, current, given, justNow, leaveOpen, lookAt, lookAtPlaced, offers, place, reshape, say, takeName, toggleAround, told, turnTo, unsaid, type Giving, type WhenContext } from "./index";
 
 const now = fromUnixMs(Date.parse("2026-12-27T20:00:05.400Z"));
 const zones = { viewer: namedZone("America/Los_Angeles")!, named: intlZones.named };
@@ -247,5 +247,19 @@ describe("where to look", () => {
     const { timing } = begin();
     const gaze = lookAtPlaced(timing, { ...home, center: { ...now, sec: now.sec + 50 } }, zones, { ...now, sec: now.sec + 50 })!;
     expect([gaze.offset, gaze.secPerPx > 0.4, gaze.secPerPx < 1]).toEqual([{ day: 0, sec: 0 }, true, true]);
+  });
+});
+
+describe("nobody says when any more", () => {
+  const start = given({ start: justNow(context), end: null }, false);
+  const now = { timing: { start: justNow(context), end: null }, chosen: false, side: "start", words: "", unread: null, unplaced: false };
+  test("it is just now again, also after a stretch", () => {
+    expect(unsaid(say(start, "summer 2009", context), context)).toMatchObject(now);
+    expect(unsaid(say(start, "2003 to 2007", context), context)).toMatchObject(now);
+  });
+  test("what happened stays", () => expect(unsaid(say(start, "born March 3rd, 1984", context), context)).toMatchObject({ ...now, name: "born" }));
+  test("words that never had a place of their own wait for one again", () => {
+    const placed = place(say(start, "when we were happy", context), { v: 1, from: { year: 1998 }, about: false });
+    expect(unsaid(placed, context)).toMatchObject({ words: "when we were happy", unread: "unclear", unplaced: true, chosen: false });
   });
 });

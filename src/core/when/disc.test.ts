@@ -4,10 +4,10 @@ import { compare, daysFromCivil, formatGiven, fromUnixMs, parseGivenDate, unclip
 import { intlZones, namedZone } from "../time/intl-zones";
 import { isAhead, type WhenContext } from "./build";
 import {
-  dateAt, discAt, engraved, GRAINS, isBlank, isLit, limitsOf, loosen, markAt, placeAt, restAt, RINGS, spanOf, standing, standOf, take, tapped, timeAt,
+  dateAt, discAt, engraved, GRAINS, isBlank, isLit, limitsOf, loosen, markAt, placeAt, restAt, RINGS, spanOf, standing, standOf, take, tapped, timeAt, toldOf,
   type Disc, type Grain, type Stand,
 } from "./disc";
-import { given, justNow, leaveOpen, place, readWhen, reshape, say, toggleAround } from "./index";
+import { given, goOn, justNow, leaveOpen, place, readWhen, reshape, say, toggleAround } from "./index";
 import { canBeAround, offers } from "./steps";
 
 const zones = { viewer: namedZone("America/Los_Angeles")!, named: intlZones.named };
@@ -258,4 +258,48 @@ describe("what it writes can be typed", () => {
     const read = readWhen(typed, context);
     expect(read.ok && read.timing.end === null).toBe(false);
   });
+});
+
+describe("the field over it", () => {
+  const college = { name: "college", timing: { start: y(2008, { month: 9 }), end: y(2012, { month: 5 }) } };
+  const there: WhenContext = { ...context, known: [college] };
+  const said = (typed: string) => {
+    const read = readWhen(typed, there);
+    if (!read.ok || read.timing.start === "unknown") throw new Error(typed);
+    return read.timing.start;
+  };
+  test.each([
+    ["early 1990s", "1990 to 1993"], ["in college", "September 2008 to May 2012"], ["mid 2010", "May 2010 to August 2010"],
+    // The words say it, or the disc is lit there.
+    ["summer 2009", null], ["christmas 1998", null], ["the 90s", null], ["3/3/84", null], ["late June 2009", null], ["last night", null], ["tonight", null],
+    ["around 2009", null], ["the 1740s", null], ["1800s", null], ["2009 or 2010", null], ["about 66 million years ago", null], ["66.04 million years ago", null], ["just now", null],
+  ])("what the words were taken to cover is told where nothing shows it: %s", (typed, told) => expect(toldOf(said(typed), there)).toBe(told));
+
+  test("going back to it writes on what stands there", () => {
+    const from = given({ start: justNow(context), end: null }, false);
+    const stretch = say(from, "2003 to 2007", context);
+    expect(say(goOn(stretch, context), "2004", context).timing).toEqual({ start: y(2004), end: y(2007) });
+    // Written and taken away again, the answer is what it was.
+    const summer = say(from, "summer 2009", context);
+    expect(say(say(goOn(summer, context), "ma", context), "", context).timing).toEqual(summer.timing);
+    // What happened stays with another date.
+    const born = say(from, "born March 3rd, 1984", context);
+    expect(say(goOn(born, context), "March 4, 1984", context)).toMatchObject({ name: "born", timing: { start: y(1984, { month: 3, day: 4 }) } });
+  });
+  test("words that could not be read are gone on with, where they were put", () => {
+    const happy = place(say(given({ start: justNow(context), end: null }, false), "when we were happy", context), y(1998));
+    const kept = given(happy.timing, true);
+    for (const state of [happy, kept]) {
+      expect(goOn(state, context).words).toBe("when we were happy");
+      expect(say(goOn(state, context), "when we were happiest", context)).toMatchObject({ unplaced: false, timing: { start: { from: { year: 1998 }, said: "when we were happiest" } } });
+      expect(say(goOn(state, context), "2001", context).timing).toEqual({ start: y(2001), end: null });
+      expect(say(goOn(state, context), "", context).timing).toEqual({ start: y(1998), end: null });
+    }
+  });
+});
+
+test("every ring can be drawn on the way to the beginning", () => {
+  const { at } = standOf(disc, y(-66_000_000));
+  for (const grain of ["season", "month", "day", "part", "hour"] as const) expect(engraved(disc, grain, markAt(disc, grain, at)).text).not.toBe("");
+  expect(engraved(disc, "day", daysFromCivil(1984, 3, 3))).toEqual({ text: "3", small: "Sat" });
 });

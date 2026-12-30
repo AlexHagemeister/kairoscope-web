@@ -107,6 +107,8 @@ export function Disc({ giving, context, onReading, onSay }: {
       const hit = faces.hit(x, y);
       if (turning.isHeld || event.button > 0 || !hit || isBlank({ at: turning.at, said: null }, hit)) return;
       grain = hit;
+      const field = document.activeElement;
+      if (field instanceof HTMLInputElement && field.type === "text") field.blur();
       // A finger may leave it and still turn it.
       element.setPointerCapture(event.pointerId);
       turning.down(event.pointerId, hit, faces.along(hit, x, y), x, y, event.timeStamp);

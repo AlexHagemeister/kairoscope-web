@@ -171,8 +171,7 @@
   /* What goes on above and below ends softly. */
   mask-image: linear-gradient(transparent, #000 10px calc(100% - 6px), transparent);
 }
-.page > *,
-.when > * {
+.page > * {
   flex: none;
   width: 100%;
   box-sizing: border-box;
@@ -246,18 +245,8 @@
     opacity: 0.35;
   }
 }
-/* While they say when, everything that says it stands together: the words, what happened, and the sign. */
-.page[data-asking] > :is(.whenRow, .offer) {
-  order: -9;
-}
-.page[data-asking] .when > * {
-  order: -7;
-}
-.page[data-asking] > .name[data-said] {
-  order: -6;
-}
 .page textarea,
-.page .said {
+.said input {
   display: block;
   width: 100%;
   margin: 0 auto;
@@ -411,7 +400,7 @@
   width: 100%;
   min-height: 44px;
   padding: 6px 0 !important;
-  font-size: 15px !important;
+  font-size: 16px !important;
   line-height: 1.5 !important;
   letter-spacing: 0.06em !important;
   color: var(--gold) !important;
@@ -435,9 +424,6 @@
 }
 :global([data-typing][data-low]) .page .words {
   padding: 4px 0;
-}
-:global([data-typing][data-low]) .page .read:is(:empty, :has(.spoken)) {
-  min-height: 0;
 }
 /* What a photo says about when. Nobody has said when yet, so it may ask for a look. */
 .offer p,
@@ -468,75 +454,126 @@
 }
 /* --- when --- */
 
-/* No box of its own, so that what happened can stand in the middle of it. */
-.when {
-  display: contents;
-  font-size: 14px;
-  letter-spacing: 0.04em;
+/* The date is the field, and looks as it does where a tap opens this. The words are drawn by the span,
+   which can break into lines and has the line under it, until they are written on. */
+.said {
+  position: relative;
+  display: block;
 }
-.when > * {
-  animation: arrive 0.45s ease;
-}
-.when button {
+.said > span {
+  display: block;
   min-height: 44px;
+  box-sizing: border-box;
+  padding: 6px 34px;
+  font-size: 16px;
+  line-height: 1.5;
+  letter-spacing: 0.06em;
+  color: var(--gold);
+  overflow-wrap: anywhere;
 }
-.when button[aria-pressed="true"],
-.when [aria-current] {
-  color: var(--gold-bright);
+.said b {
+  padding-bottom: 3px;
+  font-weight: inherit;
+  border-bottom: 1px solid var(--dim);
+}
+.said[data-waits] b {
+  color: var(--label);
+  font-style: italic;
+}
+/* 16 px, or the phone zooms in on it. */
+.page .said input {
+  position: absolute;
+  inset: 0;
+  height: 36px;
+  font-family: inherit;
+  font-weight: inherit;
+  font-size: 16px;
+  letter-spacing: 0.06em;
+  color: transparent;
+}
+.said input::placeholder {
+  color: transparent;
+}
+.said[data-writing] > span {
+  color: transparent;
+  white-space: pre;
+  overflow: hidden;
+}
+.page .said[data-writing] b {
+  color: transparent;
+  border-color: var(--gold);
+}
+.page .said[data-writing] input {
+  color: var(--gold);
+}
+.said[data-writing] input::placeholder {
+  color: var(--label);
 }
 .ends {
   display: flex;
   justify-content: center;
-  gap: 4px;
+  gap: 6px;
+  padding: 0 38px;
+  font-size: 15px;
+  line-height: 1.4;
+  letter-spacing: 0.04em;
+  animation: arrive 0.45s ease;
 }
-.ends button {
+.ends > * {
   flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
   min-width: 0;
-  padding: 4px 8px;
+  min-height: 50px;
+  padding: 4px 0 !important;
   overflow-wrap: anywhere;
-  border-bottom: 1px solid var(--dim);
-  border-radius: 0;
+  color: var(--label) !important;
+  border-bottom: 1px solid var(--dim) !important;
+  border-radius: 0 !important;
 }
-.ends button[aria-pressed="true"] {
-  border-bottom-color: var(--gold);
+.ends > div {
+  border-bottom-color: var(--gold) !important;
 }
-.ends button span {
+.ends > * > span:first-child {
   display: block;
   font-size: 12px;
-  color: var(--label);
 }
-.ends button b {
+.ends b {
   font-weight: inherit;
+  border: 0;
 }
-
-.page .said {
-  height: 44px;
-  font-family: inherit;
-  font-weight: 300;
-  font-size: 16px;
-  letter-spacing: 0.04em;
-  color: var(--gold);
-  border-bottom: 1px solid var(--dim);
-  max-width: 270px;
-  /* So that what was read from it, and what happened, can be seen under it. */
-  scroll-margin-bottom: 36px;
-}
-.page .said:focus {
-  border-bottom-color: var(--gold);
-}
-.read {
-  margin: 0;
-  min-height: 1.4em;
-  font-size: 13px;
+.ends .said > span {
+  min-height: 0;
+  padding: 0;
+  font-size: 15px;
   line-height: 1.4;
+  letter-spacing: 0.04em;
+}
+/* All of its column answers. */
+.page .ends .said input {
+  top: -20px;
+  height: calc(100% + 24px);
+  padding-top: 20px;
+  letter-spacing: 0.04em;
+}
+/* One quiet line for how it can be said, and what cannot be seen from the words or the disc. Always as tall, so nothing under it moves. */
+.page .hint {
+  margin: 0;
+  padding-top: 3px;
+  min-height: 20px;
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  letter-spacing: 0.04em;
   text-wrap: balance;
 }
-.spoken {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
+.hint label {
+  position: relative;
+  display: block;
+  opacity: 0.8;
+}
+.whenRow:focus {
+  outline: none;
 }
 
 /* --- on the disc --- */
@@ -578,8 +615,8 @@
   height: 44px;
   color: var(--label);
 }
-.composer[data-asking] .whenLine {
-  padding: 6px 34px !important;
+.composer[data-asking] .actions {
+  display: none;
 }
 /* The keyboard stands where the disc does. After Return it is there, turned to what was said. */
 :global([data-typing]) .signs ~ * {

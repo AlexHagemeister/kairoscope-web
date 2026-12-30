@@ -16,7 +16,7 @@ import { monthTickLabel } from "../time/labels";
 import { bigNumber, grouped, MILLION } from "../time/numbers";
 import { civilFromDays, daysFromCivil, daysInMonth, inYears, isAhead, PART_NAMES, PARTS, seasonOf, SEASONS, today, type Season, type WhenContext } from "./build";
 import { deepYears, fromTo, large, type Years } from "./deep";
-import { current, type Giving } from "./giving";
+import { covers, current, type Giving } from "./giving";
 import { dayStep, decade, hourStep, minuteStep, monthStep, partStep, seasonStep, yearStep } from "./steps";
 
 /** What can be said, coarse to fine. A minute has no marks of its own: it stands between the hours. */
@@ -196,7 +196,7 @@ export function engraved(disc: Disc, grain: Exclude<Grain, "minute">, i: number)
     case "year": return i >= 1 ? { text: String(i) } : deep(deepAt(disc, i).count!);
     case "season": return { text: Object.keys(SEASONS)[i - Math.floor(i / 4) * 4] };
     case "month": return { text: monthTickLabel(monthFrom(i), locale) };
-    case "day": return { text: String(civilFromDays(i).day), small: written("weekday", i * DAY, locale) };
+    case "day": return { text: String(civilFromDays(i).day), small: written("weekday", (i - Math.floor(i / 7) * 7) * DAY, locale) };
     case "part": return { text: PART_NAMES[i - Math.floor(i / 4) * 4] };
     // The parts of the day over it say which half it is.
     case "hour": return { text: written("hour", ((i - Math.floor(i / 24) * 24) * 3600 + DAWN) % DAY, locale) };
@@ -262,6 +262,19 @@ export function standing(disc: Disc, giving: Giving): Stand {
 
 /** The date it says, or null when nothing is lit. Only for after a finger: what is stored may say more than its marks do. */
 export const dateAt = (disc: Disc, { at, said }: Stand): GivenDate | null => (said && dateOf(disc, said, markAt(disc, said, at)));
+
+/** "The 1740s", "2009 or 2010". */
+const NAMES_YEARS = /^(?:the )?\d{3,4}(?:'?s| or \d{4})$/i;
+/** What a date in their own words was taken to cover, or null when the words or the lit disc show it already. */
+export function toldOf(date: GivenDate, context: WhenContext): string | null {
+  const words = covers(date, context.locale);
+  // Words for hours name their day ("the night of June 14, 2009"), and longer ago than history the years would only look exact.
+  if (words === null || NAMES_YEARS.test(date.said!) || date.from.hour !== undefined || date.from.year < -10_000) return null;
+  const disc = discAt(context);
+  const shown = dateAt(disc, standOf(disc, date));
+  const [is, says] = [date, shown].map((one) => one && spanIn(one));
+  return is && says && compare(is.from, says.from) === 0 && compare(is.to, says.to) === 0 ? null : words;
+}
 
 // --- what a finger does ---
 

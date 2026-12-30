@@ -24,6 +24,8 @@ const GLIDE_MS = 250;
 const GLIDE_FROM = 0.05;
 /** And a glide this slow has ended. */
 const GLIDE_TO = 0.005;
+/** In px per ms. At this the last of a flight takes less than a px. */
+const STILL = 0.02;
 /** A pinch by a factor of e counts as this many px. A slide has its own (SLOW_SLIDE_PX). */
 const PINCH_PX = 300;
 /** How long it takes to go to something that was tapped. */
@@ -143,6 +145,8 @@ export function startInstrument(canvas: HTMLCanvasElement, returnText: HTMLEleme
   let frameId = 0;
   let lastFrame: number | null = null;
   let lastNow: Moment | null = null;
+  /** The last moments of a flight or a return cannot be seen, and a finger then is not there to stop it. */
+  let looksStill = true;
   /** The zoom at the last frame. */
   let lastZoom = gaze.secPerPx;
 
@@ -196,7 +200,7 @@ export function startInstrument(canvas: HTMLCanvasElement, returnText: HTMLEleme
 
   const gestures = createGestures({
     onTouch(at) {
-      caught = returning !== null || glide !== null || going !== null;
+      caught = (returning !== null || glide !== null || going !== null) && !looksStill;
       glide = null;
       slid = false;
       // A return or a flight goes on under the finger until it is a drag, so there is nothing to go back to.
@@ -279,6 +283,7 @@ export function startInstrument(canvas: HTMLCanvasElement, returnText: HTMLEleme
   });
 
   function move(elapsed: number) {
+    const was = gaze;
     if (givingBack && (givingBack.t += elapsed / GIVE_BACK_MS) >= 1) givingBack = null;
     // A journey crosses powers of ten in a few frames, and the clouds of each would flash by.
     const rate = elapsed > 0 ? Math.abs(Math.log(gaze.secPerPx / lastZoom)) / elapsed : 0;
@@ -303,6 +308,7 @@ export function startInstrument(canvas: HTMLCanvasElement, returnText: HTMLEleme
       if (speedOf(glide) < GLIDE_TO) glide = null;
       if (zoomPerMs) gatherIfAllTheWayOut();
     }
+    looksStill = returning?.by !== "dissolve" && (Math.abs(diffSeconds(gaze.offset, was.offset)) / gaze.secPerPx + PINCH_PX * Math.abs(Math.log(gaze.secPerPx / was.secPerPx)) < STILL * elapsed);
   }
 
   /** Leaves this much of what is drawn. */

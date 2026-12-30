@@ -4,7 +4,7 @@
 // The two are laid out apart, so history waits for nobody and leaves without moving an entry.
 
 import {
-  clearOf, hits, LARGEST, LARGEST_OF_ALL, layout, moreItems, NAME_TALL_PX, nameRise, openGroup, picturesIn, prepare, SHEETS, SIDEWAYS_PX, trace, widthOf,
+  clearOf, hits, isOnlyNow, LARGEST, LARGEST_OF_ALL, layout, moreItems, NAME_TALL_PX, nameRise, openGroup, picturesIn, prepare, SHEETS, SIDEWAYS_PX, trace, widthOf,
   type Box, type Entry, type Hit, type Item, type Layout, type Mark, type Picture, type Prepared, type Room, type Stack,
 } from "@/core/layout";
 import { diffSeconds, earliest, hasPlace, labelBaseline, type EntryTiming, type GivenDate, type Moment, type View } from "@/core/time";
@@ -147,7 +147,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   /** Photos leave more slowly while a stack is spread out, so that it is still there as they come from it. */
   let photosAway = 0;
   let worldAway = 0;
-  /** The corner says something, right where `more` stands. */
+  /** The corner says something, level with `more`, and the two can be long enough to meet. */
   let noted = false;
   let moreAway = 0;
   /** A sentence under the caption reaches down to here, from the top of the screen. */
@@ -169,7 +169,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   let composing = false;
   /** Where they were looking when they began to add something, to go back to if they do not. */
   let cameFrom: { gaze: Gaze; now: Moment } | null = null;
-  let placed: { id: string; isOneOfMany: boolean; timing: string; since: number; settledAt: number | null } | null = null;
+  let placed: { id: string; isOneOfMany: boolean; timing: string; since: number; settledAt: number | null; lookFrom: Gaze | null } | null = null;
   let arrivesBy = 0;
   let held: { y: number; date: GivenDate | null } | null = null;
 
@@ -284,7 +284,9 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     if (!placed) return;
     const { id, isOneOfMany, timing, since } = placed;
     // After a change of date it is laid out where it was until the new layout comes.
-    if (own?.own.some(({ item }) => item.id === id && JSON.stringify(item.timing) === timing)) {
+    const entry = own?.own.find(({ item }) => item.id === id && JSON.stringify(item.timing) === timing);
+    if (own && entry) {
+      lookAgain(entry, view, now);
       // The line may still be on its way there, and what shows now says nothing about what will.
       if (settling < 1 || !hasArrived(view, now)) return;
       placed.settledAt ??= time;
@@ -294,6 +296,19 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
         if (!isOneOfMany && own.own.some(({ item }) => item.id === id && item.name)) events.onUnseen(id);
       } else if (time - placed.settledAt > PLACED_MS) placed = null;
     } else if (time - since > PLACING_MS) placed = null;
+  }
+  /**
+   * Going on since nobody knows when, it has no place of its own to look at: where it shows depends on the lane it got, which
+   * is known only now. Not for someone who has moved the line meanwhile.
+   */
+  function lookAgain({ item, place }: Entry, view: View, now: Moment) {
+    const from = placed?.lookFrom;
+    if (!placed || !from) return;
+    placed.lookFrom = null;
+    const heading = events.heading();
+    if (!isOnlyNow(item) || !place?.name || !heading || heading.secPerPx !== from.secPerPx || diffSeconds(heading.offset, from.offset) !== 0) return;
+    const gaze = lookAtShown(item.timing, viewOf(heading, now, view.width), intlZones, now, place.name);
+    if (gaze) events.goTo(gaze);
   }
   function hasArrived(view: View, now: Moment) {
     const heading = events.heading();
@@ -523,7 +538,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
       cameFrom = null;
       const gaze = last && lookAtPlaced(all, last.view, intlZones, last.now);
       if (gaze) events.goTo(gaze);
-      placed = { id, isOneOfMany, timing: JSON.stringify(timing), since: performance.now(), settledAt: null };
+      placed = { id, isOneOfMany, timing: JSON.stringify(timing), since: performance.now(), settledAt: null, lookFrom: events.heading() };
     },
 
     press(x: number, y: number) {

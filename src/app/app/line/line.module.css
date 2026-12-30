@@ -343,7 +343,8 @@
   /* From inside the 1px border. */
   --reach: -10px;
   bottom: var(--edge-bottom);
-  right: max(20px, env(safe-area-inset-right, 0px) + 14px);
+  /* Across from the "+", which has the thumb's corner (add.module.css). */
+  left: max(20px, env(safe-area-inset-left, 0px) + 14px);
   width: 27px;
   height: 27px;
   box-sizing: border-box;

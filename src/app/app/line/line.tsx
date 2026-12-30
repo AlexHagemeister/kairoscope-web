@@ -5,6 +5,7 @@ import { covering } from "@/core/photo";
 import { formatGiven, fromUnixMs, type EntryTiming, type GivenDate } from "@/core/time";
 import { intlZones } from "@/core/time/intl-zones";
 import { Adding, type AddingHandle } from "../add/adding";
+import { DOUBLE_TAP_MS, isRepeat } from "../add/deliberate";
 import { OwnActions, OwnPhotos } from "../add/own";
 import { Viewer } from "../add/photos";
 import { useAlbum, usePerson } from "../person";
@@ -165,7 +166,7 @@ function Screen({ children }: { children?: ReactNode }) {
         // They move in with the safe area when the phone is held sideways.
         const plus = screen.current!.querySelector("[data-plus]")?.getBoundingClientRect();
         const help = screen.current!.querySelector("[data-help]")!.getBoundingClientRect();
-        const corner = Math.max(plus ? plus.right + PLUS_REACH_PX : 0, screen.current!.clientWidth - help.left + HELP_REACH_PX) + CLEAR_PX;
+        const corner = Math.max(plus ? screen.current!.clientWidth - plus.left + PLUS_REACH_PX : 0, help.right + HELP_REACH_PX) + CLEAR_PX;
         const cornerRise = height - Math.min(plus ? plus.top - PLUS_REACH_PX : Infinity, help.top - HELP_REACH_PX);
         return { height, top: Math.max(said, account), bottom, corner, cornerRise };
       },
@@ -365,17 +366,19 @@ function Screen({ children }: { children?: ReactNode }) {
         <p className={`${styles.said} ${historySaid ? styles.visible : ""}`} role="status">
           {historySaid && (historyOn ? "history on" : "history off")}
         </p>
+        {children}
+        {/* Last here, so that the "?" and then the "+" come in the order they stand in. */}
         <button
           type="button"
           data-help
           className={`${styles.chip} ${styles.helpChip}`}
           aria-label={HELP_TITLE.toLowerCase()}
           aria-expanded={helpOpen}
-          onClick={() => setHelpOpen(true)}
+          // "Close" and "keep it for later" stood over it a moment ago, and a second tap on them is not for it.
+          onClick={({ nativeEvent }) => !isRepeat(nativeEvent, DOUBLE_TAP_MS) && setHelpOpen(true)}
         >
           ?
         </button>
-        {children}
       </div>
       <div inert={!live}>
         <Adding

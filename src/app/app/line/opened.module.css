@@ -70,9 +70,13 @@
   .goesOn .text {
     padding-bottom: 44px;
   }
+  /* The "?" stays in its corner, and what is in the middle of a wide page is clear of it already. */
+  .frame .text {
+    padding-left: max(28px, env(safe-area-inset-left, 0px) + 14px, var(--clear-left) - max(0px, (100% - 30em) / 2));
+  }
   .foot:not(:empty) {
     flex: 0 0 40%;
-    /* Over the "?". */
+    /* Over the place where the "+" comes back once this closes, so that a second tap here does not find it. */
     margin-bottom: 46px;
   }
 }

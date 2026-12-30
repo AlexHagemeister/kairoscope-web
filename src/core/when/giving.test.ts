@@ -25,7 +25,7 @@ const tap = (state: Giving, name: string) => {
   return place(state, dateAt(disc, next)!);
 };
 /** Lets go of the finest thing said. */
-const looser = (state: Giving) => place(state, dateAt(disc, loosen(standing(disc, state)))!);
+const looser = (state: Giving) => place(state, dateAt(disc, loosen(disc, standing(disc, state), limitsOf(state)))!);
 const type = (state: Giving, words: string) =>
   [...words].reduce((so, _, i) => say(so, words.slice(0, i + 1), context), state);
 

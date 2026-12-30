@@ -57,7 +57,7 @@ export const PART = "(morning|afternoon|evening|night)";
 const PART_OF_A_MONTH = `(?:the )?(?:early|mid|middle|late|beginning|start|end)(?: of |[- ])${MONTH}`;
 /** "98" is a year. "12" could be a day or an hour, so from 0 to 31 it takes an apostrophe. */
 const BARE_YEAR = "3[2-9]|[4-9]\\d";
-const YEAR = `(\\d{4}|['’]\\d{2}|ad \\d{1,3}|${BARE_YEAR})`;
+const YEAR = `(\\d{4}|['’]\\d{2}|ad 0*[1-9]\\d{0,2}|${BARE_YEAR})`;
 const DECADE = `(?:'?(\\d0)'?s|(\\d{2}[1-9]0)'?s|(${TENS.join("|")}))`;
 const DAY = "(\\d{1,2})(?:st|nd|rd|th)?";
 export const CLOCK = "(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm|a\\.m\\.|p\\.m\\.)?";

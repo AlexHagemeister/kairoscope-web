@@ -5,10 +5,11 @@
 // tells them apart, and nothing else here or in storage knows of a type.
 
 import {
-  formatGiven, isNearBigBang, isSpan, sinceWords, unclippedExtent, UTC, type EntryTiming, type GivenDate,
+  formatGiven, isNearBigBang, isSpan, precisionOf, sinceWords, unclippedExtent, UTC, type EntryTiming, type GivenDate,
 } from "../time";
 import { justNow, type WhenContext } from "./build";
 import { inTheirWords, isPossible, readWhen, type Happened, type Possible, type Unread } from "./read";
+import { canBeAround } from "./steps";
 
 export type Side = "start" | "end";
 
@@ -154,6 +155,19 @@ export function place(state: Giving, date: GivenDate): Giving {
   if (unread === "ahead" && state.happened) return { ...answer, ...NO_WORDS, name: state.happened.name };
   if (!unread || unread === "ahead" || !isPossible(date, years)) return { ...answer, ...NO_WORDS };
   return { ...answer, ...named(state, date, words, state.happened, state.before?.name), words, unread, years, unplaced: false, before: { ...answer, name: state.before?.name }, turned: null };
+}
+
+/** What a finger on the disc said. "Around" stays with a time that is as exact as before. */
+export function turnedTo(state: Giving, date: GivenDate): Giving {
+  const before = state.unplaced ? null : current(state);
+  const isAlike = before?.about && !before.to && canBeAround(date) && precisionOf(before.from) === precisionOf(date.from);
+  return place(state, isAlike ? { ...date, about: true } : date);
+}
+
+/** Their words for the end being said that are more than a date. Without a date they have no place left there. */
+export function wordsFor(state: Giving, context: WhenContext): string {
+  const { unread, words } = goOn(state, context);
+  return unread ? words.trim() : "";
 }
 
 /** An end that has no date: still going, or nobody remembers. That settles it, so words for it have no place left. */

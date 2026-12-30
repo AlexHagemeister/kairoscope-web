@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { parseWhen } from "../entry";
-import { compare, daysFromCivil, formatGiven, fromUnixMs, parseGivenDate, unclippedExtent, type GivenDate } from "../time";
+import { civilFromDays, compare, daysFromCivil, formatGiven, fromUnixMs, parseGivenDate, unclippedExtent, type GivenDate } from "../time";
 import { intlZones, namedZone } from "../time/intl-zones";
 import { isAhead, type WhenContext } from "./build";
 import {
   dateAt, discAt, engraved, GRAINS, isBlank, isLit, limitsOf, loosen, markAt, placeAt, restAt, RINGS, spanOf, standing, standOf, take, tapped, timeAt, toldOf,
   type Disc, type Grain, type Stand,
 } from "./disc";
-import { given, goOn, justNow, leaveOpen, place, readWhen, reshape, say, toggleAround } from "./index";
+import { given, goOn, justNow, leaveOpen, place, readWhen, reshape, say, toggleAround, turnedTo, turnTo, wordsFor } from "./index";
 import { canBeAround } from "./steps";
 
 const zones = { viewer: namedZone("America/Los_Angeles")!, named: intlZones.named };
@@ -200,7 +200,7 @@ describe("turning", () => {
 
 test("letting go goes looser one thing at a time, down to nothing", () => {
   const seen: (Grain | null)[] = [];
-  for (let stand: Stand = standOf(disc, y(2009, { month: 6, day: 14, hour: 15, minute: 15 })); ; stand = loosen(stand)) {
+  for (let stand: Stand = standOf(disc, y(2009, { month: 6, day: 14, hour: 15, minute: 15 })); ; stand = loosen(disc, stand, {})) {
     seen.push(stand.said);
     if (!stand.said) break;
   }
@@ -219,6 +219,104 @@ test("an end is never before its beginning, whichever is turned", () => {
   expect([2011, 2012, 2013].map((year) => words(disc, tapped(disc, nothing, "year", year, { before: y(2012) })))).toEqual(["2011", "2012", null]);
 });
 
+test("a mark that ends where the stretch begins is before it, and one that begins where it ends is after it", () => {
+  const nothing = (date: GivenDate): Stand => ({ at: standOf(disc, date).at, said: null });
+  const [june, day] = [y(2009, { month: 6 }), y(2009, { month: 6, day: 14 })];
+  for (const [grain, date, coarser] of [["year", y(2009), []], ["month", june, [["year", "2009"]]], ["day", day, [["month", "2009-6"], ["year", "2009"]]]] as const) {
+    const i = markOf(grain, date);
+    const taps = (limits: Parameters<typeof tapped>[4]) => [i - 1, i, i + 1].map((mark) => words(disc, tapped(disc, nothing(date), grain, mark, limits)));
+    const [before, same, after] = taps({});
+    expect(taps({ after: date })).toEqual([null, same, after]);
+    expect(taps({ before: date })).toEqual([before, same, null]);
+    for (const [ring, says] of coarser) {
+      const mark = markOf(ring, date);
+      expect([mark - 1, mark].map((one) => words(disc, tapped(disc, nothing(date), ring, one, { after: date })))).toEqual([null, says]);
+      expect([mark, mark + 1].map((one) => words(disc, tapped(disc, nothing(date), ring, one, { before: date })))).toEqual([says, null]);
+    }
+  }
+});
+
+test("letting go of an end never puts it before its beginning", () => {
+  const after = y(2009, { month: 6, day: 14 });
+  const said: unknown[] = [];
+  for (let stand = standOf(disc, y(2009, { month: 6, day: 14, hour: 2 })); stand.said; stand = loosen(disc, stand, { after })) said.push(words(disc, stand));
+  // The night began on the 13th.
+  expect(said).toEqual(["2009-6-14-2", "the night of June 13, 2009", "2009-6", "2009", "the 2000s"]);
+  const night = standOf(disc, y(2009, { month: 6, day: 14, hour: 2 }));
+  expect(words(disc, tapped(disc, night, "day", markAt(disc, "day", night.at), { after }))).toBe("2009-6");
+});
+
+describe("a winter under way", () => {
+  test.each([
+    ["2026-12-20T20:00:00Z", "2026", "the 2020s"], ["2027-01-01T09:00:00Z", "2027", "the 2020s"], ["2027-01-10T20:00:00Z", "2027", "the 2020s"],
+    ["2027-01-31T20:00:00Z", "2027", "the 2020s"], ["2030-01-10T20:00:00Z", "2030", "the 2030s"],
+  ])("on %s is in %s", (iso, year, decade) => {
+    const now = at(iso);
+    const one = discAt(now);
+    const typed = standing(one, read("this winter", now));
+    const touched = tapped(one, { at: one.now, said: null }, "season", markAt(one, "season", one.now), {})!;
+    for (const stand of [typed, touched]) {
+      expect(stand.said).toBe("season");
+      const loose = loosen(one, stand, {});
+      expect([words(one, loose), words(one, loosen(one, loose, {}))]).toEqual([year, decade]);
+    }
+  });
+  test("a winter that is over stands in the middle of it", () => {
+    expect(standOf(disc, read("winter 2009").timing.start as GivenDate).at.day).toBe(daysFromCivil(2009, 1, 15));
+  });
+});
+
+test("no month or day from before the year 1 is ever said", () => {
+  const first = standOf(disc, y(1, { month: 1, day: 1 }));
+  for (const grain of ["season", "month", "day", "part", "hour"] as const) for (const by of [-1, -3]) {
+    const i = markAt(disc, grain, spanOf(disc, "day", first.at.day).from) + by;
+    expect(tapped(disc, first, grain, i, {})).toBeNull();
+    expect(restAt(disc, take(first, grain), i, {})).toBeNull();
+  }
+});
+
+test("12–13 billion years ago is lit on the outer ring only, and that ring lets go of it", () => {
+  const i = disc.far.findIndex(({ count }) => count === 12e9);
+  const one = tapped(disc, { at: disc.now, said: null }, "far", i, {})!;
+  const shown = standOf(disc, dateAt(disc, one)!);
+  expect([shown.said, words(disc, shown)]).toEqual(["far", "12–13 billion years ago"]);
+  expect(tapped(disc, shown, "far", i, {})!.said).toBeNull();
+  for (const typed of ["about 12 billion years ago", "12 billion years ago"]) expect(standing(disc, read(typed)).said).toBe("year");
+  expect(standing(disc, read("12 to 13 billion years ago")).said).toBe("far");
+});
+
+describe("what a finger says of what was said before", () => {
+  test("around stays with a time that is as exact, also where a clock time loses its zone", () => {
+    const giving = read("around 3pm yesterday");
+    const stand = standing(disc, giving);
+    const turn = (grain: Grain, by: number) => turnedTo(giving, dateAt(disc, restAt(disc, take(stand, grain), markAt(disc, grain, stand.at) + by, {})!)!).timing.start;
+    expect(turn("day", -20)).toEqual({ v: 1, from: { year: 2026, month: 12, day: 8, hour: 15 }, about: true });
+    expect(turnedTo(giving, y(2026)).timing.start).toEqual(y(2026));
+    expect(turnedTo(read("around 2009"), y(2010)).timing.start).toEqual({ ...y(2010), about: true });
+    expect(turnedTo(read("around 2009"), y(2009, { month: 6 })).timing.start).toEqual(y(2009, { month: 6 }));
+  });
+  test("words for an end are there to be kept when it has no date any more", () => {
+    const end = reshape(read("2003"), true, context);
+    const waiting = say(end, "when we moved out", context);
+    const placed = turnedTo(waiting, y(2010));
+    // Also after a look at the other end, and once it is on the line.
+    const back = turnTo(turnTo(placed, "start"), "end");
+    const kept = turnTo(given(placed.timing, true), "end");
+    for (const state of [waiting, placed, back, kept]) expect(wordsFor(state, context)).toBe("when we moved out");
+    for (const state of [end, say(end, "2010", context), say(end, "summer 2009", context)]) expect(wordsFor(state, context)).toBe("");
+  });
+});
+
+test("an hour of the night eight dates back is the same hour as when it is typed", () => {
+  for (const back of [6, 7, 8, 9]) for (const hour of [3, 5, 22]) {
+    const day = context.now.day - 1 - back;
+    const { year, month, day: date } = civilFromDays(day);
+    const stand = standOf(disc, y(year, { month, day: date, hour }));
+    const said = dateAt(disc, stand)!;
+    expect(readWhen(formatGiven(said, "en-US"), context)).toEqual({ ok: true, timing: { start: said, end: null } });
+  }
+});
+
 test("whatever a finger does, the answer has been, can be kept, and shows as it was said", () => {
   let seed = 7;
   const random = (count: number) => (seed = (seed * 1664525 + 1013904223) >>> 0) % count;
@@ -230,7 +328,7 @@ test("whatever a finger does, the answer has been, can be kept, and shows as it 
       for (let k = 0; k < 1500; k++) {
         const grain = GRAINS[random(7)];
         const i = markAt(one, grain, stand.at) + random(9) - (grain === "far" ? 5 : 4);
-        const next = random(4) === 0 ? loosen(stand) : random(2) ? tapped(one, stand, grain, i, limits) : isBlank(stand, grain) ? null : restAt(one, take(stand, grain), i, limits);
+        const next = random(4) === 0 ? loosen(one, stand, limits) : random(2) ? tapped(one, stand, grain, i, limits) : isBlank(stand, grain) ? null : restAt(one, take(stand, grain), i, limits);
         if (!next) continue;
         stand = next;
         const date = dateAt(one, stand);
@@ -308,7 +406,7 @@ describe("what it writes can be typed", () => {
     if (first !== null) expect(Math.abs(from.year - first)).toBeLessThan(2);
     expect(Math.abs(to!.year - from.year + 1 - length)).toBeLessThan(length / 10);
   });
-  test.each(["66 million", "3–4 million", "30,000", "ad 30 minutes", "126", "around 126", "700s", "a million years", "4 to 3 million years ago", "20 billion years ago", "winter 2009–2015", "winter 1998-97"])("no date: %s", (typed) => {
+  test.each(["66 million", "3–4 million", "30,000", "ad 0", "june ad 0", "like a million years ago", "a thousand years ago", "ad 30 minutes", "126", "around 126", "700s", "a million years", "4 to 3 million years ago", "20 billion years ago", "winter 2009–2015", "winter 1998-97"])("no date: %s", (typed) => {
     const read = readWhen(typed, context);
     expect(read.ok && read.timing.end === null).toBe(false);
   });

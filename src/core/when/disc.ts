@@ -15,7 +15,7 @@ import { localBounds } from "../time/given-date";
 import { monthTickLabel } from "../time/labels";
 import { bigNumber, grouped, MILLION } from "../time/numbers";
 import { civilFromDays, daysFromCivil, daysInMonth, inYears, isAhead, PART_NAMES, PARTS, plain, seasonOf, SEASONS, today, type Season, type WhenContext } from "./build";
-import { deepYears, fromTo, large, type Years } from "./deep";
+import { deepYears, fromTo, isBetween, large, type Years } from "./deep";
 import { covers, current, type Giving } from "./giving";
 import { dayAt, decade, partIn, seasonIn, timeOn } from "./steps";
 
@@ -154,7 +154,10 @@ function dateOf(disc: Disc, grain: Grain, i: number): GivenDate {
     case "month": return plain({ year: day(12), month: i - day(12) * 12 + 1 });
     case "day": return dayAt(i);
     case "part": return partIn(day(4), PART_NAMES[i - day(4) * 4], context);
-    case "hour": return timeOn(day(24), i - day(24) * 24 + PARTS.morning[0], undefined, context);
+    case "hour": {
+      const hour = i - day(24) * 24 + PARTS.morning[0];
+      return timeOn(day(24) + Math.floor(hour / 24), hour % 24, undefined, context);
+    }
     case "minute": {
       const hour = Math.floor((i - day(1440) * 1440) / 60) + PARTS.morning[0];
       return timeOn(day(1440) + Math.floor(hour / 24), hour % 24, i - Math.floor(i / 60) * 60, context);
@@ -213,6 +216,8 @@ export interface Stand {
 /** Whether a grain is part of what is said. A season is only that when nothing finer took its place. */
 export const isLit = ({ said }: Stand, grain: Grain) => rank(grain) <= rank(said) && !(grain === "season" && said !== "season");
 
+/** Before it the finer rings say nothing. */
+const FIRST_DAY = moment(daysFromCivil(1, 1, 1), 0);
 /** The months, days, and hours have nothing to say about a time this long ago. */
 export const isBlank = ({ at }: Stand, grain: Grain) => yearOf(at) < 1 && rank(grain) > rank("year");
 
@@ -228,6 +233,16 @@ function present({ context, now }: Disc, grain: Grain): DiscTime {
   return rank(grain) <= rank("day") ? latest(now, moment(today(context).days, 1)) : now;
 }
 const middle = ({ from, to }: Span) => add(from, diffSeconds(to, from) / 2);
+/**
+ * The middle of the part of a mark that can be said. Winter begins in the December before the year it is
+ * named for. Once that year has begun it stands in it, as every winter does that is over.
+ */
+function seat(grain: Grain, i: number, open: Span): DiscTime {
+  const at = middle(open);
+  if (grain !== "season") return at;
+  const year = moment(daysFromCivil(Math.floor(i / 4), 1, 1), 0);
+  return compare(at, year) < 0 && compare(year, open.to) < 0 ? middle({ from: year, to: open.to }) : at;
+}
 
 /** Where the disc stands for a date, lit no further than the date goes. What is no unit of its own is lit as far as one unit holds it all. */
 export function standOf(disc: Disc, date: GivenDate): Stand {
@@ -236,10 +251,15 @@ export function standOf(disc: Disc, date: GivenDate): Stand {
   const clock = precisionOf(date.from);
   const isInstant = !date.to && clock !== "hour" && date.from.hour !== undefined;
   const begun = compare(span.from, until) < 0 ? { ...span, to: earliest(span.to, until) } : { from: until, to: until };
-  const at = latest(toLocal(BIG_BANG, disc.context.zones.viewer), isInstant ? begun.from : middle(begun));
+  const season = markAt(disc, "season", begun.from);
+  const { from, to } = spanOf(disc, "season", season);
+  const isSeason = compare(from, span.from) === 0 && compare(to, span.to) === 0;
+  const at = latest(toLocal(BIG_BANG, disc.context.zones.viewer), isInstant ? begun.from : seat(isSeason ? "season" : "day", season, begun));
   const said = GRAINS.findLast((grain) => {
     // This afternoon is only an hour long so far, and still an afternoon.
     if (isBlank({ at, said: null }, grain) || (date.to && rank(grain) > rank("part"))) return false;
+    // "12–13 billion" are the same years as "about 12 billion", and still the looser thing to say.
+    if (grain !== "far" && isBetween(date)) return false;
     const mark = spanOf(disc, grain, markAt(disc, grain, at));
     // Marks that count back from now move on with it, so what was said a while ago is a little off by now.
     const slack = yearOf(at) < 1 ? diffSeconds(mark.to, mark.from) / 10 : 0;
@@ -291,7 +311,7 @@ export function limitsOf({ timing: { start, end }, side }: Giving): Limits {
 /** How far a ring can be turned either way. */
 export function stops(disc: Disc, grain: Grain, { after, before }: Limits): Span {
   const soft = (date: GivenDate) => (date.about ? AROUND_SECONDS[precisionOf(date.from)] : 0);
-  const least = toLocal(BIG_BANG, disc.context.zones.viewer);
+  const least = rank(grain) > rank("year") ? FIRST_DAY : toLocal(BIG_BANG, disc.context.zones.viewer);
   const most = present(disc, grain);
   return {
     from: after ? latest(least, add(spanIn(after).from, -soft(after))) : least,
@@ -299,8 +319,12 @@ export function stops(disc: Disc, grain: Grain, { after, before }: Limits): Span
   };
 }
 
-function fits(date: GivenDate, { context }: Disc, { after, before }: Limits): boolean {
-  if (isAhead(date, context)) return false;
+/** Whether it can be said: it has been, it is no month or day from before the year 1, and the ends of a stretch do not cross. */
+function fits(disc: Disc, stand: Stand, { after, before }: Limits): boolean {
+  const { context } = disc;
+  const date = dateAt(disc, stand);
+  if (!date) return true;
+  if (isAhead(date, context) || (date.from.year < 1 && rank(stand.said) > rank("year"))) return false;
   const own = unclippedExtent(date, context.zones);
   return (!after || compare(own.to, unclippedExtent(after, context.zones).softFrom) > 0) &&
     (!before || compare(own.softFrom, unclippedExtent(before, context.zones).to) < 0);
@@ -329,18 +353,18 @@ export function take(stand: Stand, touched: Grain, isTap = false): Turn {
 export function restAt(disc: Disc, { grain, from }: Turn, i: number, limits: Limits): Stand | null {
   const { length } = disc.far;
   if ((grain === "far" && (i < 0 || i >= length)) || (grain === "year" && i <= -disc.deep.length)) return null;
-  const allowed = (stand: Stand) => fits(dateAt(disc, stand)!, disc, limits);
   if (rank(from.said) > rank(grain)) {
     const at = carry(disc, grain, i, from.at);
-    if (at && allowed({ at, said: from.said })) return { at, said: from.said };
+    if (at && fits(disc, { at, said: from.said }, limits)) return { at, said: from.said };
   }
   const mark = spanOf(disc, grain, i);
   const ends = stops(disc, grain, limits);
   const open = { from: latest(mark.from, ends.from), to: earliest(mark.to, ends.to) };
-  // On the stroke of an hour that hour has begun, so no length is still a place. `fits` tells.
-  if (compare(open.from, open.to) > 0) return null;
-  const stand: Stand = { at: middle(open), said: grain };
-  return allowed(stand) ? stand : null;
+  // On the stroke of an hour that hour has begun, so no length is still a place. But a mark that ends where
+  // a stretch begins has none in it.
+  if (compare(open.from, open.to) > 0 || compare(mark.to, open.from) <= 0) return null;
+  const stand: Stand = { at: seat(grain, i, open), said: grain };
+  return fits(disc, stand, limits) ? stand : null;
 }
 
 /** The same time of the same day, with its coarser part turned to mark `i`. */
@@ -364,13 +388,35 @@ function carry(disc: Disc, grain: Grain, i: number, at: DiscTime): DiscTime | nu
   return moment(daysFromCivil(year, month, Math.min(day, daysInMonth(year, month))), at.sec);
 }
 
+/**
+ * The mark engraved like mark `i` at another time. The finer rings run by while a coarser one turns to
+ * where it was sent: "Mar" touched then is March of the year that was tapped, and not of one on the way.
+ */
+export function alikeAt(disc: Disc, grain: Grain, i: number, at: DiscTime): number {
+  const { year, month } = civilFromDays(at.day);
+  const within = (count: number) => i - Math.floor(i / count) * count;
+  switch (grain) {
+    case "far": case "year": return i;
+    case "season": return year * 4 + within(4);
+    case "month": return year * 12 + within(12);
+    case "day": return daysFromCivil(year, month, Math.min(civilFromDays(i).day, daysInMonth(year, month)));
+    case "part": return at.day * 4 + within(4);
+    case "hour": return at.day * 24 + within(24);
+    case "minute": return at.day * 1440 + within(1440);
+  }
+}
+
 const LOOSER: Record<Grain, Grain | null> = { far: null, year: "far", season: "year", month: "year", day: "month", part: "day", hour: "part", minute: "hour" };
+/** The same, or the next looser thing that fits: 2 AM on June 14 is in the night of June 13, and an end on June 14 cannot be June 13. */
+const fitting = (disc: Disc, stand: Stand, limits: Limits): Stand => (fits(disc, stand, limits) ? stand : loosen(disc, stand, limits));
 /** Lets go of the finest thing said. */
-export const loosen = ({ at, said }: Stand): Stand => ({ at, said: said && LOOSER[said] });
+export function loosen(disc: Disc, { at, said }: Stand, limits: Limits): Stand {
+  return fitting(disc, { at, said: said && LOOSER[said] }, limits);
+}
 
 /** A tap turns the ring to that mark. On the mark it stands at, it says just that much, and once more it lets go of it. */
 export function tapped(disc: Disc, stand: Stand, grain: Grain, i: number, limits: Limits): Stand | null {
   if (isBlank(stand, grain)) return null;
   if (i !== markAt(disc, grain, stand.at) || !isLit(stand, grain)) return restAt(disc, i === markAt(disc, grain, stand.at) ? { grain, from: { ...stand, said: null } } : take(stand, grain, true), i, limits);
-  return stand.said === grain ? loosen(stand) : { ...stand, said: grain };
+  return stand.said === grain ? loosen(disc, stand, limits) : fitting(disc, { ...stand, said: grain }, limits);
 }

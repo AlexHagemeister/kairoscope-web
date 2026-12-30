@@ -42,10 +42,14 @@ export function fromTo(count: number, next: number): string {
 }
 
 const UNITS = { "": 1, thousand: 1e3, million: 1e6, billion: 1e9 };
-const NUMBER = "(\\d[\\d,]*(?:\\.\\d+)?|an?|one|two|three|four|five|six|seven|eight|nine|ten)";
+// "A million years ago" is a way to say long ago, and nobody counted.
+const NUMBER = "(\\d[\\d,]*(?:\\.\\d+)?|one|two|three|four|five|six|seven|eight|nine|ten)";
 const UNIT = "( thousand| million| billion)?";
 const AGO = new RegExp(`^(?:(?:about|around|roughly|like|some) )?${NUMBER}${UNIT}(?: ?(?:–|—|-| to ) ?${NUMBER}${UNIT})? years ago$`, "i");
 const WORDS = ["", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+
+/** "60–70 million years ago", from one count to another. */
+export const isBetween = ({ said }: GivenDate) => said !== undefined && AGO.exec(said)?.[3] !== undefined;
 
 /** "About 66 million years ago", as the loose years around it, or null. From a thousand years on: before that the years have names. */
 export function readDeep(text: string, year: number): GivenDate | null {
@@ -53,7 +57,7 @@ export function readDeep(text: string, year: number): GivenDate | null {
   if (!m) return null;
   const count = (digits: string, unit = "") => {
     const word = digits.toLowerCase();
-    return Math.round((/^\d/.test(word) ? Number(word.replaceAll(",", "")) : Math.max(1, WORDS.indexOf(word))) * UNITS[unit.trim().toLowerCase() as keyof typeof UNITS]);
+    return Math.round((/^\d/.test(word) ? Number(word.replaceAll(",", "")) : WORDS.indexOf(word)) * UNITS[unit.trim().toLowerCase() as keyof typeof UNITS]);
   };
   // "3 to 4 million", but "900,000 to 1 million".
   const one = count(m[1], m[2] ?? (m[3] && !/\d{4}|,/.test(m[1]) ? m[4] : ""));

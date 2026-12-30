@@ -1,0 +1,199 @@
+import { describe, expect, test } from "bun:test";
+import { formatGiven, fromUnixMs, type GivenDate } from "@/core/time";
+import { intlZones, namedZone } from "@/core/time/intl-zones";
+import { dateAt, discAt, given, justNow, limitsOf, reshape, say, standing, type Giving, type Grain, type Stand } from "@/core/when";
+import { ringOf } from "./gears";
+import { createWheel } from "./wheel";
+
+const zones = { viewer: namedZone("America/Los_Angeles")!, named: intlZones.named };
+const at = (iso: string) => ({ now: fromUnixMs(Date.parse(iso)), zones, tz: "America/Los_Angeles", locale: "en-US" });
+/** Tuesday, December 29, 2026, 10:10 PM. */
+const evening = at("2026-12-30T06:10:00Z");
+type Cut = Exclude<Grain, "minute">;
+
+/** A finger on the disc. Every ring lies 60 px under the one before, and `s` is px along it from the middle. */
+function hand(typed: string | null, { context = evening, stretch = false, calm = false } = {}) {
+  const disc = discAt(context);
+  let giving: Giving = given({ start: justNow(context), end: null }, false);
+  if (typed) giving = say(giving, typed, context);
+  if (stretch) giving = reshape(giving, true, context);
+  const show = (stand: Stand) => {
+    const date: GivenDate | null = dateAt(disc, stand);
+    return date && formatGiven(date, "en-US");
+  };
+  const said: (string | null)[] = [];
+  const wheel = createWheel({ disc, limits: limitsOf(giving), stand: standing(disc, giving) }, () => calm, {
+    onReading() {}, onRest: (stand) => void said.push(show(stand)), click() {}, onMove() {},
+  });
+  let time = 1000;
+  const run = (ms: number) => {
+    for (let left = ms; left > 0; left -= 10) wheel.tick(Math.min(10, left) / 1000);
+    time += ms;
+  };
+  const y = (grain: Cut) => ringOf(grain) * 60;
+  const self = {
+    wheel, said, run,
+    settle: () => {
+      for (let i = 0; i < 2000 && wheel.isMoving; i++) run(10);
+      return said.at(-1);
+    },
+    /** Where a mark stands now. */
+    where: (grain: Cut, i: number) => (wheel.gears.edges(grain, i)[0] + wheel.gears.edges(grain, i)[1]) / 2 - wheel.px(ringOf(grain)),
+    tap(grain: Cut, s: number) {
+      wheel.down(1, grain, s, s, y(grain), time);
+      run(40);
+      wheel.up(1, time, false);
+    },
+    drag(grain: Cut, from: number, by: number) {
+      wheel.down(1, grain, from, from, y(grain), time);
+      for (let k = 1; k <= 20; k++) {
+        run(10);
+        wheel.move(1, from + (by * k) / 20, from + (by * k) / 20, y(grain), time);
+      }
+      run(100);
+      wheel.up(1, time, false);
+    },
+    far: (first: number) => disc.far.findIndex((mark) => mark.first === first),
+  };
+  return self;
+}
+
+describe("a tap where nothing is engraved does nothing", () => {
+  test.each<[string | null, Cut, number]>([
+    ["today", "day", 90], ["today", "year", 110], ["today", "month", 90], ["today", "far", 90], [null, "year", 110], [null, "far", 90], ["today at 9pm", "hour", 70],
+    ["13–13.8 billion years ago", "far", -60], ["about 13.8 billion years ago", "year", -60],
+  ])("%s, %s ring, %d px from the middle", (typed, grain, s) => {
+    const one = hand(typed);
+    one.tap(grain, s);
+    one.settle();
+    expect(one.said).toEqual([]);
+  });
+  test("but the mark that holds the present is all there, however little of it has been", () => {
+    const one = hand(null, { context: at("2027-01-01T09:00:00Z") });
+    const now = one.wheel.gears.now[1] - one.wheel.px(1);
+    one.tap("year", now + 12);
+    expect(one.settle()).toBe("2027");
+  });
+  test("nor before the beginning of a stretch", () => {
+    for (const [began, grain, s] of [["2009", "year", -58], ["June 2009", "month", -52], ["June 14, 2009", "day", -40]] as const) {
+      const one = hand(began, { stretch: true });
+      one.tap(grain, s);
+      one.settle();
+      expect(one.said).toEqual([]);
+    }
+  });
+});
+
+describe("tapping quickly", () => {
+  for (const wait of [60, 160, 310, 410, 560]) {
+    test(`the next ring, ${wait + 40} ms after: both count, and the second is what was under the finger`, () => {
+      const one = hand(null);
+      one.tap("far", one.where("far", one.far(2010)));
+      one.run(wait);
+      one.tap("year", one.where("year", 2016));
+      expect(one.settle()).toBe("2016");
+      expect(one.said).toContain("the 2010s");
+    });
+    test(`the same mark, ${wait + 40} ms after, wherever it is by then`, () => {
+      const one = hand(null);
+      one.tap("far", one.where("far", one.far(1960)));
+      one.run(wait);
+      expect(one.wheel.isMoving).toBe(true);
+      one.tap("far", one.where("far", one.far(1960)));
+      expect(one.settle()).toBe("the 1960s");
+    });
+  }
+  test("a double-tap is one choice, also where the ring had nowhere to go, and with less motion", () => {
+    for (const calm of [false, true]) for (const wait of [60, 160, 290]) for (const typed of [null, "2016"]) {
+      const one = hand(typed, { calm });
+      const s = one.where("far", one.far(2010));
+      one.tap("far", s);
+      one.run(wait);
+      one.tap("far", s);
+      expect(one.settle()).toBe("the 2010s");
+    }
+  });
+  test("later, one more tap lets go", () => {
+    const one = hand("2016");
+    one.tap("year", 0);
+    one.run(400);
+    expect(one.settle()).toBe("the 2010s");
+    one.tap("year", 0);
+    expect(one.settle()).toBe("2016");
+    one.run(500);
+    one.tap("year", 0);
+    expect(one.settle()).toBe("the 2010s");
+  });
+  test("a second tap on nothing leaves the first on its way", () => {
+    const one = hand(null);
+    one.tap("far", one.where("far", one.far(2010)));
+    one.run(100);
+    one.tap("far", 5000);
+    expect(one.settle()).toBe("the 2010s");
+  });
+  test("a turn during it goes on from where the ring is", () => {
+    const one = hand("March 3, 1984");
+    one.tap("day", 40 * 3);
+    one.run(150);
+    const from = one.wheel.px(1);
+    one.wheel.down(1, "year", 0, 0, 60, 5000);
+    one.wheel.move(1, 6, 6, 60, 5010);
+    expect(Math.abs(one.wheel.px(1) - from)).toBeLessThan(7);
+    expect(one.said).toEqual(["March 6, 1984"]);
+    one.wheel.move(1, 58, 58, 60, 5200);
+    one.run(300);
+    one.wheel.up(1, 5500, false);
+    expect(one.settle()).toBe("March 6, 1983");
+  });
+  test("a finer ring that runs by meanwhile means the one that was tapped first", () => {
+    for (const wait of [60, 160, 310]) for (const [typed, first, then, says] of [
+      ["2026", ["year", 2009], ["month", 5], "June 2009"], ["June 14, 2009", ["year", 2012], ["part", 2], "the evening of June 14, 2012"],
+      ["June 2009", ["month", 2009 * 12 + 8], ["day", 14], "September 14, 2009"],
+    ] as const) {
+      const one = hand(typed);
+      one.tap(first[0], one.where(first[0], first[1]));
+      one.run(wait);
+      // Whichever June, evening, or 14th is closest to the middle right then.
+      const now = one.wheel.at.day;
+      const seen = then[0] === "month" ? Array.from({ length: 3 }, (_, k) => (Math.floor(now / 365.25) + 1969 + k) * 12 + then[1])
+        : then[0] === "part" ? [now * 4 + then[1]] : Array.from({ length: 62 }, (_, k) => now - 31 + k).filter((day) => new Date(day * 864e5).getUTCDate() === then[1]);
+      const places = seen.map((i) => one.where(then[0], i)).sort((a, b) => Math.abs(a) - Math.abs(b));
+      one.tap(then[0], places[0]);
+      expect(one.settle()).toBe(says);
+    }
+  });
+  test("so does one that is turned", () => {
+    const one = hand("June 14, 2009");
+    one.tap("year", one.where("year", 2012));
+    one.run(150);
+    one.wheel.down(1, "month", 0, 0, 120, 5000);
+    one.wheel.move(1, 6, 6, 120, 5010);
+    one.wheel.up(1, 5400, false);
+    expect(one.settle()).toMatch(/ 2012$/);
+  });
+  test("a tap is there within about a second, however far the finest ring has to run", () => {
+    const one = hand("June 14, 2009 at 3pm");
+    one.tap("far", one.where("far", one.far(1990)));
+    one.run(100);
+    one.tap("hour", 0);
+    one.run(1100);
+    expect([one.wheel.isMoving, one.said.at(-1)?.includes(" 14, 199")]).toEqual([false, true]);
+  });
+  test("a ring that was let fly is caught, and says where it is", () => {
+    const one = hand("1950");
+    one.wheel.down(1, "year", 0, 0, 60, 1000);
+    for (let k = 1; k <= 6; k++) one.wheel.move(1, -k * 25, -k * 25, 60, 1000 + k * 16);
+    one.wheel.up(1, 1097, false);
+    one.run(200);
+    const here = one.wheel.px(1);
+    one.tap("year", 0);
+    const said = Number(one.settle());
+    expect(Math.abs(said - here / 58)).toBeLessThan(1.1);
+  });
+});
+
+test("a drag still stops at the present", () => {
+  const one = hand("2024");
+  one.drag("year", 100, -500);
+  expect(one.settle()).toBe("2026");
+});

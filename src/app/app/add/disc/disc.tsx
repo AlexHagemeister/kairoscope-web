@@ -146,8 +146,8 @@ export function Disc({ giving, context, onReading, onSay }: {
     const turning = wheel.current!;
     const next = begin();
     turning.set(next);
-    const { stand } = turning;
-    // It says that already, wherever inside its mark it came to rest.
+    const { told: stand } = turning;
+    // It said that itself, wherever inside its mark it came to rest, and may be on its way to the next thing.
     if (next.stand.said && next.stand.said === stand.said && JSON.stringify(dateAt(next.disc, next.stand)) === JSON.stringify(dateAt(next.disc, stand))) return;
     turning.go(next.stand);
     tell();
@@ -174,7 +174,7 @@ export function Disc({ giving, context, onReading, onSay }: {
     } else if (event.key === "Escape" && turning.stand.said) {
       turning.finish();
       const { said: finest } = turning.stand;
-      if (finest === "minute") onSay(dateAt(turning.disc, loosen(turning.stand)));
+      if (finest === "minute") onSay(dateAt(turning.disc, loosen(turning.disc, turning.stand, limitsOf(giving))));
       else turning.tap(finest!, markAt(turning.disc, finest!, turning.stand.at));
     } else return;
     event.preventDefault();

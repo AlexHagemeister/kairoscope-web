@@ -1,15 +1,18 @@
 // The disc in the hand: a finger turns a ring one to one, and once it leaves the ring only ever slows
 // down, like a heavy wheel. What a turn means is in core/when/disc. This knows no screen and no React.
 
-import { compare, earliest, latest } from "@/core/time";
-import { GRAINS, markAt, restAt, stops, take, tapped, type Disc, type DiscTime, type Grain, type Limits, type Stand, type Turn } from "@/core/when";
-import { gearsOf, ringOf, UNITS, type Gears } from "./gears";
+import { add, compare, diffSeconds, earliest, latest } from "@/core/time";
+import { alikeAt, GRAINS, markAt, restAt, spanOf, stops, take, tapped, type Disc, type DiscTime, type Grain, type Limits, type Stand, type Turn } from "@/core/when";
+import { gearsOf, markUnder, ringOf, UNITS, type Gears } from "./gears";
 
 /** Faster than this, in px a second, is a throw. */
 const THROWN = 20;
 const FASTEST = 5200;
 const MOVES_PX = 5;
 const TAP_MS = 600;
+/** Two taps this close together, in time and in px, are one choice: a double-tap never lets go of what it just said. */
+const AGAIN_MS = 350;
+const AGAIN_PX = 24;
 /** How a wheel loses its speed. It begins as fast as the finger was. */
 const SLOWS = 3.5;
 /** A drift by itself never goes faster than about this, in px a second. */
@@ -48,9 +51,12 @@ interface Hand {
   from: number;
   since: number;
   seen: number;
-  /** The ring under the finger when it came down. */
-  touched: number;
+  /** The mark that was under the finger when it came down, or null where nothing is engraved. */
+  mark: number | null;
+  /** It stopped a ring that had been let fly. */
   caught: boolean;
+  /** The second tap of a double-tap. */
+  isAgain: boolean;
   moved: boolean;
   trail: [number, number][];
 }
@@ -66,12 +72,21 @@ export function createWheel(first: { disc: Disc; limits: Limits; stand: Stand },
   let reading: Stand | null = null;
   let motion: Motion | null = null;
   let hand: Hand | null = null;
+  /** The last tap of a finger. */
+  let last: { grain: Grain; mark: number | null; x: number; y: number; time: number } | null = null;
 
   const within = (ring: number, time: DiscTime) => {
     const { from, to } = stops(disc, UNITS[ring], limits);
     return latest(from, earliest(time, to));
   };
   const markOn = (ring: number, grain: Grain, place: number) => markAt(disc, grain, within(ring, gears.time(ring, place)));
+  const pxOf = (ring: number) => (turning?.ring === ring ? px : gears.place(ring, at));
+  /** The mark engraved at a place on a ring. Past the present and before the Big Bang there is none. */
+  function markThere(grain: Exclude<Grain, "minute">, place: number): number | null {
+    const i = markUnder(disc, gears, grain, place);
+    const [begins, ends] = gears.edges(grain, i);
+    return place >= begins && place < ends ? i : null;
+  }
   const station = (i: number) => {
     const { turn, ring } = turning!;
     const rests = restAt(disc, turn, i, limits);
@@ -157,8 +172,39 @@ export function createWheel(first: { disc: Disc; limits: Limits; stand: Stand },
     if (!to) return go(stand);
     drift(to, 0.5 + Math.abs(to.px - px) / DRIFTS);
   }
+  /** Where a ring drifts by itself, as after a tap, is known before it is there. So it counts from the moment a finger does the next thing. */
+  function arrive() {
+    if (!motion?.to || motion.runs || motion.quiet) return;
+    stand = motion.to;
+    reading = null;
+    events.onReading(null);
+    events.onRest(stand);
+  }
+  /** Where a mark is once everything that turns by itself is there. */
+  function markThen(grain: Grain, i: number): number {
+    const isRunBy = motion !== null && !motion.runs && (turning?.ring ?? 0) < ringOf(grain);
+    return isRunBy ? alikeAt(disc, grain, i, (motion!.to ?? stand).at) : i;
+  }
+  /** The finger takes hold of a ring where it is now. */
+  function hold(grain: Grain) {
+    const ring = ringOf(grain);
+    const i = markAt(disc, UNITS[ring], at);
+    const then = markThen(UNITS[ring], i);
+    // The coarser rings are there at once, and this one stays where the finger has it.
+    if (then !== i) at = add(spanOf(disc, UNITS[ring], then).from, diffSeconds(at, spanOf(disc, UNITS[ring], i).from));
+    arrive();
+    // Caught while it ran, what was said so far stays said.
+    stand = reading ?? stand;
+    motion = null;
+    const turn = take(stand, grain);
+    lead(turning?.ring === ring && turning.carries && turning.turn.grain === turn.grain ? turning.turn : turn, grain);
+    last = null;
+    read();
+  }
   /** All of it to where an answer is. The outer ring leads, and nothing is said. */
   function go(to: Stand) {
+    // A finger that turns it says what comes next.
+    if (hand?.moved) return;
     turning = reading = motion = null;
     events.onReading(null);
     stand = to;
@@ -182,8 +228,10 @@ export function createWheel(first: { disc: Disc; limits: Limits; stand: Stand },
     get gears() { return gears; },
     get at() { return at; },
     get stand() { return reading ?? stand; },
+    /** What was said last, wherever it is by now. */
+    get told() { return stand; },
     /** Where a ring stands, in px. */
-    px: (ring: number) => (turning?.ring === ring ? px : gears.place(ring, at)),
+    px: pxOf,
     leads: (ring: number) => turning?.ring === ring,
     get isMoving() { return motion !== null || hand !== null; },
     get isHeld() { return hand !== null; },
@@ -213,38 +261,40 @@ export function createWheel(first: { disc: Disc; limits: Limits; stand: Stand },
     },
     down(id: number, grain: Exclude<Grain, "minute">, along: number, x: number, y: number, time: number) {
       if (hand) return false;
-      const ring = ringOf(grain);
-      // Caught while it ran, it goes on from where it is, and what was said so far stays said.
-      const was = motion && !motion.quiet ? turning : null;
-      const caught = was !== null;
-      const said = reading ?? stand;
-      motion = null;
-      if (was) stand = said;
-      lead(was?.ring === ring && was.carries ? was.turn : take(said, grain), grain);
-      hand = { id, grain, x, y, along, from: px, since: time, seen: time, touched: px + along, caught, moved: false, trail: [] };
-      if (caught) read();
+      const from = pxOf(ringOf(grain));
+      const touched = markThere(grain, from + along);
+      const mark = touched === null ? null : markThen(grain, touched);
+      const isSoon = last !== null && time - last.time < AGAIN_MS && Math.hypot(x - last.x, y - last.y) < AGAIN_PX;
+      const isAgain = last?.grain === grain && (isSoon || (last.mark === mark && ((motion !== null && !motion.quiet) || time - last.time < AGAIN_MS)));
+      const caught = motion?.runs === true;
+      hand = { id, grain, x, y, along, from, since: time, seen: time, mark, caught, isAgain, moved: false, trail: [] };
+      // Only a ring that was let fly is caught. Anything else goes on to where it is going, until the finger turns it.
+      if (caught) hold(grain);
       events.onMove();
       return true;
     },
     move(id: number, along: number, x: number, y: number, time: number) {
       if (hand?.id !== id) return;
-      const wants = hand.from - (along - hand.along);
       if (!hand.moved && Math.hypot(x - hand.x, y - hand.y) > MOVES_PX) {
         hand.moved = true;
-        read();
+        const isOnItsWay = motion !== null;
+        if (!hand.caught) hold(hand.grain);
+        if (isOnItsWay) Object.assign(hand, { from: px, along });
+        hand.trail = [[hand.seen, px]];
       }
+      const wants = hand.from - (along - hand.along);
       if (hand.moved) {
         const got = turnTo(wants, (time - hand.seen) / 1000);
         // At the stop the finger slides, and takes hold again on the way back.
         if (Math.abs(got - wants) > 0.01) Object.assign(hand, { from: got, along });
       }
       hand.seen = time;
-      hand.trail.push([time, px]);
+      if (hand.moved) hand.trail.push([time, px]);
       while (hand.trail.length > 2 && time - hand.trail[0][0] > 70) hand.trail.shift();
     },
     up(id: number, time: number, isTaken: boolean) {
       if (hand?.id !== id) return;
-      const { moved, caught, since, trail, grain, touched } = hand;
+      const { moved, caught, since, trail, grain, mark, isAgain, x, y } = hand;
       hand = null;
       if (moved) {
         const [a, b] = [trail[0], trail.at(-1)!];
@@ -252,19 +302,23 @@ export function createWheel(first: { disc: Disc; limits: Limits; stand: Stand },
         return letGo(Math.max(-FASTEST, Math.min(FASTEST, pace)));
       }
       if (caught) return letGo(0);
-      turning = null;
-      if (isTaken || time - since > TAP_MS) return go(stand);
-      this.tap(grain, markOn(ringOf(grain), grain, touched));
+      if (isTaken || isAgain || time - since > TAP_MS) return;
+      if (mark !== null) this.tap(grain, mark);
+      last = { grain, mark, x, y, time };
     },
     /** Also for a key or a voice. */
     tap(grain: Grain, i: number) {
-      const next = tapped(disc, stand, grain, i, limits);
-      if (!next) return go(stand);
+      last = null;
+      const from = motion?.to && !motion.runs && !motion.quiet ? motion.to : stand;
+      const next = tapped(disc, from, grain, i, limits);
+      if (!next) return;
+      arrive();
+      motion = null;
       events.click(TAPPED, 0);
       if (compare(next.at, stand.at) === 0 && compare(at, stand.at) === 0) return rest(next);
       lead(take(stand, grain, true), grain);
       const to = gears.place(turning!.ring, next.at);
-      drift({ stand: next, px: to }, 0.42 + Math.abs(to - px) / 500);
+      drift({ stand: next, px: to }, 0.42 + Math.min(0.6, Math.abs(to - px) / 500));
     },
   };
 }

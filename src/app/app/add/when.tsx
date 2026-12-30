@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { formatGiven, formatTiming, isSpan, type EntryTiming, type GivenDate } from "@/core/time";
 import {
-  canBeAround, current, goOn, justNow, leaveOpen, place, reshape, say, toggleAround, toldOf, turnTo, unsaid, type Giving, type Side, type WhenContext,
+  canBeAround, current, goOn, justNow, leaveOpen, place, reshape, say, toggleAround, toldOf, turnedTo, turnTo, unsaid, wordsFor, type Giving, type Side, type WhenContext,
 } from "@/core/when";
 import styles from "./add.module.css";
 import { isRepeat } from "./deliberate";
@@ -110,7 +110,7 @@ export function OnDisc({ giving, context, live, canBeNow, onSetAside, onChange: 
   onSetAside(words: string): void;
   children: React.ReactNode;
 }) {
-  const { timing, side, words, unplaced } = giving;
+  const { timing, side, unplaced } = giving;
   const stretch = isSpan(timing);
   const date = unplaced ? null : current(giving);
   const about = date && !date.said && canBeAround({ ...date, said: undefined });
@@ -122,14 +122,9 @@ export function OnDisc({ giving, context, live, canBeNow, onSetAside, onChange: 
     onAnswer(next);
   }
   function open(as: "unknown" | "ongoing") {
-    if (unplaced) onSetAside(words.trim());
+    const words = wordsFor(giving, context);
+    if (words) onSetAside(words);
     onChange(leaveOpen(giving, side, as));
-  }
-  /** What a finger said. "Around" stays with a time that is as exact as before. */
-  function turned(date: GivenDate): Giving {
-    const before = unplaced ? null : current(giving);
-    const isAlike = before?.about && !date.to && !before.to && canBeAround(date) && Object.keys(before.from).length === Object.keys(date.from).length;
-    return place(giving, isAlike ? { ...date, about: true } : date);
   }
 
   return (
@@ -157,9 +152,9 @@ export function OnDisc({ giving, context, live, canBeNow, onSetAside, onChange: 
       <Disc
         giving={giving}
         context={context}
-        onReading={(date) => live.set(date && turned(date))}
+        onReading={(date) => live.set(date && turnedTo(giving, date))}
         onSay={(date) => {
-          if (date) onChange(turned(date));
+          if (date) onChange(turnedTo(giving, date));
           else if (stretch) open("unknown");
           else if (canBeNow) onChange(unsaid(giving, context));
         }}

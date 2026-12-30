@@ -262,7 +262,7 @@ export function createWheel(first: { disc: Disc; limits: Limits; stand: Stand },
       if (!next) return go(stand);
       events.click(TAPPED, 0);
       if (compare(next.at, stand.at) === 0 && compare(at, stand.at) === 0) return rest(next);
-      lead(take(stand, grain), grain);
+      lead(take(stand, grain, true), grain);
       const to = gears.place(turning!.ring, next.at);
       drift({ stand: next, px: to }, 0.42 + Math.abs(to - px) / 500);
     },

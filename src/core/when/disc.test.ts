@@ -131,6 +131,16 @@ describe("turning", () => {
     const march = tapped(disc, { at: disc.now, said: null }, "month", 2009 * 12 + 2, {})!;
     expect(words(disc, tapped(disc, march, "season", markAt(disc, "season", march.at), {}))).toBe("spring 2009");
   });
+  test("a tap says the mark that was touched, whatever was said before", () => {
+    const born = standOf(disc, y(1984, { month: 3, day: 3, hour: 14 }));
+    for (const grain of GRAINS.slice(0, -1)) for (const by of [-2, -1, 1, 2]) {
+      const i = markAt(disc, grain, born.at) + by;
+      expect([grain, by, markAt(disc, grain, tapped(disc, born, grain, i, {})!.at)]).toEqual([grain, by, i]);
+    }
+    expect(words(disc, tapped(disc, born, "season", 1984 * 4 + 2, {}))).toBe("summer 1984");
+    // A turn by the name of a season turns the months, and the day goes along.
+    expect(words(disc, restAt(disc, take(born, "season"), 1984 * 12 + 5, {}))).toBe("1984-6-3-14");
+  });
   test("long ago", () => {
     const one = tapped(disc, { at: disc.now, said: null }, "far", disc.far.findIndex(({ count }) => count === 60e6), {})!;
     expect(words(disc, one)).toBe("60–70 million years ago");

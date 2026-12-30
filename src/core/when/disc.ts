@@ -311,11 +311,14 @@ export interface Turn {
   readonly grain: Grain;
   readonly from: Stand;
 }
-/** What was said more finely on other rings stays said. On one ring the engraving that was touched counts. */
-export function take(stand: Stand, touched: Grain): Turn {
+/**
+ * What was said more finely on other rings stays said. On one ring the engraving that was touched counts:
+ * a tap on a season means that season, and a turn by its name turns the months.
+ */
+export function take(stand: Stand, touched: Grain, isTap = false): Turn {
   const ring: readonly Grain[] = RINGS.find((grains) => (grains as readonly Grain[]).includes(touched))!;
   const finest = ring.at(-1)!;
-  return { grain: rank(stand.said) > rank(finest) && finest !== "hour" ? finest : touched, from: stand };
+  return { grain: rank(stand.said) > rank(finest) && finest !== "hour" && !isTap ? finest : touched, from: stand };
 }
 
 /**
@@ -368,6 +371,6 @@ export const loosen = ({ at, said }: Stand): Stand => ({ at, said: said && LOOSE
 /** A tap turns the ring to that mark. On the mark it stands at, it says just that much, and once more it lets go of it. */
 export function tapped(disc: Disc, stand: Stand, grain: Grain, i: number, limits: Limits): Stand | null {
   if (isBlank(stand, grain)) return null;
-  if (i !== markAt(disc, grain, stand.at) || !isLit(stand, grain)) return restAt(disc, i === markAt(disc, grain, stand.at) ? { grain, from: { ...stand, said: null } } : take(stand, grain), i, limits);
+  if (i !== markAt(disc, grain, stand.at) || !isLit(stand, grain)) return restAt(disc, i === markAt(disc, grain, stand.at) ? { grain, from: { ...stand, said: null } } : take(stand, grain, true), i, limits);
   return stand.said === grain ? loosen(stand) : { ...stand, said: grain };
 }

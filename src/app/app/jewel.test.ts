@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { jewel } from "./clicks";
+import { jewel } from "./jewel";
 
 /** Where its strength lies, in hertz. */
 function pitch(samples: Float32Array): number {
@@ -18,7 +18,7 @@ function pitch(samples: Float32Array): number {
 }
 const strength = (samples: Float32Array) => Math.sqrt(samples.reduce((sum, x) => sum + x * x, 0));
 
-test("a finer ring clicks higher, as loud as the others, and is over at once", () => {
+test("it rises with its pitch, is as loud at each, and is over at once", () => {
   const all = [-4, -2, 0, 2, 4].map(jewel);
   const heights = all.map(pitch);
   for (let i = 1; i < 5; i++) expect(heights[i]).toBeGreaterThan(heights[i - 1] * 1.08);

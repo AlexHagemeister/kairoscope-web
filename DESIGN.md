@@ -280,7 +280,7 @@ How dates are read, said on the disc, and pointed at is in `src/core/when`. How 
   - *To judge:* **one quiet line under the date** says "or type it, like “around 2009”" until something is said, close to the date and not to the words. It is left out where a line about photos without a date stands there. After that it is there only when neither the words nor the lit disc show what was understood: "early 1990s" is "1990 to 1993" *(the other answer: always say what was understood)*.
   - *To judge:* **what goes by words only:** quarter hours, a decade before 1800, and a whole century after it. On the ring they would be too close to touch, or stand twice *(the other answer: a sixth ring)*.
   - *To judge:* **what was said more finely goes along.** March 3 stays March 3 in another year. The 31st is the last day of a shorter month, and the 31st again further on. A tap on the name of a season means that season, and lets go of the day *(the other answer: a turn of a coarse ring lets go of the finer ones)*.
-  - **Each mark that goes by clicks like the inside of a watch: one clean, very high tap on a jewel, always the same.** *Settled: Alex, 2026-12-30, by ear:* "Think of the sound of delicate inner mechanics of a mechanical watch". The app's own tick, cut short, was too low.
+  - **Each mark that goes by clicks like the inside of a watch: one clean, very high tap on a jewel, always the same.** *Settled: Alex, 2026-12-30, by ear:* "Think of the sound of delicate inner mechanics of a mechanical watch". The recipe is under [The jewel](#the-jewel).
   - **It clicks whether or not the ticking is muted.** *Settled: Alex, 2026-12-30:* "Usually I want ticking off but want the click of the dial". The phone's own silent mode still silences both.
   - **The widest ring is the lowest and each finer one is higher,** from 4 semitones under the jewel to 4 over it, in even steps. *Asked for by Alex, 2026-12-30:* "lowest pitch at the largest coarsest dial and highest one the finest". The exact span is *to judge*, on the disc itself.
 - **A moment or a stretch of time, "around", and "just now" are signs in the row over the disc,** a stretch on the left and "just now" on the right, so nobody has to choose before they have said when *(to judge; the other answer: no choice at all, where everything starts as a point and dragging its edge makes it a span)*. "2003 to 2007" picks a stretch by itself. Turning one into the other makes no date up. Its two ends stand where the date does, and the one that is being said is the field. An end is never before its beginning. It can be "still going", and starts as "not sure".
@@ -306,12 +306,12 @@ How dates are read, said on the disc, and pointed at is in `src/core/when`. How 
 
 ## Sound
 
-*Settled (Alex, 2026-08-29 and 2026-12-27).* Tuned by his ear, in five rounds the first time and from nine sounds the second. Change it only with him listening.
+*Settled (Alex, 2026-08-29 and 2026-12-30).* Tuned by his ear, over several rounds. Change it only with him listening.
 
-- **The tick is the present's heartbeat, not the ruler's.** One soft tick on every whole second, at every zoom. Alex's ruling: "the tick sound should always tick seconds, regardless of zoom level. its just that they should remain synced when you zoom in and see them pass through the dot." Whole seconds are where the 1-second ticks are drawn, so that follows by itself. An earlier design tied the sound to the ruler, slowing and silencing it as you zoomed out. Alex heard the gaps as a bug. The sound belongs to kairos, not chronos.
-- **A dull woody tap,** gone 82 ms after it begins. Alex's choice, 2026-12-27: "The one now, pitch 0, length 100%, softness 14 ms, volume 100%", which is the tick from before with its attack cut from 22 ms to 14. The recipe is under [The tick](#the-tick).
+- **The tick is the present's heartbeat, not the ruler's.** One tick on every whole second, at every zoom. Alex's ruling: "the tick sound should always tick seconds, regardless of zoom level. its just that they should remain synced when you zoom in and see them pass through the dot." Whole seconds are where the 1-second ticks are drawn, so that follows by itself. An earlier design tied the sound to the ruler, slowing and silencing it as you zoomed out. Alex heard the gaps as a bug. The sound belongs to kairos, not chronos.
+- **It is the jewel, 4 semitones down,** as loud as on the disc, where the widest ring sounds the same. *Settled: Alex, 2026-12-30:* "can we make the tick the -4 jewel sound?" Before, it was a dull woody tap. The recipe is under [The jewel](#the-jewel).
+- **The jewel may become the sound for all that a person touches** *(to judge)*. Alex, 2026-12-30: "I like that jewel sound, that might be the go to sound for interactions".
 - **One constant sound.** An alternating tick-tock was tried and Alex rejected it. The hollow, tube-like quality of an early draft came from too narrow a band (Q 8), and widening it fixed that, not pitch alone.
-- **The noise is the same every time the app opens,** because each random draw is a slightly different and differently loud tick, and this draw is the one he chose from *(to judge; the other answer: a new draw each time, as in the prototype)*.
 - **Silent until the black of the intro has fully lifted** ("the ticking shouldnt start till the timeline actually appears"), then it swells in over 4 seconds. The same swell comes whenever ticking starts again, as after unmuting.
 - **The control** is a thin-stroke gold speaker at the upper right. Muting fades the waves out and a slash in. It began as dim "sound on/off" text at the bottom right, and Alex asked for the icon.
 - **Muting is remembered on the device** *(to judge; the other answer: it ticks again at the next visit, as in the prototype)*.
@@ -462,16 +462,22 @@ The icons are drawn in a 24 by 24 box and scaled with it, lines 1.3 of its units
 | journey: time | (`journey.ts` in `src/core/view`) each leg 500 ms, and 27 ms for every factor of e in zoom. It passes the top at 0.004 e a ms. | to judge |
 | holding the light | the light goes to rest + (light − rest) × r^(1/0.6). Here r is the new zoom over the old, in seconds a px, so below 1. Rest is the fingers' middle, kept between 0.25 and 0.5 of the width. Light is where the light was, plus what the fingers' middle moved. All of it at every move. | to judge |
 
+### The jewel
+
+*Settled (Alex, 2026-12-30), by ear.* At 48,000 samples a second, 1,440 in all. With i the sample and p the pitch in semitones:
+
+1. **What rings:** three sines from 0, at 6,900, 9,800, and 12,300 Hz × 2^(p/12), 1, 0.55, and 0.25 strong, each × e^(−t/fade) with fades of 2.2, 1.3, and 0.7 ms, and × min(1, i/5).
+2. **The moment of touching:** noise for 4 ms, 0.075 × (x − 2a + b) × e^(−i/21.6), where a and b are the two x before (0 at first). s starts at 2207364822. For each sample s = (s × 1664525 + 1013904223) mod 2³², and x is s / 2³¹ − 1.
+3. **How loud:** the sum, scaled so that the root of (the sum of its squares / 2,880) is 0.005.
+
+The tick is p = −4. The rings of the disc are −4, −2, 0, 2, and 4, from the widest (the span is *to judge*).
+
 ### The tick
 
-*Settled (Alex, 2026-12-27)*, but for the fixed noise and the 10 ms of notice, which are *to judge*.
+The 10 ms of notice are *to judge*.
 
-1. **Noise:** 0.12 s at 48,000 samples a second, 5,760 in all. Start with s = 20261227. For each sample, s = (s × 1664525 + 1013904223) mod 2³², and the sample is s / 2³¹ − 1, from the new s.
-2. **Band-pass:** second order (the usual "cookbook" biquad), 1450 Hz, Q 4.5, with a gain of 1 at the middle.
-3. **Low-pass:** 2300 Hz, second order. Its Q is 0.5 in Web Audio, which counts a low-pass's Q in decibels, so elsewhere it is 10^(0.5/20) = 1.06.
-4. **Envelope:** exponential both ways, a straight line in decibels. From 0.0001 up to the peak in 14 ms, and down to 0.0001 in 68 ms. The peak is 0.213. It was 0.16 with the longer attack, and the higher peak keeps it as loud.
-5. **When:** once each time the clock's whole second changes, starting 10 ms after the frame that sees the change, and at its peak 14 ms after that. The notice is there because a busy phone that starts late begins partway up the curve, and sounds louder.
-6. **Swell:** the peak × a straight line from 0 to 1 over 4 s, from when ticking starts, read once for each tick. Muting lets a tick under way finish. When the app leaves the screen the sound stops, and coming back swells in again.
+1. **When:** once each time the clock's whole second changes, starting 10 ms after the frame that sees the change. The notice is there because a busy phone would start late, and cut off how it begins.
+2. **Swell:** its loudness × a straight line from 0 to 1 over 4 s, from when ticking starts, read once for each tick. Muting lets a tick under way finish. When the app leaves the screen the sound stops, and coming back swells in again.
 
 ### The light
 

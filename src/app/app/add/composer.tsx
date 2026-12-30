@@ -19,7 +19,8 @@ import { countOf, kindsOf } from "./counts";
 import { arrive, asChange, onlyPhotos, part, standHere, wait, ways, type Chosen, type Way } from "./on-its-way";
 import { ClosesIcon, KeepsIcon, PhotosIcon, PutsUpIcon, TakesIcon, UndoesIcon } from "./icons";
 import { Picked, Strip } from "./photos";
-import { UNPLACED, When } from "./when";
+import { createLive, Says } from "./live";
+import { InWords, OnDisc, UNPLACED } from "./when";
 
 const COPY = {
   name: "A few words",
@@ -140,8 +141,6 @@ const KEEP_MS = 300;
 const NOTICE_MS = 500;
 /** Past this many letters it is offered smaller, to fit on its row. */
 const LONG_DATE = 16;
-/** After this long without a date in the words, the steps to tap are back. */
-const UNFOLDS_MS = 700;
 const SHORT_AGAIN = 120;
 
 /** Adding something, or changing it: what it is, when, and anything else that matters to them. */
@@ -167,8 +166,8 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   const [sent, setSent] = useState(start.unsaved?.sent ?? []);
   const unsure = sent.length > 0;
   const [asking, setAsking] = useState(false);
-  /** Their words for when are understood, so the steps to tap are out of the way, until they are asked for. */
-  const [isFolded, setFolded] = useState(false);
+  /** What the disc says while it turns. */
+  const [live] = useState(createLive);
   const [leaving, setLeaving] = useState(false);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<Extract<SaveAnswer, { ok: false }> | null>(null);
@@ -294,14 +293,6 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
       for (const { key, file } of some) if (there.has(file)) find(key, { there: true });
     });
   }
-
-  const isUnderstood = isUnderstoodIn(giving);
-  // "Ma" and "Marc" are on their way from one date to the next, so only a pause without one brings the steps.
-  useEffect(() => {
-    if (!isFolded || isUnderstood) return;
-    const timer = setTimeout(() => setFolded(false), UNFOLDS_MS);
-    return () => clearTimeout(timer);
-  }, [isFolded, isUnderstood, giving.words]);
 
   // --- a date in the title is offered, and never used by itself ---
 
@@ -584,8 +575,13 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
     // The keyboard stands where the answers come.
     if (open) (document.activeElement as HTMLElement | null)?.blur?.();
     if (open) page.current?.scrollTo({ top: 0 });
-    setFolded(false);
     setAsking(open);
+  }
+
+  function saidWhen(next: Giving) {
+    setMessage(null);
+    setFailure(null);
+    setGiving(next);
   }
 
   // --- photos ---
@@ -855,23 +851,57 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   /** What is asked, and answered, is only about those without a date. */
   const isAboutUndated = asking && isBare && undated > 0 && undated < readable.length && (!said || isOf === "undated");
 
+  /** Photos and the sign that puts it up stand together, right under what is being written. */
+  const signs = (
+    <div className={styles.put} data-ready={canPutUp || undefined}>
+      <button type="button" aria-label={COPY.photos} className={hasNothing ? styles.main : styles.photos} aria-disabled={saving || (!mine && out)}
+        // The keyboard stays while the finger is down, or the sign would move away from under it.
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => !saving && choosePhotos()}
+      >
+        <PhotosIcon />
+      </button>
+      {canPutUp && (
+        isOut ? (
+          <button type="button" className={styles.main} onClick={() => void signIn()}><span>{COPY.signIn}</span></button>
+        ) : (
+          <button type="button" aria-label={base ? (saving ? COPY.keeping : COPY.keep) : saving ? COPY.puttingUp : COPY.putUp} aria-disabled={saving} data-asks={wouldAsk || undefined}
+            // The keyboard stays while the finger is down, or the sign would move away from under it.
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={({ nativeEvent, currentTarget }) => {
+              // Safari gives a tap beside a button to the button. Between it and the words it was meant for the words.
+              const isAbove = nativeEvent.detail > 0 && onRoom.current !== null && onRoom.current < currentTarget.getBoundingClientRect().top;
+              if (isAbove && !asking) return wordsField.current?.focus();
+              // It can come to stand where a double-tap on the words began.
+              if (!isRepeat(nativeEvent, DOUBLE_TAP_MS)) void save();
+            }}
+          >
+            {base ? <KeepsIcon /> : <PutsUpIcon />}
+          </button>
+        )
+      )}
+    </div>
+  );
+  const closes = <button type="button" aria-label={COPY.close} onClick={close}><ClosesIcon /></button>;
+
   return (
-    <section role="dialog" aria-label={base ? "Change this" : "Add to the line"} data-moves={hasMoved || undefined} className={styles.composer}>
+    <section role="dialog" aria-label={base ? "Change this" : "Add to the line"} data-moves={hasMoved || undefined} data-asking={(asking && !question) || undefined} className={styles.composer}>
       <div className={styles.room} />
-      <div ref={page} className={styles.page} data-asking={asking || undefined} data-folded={(asking && isFolded) || undefined} inert={saving} onFocus={() => setLeaving(false)} {...room}>
+      <div ref={page} className={styles.page} data-asking={asking || undefined} inert={saving} onFocus={() => setLeaving(false)} {...room}>
         <div className={styles.whenRow} data-notes={notes ?? undefined}>
+          {asking && !question && closes}
           <button
             type="button"
             className={styles.whenLine}
-            aria-expanded={asking && !isFolded}
+            aria-expanded={asking}
             aria-label={`when: ${whenSays}`}
             onClick={() => {
               setNow(Date.now());
               setMessage(null);
-              openWhen(!asking || isFolded);
+              openWhen(!asking);
             }}
           >
-            <span className={giving.unplaced && !asking ? styles.waiting : ""}>{whenSays}</span>
+            <span className={giving.unplaced && !asking ? styles.waiting : ""}><Says live={live} says={(now) => whenWords(now)}>{whenSays}</Says></span>
           </button>
           {/* Always there, like the one below. One button for both, so that a voice stays on it. */}
           <div role="status" className={styles.notes}>
@@ -902,18 +932,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
           {taken === "undated" && !isMany && <p>{COPY.noDate(readable.length - ahead, ahead, readable.length)}</p>}
         </div>
         {asking && (
-          <When
-            giving={giving}
-            said={message !== null}
-            onSetAside={(said) => setWords((words) => (words.trim() ? `${words.trimEnd()}\n${said}` : said))}
-            context={context}
-            onChange={(next) => {
-              setMessage(null);
-              setFailure(null);
-              if (next.words !== giving.words && isUnderstoodIn(next)) setFolded(true);
-              setGiving(next);
-            }}
-          />
+          <InWords giving={giving} said={message !== null} context={context} live={live} onChange={saidWhen} />
         )}
         <textarea
           ref={nameField}
@@ -1002,27 +1021,18 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
             <p className={styles.theirs}><b>{lineName(theirs)}</b> {formatTiming(theirs.timing, locale, intlZones)}{theirs.words && <> · {theirs.words}</>}</p>
           )}
         </div>
-        {canPutUp && (
-          <div className={styles.put}>
-            {isOut ? (
-              <button type="button" className={styles.main} onClick={() => void signIn()}><span>{COPY.signIn}</span></button>
-            ) : (
-              <button type="button" aria-label={base ? (saving ? COPY.keeping : COPY.keep) : saving ? COPY.puttingUp : COPY.putUp} aria-disabled={saving} data-asks={wouldAsk || undefined}
-                // The keyboard stays while the finger is down, or the sign would move away from under it.
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={({ nativeEvent, currentTarget }) => {
-                  // Safari gives a tap beside a button to the button. Between it and the words it was meant for the words.
-                  const isAbove = nativeEvent.detail > 0 && onRoom.current !== null && onRoom.current < currentTarget.getBoundingClientRect().top;
-                  if (isAbove && !asking) return wordsField.current?.focus();
-                  // It can come to stand where a double-tap on the words began.
-                  if (!isRepeat(nativeEvent, DOUBLE_TAP_MS)) void save();
-                }}
-              >
-                {base ? <KeepsIcon /> : <PutsUpIcon />}
-              </button>
-            )}
-          </div>
-        )}
+        {!question && (asking ? (
+          <OnDisc
+            giving={giving}
+            context={context}
+            live={live}
+            canBeNow={start.now === true && !base}
+            onSetAside={(said) => setWords((words) => (words.trim() ? `${words.trimEnd()}\n${said}` : said))}
+            onChange={saidWhen}
+          >
+            {signs}
+          </OnDisc>
+        ) : signs)}
         <div className={`${styles.actions} ${question ? styles.asks : ""}`}>
           {leaving ? (
             // What loses nothing stands where "close" was, under the finger. It waits too: photos do not come back.
@@ -1043,12 +1053,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
               <button type="button" className={styles.main} onClick={() => void save({ content, base: null, id: crypto.randomUUID() })}><span>{COPY.anew}</span></button>
             </Fragment>
           ) : (
-            <>
-              <button type="button" aria-label={COPY.close} onClick={close}><ClosesIcon /></button>
-              <button type="button" aria-label={COPY.photos} className={hasNothing ? styles.main : styles.photos} aria-disabled={saving || (!mine && out)} onClick={() => !saving && choosePhotos()}>
-                <PhotosIcon />
-              </button>
-            </>
+            !asking && closes
           )}
         </div>
       </footer>
@@ -1068,7 +1073,6 @@ function coverWords(cover: EntryTiming, clock: Parameters<typeof roughCover>[1])
   const rough = roughCover(cover, clock);
   return rough && `${formatGiven(rough.from, locale)} to ${rough.to === "now" ? "now" : formatGiven(rough.to, locale)}`;
 }
-const isUnderstoodIn = ({ words, chosen, unplaced, unread }: Giving) => words !== "" && chosen && !unplaced && unread === null;
 const clockAt = (ms: number) => ({ zones: intlZones, now: fromUnixMs(ms) });
 const clockNow = () => clockAt(Date.now());
 

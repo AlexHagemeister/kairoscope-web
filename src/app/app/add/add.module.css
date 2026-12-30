@@ -191,8 +191,23 @@
   display: flex;
   justify-content: center;
   height: 46px;
-  margin-bottom: -46px;
   pointer-events: none;
+}
+.composer:not([data-asking]) .put {
+  margin-bottom: -46px;
+}
+/* The picture stands in the middle until there is something to put up, and then makes room for the arrow beside it. */
+.put button:first-child {
+  min-width: 52px;
+  padding: 0;
+}
+.put[data-ready] button:first-child {
+  animation: aside 0.4s ease;
+}
+@keyframes aside {
+  from {
+    transform: translateX(32px);
+  }
 }
 .put button {
   min-width: 64px;
@@ -205,6 +220,8 @@
   animation: arrive 0.6s ease;
 }
 .put svg,
+.signs svg,
+.whenRow > button:not(.whenLine) svg,
 .actions svg {
   display: block;
   width: 26px;
@@ -239,14 +256,6 @@
 .page[data-asking] > .name[data-said] {
   order: -6;
 }
-.page[data-asking] .when > .read ~ * {
-  order: -4;
-}
-/* Said and understood, so the sign stands right under it. A tap on the date brings the steps. */
-.page[data-folded] .when > .read ~ * {
-  display: none;
-}
-
 .page textarea,
 .page .said {
   display: block;
@@ -475,30 +484,10 @@
 .when [aria-current] {
   color: var(--gold-bright);
 }
-.shape,
-.ends,
-.open {
+.ends {
   display: flex;
   justify-content: center;
   gap: 4px;
-}
-.shape button,
-.open button {
-  padding: 0 13px;
-}
-.shape {
-  margin-top: 6px;
-}
-.when .shape button[aria-pressed="true"] {
-  color: var(--gold);
-}
-.shape button[aria-pressed="true"],
-.open button[aria-pressed="true"],
-.around[aria-pressed="true"] {
-  text-decoration: underline;
-  text-decoration-color: var(--label);
-  text-decoration-thickness: 1px;
-  text-underline-offset: 7px;
 }
 .ends button {
   flex: 1 1 0;
@@ -549,49 +538,52 @@
   overflow: hidden;
   clip-path: inset(50%);
 }
-.trail {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-}
-.trail button {
-  min-width: 34px;
-  padding: 0 7px;
-}
-.trail svg {
-  display: block;
-  width: 20px;
-  height: 20px;
-  margin: auto;
-  stroke: currentColor;
-  stroke-width: 1.3;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  fill: none;
-}
-.trail .around {
-  margin-left: 10px;
-  padding: 0 10px;
-}
-.steps {
+
+/* --- on the disc --- */
+
+/* Over the disc, in one row: what it cannot say, quietly on either side, and in the middle what puts it up. */
+.signs {
+  flex: none;
   display: grid;
-  margin-top: 4px;
+  grid-template-columns: 1fr auto 1fr;
+  max-width: 34em;
+  width: 100%;
+  margin: 0 auto 2px;
 }
-.steps button {
-  font-size: 15px;
-  color: var(--gold);
+.signs > div:first-child,
+.signs > div:last-child {
+  display: flex;
 }
-.steps i {
-  padding-top: 8px;
-  font-style: normal;
-  font-size: 12px;
+.signs > div:last-child {
+  justify-content: flex-end;
 }
-.steps + .steps {
-  border-top: 1px solid var(--dim);
+.signs > div:not(.put) button {
+  min-width: 44px;
+  min-height: 46px;
+  color: var(--label);
 }
-.earlier {
-  padding: 0 14px;
+.signs > div:not(.put) button[aria-pressed="true"] {
+  color: var(--gold-bright);
+}
+.unknown {
+  font-size: 18px;
+}
+/* While the disc has the foot of the screen, "close" stands beside the date. */
+.whenRow > button:not(.whenLine) {
+  position: absolute;
+  z-index: 1;
+  left: -12px;
+  top: 0;
+  width: 46px;
+  height: 44px;
+  color: var(--label);
+}
+.composer[data-asking] .whenLine {
+  padding: 6px 34px !important;
+}
+/* The keyboard stands where the disc does. After Return it is there, turned to what was said. */
+:global([data-typing]) .signs ~ * {
+  display: none;
 }
 
 /* --- photos chosen and not sent yet --- */
@@ -786,7 +778,7 @@
 .holder .main {
   color: var(--gold-bright);
 }
-.holder .actions .photos {
+.holder .put .photos {
   color: var(--gold);
 }
 .holder .main span {
@@ -830,7 +822,6 @@
 }
 
 @media (hover: hover) {
-  .steps button:hover,
   .whenLine:hover {
     color: var(--gold-bright) !important;
   }

@@ -153,6 +153,13 @@ export function leaveOpen(state: Giving, side: Side, as: "unknown" | "ongoing"):
   return { timing: next, side, at: null, chosen: true, name: state.name, ...NO_WORDS };
 }
 
+/** Nobody says when any more, so it is just now. What happened stays, and words that never had a place of their own wait for one again. */
+export function unsaid(state: Giving, context: WhenContext): Giving {
+  const name = state.unplaced ? state.before?.name ?? state.name : state.name;
+  const next: Giving = { timing: { start: justNow(context), end: null }, side: "start", chosen: false, name, ...NO_WORDS, at: null };
+  return state.unread ? say(next, state.words, context) : next;
+}
+
 export function turnTo(state: Giving, side: Side): Giving {
   if (state.side === side) return state;
   const next = { ...state, side, ...waiting(state) };

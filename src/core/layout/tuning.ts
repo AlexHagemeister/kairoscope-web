@@ -1,12 +1,14 @@
 // The numbers that set how the line looks when it is full. All are in px unless they say otherwise,
 // and all are free to change: the rules in index.ts hold for any of them.
 
+import { YEAR_SECONDS } from "../time";
+
 /** From one lane to the next. Holds a name and the shape under it. */
 export const LANE_PX = 28;
 /** A name's baseline sits this far above its shape. */
 export const NAME_RISE_PX = 7;
 /** At a size of 1, and more up to this size. Then it stays, so that a name that grows past one keeps out of the lane above. */
-export const RISES_TO = 1.25;
+export const RISES_TO = 1.1;
 export const nameRise = (size: number) => NAME_RISE_PX * Math.min(size, RISES_TO);
 /** The letters of a name stand this tall on its baseline, at a size of 1. */
 export const NAME_TALL_PX = 11;
@@ -88,31 +90,24 @@ export const FADE_ZOOM = 1.5;
 /** How early in that what swells gets its strength: 1 for evenly. Larger, and it switches on small. */
 export const ARRIVES_EARLY = 1.5;
 
-/** How things grow as one goes closer. Sizes are shares of what things are drawn at elsewhere: a name of 1 is 13 px. */
-export interface Growth {
-  /** Once it has come in. Smaller, and it cannot be read when the zoom rests there. */
-  readonly smallest: number;
-  /** The share of that at which it begins to swell out of the line. Larger, and it fades in more than it grows. */
-  readonly swells: number;
-  /** Once one is as close as it is in scale. Larger, and names meet sooner, and the furthest ones reach what is over them. */
-  readonly largest: number;
-  /** The same for a person's own spans, which are held at the edge of the screen up close. Larger, and they are the loudest thing at home. */
-  readonly largestSpan: number;
-  /** What leaves because one has gone too close grows by this much more as it thins out. What is wider than the screen does not. */
-  readonly passing: number;
-  /** How much more of it comes early on, 0 for the same all the way, below 1. More, and it hardly moves later. */
-  readonly early: number;
-  /** It takes at least this much zooming, as a natural log. Less, and two names could meet again as one goes closer (the test in size.test.ts says so). */
-  readonly least: number;
-  /** And at most this much. More, and what is there for long hardly moves. */
-  readonly most: number;
-}
-export const GROWTH: Growth = { smallest: 0.75, swells: 0.6, largest: 1.3, largestSpan: 1.2, passing: 1.2, early: 0.5, least: 4, most: 9 };
-/** For Alex to compare on his phone, at /app?grows=more and less. Once he has picked, both go, and with them `growthFrom` in things.ts. */
-export const GROWS_MORE: Growth = { ...GROWTH, smallest: 0.62, largest: 1.5, largestSpan: 1.35, passing: 1.25 };
-export const GROWS_LESS: Growth = { ...GROWTH, smallest: 0.86, largest: 1.12, largestSpan: 1.08, passing: 1.1 };
+// How things grow as one goes closer (size.ts). Sizes are shares of what things are drawn at elsewhere: a name of 1 is 13 px.
+// A rate is how much of the zoom a size takes on: at 0.3, twice as close is 1.23 times as large.
+/** What it has room for where it comes in. Smaller, and more things show, too small to read. */
+export const SMALLEST = 0.64;
+/** The share of that at which it begins, as a speck. Smaller, and it comes from further off. */
+export const SWELLS_FROM = 0.5;
+/** It has swelled in full once the zoom has changed by this factor. More, and more names are too small to read. Less, and they arrive instead of growing. */
+export const SWELL_ZOOM = 1.7;
+/** The most a moment gets. Larger, and its name reaches the line in the lane over it. */
+export const LARGEST = 1.35;
+/** The same for a span, where one begins to go through it. Its name is there for longer than a moment's. Larger, and those are the loudest things there are. */
+export const LARGEST_SPAN = 1.3;
+/** Its rate where it comes in, below 1. Larger, and it is soon as large as it gets, and stands still. */
+export const FIRST_RATE = 0.34;
+/** Its rate by the time it is as large as it gets. Under 0.165 a name changes by less than 3 in 100 while the zoom changes by 1.2, and seems to stand still. */
+export const LAST_RATE = 0.17;
 /** The numbers in rings, whose row holds no larger ones: from where one parts from its neighbor. */
-export const LARGEST_NUMBER = 1;
+export const LARGEST_NUMBER = 1.1;
 /** The names under pictures, close over the first lane. Larger, and the two names read as one text. */
 export const LARGEST_PICTURE_NAME = 1.1;
 /** An item that would show for less than this factor of zoom does not show at all. It would only flicker. */
@@ -124,6 +119,9 @@ export const GROUP_SPACING_PX = 44;
 export const LIFE_PX = 80;
 /** A life counts as at least this long there, so a first entry is not swallowed. */
 export const LEAST_LIFE_YEARS = 30;
+
+/** Seconds a px, from where a life counts as one number, however close together all of it is. */
+export const LIFE_GATHERS = (LEAST_LIFE_YEARS * YEAR_SECONDS) / LIFE_PX;
 
 /** The width these are tuned for. A constant, because a turned phone must not reshuffle the lanes. */
 export const PHONE_PX = 390;
@@ -143,11 +141,29 @@ export const SPAN_YIELDS_SCREENS = 3;
 export const OVER_YIELDS_SCREENS = 6;
 /** The lanes of spans are given up one after the other, this factor of zoom apart: one fade out and one in. */
 export const SPAN_STAGGER = FADE_ZOOM ** 2;
-/** History this many screens wide is no longer in scale, and leaves. */
-export const HISTORY_LEAVES_SCREENS = 30;
-/** History that began this close to the dot is as good as now at that zoom, and leaves. */
-export const HISTORY_FROM_DOT_PX = 8;
+/** What one is this many screens inside of has been passed, a screen being a phone held upright here and in the rest of these, and is gone: a person's own and history alike. Larger, and a chapter is read closer in, but grows more slowly on the way there. */
+export const PASSED_SCREENS = 30;
+/** A chapter with no room for its name by then stays longer, by the first of these factors that gives it room. The first is for one that only comes in late. */
+export const STAYS_LONGER = [1, 3, 9, 27, 81, Infinity];
+/** But never closer in than this, in seconds a px: an hour across a phone. Further in there is only the running line. */
+export const CLOSEST_LATE = 3600 / 390;
+/** Those look for room in this many of the lanes nearest the line first. Larger, and in a life with many chapters moments lose their names for months across. */
+export const LATE_LANES = 4;
+/** One goes through it over this factor of zoom before that. Larger, and it is large and faint for longer. */
+export const PASS_ZOOM = 12;
+/** But from no narrower than this many screens, so that its name lies within its own line however large it gets. */
+export const INSIDE_SCREENS = 1.5;
+/** Its rate as it goes. It begins at LAST_RATE, and what one is about to pass grows ever faster. */
+export const PASS_RATE = 0.3;
+/** How late in that it thins out: 1 for evenly. Larger, and it is loud when it is large. */
+export const THINS_LATE = 1.5;
+/** What began this close to the dot is as good as now at that zoom, and leaves. Of a person's own the number at the dot counts it. Smaller, and it has grown all it can before one is near it, and stands still. */
+export const FROM_DOT_PX = 8;
+/** A person's own counts as at least this old there. It gets older, and is not laid out anew for that. */
+export const LEAST_AGE_SECONDS = 6 * 3600;
 /** The same at the other end: what is dated from the Big Bang and this close to it is as good as the Big Bang, and leaves. */
 export const HISTORY_FROM_BIG_BANG_PX = 8;
 /** What is too early to stand apart at any zoom shows beside it once a pixel is this many seconds, near the closest. */
 export const EARLIEST_SEC_PER_PX = 1e-4;
+/** History comes in no further out than this, in seconds a px: a factor of 2 past the widest view of all of time on a phone 390 wide, and enough on one 320 wide for all to be there in full. From further out it would be as large as it gets before anyone sees it, and stand still. Closer, and it is too small to read in that view. */
+export const FURTHEST_SEC_PER_PX = 5.2e15;

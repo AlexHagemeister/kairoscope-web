@@ -907,17 +907,54 @@ describe("where photos are on the line itself", () => {
       const { placed } = prepared.pictures!;
       for (const zoom of zooms(1.2, 1)) for (const back of [0, 150, (6 * YEAR) / zoom]) {
         const { specks } = layout(prepared, viewAt(zoom, back), NOW);
-        placed.forEach(({ anchor, closest }, i) => {
+        placed.forEach(({ anchor, closest, first: from, last }, i) => {
           const x = WIDTH / 2 + back + diffSeconds(anchor, NOW) / zoom;
-          const wide = (closest * 2 * WIDTH) / zoom;
+          const wide = diffSeconds(last, from) / zoom;
+          const middle = WIDTH / 2 + back + diffSeconds(from, NOW) / zoom + wide / 2;
           const mine = specks.filter(({ range: [first, end], width }) => first <= i && i < end && (width === 0 ? wide < 18 : Math.abs(width - wide) < 1e-6));
           if (x < 0 || x > WIDTH || zoom <= closest) return void (x >= 0 && x <= WIDTH && expect(mine).toEqual([]));
-          for (const speck of mine) expect(Math.abs(speck.x - x)).toBeLessThan(0.26);
+          for (const speck of mine) expect(Math.abs(speck.x - (speck.width > 0 ? middle : x))).toBeLessThan(0.26);
           // Weaker than this is nothing, and what is neither yet nor any more is both.
           if (zoom > closest * FADE_ZOOM && mine.reduce((sum, { opacity }) => sum + opacity, 0) < 0.99) throw new Error(`${i} is nowhere at zoom ${zoom}`);
         });
       }
     }
+  });
+  test("a stretch keeps to the time its photo can be from, and never passes now", () => {
+    const year = (y: number) => diffSeconds(fromUnixMs(Date.UTC(y, 0, 1)), NOW);
+    const long = 36 * 3600; // Zones differ.
+    const cases: [string, Picture, Item, number, number][] = [];
+    const add = (name: string, item: Item, from: number, to: number, taken?: GivenDate) => cases.push([name, photo(item, taken), item, from, to]);
+    add("began who knows when", span("Always", "unknown", "ongoing"), -Infinity, 0);
+    add("ended who knows when", span("Drawing", on(2008), "unknown"), year(2008), 0);
+    add("began who knows when and ended", span("The old house", "unknown", on(1999)), -Infinity, year(2000));
+    add("still going", span("A dog", on(2017), "ongoing"), year(2017), 0);
+    add("over", span("College", on(2010), on(2013)), year(2010), year(2014));
+    add("this year", event("A year", on(2026)), year(2026), 0);
+    add("only the month is known", span("Home", on(2020), "ongoing"), -31 * DAY, 0, on(2026, 12));
+    add("only the year is known", span("Home", on(2020), "ongoing"), year(2026), 0, on(2026));
+    for (const [name, picture, item, from, to] of cases) {
+      const prepared = prepareAt(ROOM, [item], [picture]);
+      const { closest } = prepared.pictures!.placed[0];
+      let seen = 0;
+      for (const zoom of [1.05, 1.5, 4, 10].map((times) => closest * times)) for (let back = -400; back < 1600; back += 100) {
+        for (const { x, width } of layout(prepared, viewAt(zoom, back), NOW).specks) {
+          if (width === 0) continue;
+          seen++;
+          const [left, right] = [x - width / 2, x + width / 2].map((edge) => (edge - WIDTH / 2 - back) * zoom);
+          if (right > 1e-3 * zoom || left < from - long || right > to + long) throw new Error(`${name}: ${left / YEAR} to ${right / YEAR} years from now`);
+        }
+      }
+      expect([name, seen > 0]).toEqual([name, true]);
+    }
+  });
+  test("one from billions of years ago leaves the others where they are", () => {
+    const [evening, old] = [event("Bonfire", on(2025, 8, 9, 21, 0)), event("A rock", { v: 1, about: false, from: { year: -4_500_000_000 } })];
+    const shots = [0, 1, 2, 3, 4, 5].map((s) => photo(evening, new Date(Date.UTC(2025, 7, 9, 21, 0, 10 * s))));
+    const at = { center: fromUnixMs(Date.UTC(2025, 7, 9, 21, 0, 25)), secPerPx: 0.5, width: WIDTH };
+    const xs = (items: Item[], some: Picture[]) => layout(prepareAt(ROOM, items, some), at, NOW).specks.map(({ x }) => x);
+    expect(xs([evening], shots)).toHaveLength(6);
+    expect(xs([evening, old], [...shots, photo(old)])).toEqual(xs([evening], shots));
   });
   test("the more there are within 3 px the larger", () => {
     const evening = event("Bonfire", on(2025, 8, 9, 21, 0));
@@ -947,7 +984,8 @@ describe("where photos are on the line itself", () => {
         const after: typeof before = new Map();
         for (const { x, width, crowd, opacity, range } of layout(prepared, viewAt(zoom, 100), NOW).specks) for (let i = range[0]; i < range[1]; i++) {
           // Under 6 px it is a speck and nothing else, and only just so at first.
-          const wide = (prepared.pictures!.placed[i].closest * 2 * WIDTH) / zoom;
+          const { first, last } = prepared.pictures!.placed[i];
+          const wide = diffSeconds(last, first) / zoom;
           if (width > 0 || wide < 6) after.set(`${i} ${width > 0}`, { x, crowd, opacity, isNew: width === 0 && wide > 5.9 });
         }
         for (const [id, is] of after) {

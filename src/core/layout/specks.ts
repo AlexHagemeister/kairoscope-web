@@ -8,7 +8,7 @@ import { MIN_SHAPE_PX, OPEN_PX, PHONE_PX, PICTURE_LEAVES_SCREENS, SPECK_PX } fro
 
 export interface Speck {
   readonly x: number;
-  /** For a photo from sometime in a stretch of so many px around `x`. 0 for a speck. */
+  /** For a photo from sometime in a stretch of so many px, with `x` in its middle. 0 for a speck. */
   readonly width: number;
   /** About how many photos lie within SPECK_PX of it: the more, the larger. */
   readonly crowd: number;
@@ -37,27 +37,28 @@ export function specksAt({ placed }: Pictures, { center, secPerPx: zoom, width }
     }
     return low;
   };
-  // The widest there is reaches this far from its middle.
-  const reach = (PICTURE_LEAVES_SCREENS * PHONE_PX) / 2;
+  // The widest there is reaches this far from where its picture stands, which can be at one end of it.
+  const reach = PICTURE_LEAVES_SCREENS * PHONE_PX;
   const stretches: Speck[] = [];
   const specks: { x: number; weight: number; opacity: number; range: [number, number]; key: number }[] = [];
-  for (let i = from(-reach), end = from(width + reach); i < end; i++) {
-    const { anchor, closest } = placed[i];
+  for (let i = from(-reach), stop = from(width + reach); i < stop; i++) {
+    const { anchor, first, last: end } = placed[i];
     const strength = strengthAt(zoom, placed[i]);
     if (strength < FAINT) continue;
     const x = xOf(i);
-    const wide = (closest * PICTURE_LEAVES_SCREENS * PHONE_PX) / zoom;
+    const wide = diffSeconds(end, first) / zoom;
     const open = Math.min(1, Math.max(0, (wide - MIN_SHAPE_PX) / (OPEN_PX - MIN_SHAPE_PX)));
     if (open > 0) {
       // Several with no more to say than "2009" are one stretch.
+      const middle = width / 2 + diffSeconds(first, center) / zoom + wide / 2;
       const last = stretches.at(-1);
-      if (last && last.x === x && last.width === wide) stretches[stretches.length - 1] = { ...last, crowd: last.crowd + 1, range: [last.range[0], i + 1] };
-      else if (x + wide / 2 > 0 && x - wide / 2 < width) stretches.push({ x, width: wide, crowd: 1, opacity: strength * open, range: [i, i + 1] });
+      if (last && last.x === middle && last.width === wide) stretches[stretches.length - 1] = { ...last, crowd: last.crowd + 1, range: [last.range[0], i + 1] };
+      else if (middle + wide / 2 > 0 && middle - wide / 2 < width) stretches.push({ x: middle, width: wide, crowd: 1, opacity: strength * open, range: [i, i + 1] });
     }
     const weight = strength * (1 - open);
     if (weight < FAINT || x < -2 * SPECK_PX || x > width + 2 * SPECK_PX) continue;
-    // Cut by the clock and not by the screen.
-    const key = Math.floor(diffSeconds(anchor, placed[0].anchor) / (SAME_PX * zoom));
+    // Cut by the clock and not by the screen, and from the latest, since seconds counted from one photo billions of years old are too rough.
+    const key = Math.floor(diffSeconds(placed[placed.length - 1].anchor, anchor) / (SAME_PX * zoom));
     const last = specks.at(-1);
     if (last?.key !== key) specks.push({ x, weight, opacity: weight, range: [i, i + 1], key });
     else {

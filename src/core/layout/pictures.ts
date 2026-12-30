@@ -33,6 +33,9 @@ export interface PlacedPicture {
   readonly anchor: Moment;
   /** Shows only at zooms past this, in seconds a px. Closer in, where it stands would say more than is known. */
   readonly closest: number;
+  /** It is from somewhere between these two, and `anchor` need not be in the middle. */
+  readonly first: Moment;
+  readonly last: Moment;
   /** The moment it stands for, with its name as drawn. Null for a photo of a span, which has its line in a lane. */
   readonly moment: Caption | null;
 }
@@ -91,7 +94,7 @@ export interface Stack {
 
 export const widthOf = ({ ratio }: Picture, size: number) => size * Math.min(WIDEST_PICTURE, Math.max(NARROWEST_PICTURE, ratio));
 
-/** Where a photo stands, and how long the time is that it may be from. */
+/** Where a photo stands, how long the time is that it may be from, and from when to when that is, which is never past now. */
 function placeOf({ taken }: Picture, { profile, from, length, anchor }: Entry, zones: Zones, now: Moment) {
   if (taken) {
     const { from: first, to: last } = sinceTheBeginning(unclippedExtent(taken, zones));
@@ -100,12 +103,19 @@ function placeOf({ taken }: Picture, { profile, from, length, anchor }: Entry, z
     // A clock can be a zone away. One that is further ahead is wrong.
     if (isInside && diffSeconds(first, now) < DAY_SECONDS) {
       const seconds = diffSeconds(last, first);
-      return { anchor: earliest(now, add(first, seconds / 2)), seconds };
+      return { anchor: earliest(now, add(first, seconds / 2)), seconds, first: earliest(now, first), last: earliest(now, last) };
     }
   }
   // With an end that nobody knows, it may be from any time up to now, or up to a life ago.
   const known = profile.fadesAfter ? Math.max(length, diffSeconds(now, from)) : length;
-  return { anchor, seconds: profile.fadesBefore ? Math.max(known, LEAST_LIFE_YEARS * YEAR_SECONDS) : known };
+  const last = profile.fadesAfter ? now : earliest(now, add(from, length));
+  const lifeAgo = add(last, -LEAST_LIFE_YEARS * YEAR_SECONDS);
+  return {
+    anchor,
+    seconds: profile.fadesBefore ? Math.max(known, LEAST_LIFE_YEARS * YEAR_SECONDS) : known,
+    first: earliest(profile.fadesBefore ? earliest(from, lifeAgo) : from, last),
+    last,
+  };
 }
 
 /** Two begin to slide together this far apart, and by FADE_ZOOM closer they are one. */
@@ -116,8 +126,8 @@ export function placePictures(photos: readonly Picture[], own: readonly Entry[],
   const entries = new Map(own.map((entry) => [entry.item.id, entry]));
   const placed = photos.map((picture): PlacedPicture => {
     const entry = entries.get(picture.entryId)!;
-    const { anchor, seconds } = placeOf(picture, entry, zones, now);
-    return { picture, anchor, closest: seconds / (PICTURE_LEAVES_SCREENS * PHONE_PX), moment: momentOf(entry) };
+    const { anchor, seconds, first, last } = placeOf(picture, entry, zones, now);
+    return { picture, anchor, first, last, closest: seconds / (PICTURE_LEAVES_SCREENS * PHONE_PX), moment: momentOf(entry) };
   });
   const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
   placed.sort(({ anchor: a, picture: p }, { anchor: b, picture: q }) =>

@@ -24,7 +24,7 @@ export interface Packed {
 }
 
 const ENTRY = 15; // item, from, to, and anchor in days and seconds, length, name width, lane, shape's closest and widest, name's closest and widest, pictured
-const PICTURE = 4; // photo, anchor in days and seconds, closest
+const PICTURE = 8; // photo, anchor in days and seconds, closest, first and last in days and seconds
 const NODE = 7; // first, end, center in days and seconds, joins, and the indexes of its two parts
 const NONE = -1;
 
@@ -45,7 +45,8 @@ export function pack({ rows, digitWidth, own, tree, pictures }: Prepared, items:
 
 function packPlaced(placed: readonly PlacedPicture[], photos: readonly Picture[]): Float64Array<ArrayBuffer> {
   const indexOf = new Map(photos.map((picture, i) => [picture, i]));
-  return Float64Array.from(placed.flatMap(({ picture, anchor, closest }) => [indexOf.get(picture)!, anchor.day, anchor.sec, closest]));
+  return Float64Array.from(placed.flatMap(({ picture, anchor, closest, first, last }) =>
+    [indexOf.get(picture)!, anchor.day, anchor.sec, closest, first.day, first.sec, last.day, last.sec]));
 }
 
 /** Everything whose buffers can move to the other thread, instead of being copied. */
@@ -83,8 +84,8 @@ export function unpack({ rows, digitWidth, entries, cut, tree, pictures }: Packe
 function unpackPictures({ placed, tree }: NonNullable<Packed["pictures"]>, own: readonly Entry[], photos: readonly Picture[]) {
   const moments = new Map(own.filter(({ pictured }) => pictured !== null).map((entry) => [entry.item.id, momentOf(entry)]));
   return inOrder(Array.from({ length: placed.length / PICTURE }, (_, i): PlacedPicture => {
-    const [photo, day, sec, closest] = placed.subarray(i * PICTURE);
-    return { picture: photos[photo], anchor: { day, sec }, closest, moment: moments.get(photos[photo].entryId) ?? null };
+    const [photo, day, sec, closest, firstDay, firstSec, lastDay, lastSec] = placed.subarray(i * PICTURE);
+    return { picture: photos[photo], anchor: { day, sec }, closest, first: { day: firstDay, sec: firstSec }, last: { day: lastDay, sec: lastSec }, moment: moments.get(photos[photo].entryId) ?? null };
   }), unpackTree(tree));
 }
 

@@ -91,7 +91,7 @@ export const ARRIVES_EARLY = 1.5;
 // How things grow as one goes closer (size.ts). Sizes are shares of what things are drawn at elsewhere: a name of 1 is 13 px.
 // A rate is how much of the zoom a size takes on: at 0.3, twice as close is 1.23 times as large.
 /** What it has room for where it comes in. Smaller, and more things show, too small to read. */
-export const SMALLEST = 0.62;
+export const SMALLEST = 0.64;
 /** The share of that at which it begins, as a speck. Smaller, and it comes from further off. */
 export const SWELLS_FROM = 0.5;
 /** It has swelled in full once the zoom has changed by this factor. More, and more names are too small to read. Less, and they arrive instead of growing. */

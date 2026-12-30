@@ -6,8 +6,8 @@
 //
 // Zoom is seconds per px, so larger is further out. `dot` is now.
 //
-// A name grows as one goes closer (size.ts). So it is fitted for the size it has at each zoom, as if it did
-// not have to swell out of the line first, and were its smallest where its window begins. It grows more slowly than the room beside it, so two that stand apart where the
+// A name grows as one goes closer (size.ts). So it is fitted for the size it has at each zoom, as if it did not have
+// to swell out of the line first. It grows more slowly than the room beside it, so two that stand apart where the
 // later of them comes in stand apart from there on.
 
 import { compare, diffSeconds, type Moment } from "../time";

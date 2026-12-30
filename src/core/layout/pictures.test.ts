@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { add, diffSeconds, fromUnixMs, tickReach, type GivenDate, type Moment, type View } from "../time";
 import { hits, layout, membersOf, moreItems, pack, picturesIn, prepare, unpack, type Item, type Layout, type Picture, type Prepared, type Stack } from "./index";
 import { around, event, inventedLife, measure, NOW, on, random, ROOM, ROOMS, span, withInsets, zones } from "./invented-life.fixture";
-import { ARRIVES_EARLY, FADE_ZOOM, MOST_PICTURE_PX, NAME_RISE_PX, NAME_TALL_PX, LEAST_PICTURE_PX, NAMED_AGAIN_PX, RING_PX, SHEETS } from "./tuning";
+import { ARRIVES_EARLY, FADE_ZOOM, MOST_PICTURE_PX, NAME_RISE_PX, NAME_TALL_PX, LEAST_PICTURE_PX, NAMED_AGAIN_PX, RING_PX, SHEETS, THINS_LATE } from "./tuning";
+import { lasting } from "./prepare";
+import { passesFrom } from "./size";
 
 const WIDTH = 390;
 const YEAR = 31_556_952;
@@ -115,7 +117,9 @@ describe("the row", () => {
             }
             const there = new Set([...l.marks.map(({ item }) => item.id), ...l.groups.flatMap((group) => membersOf(prepared, group, viewAt(zoom, back, NOW, wide), NOW).map(({ id }) => id)), ...moreItems(prepared, viewAt(zoom, back, NOW, wide), NOW).map(({ id }) => id),
               ...l.stacks.flatMap((stack) => picturesIn(prepared.pictures!, stack, viewAt(zoom, back, NOW, wide)).map(({ entryId }) => entryId))]);
-            for (const { item, length, anchor } of prepared.own) {
+            for (const entry of prepared.own) {
+              const { item, anchor } = entry;
+              const length = lasting(entry);
               const x = wide / 2 + back + diffSeconds(anchor, NOW) / zoom;
               // A number can stand 110 px from what it counts, and is gone within a fade of the row's end.
               if (x < room.corner + 135 || x > wide - room.corner - 135 || length > wide * zoom || there.has(item.id)) continue;
@@ -161,8 +165,11 @@ describe("the row", () => {
           for (const { item, span, left, right, opacity, name, touch } of marks) {
             if (!span) continue;
             // As strong as in the middle of the screen, where nothing is near.
-            const { shape } = prepared.own.find((entry) => entry.item === item)!.place!;
-            const whole = Math.min(1, Math.log(zoom / shape.closest) / Math.log(FADE_ZOOM), 1 - (1 - Math.min(1, Math.log(shape.widest / zoom) / Math.log(FADE_ZOOM))) ** ARRIVES_EARLY);
+            const entry = prepared.own.find((one) => one.item === item)!;
+            const { shape } = entry.place!;
+            const passes = passesFrom(shape.closest, lasting(entry));
+            const goes = passes === 0 ? Math.log(zoom / shape.closest) / Math.log(FADE_ZOOM) : zoom >= passes ? 1 : 1 - (Math.log(passes / zoom) / Math.log(passes / shape.closest)) ** THINS_LATE;
+            const whole = Math.min(1, goes, 1 - (1 - Math.min(1, Math.log(shape.widest / zoom) / Math.log(FADE_ZOOM))) ** ARRIVES_EARLY);
             expect(opacity).toBeCloseTo(whole, 6);
             expect(touch).toEqual([Math.max(left, room.corner), Math.min(right, wide - room.corner)]);
             if (name && name.opacity < 0.1) nameless++;
@@ -418,7 +425,8 @@ describe("a moment and its picture", () => {
       for (const many of [2, 3, 5, 8]) {
         const day = Array.from({ length: many }, (_, i) => event(`Thing ${i}`, on(2024, 6, 1)));
         const prepared = prepareAt(room, day, day.map((one) => photo(one)));
-        for (const zoom of zooms(1.05, 0.05, 3 * DAY)) {
+        // Until one is far inside that day.
+        for (const zoom of zooms(1.05, DAY / (5 * WIDTH), 3 * DAY)) {
           const view = viewAt(zoom, diffSeconds(NOW, fromUnixMs(Date.UTC(2024, 5, 1, 12))) / zoom);
           const l = layout(prepared, view, NOW);
           // Halfway from one to the other, both are half there.
@@ -450,13 +458,15 @@ describe("a moment and its picture", () => {
       expect(stacks.every(({ name }) => name === null)).toBe(true);
     }
   });
-  test("two names come in as their pictures part, never touch, and grow", () => {
+  // Smaller pictures part sooner, and then the names under them meet.
+  test.each([[ROOM, false], [ROOMS[375], true]] as const)("two names come in as their pictures part, never touch, and grow, and where they would meet one stays", (room, meet) => {
     const walk = event("Another long walk by the lake", on(2026, 12, 14));
     const long = { ...lunch, name: "A very long lunch by the lake" };
     const some = [photo(long, at), photo(walk, new Date(Date.UTC(2026, 11, 14, 20)))];
     const later = add(NOW, 200 * DAY);
-    const prepared = prepareAt(ROOM, [long, walk], some, later);
+    const prepared = prepareAt(room, [long, walk], some, later);
     const ahead = prepared.pictures!.ranks.get(walk.id) === 0 ? walk.id : long.id;
+    let between = 0;
     let before = [0, 0];
     let sizeBefore = 0;
     for (let px = 90; px <= 220; px += 2) {
@@ -465,12 +475,14 @@ describe("a moment and its picture", () => {
       const [stays, goes] = names.toSorted((a, b) => Number(b.first) - Number(a.first));
       expect(stays.opacity).toBeGreaterThanOrEqual(goes.opacity);
       if (stays.opacity > 0 && goes.opacity > 0) expect(Math.max(stays.left - goes.right, goes.left - stays.right)).toBeGreaterThan(10);
+      if (stays.opacity > goes.opacity + 0.1) between++;
       // They grow as they come, and it takes a while.
       [stays, goes].forEach(({ opacity }, i) => expect(opacity - before[i]).toBeLessThan(0.15));
       if (before[1] > 0) expect(goes.size).toBeGreaterThan(sizeBefore);
       sizeBefore = goes.size;
       before = [stays.opacity, goes.opacity];
     }
+    if (meet) expect(between).toBeGreaterThan(3);
     expect(before).toEqual([1, 1]);
   });
   test("things of different names in one stack have none", () => {
@@ -490,7 +502,7 @@ describe("a moment and its picture", () => {
   test("where a photo with no date fades, the day itself comes to a lane in its place", () => {
     const prepared = prepareAt(ROOM, [lunch], [photo(lunch)]);
     const { anchor } = prepared.own[0];
-    for (const zoom of zooms(1.05, 1, 3000)) {
+    for (const zoom of zooms(1.05, DAY / (2.4 * WIDTH), 3000)) {
       const { marks, stacks, groups, more } = layout(prepared, viewAt(zoom, diffSeconds(NOW, anchor) / zoom), NOW);
       expect((marks[0]?.opacity ?? 0) + (stacks[0]?.sheets[0].opacity ?? 0)).toBeCloseTo(1, 1);
       expect([groups, more]).toEqual([[], null]);
@@ -563,8 +575,8 @@ describe("a picture's middle is its time", () => {
       const l = layout(prepared, viewAt(5 * YEAR, 0, NOW, width), NOW);
       expect(l.stacks.map(({ x, count }) => [Math.abs(x - width / 2) < 1, count])).toEqual([[true, 12]]);
       for (const { x } of l.groups) expect(Math.abs(x - width / 2)).toBeLessThan(1);
-      const [mark] = layout(prepareAt(room, [walk], []), viewAt(DAY * 100, 0, NOW, width), NOW).marks;
-      expect(mark.center).toBeCloseTo(width / 2 - diffSeconds(NOW, prepareAt(room, [walk], []).own[0].anchor) / (DAY * 100), 3);
+      const [dot] = layout(prepareAt(room, [walk], []), viewAt(DAY * 100, 0, NOW, width), NOW).groups;
+      expect(dot.x).toBeCloseTo(width / 2 - diffSeconds(NOW, prepareAt(room, [walk], []).own[0].anchor) / (DAY * 100), 3);
     }
   });
   test("and its name is under the middle of it there", () => {

@@ -6,10 +6,10 @@ import { gather, type Range } from "./groups";
 import type { Window } from "./lanes";
 import { stacksAt, strengthAt, type Stack, type TakenByNumber } from "./pictures";
 import { shareInside } from "./inside";
-import { canBeCounted, MORE_DIGITS, type Entry, type Inset, type Item, type Prepared } from "./prepare";
+import { canBeCounted, isOnlyNow, lasting, MORE_DIGITS, type Entry, type Inset, type Item, type Prepared } from "./prepare";
 import { SEEN, type Profile } from "./profile";
-import { mostOf, sizeAt } from "./size";
-import { ARRIVES_EARLY, CORNER_FADE_PX, EVENT_LEAVES_SCREENS, FADE_ZOOM, GAP_PX, GROUP_SPACING_PX, LOOSE_SECONDS, MIN_SHAPE_PX, MORE_GAP_PX, NAME_INSET_PX, OVER_YIELDS_SCREENS, PHONE_PX, RING_PAD_PX, RING_PX, SPAN_YIELDS_SCREENS, UNKNOWN_FADE_PX } from "./tuning";
+import { mostOf, passesFrom, sizeAt } from "./size";
+import { ARRIVES_EARLY, CORNER_FADE_PX, EVENT_LEAVES_SCREENS, FADE_ZOOM, GAP_PX, GROUP_SPACING_PX, LOOSE_SECONDS, MIN_SHAPE_PX, MORE_GAP_PX, NAME_INSET_PX, OVER_YIELDS_SCREENS, PHONE_PX, RING_PAD_PX, RING_PX, SPAN_YIELDS_SCREENS, THINS_LATE, UNKNOWN_FADE_PX } from "./tuning";
 
 export interface ShapeStop {
   readonly x: number;
@@ -104,12 +104,18 @@ const ramp = (ratio: number) => (ratio <= 1 ? 0 : ratio >= FADE_ZOOM ? 1 : Math.
 /** Most of its strength comes early, while it is small, so that one sees it swell and not fade in. */
 const arriving = (share: number) => (share === 0 || share === 1 ? share : 1 - (1 - share) ** ARRIVES_EARLY);
 
-/** Fades in and out inside the window, so nothing is ever drawn where it would not fit. What comes `evenly` does so as something else goes. */
-const strength = (window: Window | null, zoom: number, evenly = false) => {
+/** How it goes while one goes through it: late, so that one sees it swell and not fade out. */
+const leaving = (zoom: number, { closest }: Window, passes: number) =>
+  zoom >= passes ? 1 : zoom <= closest ? 0 : 1 - (Math.log(passes / zoom) / Math.log(passes / closest)) ** THINS_LATE;
+
+/** Fades in and out inside the window, so nothing is ever drawn where it would not fit. What comes `evenly` does so as something else goes, and `passes` is where one begins to go through it. */
+const strength = (window: Window | null, zoom: number, evenly = false, passes = 0) => {
   if (!window) return 0;
   const come = ramp(window.widest / zoom);
-  return Math.min(ramp(zoom / window.closest), evenly ? come : arriving(come));
+  return Math.min(passes > 0 ? leaving(zoom, window, passes) : ramp(zoom / window.closest), evenly ? come : arriving(come));
 };
+/** Where one begins to go through an entry. A moment is no stretch, unless it is only known to a day or so. */
+const passesAt = (entry: Entry) => (entry.place ? passesFrom(entry.place.shape.closest, lasting(entry)) : 0);
 
 /** Where each own item is at a zoom. 0 when it shows, and otherwise one of these. */
 const IN_GROUP = 1;
@@ -121,12 +127,13 @@ const ACROSS = 2;
  * it here. What is wide for that is hidden only while you are far inside it, and shows from further out.
  * An event that no lane has room for is counted in a group there.
  */
-function missed({ item, place, profile, length, pictured }: Entry, zoom: number): number {
-  // One dated to the day never leaves by itself, so where its picture has gone it is in its lane or counted.
-  if (pictured !== null && length <= LOOSE_SECONDS) return 1;
-  if (place ? zoom > place.shape.closest * FADE_ZOOM : profile.span) return 1;
-  const screens = length / (PHONE_PX * zoom);
-  const most = !profile.span ? (place || pictured !== null ? 1 : EVENT_LEAVES_SCREENS) : item.timing.end === "ongoing" ? SPAN_YIELDS_SCREENS : OVER_YIELDS_SCREENS;
+function missed(entry: Entry, zoom: number): number {
+  const { item, place, profile, length, pictured } = entry;
+  if (place && zoom > place.shape.closest * FADE_ZOOM) return 1;
+  const screens = lasting(entry) / (PHONE_PX * zoom);
+  // One dated to the day never leaves by itself, so where its picture has gone it is in its lane or counted, until one is far inside that day.
+  const isDay = pictured !== null && length <= LOOSE_SECONDS;
+  const most = !profile.span && !isDay ? (place || pictured !== null ? 1 : EVENT_LEAVES_SCREENS) : item.timing.end === "ongoing" ? SPAN_YIELDS_SCREENS : OVER_YIELDS_SCREENS;
   return ramp((most * FADE_ZOOM) / screens);
 }
 
@@ -144,12 +151,15 @@ function whereabouts(own: readonly Entry[], zoom: number, now: Moment): Whereabo
   const weight = new Float64Array(own.length);
   // A plain loop, here and in `layout`: with thousands of entries in every frame it is worth it.
   for (let i = 0; i < own.length; i++) {
-    const { place, from, to, anchor, pictured } = own[i];
-    shown[i] = strength(place && place.shape, zoom, pictured !== null);
+    const { item, place, from, to, anchor, pictured } = own[i];
+    const passes = passesAt(own[i]);
+    shown[i] = strength(place && place.shape, zoom, pictured !== null, passes);
+    // What one goes through is around one, and not missing.
+    if (zoom < passes) continue;
     const hidden = 2 * (1 - shown[i] - (pictured === null ? 0 : strengthAt(zoom, { closest: pictured }))) - 1;
     if (hidden <= 0) continue;
     // What stands at the dot leaves its group behind as now moves on.
-    const seconds = compare(from, now) < 0 ? diffSeconds(earliest(to, now), from) : diffSeconds(now, anchor);
+    const seconds = isOnlyNow(item) ? lasting(own[i]) : compare(from, now) < 0 ? diffSeconds(earliest(to, now), from) : diffSeconds(now, anchor);
     const long = 2 * ramp(seconds / zoom / GROUP_SPACING_PX) - 1;
     state[i] = long <= 0 ? IN_GROUP : ACROSS;
     weight[i] = hidden * Math.min(1, 2 * Math.abs(long));
@@ -177,17 +187,20 @@ export function layout(prepared: Prepared, view: View, now: Moment): Layout {
     const { place } = entry;
     if (!place || opacity < FAINT) return;
     const most = mostOf(entry.item);
-    const sizeIn = ({ widest }: Window) => sizeAt(zoom, widest, most);
+    const passes = passesAt(entry);
+    // What is only at the dot has no line for its name to lie in, so it gets no larger than there is room for.
+    const growth = isOnlyNow(entry.item) ? { passes: 0, until: place.shape.closest } : { passes, until: entry.profile.span ? passes : 0 };
+    const sizeIn = ({ widest }: Window) => sizeAt(zoom, widest, most, growth);
     const nameSize = place.name ? sizeIn(place.name) : 1;
     // `markOf` drops what is off the screen, by its exact place. Thousands are worth a quick look first.
     const past = reach + entry.nameWidth * nameSize * zoom;
     if (diffSeconds(center, entry.to) > past || diffSeconds(earliest(entry.from, now), center) > past) return;
     // The mark's own strength is on it too. Both at once, and it would come in twice as fast.
-    const nameOpacity = Math.min(1, strength(place.name, zoom, entry.pictured !== null) / opacity);
+    const nameOpacity = Math.min(1, strength(place.name, zoom, entry.pictured !== null, place.name?.closest === place.shape.closest ? passes : 0) / opacity);
     const mark = markOf(entry, xOf, dotX, width, opacity, place.lane, laneRows[place.lane], nameOpacity, nameInset, sizeIn(place.shape), nameSize);
     if (mark) marks.push(mark);
   };
-  for (const entry of history) show(entry, rows.history, strength(entry.place && entry.place.shape, zoom));
+  for (const entry of history) show(entry, rows.history, strength(entry.place && entry.place.shape, zoom, false, passesAt(entry)));
   const { shown, state, weight: hidden } = whereabouts(own, zoom, now);
   const ownFrom = marks.length;
   for (let i = 0; i < own.length; i++) if (shown[i] >= FAINT) show(own[i], rows.own, shown[i], Math.max(NAME_INSET_PX, rows.insets.own[own[i].place!.lane].left));

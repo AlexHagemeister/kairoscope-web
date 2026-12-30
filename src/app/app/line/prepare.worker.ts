@@ -9,13 +9,14 @@ export interface Job {
   photos: readonly Picture[];
   now: Moment;
   room: Room;
+  staysInside: boolean;
   /** Every width it will need: there is no font here to measure with. */
   widths: ReadonlyMap<string, number>;
 }
 
 addEventListener("message", ({ data }: MessageEvent<Job>) => {
-  const { items, photos, now, room, widths } = data;
-  const prepared = prepare(items, { zones: intlZones, now, room, photos, measure: (text) => widths.get(text) ?? 0 });
+  const { items, photos, now, room, staysInside, widths } = data;
+  const prepared = prepare(items, { zones: intlZones, now, room, photos, staysInside, measure: (text) => widths.get(text) ?? 0 });
   const packed = pack(prepared, items, photos);
   postMessage(packed, { transfer: buffersOf(packed) });
 });

@@ -10,9 +10,9 @@ import {
 import { buildTree, type Node, type Range, type Tree } from "./groups";
 import { shareInside } from "./inside";
 import type { Entry, Inset, Rows } from "./prepare";
-import { fittedAt, swelling } from "./size";
+import { fittedAt, swelling, slowestFor } from "./size";
 import {
-  EVENT_LEAVES_SCREENS, FADE_ZOOM, LARGEST_PICTURE_NAME, LEAST_LIFE_YEARS, LIFE_PX, LOOSE_SECONDS, NAME_INSET_PX, NAME_TO_PICTURE_PX, NAMED_AGAIN_PX, NARROWEST_PICTURE, PHONE_PX, PICTURE_GAP_PX, PICTURE_LEAVES_SCREENS,
+  EVENT_LEAVES_SCREENS, FADE_ZOOM, LARGEST_PICTURE_NAME, LEAST_LIFE_YEARS, LIFE_GATHERS, LOOSE_SECONDS, NAME_INSET_PX, NAME_TO_PICTURE_PX, NAMED_AGAIN_PX, NARROWEST_PICTURE, PHONE_PX, PICTURE_GAP_PX, PICTURE_LEAVES_SCREENS,
   PICTURE_NAME_FADE_PX, PICTURE_NAME_GAP_PX, NAME_TALL_PX, RISES_TO, SHEETS, WIDEST_PICTURE,
 } from "./tuning";
 
@@ -188,9 +188,6 @@ const FAINT = 0.004;
 /** Further off than this, how far makes no difference, and a sum with a photo from near the Big Bang in it would lose the px of the rest. */
 const OUT_OF_SIGHT_PX = 1e6;
 
-/** The name of a moment whose photos never lie with others is smallest where a life is one number. */
-const LONE = (LEAST_LIFE_YEARS * YEAR_SECONDS) / LIFE_PX;
-
 /** How strongly a photo shows at a zoom. */
 export const strengthAt = (zoom: number, { closest }: { readonly closest: number }) =>
   closest === 0 ? 1 : clamp(Math.log(zoom / closest) / Math.log(FADE_ZOOM), 0, 1);
@@ -320,7 +317,8 @@ export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { cent
     const wide = widthOf(picture, size);
     const { moment, strength } = onlyMoment(placed, shown, range!, picture.entryId);
     const { text, nameWidth: whole, closest } = moment ?? { text: "", nameWidth: 0, closest: 0 };
-    const nameSize = fittedAt(zoom, Math.min(LONE, apart.get(picture.entryId) ?? 0), LARGEST_PICTURE_NAME);
+    // One whose photos never lie with others is smallest where a life is one number.
+    const nameSize = fittedAt(zoom, Math.min(LIFE_GATHERS, apart.get(picture.entryId) ?? 0), LARGEST_PICTURE_NAME, slowestFor(LARGEST_PICTURE_NAME));
     return {
       x, wide, entryId: picture.entryId, rank: ranks.get(picture.entryId)!, text, size: nameSize, width: whole * nameSize, strength: strength * strengthAt(zoom, { closest }),
       picture: { left: x - wide / 2, right: x + wide / 2, opacity: Math.min(1, weights[range![1]] - weights[range![0]]) },

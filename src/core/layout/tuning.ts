@@ -1,12 +1,14 @@
 // The numbers that set how the line looks when it is full. All are in px unless they say otherwise,
 // and all are free to change: the rules in index.ts hold for any of them.
 
+import { YEAR_SECONDS } from "../time";
+
 /** From one lane to the next. Holds a name and the shape under it. */
 export const LANE_PX = 28;
 /** A name's baseline sits this far above its shape. */
 export const NAME_RISE_PX = 7;
 /** At a size of 1, and more up to this size. Then it stays, so that a name that grows past one keeps out of the lane above. */
-export const RISES_TO = 1.25;
+export const RISES_TO = 1.1;
 export const nameRise = (size: number) => NAME_RISE_PX * Math.min(size, RISES_TO);
 /** The letters of a name stand this tall on its baseline, at a size of 1. */
 export const NAME_TALL_PX = 11;
@@ -97,11 +99,11 @@ export const SWELLS_FROM = 0.5;
 /** It has swelled in full once the zoom has changed by this factor. More, and more names are too small to read. Less, and they arrive instead of growing. */
 export const SWELL_ZOOM = 1.7;
 /** The most a moment gets. Larger, and its name reaches the line in the lane over it. */
-export const LARGEST = 1.55;
+export const LARGEST = 1.35;
 /** The same for a span, whose name is held at the edge of the screen up close. Larger, and those are the loudest things there are. */
-export const LARGEST_SPAN = 1.4;
+export const LARGEST_SPAN = 1.3;
 /** Its rate where it comes in, below 1. Larger, and it is soon as large as it gets, and stands still. */
-export const FIRST_RATE = 0.38;
+export const FIRST_RATE = 0.34;
 /** Its rate by the time it is as large as it gets. Under 0.165 a name changes by less than 3 in 100 while the zoom changes by 1.2, and seems to stand still. */
 export const LAST_RATE = 0.17;
 /** The numbers in rings, whose row holds no larger ones: from where one parts from its neighbor. */
@@ -117,6 +119,9 @@ export const GROUP_SPACING_PX = 44;
 export const LIFE_PX = 80;
 /** A life counts as at least this long there, so a first entry is not swallowed. */
 export const LEAST_LIFE_YEARS = 30;
+
+/** Seconds a px, from where a life counts as one number, however close together all of it is. */
+export const LIFE_GATHERS = (LEAST_LIFE_YEARS * YEAR_SECONDS) / LIFE_PX;
 
 /** The width these are tuned for. A constant, because a turned phone must not reshuffle the lanes. */
 export const PHONE_PX = 390;
@@ -136,10 +141,20 @@ export const SPAN_YIELDS_SCREENS = 3;
 export const OVER_YIELDS_SCREENS = 6;
 /** The lanes of spans are given up one after the other, this factor of zoom apart: one fade out and one in. */
 export const SPAN_STAGGER = FADE_ZOOM ** 2;
-/** History this many screens wide is no longer in scale, and leaves. */
-export const HISTORY_LEAVES_SCREENS = 30;
-/** History that began this close to the dot is as good as now at that zoom, and leaves. */
-export const HISTORY_FROM_DOT_PX = 8;
+/** What one is this many screens inside of has been passed, and is gone: a person's own and history alike. Larger, and a chapter is read closer in, but grows more slowly on the way there. */
+export const PASSED_SCREENS = 30;
+/** One goes through it over this factor of zoom before that. Larger, and it is large and faint for longer. */
+export const PASS_ZOOM = 12;
+/** But from no narrower than this many screens, so that its name lies within its own line however large it gets. */
+export const INSIDE_SCREENS = 1.5;
+/** Its rate as it goes. It begins at LAST_RATE, and what one is about to pass grows ever faster. */
+export const PASS_RATE = 0.3;
+/** How late in that it thins out: 1 for evenly. Larger, and it is loud when it is large. */
+export const THINS_LATE = 1.5;
+/** What began this close to the dot is as good as now at that zoom, and leaves. Of a person's own the number at the dot counts it. Smaller, and it has grown all it can before one is near it, and stands still. */
+export const FROM_DOT_PX = 8;
+/** A person's own counts as at least this old there. It gets older, and is not laid out anew for that. */
+export const LEAST_AGE_SECONDS = 6 * 3600;
 /** The same at the other end: what is dated from the Big Bang and this close to it is as good as the Big Bang, and leaves. */
 export const HISTORY_FROM_BIG_BANG_PX = 8;
 /** What is too early to stand apart at any zoom shows beside it once a pixel is this many seconds, near the closest. */

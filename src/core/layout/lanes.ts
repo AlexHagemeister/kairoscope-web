@@ -33,6 +33,10 @@ export interface Request {
   readonly nameFrom: Moment;
   /** The zooms at which it is in scale. */
   readonly scale: Window;
+  /** What it never shows outside of, however free its lane is. */
+  readonly limits: Window;
+  /** It shows from this zoom or further out, or not at all: what first showed closer in would come as one goes through it. */
+  readonly comesBy: number;
   /** The most its name grows to. */
   readonly most: number;
   /** Only lanes below this one. */
@@ -59,6 +63,8 @@ const CLOSEST = 1e-5;
 const WIDEST = 1e17;
 const size = ({ closest, widest }: Window) =>
   Math.max(0, Math.log(Math.min(widest, WIDEST) / Math.max(closest, CLOSEST)));
+
+export const within = (a: Window, b: Window): Window => ({ closest: Math.max(a.closest, b.closest), widest: Math.min(a.widest, b.widest) });
 
 /** Two things stand apart at a zoom when `gap` seconds are as many px there as this: `pad`, and the names at their sizes. */
 interface Need {
@@ -259,14 +265,14 @@ export function assignLanes(
     let bestScore = 0;
     for (let lane = 0; lane < request.lanes; lane++) {
       const blocks = (lanes[lane] ??= new Lane(dot)).blocks(request);
-      for (const free of gaps(scaleIn(request.scale, lane), blocks.shape)) {
+      for (const free of gaps(within(scaleIn(request.scale, lane), request.limits), blocks.shape)) {
         // Lower lanes win ties, so a sparse life stays close to the line. What a lane adds must not break them.
-        const inScale = (w: Window) => size({ closest: Math.max(w.closest, request.scale.closest), widest: Math.min(w.widest, request.scale.widest) });
+        const inScale = (w: Window) => size(within(w, request.scale));
         // Not even with its name all the way through it.
         if (3 * inScale(free) <= bestScore + 1e-9) continue;
         const name = largest(nameGaps(free, blocks.name, request.most));
         const shape = needName ? name : free;
-        if (!shape) continue;
+        if (!shape || shape.widest < request.comesBy) continue;
         const score = inScale(shape) + 2 * (name ? inScale(name) : 0);
         if (score > bestScore + 1e-9) {
           best = { request, lane, shape: { ...shape }, name: name && { ...name } };
@@ -286,7 +292,7 @@ export function assignLanes(
 export function stayWhenClose(places: readonly Placed[], lanes: readonly Lane[], until: (request: Request) => number = () => 0) {
   for (const placed of places) {
     const { shape, name } = placed;
-    const least = until(placed.request);
+    const least = Math.max(until(placed.request), placed.request.limits.closest);
     if (shape.closest <= least) continue;
     const lane = lanes[placed.lane];
     const blocks = lane.blocks(placed.request, placed);
@@ -300,12 +306,12 @@ export function stayWhenClose(places: readonly Placed[], lanes: readonly Lane[],
 /** The same the other way: zoomed out, a shape outlasts its name for as long as its lane is free, out to `widest`. */
 export function stayWhenFar(places: readonly Placed[], lanes: readonly Lane[], widest: number) {
   for (const placed of places) {
-    const { shape } = placed;
+    const { shape, request: { limits } } = placed;
     const lane = lanes[placed.lane];
     // A lane keeps its items by where they end, so this one leaves it and comes back.
     lane.remove(placed);
     shape.widest = lane.blocks(placed.request).shape.reduce(
-      (edge, b) => (b.widest > shape.widest ? Math.min(edge, Math.max(b.closest, shape.widest)) : edge), widest);
+      (edge, b) => (b.widest > shape.widest ? Math.min(edge, Math.max(b.closest, shape.widest)) : edge), Math.min(widest, limits.widest));
     lane.add(placed);
   }
 }

@@ -1,47 +1,40 @@
-// A click for every mark that goes by, in the voice of the app's tick (line/sound.ts): the same noise
-// through its band, cut short. It follows the app's own mute.
+// A click for every mark that goes by: one clean tap on a jewel, as inside a watch. The widest ring is the
+// lowest and each finer one is higher, so a finger hears how fine a ring is. It follows the app's own mute.
 
 import { recall } from "../../line/memory";
 
 const RATE = 48_000;
 /** Two are never closer than a crown's teeth. */
 const GAP = 0.024;
-type Part = [late: number, band: number, q: number, low: number, attackMs: number, decayMs: number, peak: number];
-const TICK: Part[] = [[0, 1450, 4.5, 2300, 3, 26, 0.17]];
-// The other two are for his ear: ?click=2 and ?click=3. To remove them, delete this and `chosen`.
-const OTHERS: Part[][] = [
-  [[0, 3100, 3.2, 5200, 0.8, 9, 0.048], [0.0085, 1750, 4.5, 2800, 1.5, 17, 0.075]],
-  [[0, 720, 3.6, 1300, 4, 38, 0.17]],
-];
-const chosen = () => OTHERS[Number(new URLSearchParams(location.search).get("click")) - 2] ?? TICK;
+/** What rings when it is struck: hertz, how loud, and how many ms it takes to fade. */
+const JEWEL = [[6900, 1, 2.2], [9800, 0.55, 1.3], [12300, 0.25, 0.7]] as const;
+/** Semitones, from the widest ring to the finest. */
+const PITCHES = [-4, -2, 0, 2, 4];
+const LEVEL = 0.005;
 
-function filtered(samples: Float64Array, kind: "band" | "low", hz: number, q = 0): Float64Array {
-  const w = (2 * Math.PI * hz) / RATE;
-  const c = Math.cos(w);
-  const alpha = Math.sin(w) / (2 * (kind === "low" ? 1.06 : q));
-  const [b0, b1, b2] = kind === "low" ? [(1 - c) / 2, 1 - c, (1 - c) / 2] : [alpha, 0, -alpha];
-  let [x1, x2, y1, y2] = [0, 0, 0, 0];
-  return samples.map((x) => {
-    const y = (b0 * x + b1 * x1 + b2 * x2 + 2 * c * y1 - (1 - alpha) * y2) / (1 + alpha);
-    [x2, x1, y2, y1] = [x1, x, y1, y];
-    return y;
-  });
-}
-function made(parts: Part[]): Float32Array {
-  const out = new Float32Array(RATE * 0.06);
-  for (const [late, band, q, low, attack, decay, peak] of parts) {
-    let seed = 20261227;
-    const noise = Float64Array.from(out, () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 31 - 1);
-    const tone = filtered(filtered(noise, "band", band, q), "low", low);
-    const [from, up, down] = [Math.round(late * RATE), (attack * RATE) / 1000, (decay * RATE) / 1000];
-    for (let i = 0; i + from < out.length && i < up + down; i++) out[i + from] += tone[i] * (i < up ? 0.0001 * (peak / 0.0001) ** (i / up) : peak * (0.0001 / peak) ** ((i - up) / down));
+/** Every pitch is as strong as the others. */
+export function jewel(semitones: number): Float32Array {
+  const out = new Float64Array(RATE * 0.03);
+  for (const [hz, loud, fade] of JEWEL) {
+    const w = (2 * Math.PI * hz * 2 ** (semitones / 12)) / RATE;
+    for (let i = 0; i < out.length; i++) out[i] += loud * Math.sin(w * i) * Math.exp((-i * 1000) / (fade * RATE)) * Math.min(1, i / 5);
   }
-  return out;
+  // The moment of touching: a breath of noise with everything low taken out.
+  let seed = 2207364822;
+  let [a, b] = [0, 0];
+  for (let i = 0; i < RATE * 0.004; i++) {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    const x = seed / 2 ** 31 - 1;
+    out[i] += 0.075 * (x - 2 * a + b) * Math.exp(-i / (RATE * 0.00045));
+    [b, a] = [a, x];
+  }
+  const gain = LEVEL / Math.sqrt(out.reduce((sum, x) => sum + x * x, 0) / (RATE * 0.06));
+  return Float32Array.from(out, (x) => x * gain);
 }
 
 export function createClicks() {
   let audio: AudioContext | null = null;
-  let buffer: AudioBuffer | null = null;
+  let buffers: AudioBuffer[] = [];
   let last = -Infinity;
   return {
     /** Call from a touch: a phone only lets sound start there. */
@@ -49,18 +42,21 @@ export function createClicks() {
       if (recall("sound-off")) return;
       try {
         if (!audio) {
-          audio = new AudioContext({ latencyHint: "interactive" });
-          const samples = made(chosen());
-          buffer = audio.createBuffer(1, samples.length, RATE);
-          buffer.getChannelData(0).set(samples);
+          const made = (audio = new AudioContext({ latencyHint: "interactive" }));
+          buffers = PITCHES.map((semitones) => {
+            const samples = jewel(semitones);
+            const buffer = made.createBuffer(1, samples.length, RATE);
+            buffer.getChannelData(0).set(samples);
+            return buffer;
+          });
         }
         audio.resume().catch(() => {});
       } catch {
         // Then it turns in silence.
       }
     },
-    /** `late` is in seconds. One that would lag behind the hand is left out. */
-    click(loud: number, late: number) {
+    /** `ring` counts from the widest, and `late` is in seconds. One that would lag behind the hand is left out. */
+    click(ring: number, loud: number, late: number) {
       if (audio?.state !== "running") return;
       const t = Math.max(audio.currentTime + 0.006 + late, last + GAP);
       if (t - audio.currentTime > 0.07) return;
@@ -68,7 +64,7 @@ export function createClicks() {
       const apart = Math.max(0, Math.min(1, (t - last - GAP) / 0.08));
       last = t;
       const [source, gain] = [audio.createBufferSource(), audio.createGain()];
-      source.buffer = buffer;
+      source.buffer = buffers[ring];
       gain.gain.value = loud * (0.55 + 0.45 * apart);
       source.connect(gain).connect(audio.destination);
       source.start(t);

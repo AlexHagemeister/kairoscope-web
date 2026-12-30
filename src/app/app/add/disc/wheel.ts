@@ -28,7 +28,8 @@ export interface WheelEvents {
   onReading(stand: Stand | null): void;
   /** It came to rest after a finger. */
   onRest(stand: Stand): void;
-  click(loud: number, late: number): void;
+  /** A mark of this ring went by, or was tapped. */
+  click(ring: number, loud: number, late: number): void;
   /** There is something to draw. */
   onMove(): void;
 }
@@ -119,7 +120,7 @@ export function createWheel(first: { disc: Disc; limits: Limits; stand: Stand },
     const i = markAt(disc, turn.grain, at);
     if (i !== mark) {
       const count = Math.abs(i - mark);
-      for (let k = Math.max(0, count - 3); k < count; k++) events.click(1, ((k + 0.5) / count) * Math.min(seconds, 0.03));
+      for (let k = Math.max(0, count - 3); k < count; k++) events.click(ring, 1, ((k + 0.5) / count) * Math.min(seconds, 0.03));
       mark = i;
       read();
     }
@@ -329,7 +330,7 @@ export function createWheel(first: { disc: Disc; limits: Limits; stand: Stand },
       if (!next) return;
       arrive();
       motion = null;
-      events.click(TAPPED, 0);
+      events.click(ringOf(grain), TAPPED, 0);
       if (compare(next.at, stand.at) === 0 && compare(at, stand.at) === 0) return rest(next);
       lead(take(stand, grain, true), grain);
       const to = gears.place(turning!.ring, next.at);

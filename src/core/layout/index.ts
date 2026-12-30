@@ -3,7 +3,7 @@
  * where things go and never draws them. A native app reuses it or rebuilds it from this note.
  *
  *   const prepared = prepare(items, { zones, now, room, measure, photos });  // when the data or height changes
- *   const { marks, groups, stacks, more } = layout(prepared, view, now);  // every frame
+ *   const { marks, groups, stacks, specks, more } = layout(prepared, view, now);  // every frame
  *   hits(...)                                                        // when a finger taps
  *   openGroup(...)                                                   // when what it means is a group
  *
@@ -59,8 +59,8 @@
  * worked out in `prepare`, once for all zooms: the row never moves while one zooms or travels, only when entries change.
  *
  * PICTURES. A person's photos have a row of their own, the lowest, and never leave
- * it. The row is there only when they have photos, and only where a lane or more is left. A plumb line ties each to its time
- * on the ruler (plumb.ts). It breaks for names and numbers, and is gone where nobody knows the time that closely. A picture's middle is
+ * it. The row is there only when they have photos, and only where a lane or more is left. On the line itself
+ * each photo is a speck at its own time, or a soft stretch where nobody knows it that closely (specks.ts). A picture's middle is
  * its time, and a stack's the mean of what it shows, at every zoom: beside the dot half of it reaches past the dot. A photo stands
  * at the time it was taken if that lies inside its entry's time, and otherwise at its entry's place. A
  * place is a claim, so once the time it may be from is two screens wide it fades: the rule for a loose
@@ -96,11 +96,11 @@
  */
 export { isOnlyNow, prepare, widthsOf, type Entry, type Item, type Measure, type Prepared, type Room, type Rows } from "./prepare";
 export { layout, membersOf, moreItems, trace, type Group, type Layout, type Mark, type ShapeStop } from "./frame";
-export { clearOf, type Box } from "./clear";
+export { clearOf, namesClearOf, type Box } from "./clear";
 export { hits, type Hit } from "./hit";
 export { openGroup } from "./open-group";
 export { buffersOf, pack, unpack, type Packed } from "./pack";
-export { plumbOf, type PlumbPiece } from "./plumb";
+export { type Speck } from "./specks";
 export { picturesIn, widthOf, type Picture, type Sheet, type Stack } from "./pictures";
 export { LARGEST_OF_ALL } from "./size";
-export { LARGEST, MOST_PICTURE_PX, NAME_TALL_PX, nameRise, PLUMB_GAP_PX, SHEETS, SIDEWAYS_PX } from "./tuning";
+export { LARGEST, MOST_PICTURE_PX, NAME_TALL_PX, nameRise, SHEETS, SIDEWAYS_PX, SPECK_PX } from "./tuning";

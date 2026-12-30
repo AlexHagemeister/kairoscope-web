@@ -8,7 +8,7 @@ import { profileOf, SEEN, type Profile } from "./profile";
 import { mostOf } from "./size";
 import {
   CHAPTERS_YEARS, EARLIEST_SEC_PER_PX, EVENT_LANES, EVENT_LEAVES_SCREENS, EVENT_YIELDS_SCREENS, FADE_ZOOM, FINGER_PX, FURTHEST_SEC_PER_PX, GROUP_GAP_PX, GROUP_ROW_PX, GROUP_SPACING_PX, HISTORY_GAP_PX, HISTORY_FROM_BIG_BANG_PX, FROM_DOT_PX, INSIDE_SCREENS, PASSED_SCREENS, LANE_PX,
-  LEAST_AGE_SECONDS, LEAST_LIFE_YEARS, LEAST_PICTURE_PX, LIFE_PX, LOOSE_SECONDS, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MAX_PICTURE_NAME_PX, MIN_SHAPE_PX, MORE_ROW_PX, MOST_GROUP_GAP_PX, MOST_HISTORY_GAP_PX, MOST_PICTURE_PX, NAME_INSET_PX, NAME_RISE_PX, NAME_TALL_PX, PICTURE_NAME_PX, NAME_OVER_PICTURE_PX, MOST_COMPARED, KEEPS_NAMED, CLOSEST_PICTURED, SIDEWAYS_GAP_PX, SIDEWAYS_HISTORY_GAP_PX, SIDEWAYS_PX, PICTURE_ROW_PX, OVER_YIELDS_SCREENS, PHONE_PX, RING_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS, STAYS_LONGER, CLOSEST_LATE, LATE_LANES,
+  LEAST_AGE_SECONDS, LEAST_LIFE_YEARS, LEAST_PICTURE_PX, LIFE_PX, LOOSE_SECONDS, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MAX_PICTURE_NAME_PX, MIN_SHAPE_PX, MORE_ROW_PX, MOST_GROUP_GAP_PX, MOST_HISTORY_GAP_PX, MOST_PICTURE_PX, NAME_INSET_PX, NAME_RISE_PX, NAME_TALL_PX, PICTURE_NAME_PX, NAME_OVER_PICTURE_PX, FEW_ENTRIES, MANY_ENTRIES, KEEPS_NAMED, SPARED_PICTURE_PX, UNDER_LANE_PX, CLOSEST_PICTURED, SIDEWAYS_GAP_PX, SIDEWAYS_HISTORY_GAP_PX, SIDEWAYS_PX, PICTURE_ROW_PX, OVER_YIELDS_SCREENS, PHONE_PX, RING_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS, STAYS_LONGER, CLOSEST_LATE, LATE_LANES,
   UNKNOWN_FADE_PX,
 } from "./tuning";
 
@@ -130,19 +130,21 @@ function rowsFor({ height, top, bottom, corner, cornerRise }: Room, hasPhotos: b
   const historyFrom = historyGap - labelBaseline(1, height);
   const gap = isSideways ? SIDEWAYS_GAP_PX : GROUP_GAP_PX;
   const below = height / 2 - bottom - (isSideways ? 0 : MORE_ROW_PX) - reach - gap - GROUP_ROW_PX;
-  const pictured = hasPhotos && below >= LEAST_PICTURE_PX + PICTURE_ROW_PX + LANE_PX;
-  const fits = pictured && isSideways ? 1 : count(pictured ? Math.max(below / 2, below - MOST_PICTURE_PX - PICTURE_ROW_PX) : below, MAX_OWN_LANES);
+  const pictured = hasPhotos && below >= LEAST_PICTURE_PX + (isSideways ? PICTURE_ROW_PX : UNDER_LANE_PX) + LANE_PX;
+  const fits = pictured && isSideways ? 1 : count(pictured ? Math.max(below / 2, below - SPARED_PICTURE_PX - UNDER_LANE_PX) : below, MAX_OWN_LANES);
   const own = pictured && needs ? needs.lanes : fits;
+  /** Over the pictures. Held sideways the numbers are between them and the lane. */
+  const over = isSideways || own === 0 ? PICTURE_ROW_PX : UNDER_LANE_PX;
   const numbersRow = pictured && !isSideways && needs?.numbers === false ? 0 : GROUP_ROW_PX;
   // What is too little for a lane goes to the pictures, and then to the gap under the ticks.
   const spare = Math.max(0, Math.floor(below + GROUP_ROW_PX - numbersRow - own * LANE_PX));
-  const size = pictured ? Math.min(MOST_PICTURE_PX, spare - PICTURE_ROW_PX) : 0;
-  const from = reach + Math.min(MOST_GROUP_GAP_PX, gap + spare - (pictured ? size + PICTURE_ROW_PX : 0));
+  const size = pictured ? Math.min(MOST_PICTURE_PX, spare - over) : 0;
+  const from = reach + Math.min(MOST_GROUP_GAP_PX, gap + spare - (pictured ? size + over : 0));
   const isShared = pictured && isSideways;
   const ownFrom = isShared ? from : from + numbersRow;
   const ownTo = ownFrom + own * LANE_PX;
   const groupsFrom = isShared ? ownTo : from;
-  const picturesFrom = ownTo + (isShared ? GROUP_ROW_PX : 0) + PICTURE_ROW_PX;
+  const picturesFrom = ownTo + (isShared ? GROUP_ROW_PX : 0) + over;
   // One that only shows closer in than any photo has the photos' place there.
   const lanes = Array.from({ length: Math.max(1, own) }, (_, k) => ownFrom + (k + 1) * LANE_PX - 4);
   const isBeside = isSideways || pictured;
@@ -224,10 +226,11 @@ function fewestLanes<D>(placeAll: (lanes: number) => ReadonlyMap<D, Placed>, { p
   /** For how much zooming there are names, all of them together. */
   const named = (places: ReadonlyMap<D, Placed>) => [...places.values()].reduce((sum, { name }) => sum + (name ? Math.max(0, Math.log(name.widest / Math.max(name.closest, CLOSEST_PICTURED))) : 0), 0);
   let ownPlaces = all;
-  if (count <= MOST_COMPARED) {
+  const keeps = KEEPS_NAMED + (1 - KEEPS_NAMED) * Math.max(0, (count - FEW_ENTRIES) / (MANY_ENTRIES - FEW_ENTRIES));
+  if (keeps < 1) {
     for (let lanes = 1; lanes < most; lanes++) {
       const fewer = placeAll(lanes);
-      if (fewer.size < all.size || named(fewer) < KEEPS_NAMED * named(all)) continue;
+      if (fewer.size < all.size || named(fewer) < keeps * named(all)) continue;
       ownPlaces = fewer;
       break;
     }

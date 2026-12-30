@@ -4,15 +4,15 @@
 // The two are laid out apart, so history waits for nobody and leaves without moving an entry.
 
 import {
-  clearOf, hits, isOnlyNow, LARGEST, LARGEST_OF_ALL, layout, moreItems, NAME_TALL_PX, nameRise, openGroup, picturesIn, PLUMB_GAP_PX, plumbOf, prepare, SHEETS, SIDEWAYS_PX, trace, widthOf,
-  type Box, type Entry, type Hit, type Item, type Layout, type Mark, type Picture, type Prepared, type Room, type Stack,
+  clearOf, hits, isOnlyNow, LARGEST, LARGEST_OF_ALL, layout, moreItems, NAME_TALL_PX, namesClearOf, nameRise, openGroup, picturesIn, prepare, SHEETS, SIDEWAYS_PX, trace, widthOf,
+  type Box, type Entry, type Hit, type Item, type Layout, type Mark, type Picture, type Prepared, type Room, type Speck, type Stack,
 } from "@/core/layout";
-import { diffSeconds, earliest, hasPlace, labelBaseline, tickReach, type EntryTiming, type GivenDate, type Moment, type View } from "@/core/time";
+import { diffSeconds, earliest, hasPlace, labelBaseline, type EntryTiming, type GivenDate, type Moment, type View } from "@/core/time";
 import { intlZones } from "@/core/time/intl-zones";
 import { momentAt, rest, viewOf, type Gaze } from "@/core/view";
 import { lookAt, lookAtPlaced, lookAtShown, lookedAt, pointedAt } from "@/core/when";
 import type { Beginning } from "./beginning";
-import { drawCounts, drawMark, drawMarks, drawPhotoCount, drawPhotoName, drawPlumb, drawStack, drawTrace, nameFont, type Brush } from "./draw-things";
+import { drawCounts, drawMark, drawMarks, drawPhotoCount, drawPhotoName, drawSpecks, drawStack, drawTrace, nameFont, type Brush } from "./draw-things";
 import { createPictures, type LoadPicture } from "./pictures";
 import { createPreparer } from "./preparer";
 import { between, NO_LAYOUT } from "./settle";
@@ -81,6 +81,8 @@ export interface ThingsEvents {
   room(): Room;
   /** What stands at the top right now, in px from the top left of the screen. Asked in every frame where history reaches up to it. */
   header(): readonly Box[];
+  /** What the corner says, as large as a finger finds it, in px from the top left of the screen. Null when it says nothing. Asked in every frame while it does. */
+  note(): Box | null;
 }
 
 /** The middle of a stack, in px from the top left of the screen, and how tall its pictures are. */
@@ -145,9 +147,10 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   /** Photos leave more slowly while a stack is spread out, so that it is still there as they come from it. */
   let photosAway = 0;
   let worldAway = 0;
-  /** The corner says something, level with `more`, and the two can be long enough to meet. */
+  /** The corner says something. Without photos it is level with `more`, and the two can be long enough to meet. With them it is level with the names under them. */
   let noted = false;
-  let moreAway = 0;
+  let noteShown = 0;
+  let noteBox: Box | null = null;
   /** A sentence under the caption reaches down to here, from the top of the screen. */
   let message = { on: false, bottom: 0 };
   let messageShown = 0;
@@ -340,23 +343,27 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     ownAway = ease(ownAway, makesRoom ? 1 : 0, makesRoom ? CLEAR_MS : EASE_MS);
     photosAway = ease(photosAway, makesRoom ? 1 : 0, makesRoom && !spread ? CLEAR_MS : EASE_MS);
     worldAway = ease(worldAway, composing ? 1 : 0);
-    moreAway = ease(moreAway, noted ? 1 : 0);
+    noteShown = ease(noteShown, noted ? 1 : 0);
+    // Where it was, while the names come back.
+    if (noted) noteBox = events.note() ?? noteBox;
     messageShown = ease(messageShown, message.on ? 1 : 0);
     const isUnderMessage = ({ y, name }: Mark) => height / 2 + y - topOf(Math.max(LARGEST, name?.size ?? 0)) < message.bottom;
     const historyOpacity = historyShown * (1 - worldAway);
     const ownOpacity = 1 - ownAway;
     let world = past && historyOpacity > 0 ? layout(past, view, now) : NO_LAYOUT;
     if (pastIsHigh && world.marks.length > 0) {
-      world = { ...world, marks: clearOf(world.marks, events.header().map(({ left, right, top, bottom }) => ({ left, right, top: top - height / 2, bottom: bottom - height / 2 }))) };
+      world = { ...world, marks: clearOf(world.marks, events.header().map((box) => fromLine(box, height))) };
     }
     const mine = ownLayout(view, now, elapsed);
     lying = mine.stacks;
+    const stacks = noteShown > 0 && noteBox ? namesClearOf(mine.stacks, fromLine(noteBox, height), noteShown) : mine.stacks;
     followPlaced(time, mine, view, now);
     const shown: Layout = {
       marks: [...fade(world.marks, historyOpacity).map((mark) => (messageShown > 0 && isUnderMessage(mark) ? { ...mark, opacity: mark.opacity * (1 - messageShown) } : mark)), ...fade(mine.marks, ownOpacity)],
       groups: fade(mine.groups, ownOpacity),
-      stacks: photosAway === 0 ? mine.stacks : photosAway === 1 ? [] : mine.stacks.map((stack) => ({ ...stack, passing: stack.passing || photosAway > 0.7, counted: stack.counted * (1 - photosAway), plumb: { ...stack.plumb, opacity: stack.plumb.opacity * (1 - photosAway) }, name: stack.name && { ...stack.name, opacity: stack.name.opacity * ownOpacity }, sheets: fade(stack.sheets, 1 - photosAway) })),
-      more: mine.more && { ...mine.more, opacity: mine.more.opacity * ownOpacity * (1 - moreAway) },
+      stacks: photosAway === 0 ? stacks : photosAway === 1 ? [] : stacks.map((stack) => ({ ...stack, passing: stack.passing || photosAway > 0.7, counted: stack.counted * (1 - photosAway), name: stack.name && { ...stack.name, opacity: stack.name.opacity * ownOpacity }, sheets: fade(stack.sheets, 1 - photosAway) })),
+      specks: fade(mine.specks, 1 - photosAway),
+      more: mine.more && { ...mine.more, opacity: mine.more.opacity * ownOpacity * (own?.rows.pictures ? 1 : 1 - noteShown) },
     };
     const isResized = last !== null && last.view.width !== view.width;
     last = { view, now, time, height, layout: shown };
@@ -377,12 +384,14 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     ctx.save();
     ctx.font = nameFont(fontFamily);
     ctx.textBaseline = "alphabetic";
-    // Under everything else, so that a finger's thing and its name lie over it.
-    const from = tickReach(1, height) + PLUMB_GAP_PX;
-    for (const stack of shown.stacks) {
-      const light = Math.max(lights.get(stack.sheets[0].picture.entryId) ?? 0, lights.get(`stack ${stack.sheets[0].picture.id}`) ?? 0);
-      drawPlumb(brush, stack, plumbOf(stack, shown, from), dimmed, light);
-    }
+    // A touched stack lights the times of all it holds.
+    const glowing = shown.stacks.flatMap(({ ranges, sheets: [{ picture }] }) => {
+      const light = Math.max(lights.get(picture.entryId) ?? 0, lights.get(`stack ${picture.id}`) ?? 0);
+      return light > 0 ? [{ ranges, light }] : [];
+    });
+    const isIn = ([first, end]: Speck["range"]) => ([from, to]: Speck["range"]) => first < to && end > from;
+    drawSpecks(brush, shown.specks, view.width / 2 + diffSeconds(now, view.center) / view.secPerPx, dimmed,
+      ({ range }) => glowing.reduce((most, { ranges, light }) => (ranges.some(isIn(range)) ? Math.max(most, light) : most), 0));
     for (const mark of shown.marks) {
       const light = lights.get(mark.item.id) ?? 0;
       drawMark(brush, mark, mark.opacity * (dimmed + (1 - dimmed) * light), light);
@@ -686,6 +695,8 @@ const SPREAD: Item = { id: "spread", kind: "own", name: "", timing: { start: "un
 
 const fade = <T extends { readonly opacity: number }>(things: readonly T[], share: number): readonly T[] =>
   share === 1 ? things : share === 0 ? [] : things.map((thing) => ({ ...thing, opacity: thing.opacity * share }));
+/** A box on the screen, as the layout has it. Part by part, since what the page measures cannot be spread. */
+const fromLine = ({ left, right, top, bottom }: Box, height: number): Box => ({ left, right, top: top - height / 2, bottom: bottom - height / 2 });
 /** How far a name of that size reaches over its shape, with a little room. */
 const topOf = (size: number) => nameRise(size) + NAME_TALL_PX * size + 2;
 const zoneName = () => Intl.DateTimeFormat().resolvedOptions().timeZone;

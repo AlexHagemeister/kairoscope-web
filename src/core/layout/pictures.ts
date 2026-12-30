@@ -85,8 +85,6 @@ export interface Stack {
   readonly name: { readonly text: string; readonly left: number; readonly width: number; readonly y: number; readonly opacity: number; readonly size: number } | null;
   /** 0 to 1: how much of it is clear of the buttons in the corners, where its row is as low as those. It is in all its other strengths already. */
   readonly clear: number;
-  /** What ties it to its time on the ruler: how strong, and how many px the time is wide that its photos may be from. */
-  readonly plumb: { readonly opacity: number; readonly width: number };
   /** For `picturesIn`: ranges of `Pictures.placed`. Empty when passing. */
   readonly ranges: readonly Range[];
 }
@@ -238,12 +236,10 @@ export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { cent
   const moments = new Float64Array(n + 1);
   const counts = new Uint32Array(n + 1);
   const sures = new Float64Array(n + 1);
-  const closests = new Float64Array(n + 1);
   for (let i = 0; i < n; i++) {
     shown[i] = strengthAt(zoom, placed[i]);
     weights[i + 1] = weights[i] + shown[i];
     lifts[i + 1] = lifts[i] + liftOf(shown[i]);
-    closests[i + 1] = closests[i] + shown[i] * placed[i].closest;
     moments[i + 1] = moments[i] + (shown[i] > 0 ? shown[i] * clamp(diffSeconds(placed[i].anchor, center) / zoom, -OUT_OF_SIGHT_PX, OUT_OF_SIGHT_PX) : 0);
     counts[i + 1] = counts[i] + Number(shown[i] >= 0.5);
     sures[i + 1] = sures[i] + Math.max(0, 2 * shown[i] - 1);
@@ -379,8 +375,8 @@ export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { cent
     names.push({ ...at, size: one.size * share, opacity: opacities[i] });
   });
   // Turned around, so that the ones that lie under others come first.
-  return standing.flatMap(({ x, sheets, cover, ranges, range, count, sure, slid }, i): Stack[] => {
-    const { text, wide, picture } = named[i];
+  return standing.flatMap(({ x, sheets, cover, ranges, count, sure, slid }, i): Stack[] => {
+    const { text, wide } = named[i];
     const { left, right, size: nameSize } = names[i];
     const clear = shareInside(corners, width, x - wide / 2, x + wide / 2);
     const opacity = names[i].opacity * clear;
@@ -389,10 +385,6 @@ export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { cent
       count, passing: count === 0, x, y, size, sheets: clear === 1 ? sheets : sheets.map((sheet) => ({ ...sheet, opacity: sheet.opacity * clear })), cover, clear, ranges, name: opacity < FAINT ? null : { text, left, width: right - left, y: nameY + NAME_TALL_PX * (Math.min(nameSize, RISES_TO) - 1), opacity, size: nameSize },
       // Gone before the larger one is over it.
       counted: clamp(sure - 1, 0, 1) * clamp(1 - 4 * slid, 0, 1) * clear,
-      plumb: {
-        opacity: picture.opacity * (1 - slid) * clear,
-        width: ((closests[range![1]] - closests[range![0]]) / (weights[range![1]] - weights[range![0]])) * PICTURE_LEAVES_SCREENS * PHONE_PX / zoom || 0,
-      },
     }];
   }).reverse();
 }

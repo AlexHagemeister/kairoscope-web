@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { add, diffSeconds, fromUnixMs, tickReach, type GivenDate, type Moment, type View } from "../time";
-import { hits, layout, membersOf, moreItems, pack, picturesIn, plumbOf, prepare, unpack, type Item, type Layout, type Picture, type Prepared, type Stack } from "./index";
+import { hits, layout, membersOf, moreItems, namesClearOf, pack, picturesIn, prepare, unpack, type Item, type Layout, type Picture, type Prepared, type Stack } from "./index";
 import { around, event, inventedLife, measure, NOW, on, random, ROOM, ROOMS, span, withInsets, zones } from "./invented-life.fixture";
-import { ARRIVES_EARLY, FADE_ZOOM, MOST_PICTURE_PX, NAME_RISE_PX, NAME_TALL_PX, nameRise, LEAST_PICTURE_PX, NAMED_AGAIN_PX, RING_PX, SHEETS, THINS_LATE } from "./tuning";
+import { ARRIVES_EARLY, FADE_ZOOM, MOST_PICTURE_PX, NAME_RISE_PX, NAME_TALL_PX, LEAST_PICTURE_PX, NAMED_AGAIN_PX, RING_PX, SHEETS, THINS_LATE, MORE_GAP_PX, TOUCHABLE } from "./tuning";
 import { lasting } from "./prepare";
 import { passesFrom } from "./size";
 
@@ -66,7 +66,7 @@ describe("the row", () => {
     const rows = rooms.map((room) => prepareAt(room, life, photos).rows);
     expect(rows.map(({ own }) => own.length)).toEqual([4, 2, 2, 1, 3]);
     expect(rows.map(({ history }) => history.length)).toEqual([4, 3, 3, 1, 4]);
-    expect(rows.map(({ pictures }) => pictures!.size)).toEqual([MOST_PICTURE_PX, 71, 70, 63, MOST_PICTURE_PX]);
+    expect(rows.map(({ pictures }) => pictures!.size)).toEqual([80, 63, 62, 55, MOST_PICTURE_PX]);
   });
   test("is there only with photos of entries that are there", () => {
     const { rows, pictures } = prepareAt(ROOM, life, [photo(event("Not theirs", on(2020)))]);
@@ -187,7 +187,7 @@ describe("the row", () => {
       let nameless = 0;
       for (const zoom of zooms(1.15, DAY / 40, YEAR)) {
         for (let back = 0; back * zoom < 30 * YEAR && back < 9000; back += 25) {
-          const { marks } = layout(prepared, viewAt(zoom, back, NOW, wide), NOW);
+          const { marks, more } = layout(prepared, viewAt(zoom, back, NOW, wide), NOW);
           for (const { item, span, lane, left, right, opacity, name, touch } of marks) {
             if (!span) continue;
             // As strong as in the middle of the screen, where nothing is near.
@@ -198,8 +198,12 @@ describe("the row", () => {
             const whole = Math.min(1, goes, 1 - (1 - Math.min(1, Math.log(shape.widest / zoom) / Math.log(FADE_ZOOM))) ** ARRIVES_EARLY);
             expect(opacity).toBeCloseTo(whole, 6);
             const { left: low, right: high } = prepared.rows.insets.own[lane];
-            if (low > 0) expect(touch).toEqual([Math.max(left, low), Math.min(right, wide - high)]);
-            else expect(touch ?? [left, right]).toEqual([left, right]);
+            // Up to the button, or to the words beside it where those can be read.
+            const end = more && more.opacity >= TOUCHABLE && lane === prepared.rows.own.length - 1 ? more.left - MORE_GAP_PX : wide - high;
+            if (low > 0) {
+              expect(touch![0]).toBe(Math.max(left, low));
+              expect(touch![1]).toBeCloseTo(Math.min(right, end), 6);
+            } else expect(touch ?? [left, right]).toEqual([left, right]);
             if (name && name.opacity < 0.1) nameless++;
           }
         }
@@ -216,12 +220,95 @@ describe("the row", () => {
       // Letters stand about 10 px above their baseline, and some reach 4 px under it.
       expect(own[0] - NAME_RISE_PX - 10).toBeGreaterThanOrEqual(groups + RING_PX / 2);
       expect(own).toEqual(own.toSorted((a, b) => a - b));
-      expect(y - size / 2).toBeGreaterThanOrEqual(own.at(-1)! + 4 + 3);
+      // The line in the last lane is no title of the picture under it: that is twice as far as the picture's own name, clear of its thickness.
+      expect(y - size / 2 - own.at(-1)! - 1).toBeGreaterThanOrEqual(14 - 1e-6);
+      expect(y - size / 2 - own.at(-1)! - 1).toBeGreaterThan(2 * (name - NAME_TALL_PX - (y + size / 2)));
       expect(name - NAME_TALL_PX).toBeGreaterThanOrEqual(y + size / 2 + 4);
       expect(name + 4).toBeLessThanOrEqual(room.height / 2 - room.bottom);
       expect([more, moreFromRight]).toEqual([own.at(-1)! - NAME_RISE_PX, 16]);
     }
   });
+});
+
+test("a person's lanes come one by one as entries are added, and rarely", () => {
+  // Past where fewer lanes are no longer looked for.
+  const next = random(3);
+  const order = inventedLife(300, 3).sort(() => next() - 0.5);
+  const pictured = new Set(order.filter(({ timing }) => timing.end === null && next() < 0.7).map(({ id }) => id));
+  for (const [room, most] of [[ROOMS[844], 6], [ROOMS[667], 2]] as const) {
+    let before: number | null = null;
+    let moves = 0;
+    for (let count = 30; count <= 300; count++) {
+      const items = order.slice(0, count);
+      const { rows } = prepareAt(room, items, items.filter(({ id }) => pictured.has(id)).map((item) => ({ id: `p${item.id}`, entryId: item.id, place: 0, ratio: 1 })));
+      const top = rows.pictures!.y - rows.pictures!.size / 2;
+      if (before !== null && Math.abs(top - before) > 28 + 1e-6) throw new Error(`from ${before} to ${top} with the ${count}th entry`);
+      if (before !== null && top !== before) moves++;
+      before = top;
+    }
+    expect(moves).toBeLessThanOrEqual(most);
+  }
+});
+
+describe("beside the words for how many more there are", () => {
+  const ALL = [[ROOMS[844], 390], [ROOMS[568], 320], [ROOMS[402], 874], [ROOMS[375], 667]] as const;
+  test("a finger on the words finds them, with the line of a chapter under them or not", () => {
+    for (const [room, wide] of ALL) for (const some of [photos, []]) {
+      const prepared = prepareAt(room, life, some);
+      const tapped = { faint: 0, whole: 0 };
+      for (const zoom of zooms(1.06, DAY / 40, YEAR)) for (let back = 0; back < 4000; back += 130) {
+        const l = layout(prepared, viewAt(zoom, back, NOW, wide), NOW);
+        if (!l.more || l.more.opacity < 0.31) continue;
+        tapped[l.more.opacity < 0.7 ? "faint" : "whole"]++;
+        for (const share of [0, 0.1, 0.5, 0.9]) {
+          const found = hits(l, l.more.left + l.more.width * share, l.more.y - 5);
+          // While they come a name can still be there with them, as strong as they are, and either may be meant.
+          const [first] = found;
+          if (l.more.opacity < 0.7 && "mark" in first && first.mark.name!.opacity >= TOUCHABLE && first.mark.name!.left + first.mark.name!.width > l.more.left) continue;
+          if (!("more" in first)) throw new Error(`${share} of the way in finds ${JSON.stringify(found[0]).slice(0, 80)} at zoom ${zoom}, back ${back}, ${room.height}`);
+        }
+      }
+      expect(Math.min(tapped.faint, tapped.whole)).toBeGreaterThan(20);
+    }
+  });
+  test("a name goes over to its place beside them, and none jumps or switches as they come", () => {
+    let came = 0;
+    for (const [room, wide] of ALL) for (const seed of [1, 2, 3]) {
+      const items = inventedLife(60 * seed, seed);
+      const prepared = prepareAt(room, items, album(items, 40, seed));
+      for (const zoom of zooms(1.5, DAY / 40, YEAR / 10)) {
+        let before = new Map<string, { left: number; strength: number }>();
+        let shown = false;
+        for (let back = 0; back < 900; back++) {
+          const { marks, more } = layout(prepared, viewAt(zoom, back + (3 * YEAR) / zoom, NOW, wide), NOW);
+          if (more !== null && !shown) came++;
+          shown = more !== null;
+          const after: typeof before = new Map();
+          for (const { item, name, opacity } of marks) if (name) after.set(item.id, { left: name.left, strength: opacity * name.opacity });
+          for (const [id, is] of after) {
+            const was = before.get(id);
+            if (!was) continue;
+            if (Math.abs(was.strength - is.strength) > 0.25 || (Math.max(was.strength, is.strength) > 0.3 && Math.abs(was.left - is.left) > 7)) throw new Error(`${id} from ${JSON.stringify(was)} to ${JSON.stringify(is)} at zoom ${zoom}, back ${back}, ${room.height}`);
+          }
+          before = after;
+        }
+      }
+    }
+    expect(came).toBeGreaterThan(20);
+  });
+});
+
+test("the names under pictures make way for what the corner says, as far as that shows", () => {
+  const lunch = event("Lunch with Ana", on(2026, 12, 20, 12, 0));
+  const prepared = prepareAt(ROOMS[568], [lunch], [photo(lunch, new Date(Date.UTC(2026, 11, 20, 12, 0, 5)))]);
+  const { stacks } = layout(prepared, { center: add(NOW, -4 * DAY), secPerPx: DAY / 30, width: 320 }, NOW);
+  const { name } = stacks[0];
+  const opacityBeside = (left: number, above: number, share = 1) => namesClearOf(stacks, { left, right: 300, top: name!.y - 20 - above, bottom: name!.y - above }, share)[0].name!.opacity;
+  expect(name!.opacity).toBe(1);
+  expect([opacityBeside(name!.left + 10, 0), opacityBeside(name!.left + 10, 0, 0.5)]).toEqual([0, 0.5]);
+  // Beside it, and over it.
+  expect(opacityBeside(name!.left + name!.width + 17, 0)).toBeCloseTo(11 / 16);
+  expect([opacityBeside(name!.left + name!.width + 22, 0), opacityBeside(name!.left, 14)]).toEqual([1, 1]);
 });
 
 describe.each(LIVES)("at every zoom and place, %s", (_, items, some) => {
@@ -815,48 +902,63 @@ describe("a finger", () => {
   });
 });
 
-describe("the plumb line", () => {
-  const FROM = (height: number) => tickReach(1, height) + 4;
-  test("runs from the ruler to a picture, at its time, and never through a name or a number", () => {
-    let whole = 0;
-    let broken = 0;
-    for (const room of [ROOM, ROOMS[568], ROOMS[402]]) {
-      const wide = room.height === 402 ? 874 : WIDTH;
-      for (const [, items, some] of LIVES) {
-        const prepared = prepareAt(room, items, some);
-        for (const zoom of zooms(1.2, 1)) {
-          for (const back of [0, 200, (6 * YEAR) / zoom]) {
-            const l = layout(prepared, viewAt(zoom, back, NOW, wide), NOW);
-            const texts = [
-              ...l.marks.flatMap(({ item, name, y, opacity }) => (item.kind === "own" && name ? [{ left: name.left, right: name.left + name.width, y: y - nameRise(name.size) - 4 * name.size, opacity: opacity * name.opacity }] : [])),
-              ...l.groups.map(({ x, y, width, opacity }) => ({ left: x - width / 2, right: x + width / 2, y, opacity })),
-              ...l.stacks.flatMap(({ name }) => (name ? [{ left: name.left, right: name.left + name.width, y: name.y - 4 * name.size, opacity: name.opacity }] : [])),
-            ];
-            for (const stack of l.stacks) {
-              const pieces = plumbOf(stack, l, FROM(room.height));
-              if (pieces.length === 1) whole++;
-              else if (pieces.length > 1) broken++;
-              for (const { top, bottom, opacity } of pieces) {
-                if (top < FROM(room.height) - 1e-6 || bottom > stack.y - stack.size / 2) throw new Error("it is past its ends");
-                for (const text of texts) if (text.left <= stack.x && text.right >= stack.x && text.y > top && text.y < bottom && opacity > 1.001 - text.opacity) throw new Error(`it crosses a text at zoom ${zoom}`);
-              }
-            }
-          }
-        }
+describe("where photos are on the line itself", () => {
+  test("each that shows is a speck at its time, or in a stretch as wide as its time is loose", () => {
+    for (const [, items, some] of LIVES) {
+      const prepared = prepareAt(ROOM, items, some);
+      const { placed } = prepared.pictures!;
+      for (const zoom of zooms(1.2, 1)) for (const back of [0, 150, (6 * YEAR) / zoom]) {
+        const { specks } = layout(prepared, viewAt(zoom, back), NOW);
+        placed.forEach(({ anchor, closest }, i) => {
+          const x = WIDTH / 2 + back + diffSeconds(anchor, NOW) / zoom;
+          const wide = (closest * 2 * WIDTH) / zoom;
+          const mine = specks.filter(({ range: [first, end], width }) => first <= i && i < end && (width === 0 ? wide < 18 : Math.abs(width - wide) < 1e-6));
+          if (x < 0 || x > WIDTH || zoom <= closest) return void (x >= 0 && x <= WIDTH && expect(mine).toEqual([]));
+          for (const speck of mine) expect(Math.abs(speck.x - x)).toBeLessThan(0.26);
+          // Weaker than this is nothing, and what is neither yet nor any more is both.
+          if (zoom > closest * FADE_ZOOM && mine.reduce((sum, { opacity }) => sum + opacity, 0) < 0.99) throw new Error(`${i} is nowhere at zoom ${zoom}`);
+        });
       }
     }
-    expect(Math.min(whole, broken)).toBeGreaterThan(50);
   });
-  test("claims no more than is known: it is gone where the time a photo may be from is a stretch on the screen", () => {
-    const walk = event("Autumn walk", on(2025, 10));
-    const prepared = prepareAt(ROOM, [walk], [photo(walk)]);
-    const middle = diffSeconds(NOW, fromUnixMs(Date.UTC(2025, 9, 16, 12)));
-    const at = (px: number) => {
-      const zoom = (31 * DAY) / px;
-      const l = layout(prepared, viewAt(zoom, middle / zoom), NOW);
-      expect(l.stacks).toHaveLength(1);
-      return plumbOf(l.stacks[0], l, FROM(844)).reduce((most, { opacity }) => Math.max(most, opacity), 0);
-    };
-    expect([at(1), at(4), at(13), at(300)]).toEqual([1, 1, 0, 0]);
+  test("the more there are within 3 px the larger", () => {
+    const evening = event("Bonfire", on(2025, 8, 9, 21, 0));
+    const shots = [0, 1, 2, 3].map((s) => photo(evening, new Date(Date.UTC(2025, 7, 9, 21, 0, 10 * s))));
+    const crowds = (zoom: number) => layout(prepareAt(ROOM, [evening], shots), { center: fromUnixMs(Date.UTC(2025, 7, 9, 21, 0, 15)), secPerPx: zoom, width: WIDTH }, NOW).specks.map(({ crowd }) => crowd);
+    expect(crowds(1)).toEqual([1, 1, 1, 1]);
+    expect(crowds(1000)).toHaveLength(1);
+    expect(crowds(1000)[0]).toBeCloseTo(4);
+  });
+  /** Its radius as it is drawn: larger for more, and no larger past 32. */
+  const sizeOf = ({ crowd }: { crowd: number }) => 1.8 + (2.4 * Math.min(5, Math.log2(Math.max(1, crowd)))) / 5;
+  test("travel only moves them, and nothing blinks or hops while one zooms", () => {
+    for (const [, items, some] of LIVES) {
+      const prepared = prepareAt(ROOM, items, some);
+      for (const zoom of [DAY / 100, 3 * DAY, 60 * DAY]) {
+        const seen = new Map<string, string>();
+        for (let back = 0; back < 1500; back += 7) for (const { x, width, crowd, opacity, range } of layout(prepared, viewAt(zoom, back), NOW).specks) {
+          if (x < 10 || x > WIDTH - 10) continue;
+          const is = JSON.stringify([(x - back).toFixed(3), width.toFixed(3), crowd.toFixed(4), opacity.toFixed(4)]);
+          const key = `${range[0]} ${width > 0}`;
+          if ((seen.get(key) ?? is) !== is) throw new Error(`${seen.get(key)} became ${is} at zoom ${zoom}`);
+          seen.set(key, is);
+        }
+      }
+      let before = new Map<string, { x: number; crowd: number; opacity: number; isNew: boolean }>();
+      for (const zoom of zooms(1.003, DAY / 100, 40 * YEAR)) {
+        const after: typeof before = new Map();
+        for (const { x, width, crowd, opacity, range } of layout(prepared, viewAt(zoom, 100), NOW).specks) for (let i = range[0]; i < range[1]; i++) {
+          // Under 6 px it is a speck and nothing else, and only just so at first.
+          const wide = (prepared.pictures!.placed[i].closest * 2 * WIDTH) / zoom;
+          if (width > 0 || wide < 6) after.set(`${i} ${width > 0}`, { x, crowd, opacity, isNew: width === 0 && wide > 5.9 });
+        }
+        for (const [id, is] of after) {
+          const was = before.get(id);
+          if (before.size === 0 || is.x < 5 || is.x > WIDTH - 5 || (!was && (is.isNew || is.opacity < 0.05))) continue;
+          if (!was || Math.abs(was.x - is.x) > 1.6 || Math.abs(was.opacity - is.opacity) > 0.05 || Math.abs(sizeOf(was) - sizeOf(is)) > 0.3) throw new Error(`${id} from ${JSON.stringify(was)} to ${JSON.stringify(is)} at zoom ${zoom}`);
+        }
+        before = after;
+      }
+    }
   });
 });

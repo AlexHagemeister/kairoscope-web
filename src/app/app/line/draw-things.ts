@@ -1,6 +1,6 @@
 // Draws what is on the line. Where everything goes is worked out in core/layout.
 
-import { nameRise, type PlumbPiece, type Group, type Layout, type Mark, type ShapeStop, type Stack } from "@/core/layout";
+import { nameRise, SPECK_PX, type Group, type Layout, type Mark, type ShapeStop, type Speck, type Stack } from "@/core/layout";
 import type { Beginning } from "./beginning";
 import { BIG_BANG_ID } from "./describe";
 import { litFrom } from "./draw";
@@ -93,17 +93,44 @@ export function drawTrace(brush: Brush, trace: Mark, opacity: number, glows: boo
   drawShape(ctx, trace, cy, GOLD_BRIGHT, opacity, 3.5, 3, beginning);
 }
 
-/** Closer than this, marks are one, and the more there are in it the larger it is. */
-const MARK_PX = 3;
+/** The more photos there are in one place on the line, the larger its mark: from the first of these for one to both together for 32. */
+const [ONE_PX, MANY_PX] = [1.8, 2.4];
+const shareOfMany = (count: number) => Math.min(1, Math.log2(Math.max(1, count)) / 5);
+/** Quieter than the dot of now, and solid, so that where two overlap they are one. It is bright when its picture is touched. */
+const SPECK = [208, 175, 94];
+const SPECK_LIT = GOLD_BRIGHT.split(",").map(Number);
+/** The dot of now lies over what is as near to it as the first of these, and a speck is whole from the second. */
+const [UNDER_DOT_PX, BESIDE_DOT_PX] = [5, 10];
+const STRETCH_STRENGTH = 0.5;
+
+/** On the line itself: when each photo is. Beside the dot of now they get smaller, so that they never make it another shape. */
+export function drawSpecks({ ctx, cy }: Brush, specks: readonly Speck[], nowX: number, opacity: number, lit: (speck: Speck) => number) {
+  for (const speck of specks) {
+    const { x, width, crowd } = speck;
+    const light = lit(speck);
+    ctx.globalAlpha = opacity * speck.opacity * (width > 0 ? STRETCH_STRENGTH + (1 - STRETCH_STRENGTH) * light : 1);
+    if (width > 0) {
+      ctx.fillStyle = fillFor(ctx, x - width / 2, x + width / 2, SOFT.map(([at, alpha]) => ({ x: x + at * width, alpha })), light > 0.5 ? GOLD_BRIGHT : GOLD);
+      ctx.fillRect(x - width / 2, cy - LOOSE_PX / 2, width, LOOSE_PX);
+      continue;
+    }
+    ctx.fillStyle = `rgb(${SPECK.map((from, i) => Math.round(from + (SPECK_LIT[i] - from) * light)).join()})`;
+    const beside = Math.min(1, Math.max(0, (Math.abs(x - nowX) - UNDER_DOT_PX) / (BESIDE_DOT_PX - UNDER_DOT_PX)));
+    circle(ctx, x, cy, (ONE_PX + MANY_PX * shareOfMany(crowd) + light * 0.8) * beside);
+  }
+}
+/** Strongest in the middle and nothing at the ends, as a loose event is. */
+const SOFT = [[-0.5, 0], [-0.4, 0.1], [-0.3, 0.35], [-0.2, 0.65], [-0.1, 0.9], [0, 1], [0.1, 0.9], [0.2, 0.65], [0.3, 0.35], [0.4, 0.1], [0.5, 0]] as const;
+
 /** Where many photos will be, on the line itself: a small dot for each place, up to about the size of one thing alone. */
 export function drawMarks({ ctx, cy }: Brush, places: readonly { x: number; count: number }[], opacity: number) {
   const counts = new Map<number, number>();
-  for (const { x, count } of places) counts.set(Math.round(x / MARK_PX), (counts.get(Math.round(x / MARK_PX)) ?? 0) + count);
+  for (const { x, count } of places) counts.set(Math.round(x / SPECK_PX), (counts.get(Math.round(x / SPECK_PX)) ?? 0) + count);
   ctx.fillStyle = `rgb(${GOLD_BRIGHT})`;
   for (const [at, count] of counts) {
-    const share = Math.min(1, Math.log2(count) / 5);
+    const share = shareOfMany(count);
     ctx.globalAlpha = opacity * (0.7 + 0.3 * share);
-    circle(ctx, at * MARK_PX, cy, 1.8 + 2.4 * share);
+    circle(ctx, at * SPECK_PX, cy, ONE_PX + MANY_PX * share);
   }
 }
 
@@ -237,27 +264,6 @@ export function drawStack({ ctx, cy }: Brush, { x, y, size, sheets, cover }: Sta
       ctx.stroke();
     }
     ctx.restore();
-  }
-}
-
-/** Dimmer than anything it passes, so that many side by side are no fence. */
-const PLUMB_STRENGTH = 0.5;
-/** From when a picture is on the ruler down to it. */
-export function drawPlumb({ ctx, cy }: Brush, { x, plumb: { width } }: Stack, pieces: readonly PlumbPiece[], opacity: number, lit: number) {
-  if (pieces.length === 0) return;
-  // The same light, spread over more.
-  const wide = Math.max(1, width);
-  const strength = opacity * (PLUMB_STRENGTH + (1 - PLUMB_STRENGTH) * lit) / Math.sqrt(wide);
-  const color = lit > 0.5 ? GOLD_BRIGHT : LABEL;
-  if (wide < 3) ctx.fillStyle = `rgb(${color})`;
-  else {
-    const soft = ctx.createLinearGradient(x - wide / 2, 0, x + wide / 2, 0);
-    for (const [at, alpha] of [[0, 0], [0.25, 0.6], [0.5, 1], [0.75, 0.6], [1, 0]]) soft.addColorStop(at, `rgba(${color},${alpha})`);
-    ctx.fillStyle = soft;
-  }
-  for (const { top, bottom, opacity: share } of pieces) {
-    ctx.globalAlpha = strength * share;
-    ctx.fillRect(x - wide / 2, cy + top, wide, bottom - top);
   }
 }
 

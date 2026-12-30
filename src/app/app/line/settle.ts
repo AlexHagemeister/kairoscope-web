@@ -1,6 +1,6 @@
-import type { Group, Layout, Mark, Stack } from "@/core/layout";
+import type { Group, Layout, Mark, Speck, Stack } from "@/core/layout";
 
-export const NO_LAYOUT: Layout = { marks: [], groups: [], stacks: [], more: null };
+export const NO_LAYOUT: Layout = { marks: [], groups: [], stacks: [], specks: [], more: null };
 
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 /** Closer than this, two things are in the same place. */
@@ -40,7 +40,7 @@ export function between(from: Layout, to: Layout, t: number, placed: string | nu
 
   const lying = [...from.stacks];
   const faint = (stack: Stack, share: number): Stack =>
-    ({ ...stack, counted: stack.counted * share, name: stack.name && fade(stack.name, share), plumb: fade(stack.plumb, share), sheets: stack.sheets.map((sheet) => fade(sheet, share)) });
+    ({ ...stack, counted: stack.counted * share, name: stack.name && fade(stack.name, share), sheets: stack.sheets.map((sheet) => fade(sheet, share)) });
   const stacks = to.stacks.map((stack): Stack => {
     // The same picture on top: photos came or went under it.
     const i = lying.findIndex((was) => was.sheets[0].picture.id === stack.sheets[0].picture.id && Math.abs(was.x - stack.x) < stack.size);
@@ -64,8 +64,27 @@ export function between(from: Layout, to: Layout, t: number, placed: string | nu
     // Passing, so a finger cannot open one: what it holds is counted in the old order.
     groups: [...old.map((group) => ({ ...fade(group, 1 - t), passing: true, ranges: [] })), ...groups],
     stacks: [...lying.map((stack) => ({ ...faint(stack, 1 - t), passing: true, ranges: [] })), ...stacks],
-    more: to.more ? fade(to.more, from.more ? 1 : t) : from.more && fade(from.more, 1 - t),
+    specks: specksBetween(from.specks, to.specks, t),
+    more: moreBetween(from.more, to.more, t),
   };
+}
+
+/** They have no names to know them by. One that stays where it is does not blink as others come and go. */
+function specksBetween(was: readonly Speck[], is: readonly Speck[], t: number): Speck[] {
+  const left = [...was];
+  const came = is.map((speck): Speck => {
+    const i = left.findIndex(({ x, width }) => Math.abs(x - speck.x) < 1 && Math.abs(width - speck.width) < 1);
+    if (i < 0) return { ...speck, opacity: speck.opacity * t };
+    const [old] = left.splice(i, 1);
+    return { ...speck, x: mix(old.x, speck.x, t), crowd: mix(old.crowd, speck.crowd, t), opacity: mix(old.opacity, speck.opacity, t) };
+  });
+  return [...left.map((speck) => ({ ...speck, opacity: speck.opacity * (1 - t) })), ...came];
+}
+
+/** The words for how many more there are. In another place they go here before they come there, since there is one of them. */
+function moreBetween(was: Layout["more"], is: Layout["more"], t: number): Layout["more"] {
+  if (was && is && Math.hypot(is.left - was.left, is.y - was.y) > SAME_PX) return t < 0.5 ? { ...was, opacity: was.opacity * (1 - 2 * t) } : { ...is, opacity: is.opacity * (2 * t - 1) };
+  return is ? { ...is, opacity: is.opacity * (was ? 1 : t) } : was && { ...was, opacity: was.opacity * (1 - t) };
 }
 
 function nameBetween<T extends NonNullable<Mark["name"]>>(was: T | null, is: T | null, t: number): T | null {

@@ -1,11 +1,8 @@
 import type { Group, Layout, Mark } from "./frame";
 import type { Stack } from "./pictures";
-import { FINGER_PX, LANE_PX, NAME_TALL_PX, nameRise } from "./tuning";
+import { FINGER_PX, LANE_PX, NAME_TALL_PX, nameRise, TOUCHABLE } from "./tuning";
 
 export type Hit = { readonly mark: Mark } | { readonly group: Group } | { readonly stack: Stack } | { readonly more: true };
-
-/** Fainter than this, it is not there for a finger yet. */
-const TOUCHABLE = 0.3;
 
 /** Two things this close to equally near a finger could each be the one meant. */
 const UNSURE_PX = 8;

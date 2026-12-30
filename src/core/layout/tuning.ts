@@ -144,3 +144,5 @@ export const HISTORY_FROM_DOT_PX = 8;
 export const HISTORY_FROM_BIG_BANG_PX = 8;
 /** What is too early to stand apart at any zoom shows beside it once a pixel is this many seconds, near the closest. */
 export const EARLIEST_SEC_PER_PX = 1e-4;
+/** History comes in no further out than this, in seconds a px: a factor of 2 past the widest view of all of time on a phone 390 wide, and enough on one 320 wide for all to be there in full. From further out it would be as large as it gets before anyone sees it, and stand still. Closer, and it is too small to read in that view. */
+export const FURTHEST_SEC_PER_PX = 5.2e15;

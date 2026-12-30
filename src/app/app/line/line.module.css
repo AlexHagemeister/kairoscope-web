@@ -25,12 +25,20 @@
   --line-foot: calc(var(--tick-reach) + 14px);
   --line-room: calc(max(24px, env(safe-area-inset-top, 0px)) + var(--tick-reach) + 30px + var(--line-foot));
   --foot-gap: calc(env(safe-area-inset-bottom, 0px) + 10px);
+  /* What the disc for saying when takes of the right side, held sideways (add/disc). The line has the rest, with the dot in its middle. */
+  --aside: 0px;
+}
+@media (orientation: landscape) and (max-height: 519px) {
+  .screen:not([data-typing]):has([role="dialog"][data-asking]) {
+    --disc-wide: min(386px, (100vw - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)) * 0.52);
+    --aside: calc(var(--disc-wide) + max(10px, env(safe-area-inset-right, 0px)) + 6px);
+  }
 }
 
 .stage {
   position: absolute;
   inset: 0;
-  width: 100%;
+  width: calc(100% - var(--aside));
   height: 100%;
   display: block;
   transition: transform 0.7s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.35s ease;

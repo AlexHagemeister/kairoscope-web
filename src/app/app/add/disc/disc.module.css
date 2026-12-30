@@ -42,3 +42,14 @@
     opacity: 0;
   }
 }
+/* Held sideways it stands beside everything else, as tall as the screen. */
+@media (orientation: landscape) and (max-height: 519px) {
+  .disc {
+    position: absolute;
+    top: 10px;
+    bottom: max(10px, env(safe-area-inset-bottom, 0px));
+    left: calc(100% + 6px);
+    width: var(--disc-wide);
+    height: auto;
+  }
+}

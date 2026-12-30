@@ -126,7 +126,7 @@ export function createWheel(first: { disc: Disc; limits: Limits; stand: Stand },
   }
   /** The finger left at `pace` px a second. */
   function letGo(pace: number) {
-    const { ring, turn, carries } = turning!;
+    const { ring, turn } = turning!;
     if (Math.abs(pace) >= THROWN) {
       const way = Math.sign(pace);
       const far = Math.abs(pace) * (0.34 + 0.4 * Math.min(1, Math.abs(pace) / 1800));
@@ -138,12 +138,8 @@ export function createWheel(first: { disc: Disc; limits: Limits; stand: Stand },
         const dist = one ? (one.px - px) * way : 0;
         if (one && dist >= Math.min(far * 0.45, 12) && (!best || Math.abs(dist - far) < Math.abs(best.dist - far))) best = { stand: one.stand, dist };
       }
-      // Too slow to get there. It runs out where it is, and nothing speeds it up again.
-      if (best && best.dist > far * 1.6 + 8) {
-        const there = within(ring, gears.time(ring, px + way * far));
-        const said = markAt(disc, turn.grain, there);
-        best = { stand: carries || !restAt(disc, turn, said, limits) ? null : { at: there, said: turn.grain }, dist: far };
-      }
+      // Too slow to get there. It runs out where it is, and from there drifts to the middle of that mark.
+      if (best && best.dist > far * 1.6 + 8) best = { stand: null, dist: far };
       // Into the present, or the other end of a stretch, it runs up against the stop.
       if (!best) {
         const { from, to } = stops(disc, UNITS[ring], limits);

@@ -49,6 +49,7 @@ export function createFaces(canvas: HTMLCanvasElement, fonts: { words: string; p
   let [cx, cy] = [0, 0];
   let rings: Ring[] = [];
   let sets = SET.up;
+  let scale = 1;
   /** What stays still: the metal under the engraving, and the shade over it. */
   let under: HTMLCanvasElement | null = null;
   let over: HTMLCanvasElement | null = null;
@@ -251,14 +252,14 @@ export function createFaces(canvas: HTMLCanvasElement, fonts: { words: string; p
         const alpha = room * aside * mid * (0.52 + near * 0.48 * on);
         put(word, ring, at, isDeep && !isSide ? o.v - 4 : o.v, alpha, run, copies);
         if (small && moved < 14 && (grain === "day" || w >= (isSide ? 28 : 38) || near > 0.5)) {
-          const size = isSide ? 11 : 10.5;
+          const size = isSide ? 11 : Math.max(9, 10.5 * scale);
           put(stamp(small, `300 ${size}px ${fonts.plain}`, size, INK[on > 0.5 ? "gold" : "quiet"]), ring, isDeep && isSide ? at + 14 : at, o.small && !(isDeep && isSide) ? o.small : o.v, alpha * 0.72, 0, 1);
         }
       }
       if (!o.arc && mid > 0.01) {
         const v = o.tick ?? 0;
-        ticks(ring, tall, v, v + (v ? 7 : 9), mid * (0.55 + 0.2 * on), 1.1, run);
-        ticks(ring, short, v, v + 4.5, mid * 0.36, 0.8, run);
+        ticks(ring, tall, v, v + (v ? 7 : 9) * scale, mid * (0.55 + 0.2 * on), 1.1, run);
+        ticks(ring, short, v, v + 4.5 * scale, mid * 0.36, 0.8, run);
       }
       if (whirl > 0.02 && strength > 0.02) {
         Object.assign(g, { strokeStyle: INK.gold, lineCap: "butt", globalAlpha: 0.02 * whirl * strength });
@@ -297,6 +298,7 @@ export function createFaces(canvas: HTMLCanvasElement, fonts: { words: string; p
       [canvas.width, canvas.height] = [Math.round(W * dpr), Math.round(H * dpr)];
       const wants = WANTS[side ? "side" : "up"];
       const k = Math.min(1, ((side ? W : H) - MARGIN - 4) / wants.reduce((a, b) => a + b));
+      scale = k;
       let R = side ? Math.max(430, H * 1.2) : Math.max(500, W * 1.36);
       [cx, cy] = side ? [MARGIN + R, H / 2] : [W / 2, MARGIN + R];
       rings = wants.map((want) => {
@@ -309,7 +311,7 @@ export function createFaces(canvas: HTMLCanvasElement, fonts: { words: string; p
       sets = Object.fromEntries(CUTS.map((grain) => {
         const { v, size, minor, small, arc, tick } = SET[side ? "side" : "up"][grain];
         const by = (n?: number) => n && n * k;
-        return [grain, { v: v * k, size: size * Math.max(0.86, k), minor, small: by(small), arc: by(arc), tick: by(tick) }];
+        return [grain, { v: v * k, size: size * Math.max(0.8, k), minor, small: by(small), arc: by(arc), tick: by(tick) }];
       })) as Record<Cut, Setting>;
       stamps.clear();
       under = layer(metal);

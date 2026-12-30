@@ -387,7 +387,7 @@ export function startInstrument(canvas: HTMLCanvasElement, returnText: HTMLEleme
       // The finger is already gone. The gesture still works, up to the edge of the canvas.
     }
     // A mouse's other buttons are the computer's own.
-    if (e.button > 0) return;
+    if (e.button > 0 || (e.pointerType === "mouse" && e.ctrlKey)) return;
     // The first finger of a new touch. If the phone never said the last ones lifted, they have.
     if (e.isPrimary) gestures.letGo();
     const phones = e.clientY < PHONES_PX || e.clientY > window.innerHeight - PHONES_PX;

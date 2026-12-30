@@ -100,7 +100,7 @@ export const SWELLS_FROM = 0.5;
 export const SWELL_ZOOM = 1.7;
 /** The most a moment gets. Larger, and its name reaches the line in the lane over it. */
 export const LARGEST = 1.35;
-/** The same for a span, whose name is held at the edge of the screen up close. Larger, and those are the loudest things there are. */
+/** The same for a span, where one begins to go through it. Its name is there for longer than a moment's. Larger, and those are the loudest things there are. */
 export const LARGEST_SPAN = 1.3;
 /** Its rate where it comes in, below 1. Larger, and it is soon as large as it gets, and stands still. */
 export const FIRST_RATE = 0.34;

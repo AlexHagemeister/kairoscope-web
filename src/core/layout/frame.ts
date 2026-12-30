@@ -262,15 +262,15 @@ export function layout(prepared: Prepared, view: View, now: Moment): Layout {
 
   const more = across && moreAt(prepared, across, acrossCount, Math.min(1, acrossWeight), width);
   rows.insets.own.forEach((inset, lane) => {
-    if (inset.left === 0 && inset.right === 0) return;
-    const taken = more && rows.moreFromRight !== null && lane === rows.own.length - 1 ? more.opacity * (more.width + MORE_GAP_PX) : 0;
+    const taken = more && rows.moreFromRight !== null && lane === rows.own.length - 1 ? more.opacity * (more.width + MORE_GAP_PX + (inset.right === 0 ? rows.moreFromRight : 0)) : 0;
+    if (inset.left === 0 && inset.right === 0 && taken === 0) return;
     besideButtons(marks, ownFrom, lane, inset, taken, width, dotX);
   });
 
   return {
     marks: marks.filter(({ opacity }) => opacity >= FAINT),
     groups,
-    stacks: rows.pictures && prepared.pictures ? stacksAt(prepared.pictures, view, rows.pictures, numbers, rows.insets.groups) : [],
+    stacks: rows.pictures && prepared.pictures ? stacksAt(prepared.pictures, view, rows.pictures, rows.pictures.name < rows.pictures.y ? numbers : [], rows.insets.groups) : [],
     more,
   };
 }

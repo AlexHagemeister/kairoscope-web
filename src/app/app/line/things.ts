@@ -4,15 +4,15 @@
 // The two are laid out apart, so history waits for nobody and leaves without moving an entry.
 
 import {
-  clearOf, hits, isOnlyNow, LARGEST, LARGEST_OF_ALL, layout, moreItems, NAME_TALL_PX, nameRise, openGroup, picturesIn, prepare, SHEETS, SIDEWAYS_PX, trace, widthOf,
+  clearOf, hits, isOnlyNow, LARGEST, LARGEST_OF_ALL, layout, moreItems, NAME_TALL_PX, nameRise, openGroup, picturesIn, PLUMB_GAP_PX, plumbOf, prepare, SHEETS, SIDEWAYS_PX, trace, widthOf,
   type Box, type Entry, type Hit, type Item, type Layout, type Mark, type Picture, type Prepared, type Room, type Stack,
 } from "@/core/layout";
-import { diffSeconds, earliest, hasPlace, labelBaseline, type EntryTiming, type GivenDate, type Moment, type View } from "@/core/time";
+import { diffSeconds, earliest, hasPlace, labelBaseline, tickReach, type EntryTiming, type GivenDate, type Moment, type View } from "@/core/time";
 import { intlZones } from "@/core/time/intl-zones";
 import { momentAt, rest, viewOf, type Gaze } from "@/core/view";
 import { lookAt, lookAtPlaced, lookAtShown, lookedAt, pointedAt } from "@/core/when";
 import type { Beginning } from "./beginning";
-import { drawCounts, drawMark, drawMarks, drawPhotoCount, drawPhotoName, drawStack, drawTrace, nameFont, type Brush } from "./draw-things";
+import { drawCounts, drawMark, drawMarks, drawPhotoCount, drawPhotoName, drawPlumb, drawStack, drawTrace, nameFont, type Brush } from "./draw-things";
 import { createPictures, type LoadPicture } from "./pictures";
 import { createPreparer } from "./preparer";
 import { between, NO_LAYOUT } from "./settle";
@@ -355,7 +355,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     const shown: Layout = {
       marks: [...fade(world.marks, historyOpacity).map((mark) => (messageShown > 0 && isUnderMessage(mark) ? { ...mark, opacity: mark.opacity * (1 - messageShown) } : mark)), ...fade(mine.marks, ownOpacity)],
       groups: fade(mine.groups, ownOpacity),
-      stacks: photosAway === 0 ? mine.stacks : photosAway === 1 ? [] : mine.stacks.map((stack) => ({ ...stack, passing: stack.passing || photosAway > 0.7, counted: stack.counted * (1 - photosAway), name: stack.name && { ...stack.name, opacity: stack.name.opacity * ownOpacity }, sheets: fade(stack.sheets, 1 - photosAway) })),
+      stacks: photosAway === 0 ? mine.stacks : photosAway === 1 ? [] : mine.stacks.map((stack) => ({ ...stack, passing: stack.passing || photosAway > 0.7, counted: stack.counted * (1 - photosAway), plumb: { ...stack.plumb, opacity: stack.plumb.opacity * (1 - photosAway) }, name: stack.name && { ...stack.name, opacity: stack.name.opacity * ownOpacity }, sheets: fade(stack.sheets, 1 - photosAway) })),
       more: mine.more && { ...mine.more, opacity: mine.more.opacity * ownOpacity * (1 - moreAway) },
     };
     const isResized = last !== null && last.view.width !== view.width;
@@ -377,6 +377,12 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     ctx.save();
     ctx.font = nameFont(fontFamily);
     ctx.textBaseline = "alphabetic";
+    // Under everything else, so that a finger's thing and its name lie over it.
+    const from = tickReach(1, height) + PLUMB_GAP_PX;
+    for (const stack of shown.stacks) {
+      const light = Math.max(lights.get(stack.sheets[0].picture.entryId) ?? 0, lights.get(`stack ${stack.sheets[0].picture.id}`) ?? 0);
+      drawPlumb(brush, stack, plumbOf(stack, shown, from), dimmed, light);
+    }
     for (const mark of shown.marks) {
       const light = lights.get(mark.item.id) ?? 0;
       drawMark(brush, mark, mark.opacity * (dimmed + (1 - dimmed) * light), light);
@@ -389,7 +395,9 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
       const light = lights.get(stack.sheets[0].picture.entryId) ?? 0;
       drawPhotoName(brush, stack, dimmed + (1 - dimmed) * light, light);
     }
-    drawCounts(brush, shown.groups, shown.more, own?.counted.length ?? 0, own?.rows.pictures != null, dimmed);
+    // Held sideways the names of moments are right over their photos, in the row of the numbers, and close under the lane.
+    const sharesRow = own?.rows.pictures != null && own.rows.pictures.name < own.rows.pictures.y;
+    drawCounts(brush, shown.groups, shown.more, own?.counted.length ?? 0, sharesRow, dimmed);
     const traced = entriesOpen();
     for (const entry of traced) {
       const on = trace(entry, view, now);

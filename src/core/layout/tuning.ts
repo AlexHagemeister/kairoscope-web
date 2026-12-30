@@ -38,8 +38,16 @@ export const MOST_PICTURE_PX = 87;
 export const PICTURE_ROW_PX = 3;
 /** The baseline of a moment's name, this far under its picture. */
 export const PICTURE_NAME_PX = 17;
+/** Held sideways it stands over its picture, on this baseline from the top of the row that it shares with the numbers. */
+export const NAME_OVER_PICTURE_PX = 19;
 /** A longer one is cut short. Then nearly every name fits as soon as its picture stands apart from the next. */
 export const MAX_PICTURE_NAME_PX = 130;
+/** The plumb line from the ruler to a picture ends this far from both. It breaks this near to a name or a number, and fades over the next px. */
+export const PLUMB_GAP_PX = 4;
+export const PLUMB_CLEAR_PX = 3;
+export const PLUMB_FADE_PX = 6;
+/** It is gone where the time a photo may be from is this wide. */
+export const PLUMB_WIDEST_PX = 12;
 /** Clear space around such a name, to other names and numbers, and to the pictures beside its own. It swells over the next px of it, and what its letters grow by. */
 export const PICTURE_NAME_GAP_PX = 14;
 export const NAME_TO_PICTURE_PX = 4;
@@ -55,6 +63,12 @@ export const PICTURE_GAP_PX = 18;
 export const SHEETS = 3;
 /** Once the time a photo may be from is this many screens wide, it leaves: standing anywhere would say when. The same as a loose event's. */
 export const PICTURE_LEAVES_SCREENS = 2;
+
+/** In seconds a px. Closer in than this no photo shows: at best one is dated to a second, and leaves at PICTURE_LEAVES_SCREENS. */
+export const CLOSEST_PICTURED = 1.5 / (PICTURE_LEAVES_SCREENS * 390);
+/** With photos, someone with this few entries gets as few lanes over them as keep names there for this share of the zooming that all lanes would. More, and photos hang under a void. Less, and names wait in numbers. */
+export const MOST_COMPARED = 60;
+export const KEEPS_NAMED = 0.85;
 
 /**
  * A screen this low is a phone held sideways, and there width is plenty and height is not. So photos go before lanes: one

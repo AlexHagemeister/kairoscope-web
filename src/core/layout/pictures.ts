@@ -83,6 +83,10 @@ export interface Stack {
   readonly counted: number;
   /** Under it, when all it shows is of one moment. Its middle is the picture's, but at the edge of the screen. */
   readonly name: { readonly text: string; readonly left: number; readonly width: number; readonly y: number; readonly opacity: number; readonly size: number } | null;
+  /** 0 to 1: how much of it is clear of the buttons in the corners, where its row is as low as those. It is in all its other strengths already. */
+  readonly clear: number;
+  /** What ties it to its time on the ruler: how strong, and how many px the time is wide that its photos may be from. */
+  readonly plumb: { readonly opacity: number; readonly width: number };
   /** For `picturesIn`: ranges of `Pictures.placed`. Empty when passing. */
   readonly ranges: readonly Range[];
 }
@@ -109,7 +113,8 @@ function placeOf({ taken }: Picture, { profile, from, length, anchor }: Entry, z
 /** Two begin to slide together this far apart, and by FADE_ZOOM closer they are one. */
 export const spacingFor = (size: number) => (WIDEST_PICTURE * size + PICTURE_GAP_PX) / FADE_ZOOM;
 
-export function placePictures(photos: readonly Picture[], own: readonly Entry[], size: number, zones: Zones, now: Moment): Pictures {
+/** Each at its time, in time order. */
+export function placePictures(photos: readonly Picture[], own: readonly Entry[], zones: Zones, now: Moment): PlacedPicture[] {
   const entries = new Map(own.map((entry) => [entry.item.id, entry]));
   const placed = photos.map((picture): PlacedPicture => {
     const entry = entries.get(picture.entryId)!;
@@ -119,8 +124,11 @@ export function placePictures(photos: readonly Picture[], own: readonly Entry[],
   const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
   placed.sort(({ anchor: a, picture: p }, { anchor: b, picture: q }) =>
     compare(a, b) || byText(p.entryId, q.entryId) || p.place - q.place || byText(p.id, q.id));
-  return inOrder(placed, buildTree(placed, spacingFor(size)));
+  return placed;
 }
+
+/** How they gather, at the size they are drawn at. */
+export const gatherPictures = (placed: readonly PlacedPicture[], size: number): Pictures => inOrder(placed, buildTree(placed, spacingFor(size)));
 
 /** What a photo's entry is called under its picture. The name leaves where the entry without photos would have left its lane. */
 export const momentOf = ({ item, profile, text, nameWidth, length }: Entry): Caption | null =>
@@ -220,7 +228,7 @@ interface Pile {
  * the smaller one's go under the larger one's. A stack stands at the middle of the photos that show, at
  * every zoom: beside the dot it reaches past it, since half a picture is wider than the time since it was taken.
  */
-export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { center, secPerPx: zoom, width }: View, { y, size, name: nameY }: NonNullable<Rows["pictures"]>, numbers: readonly TakenByNumber[] = [], inset: Inset = { left: 0, right: 0 }): Stack[] {
+export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { center, secPerPx: zoom, width }: View, { y, size, name: nameY, inset: corners }: NonNullable<Rows["pictures"]>, numbers: readonly TakenByNumber[] = [], inset: Inset = { left: 0, right: 0 }): Stack[] {
   if (!tree) return [];
   const n = placed.length;
   const shown = new Float64Array(n);
@@ -230,10 +238,12 @@ export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { cent
   const moments = new Float64Array(n + 1);
   const counts = new Uint32Array(n + 1);
   const sures = new Float64Array(n + 1);
+  const closests = new Float64Array(n + 1);
   for (let i = 0; i < n; i++) {
     shown[i] = strengthAt(zoom, placed[i]);
     weights[i + 1] = weights[i] + shown[i];
     lifts[i + 1] = lifts[i] + liftOf(shown[i]);
+    closests[i + 1] = closests[i] + shown[i] * placed[i].closest;
     moments[i + 1] = moments[i] + (shown[i] > 0 ? shown[i] * clamp(diffSeconds(placed[i].anchor, center) / zoom, -OUT_OF_SIGHT_PX, OUT_OF_SIGHT_PX) : 0);
     counts[i + 1] = counts[i] + Number(shown[i] >= 0.5);
     sures[i + 1] = sures[i] + Math.max(0, 2 * shown[i] - 1);
@@ -369,14 +379,20 @@ export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { cent
     names.push({ ...at, size: one.size * share, opacity: opacities[i] });
   });
   // Turned around, so that the ones that lie under others come first.
-  return standing.flatMap(({ x, sheets, cover, ranges, count, sure, slid }, i): Stack[] => {
-    const { text } = named[i];
-    const { left, right, size: nameSize, opacity } = names[i];
-    if (sheets.length === 0 || Math.max(x + size, right) < 0 || Math.min(x - size, left) > width) return [];
+  return standing.flatMap(({ x, sheets, cover, ranges, range, count, sure, slid }, i): Stack[] => {
+    const { text, wide, picture } = named[i];
+    const { left, right, size: nameSize } = names[i];
+    const clear = shareInside(corners, width, x - wide / 2, x + wide / 2);
+    const opacity = names[i].opacity * clear;
+    if (sheets.length === 0 || Math.max(x + size, right) < 0 || Math.min(x - size, left) > width || clear < FAINT) return [];
     return [{
-      count, passing: count === 0, x, y, size, sheets, cover, ranges, name: opacity < FAINT ? null : { text, left, width: right - left, y: nameY + NAME_TALL_PX * (Math.min(nameSize, RISES_TO) - 1), opacity, size: nameSize },
+      count, passing: count === 0, x, y, size, sheets: clear === 1 ? sheets : sheets.map((sheet) => ({ ...sheet, opacity: sheet.opacity * clear })), cover, clear, ranges, name: opacity < FAINT ? null : { text, left, width: right - left, y: nameY + NAME_TALL_PX * (Math.min(nameSize, RISES_TO) - 1), opacity, size: nameSize },
       // Gone before the larger one is over it.
-      counted: clamp(sure - 1, 0, 1) * clamp(1 - 4 * slid, 0, 1),
+      counted: clamp(sure - 1, 0, 1) * clamp(1 - 4 * slid, 0, 1) * clear,
+      plumb: {
+        opacity: picture.opacity * (1 - slid) * clear,
+        width: ((closests[range![1]] - closests[range![0]]) / (weights[range![1]] - weights[range![0]])) * PICTURE_LEAVES_SCREENS * PHONE_PX / zoom || 0,
+      },
     }];
   }).reverse();
 }

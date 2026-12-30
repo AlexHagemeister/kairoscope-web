@@ -40,7 +40,7 @@ export function between(from: Layout, to: Layout, t: number, placed: string | nu
 
   const lying = [...from.stacks];
   const faint = (stack: Stack, share: number): Stack =>
-    ({ ...stack, counted: stack.counted * share, name: stack.name && fade(stack.name, share), sheets: stack.sheets.map((sheet) => fade(sheet, share)) });
+    ({ ...stack, counted: stack.counted * share, name: stack.name && fade(stack.name, share), plumb: fade(stack.plumb, share), sheets: stack.sheets.map((sheet) => fade(sheet, share)) });
   const stacks = to.stacks.map((stack): Stack => {
     // The same picture on top: photos came or went under it.
     const i = lying.findIndex((was) => was.sheets[0].picture.id === stack.sheets[0].picture.id && Math.abs(was.x - stack.x) < stack.size);
@@ -49,7 +49,14 @@ export function between(from: Layout, to: Layout, t: number, placed: string | nu
       return stack.sheets[0].picture.entryId === placed ? { ...came, y: stack.y * t, name: stack.name && fade(stack.name, lateFrom(t)) } : came;
     }
     const [was] = lying.splice(i, 1);
-    return { ...stack, x: mix(was.x, stack.x, t), y: mix(was.y, stack.y, t), name: nameBetween(was.name, stack.name, t), counted: mix(was.counted, stack.counted, t) };
+    // The row can move and its pictures change in size, when a first entry comes to a lane over them.
+    const size = mix(was.size, stack.size, t);
+    const grown = size / stack.size;
+    const name = nameBetween(was.name, stack.name, t);
+    return {
+      ...stack, x: mix(was.x, stack.x, t), y: mix(was.y, stack.y, t), size, cover: stack.cover * grown, sheets: stack.sheets.map((sheet) => ({ ...sheet, width: sheet.width * grown })),
+      name: name && { ...name, y: mix((was.name ?? name).y, (stack.name ?? name).y, t) }, counted: mix(was.counted, stack.counted, t),
+    };
   });
 
   return {

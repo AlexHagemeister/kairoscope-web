@@ -35,10 +35,20 @@ test("a first look comes in from nothing", () => {
 test("a moment that was just placed with its photo sinks from the line, name and all", () => {
   const picture = { id: "p", entryId: "lunch", place: 1, ratio: 1 };
   const stack: Stack = {
-    count: 1, passing: false, x: 100, y: 130, size: 80, sheets: [{ picture, width: 80, depth: 0, opacity: 1 }], cover: 80, counted: 0, ranges: [[0, 1]],
+    count: 1, passing: false, x: 100, y: 130, size: 80, sheets: [{ picture, width: 80, depth: 0, opacity: 1 }], cover: 80, counted: 0, clear: 1, plumb: { opacity: 1, width: 0 }, ranges: [[0, 1]],
     name: { text: "lunch", left: 80, width: 40, y: 190, opacity: 1, size: 1 },
   };
   const { stacks: [half] } = between(NO_LAYOUT, { ...NO_LAYOUT, stacks: [stack] }, 0.5, "lunch");
   expect([half.y, half.sheets[0].opacity, half.name!.opacity]).toEqual([65, 0.5, 0]);
   expect(between(NO_LAYOUT, { ...NO_LAYOUT, stacks: [stack] }, 0.5).stacks[0].y).toBe(130);
+});
+
+test("photos slide down for a first lane over them, picture, name, and size together", () => {
+  const picture = { id: "p", entryId: "lunch", place: 1, ratio: 1 };
+  const at = (y: number, size: number): Layout => ({ ...NO_LAYOUT, stacks: [{
+    count: 1, passing: false, x: 100, y, size, sheets: [{ picture, width: size, depth: 0, opacity: 1 }], cover: size, counted: 0, clear: 1, plumb: { opacity: 1, width: 0 }, ranges: [[0, 1]],
+    name: { text: "lunch", left: 80, width: 40, y: y + size / 2 + 17, opacity: 1, size: 1 },
+  }] });
+  const { stacks: [half] } = between(at(130, 80), at(160, 70), 0.5);
+  expect([half.y, half.size, half.sheets[0].width, half.cover, half.name!.y]).toEqual([145, 75, 75, 75, 145 + 37.5 + 17]);
 });

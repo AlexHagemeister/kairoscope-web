@@ -1,6 +1,6 @@
 // Draws what is on the line. Where everything goes is worked out in core/layout.
 
-import { nameRise, type Group, type Layout, type Mark, type ShapeStop, type Stack } from "@/core/layout";
+import { nameRise, type PlumbPiece, type Group, type Layout, type Mark, type ShapeStop, type Stack } from "@/core/layout";
 import type { Beginning } from "./beginning";
 import { BIG_BANG_ID } from "./describe";
 import { litFrom } from "./draw";
@@ -144,7 +144,7 @@ function fillFor(ctx: CanvasRenderingContext2D, left: number, right: number, sto
   return fill;
 }
 
-export function drawCounts({ ctx, cy }: Brush, groups: readonly Group[], more: Layout["more"], total: number, underPhotos: boolean, opacity: number) {
+export function drawCounts({ ctx, cy }: Brush, groups: readonly Group[], more: Layout["more"], total: number, isUnder: boolean, opacity: number) {
   ctx.textAlign = "center";
   for (const { count, x, y, width, height, left, right, size, opacity: strength } of groups) {
     ctx.fillStyle = `rgb(${GOLD})`;
@@ -167,7 +167,7 @@ export function drawCounts({ ctx, cy }: Brush, groups: readonly Group[], more: L
     ctx.globalAlpha = opacity * strength * Math.min(1, Math.max(0, (WHOLE_LIFE_PX - (right - left)) / 15));
     ctx.fillStyle = `rgb(${GOLD_BRIGHT})`;
     ctx.beginPath();
-    ctx.roundRect(from, cy + y + (underPhotos ? height / 2 + 1.5 : -height / 2 - 4.5), long, 3, 1.5);
+    ctx.roundRect(from, cy + y + (isUnder ? height / 2 + 1.5 : -height / 2 - 4.5), long, 3, 1.5);
     ctx.fill();
   }
   if (more) {
@@ -237,6 +237,27 @@ export function drawStack({ ctx, cy }: Brush, { x, y, size, sheets, cover }: Sta
       ctx.stroke();
     }
     ctx.restore();
+  }
+}
+
+/** Dimmer than anything it passes, so that many side by side are no fence. */
+const PLUMB_STRENGTH = 0.5;
+/** From when a picture is on the ruler down to it. */
+export function drawPlumb({ ctx, cy }: Brush, { x, plumb: { width } }: Stack, pieces: readonly PlumbPiece[], opacity: number, lit: number) {
+  if (pieces.length === 0) return;
+  // The same light, spread over more.
+  const wide = Math.max(1, width);
+  const strength = opacity * (PLUMB_STRENGTH + (1 - PLUMB_STRENGTH) * lit) / Math.sqrt(wide);
+  const color = lit > 0.5 ? GOLD_BRIGHT : LABEL;
+  if (wide < 3) ctx.fillStyle = `rgb(${color})`;
+  else {
+    const soft = ctx.createLinearGradient(x - wide / 2, 0, x + wide / 2, 0);
+    for (const [at, alpha] of [[0, 0], [0.25, 0.6], [0.5, 1], [0.75, 0.6], [1, 0]]) soft.addColorStop(at, `rgba(${color},${alpha})`);
+    ctx.fillStyle = soft;
+  }
+  for (const { top, bottom, opacity: share } of pieces) {
+    ctx.globalAlpha = strength * share;
+    ctx.fillRect(x - wide / 2, cy + top, wide, bottom - top);
   }
 }
 

@@ -1,14 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { parseWhen } from "../entry";
-import { compare, fromUnixMs, parseGivenDate, unclippedExtent, type GivenDate } from "../time";
+import { compare, daysFromCivil, formatGiven, fromUnixMs, parseGivenDate, unclippedExtent, type GivenDate } from "../time";
 import { intlZones, namedZone } from "../time/intl-zones";
 import { isAhead, type WhenContext } from "./build";
 import {
   dateAt, discAt, engraved, GRAINS, isBlank, isLit, limitsOf, loosen, markAt, placeAt, restAt, RINGS, spanOf, standing, standOf, take, tapped, timeAt,
   type Disc, type Grain, type Stand,
 } from "./disc";
-import { given, justNow, leaveOpen, place, reshape, say, toggleAround } from "./index";
-import { offers } from "./steps";
+import { given, justNow, leaveOpen, place, readWhen, reshape, say, toggleAround } from "./index";
+import { canBeAround, offers } from "./steps";
 
 const zones = { viewer: namedZone("America/Los_Angeles")!, named: intlZones.named };
 const at = (iso: string): WhenContext => ({ now: fromUnixMs(Date.parse(iso)), zones, tz: "America/Los_Angeles", locale: "en-US" });
@@ -210,4 +210,52 @@ test("engraved as the phone writes it", () => {
   const german = discAt({ ...context, locale: "de-DE" });
   expect([show(german, "month", day).text, show(german, "day", day).small, show(german, "hour", day).text]).toEqual(["Mär", "Sa", "15"]);
   expect(engraved(disc, "far", disc.far.findIndex(({ count }) => count === 60e6))).toEqual({ text: "60", small: "million", quiet: true });
+});
+
+/** One mark of each kind in every so many, from the beginning to now. */
+function marks(one: Disc): GivenDate[] {
+  const all: GivenDate[] = [];
+  const say = (grain: Grain, i: number) => {
+    const date = dateAt(one, { at: spanOf(one, grain, i).from, said: grain });
+    if (date && !isAhead(date, one.context)) all.push(date, ...(canBeAround(date) ? [{ ...date, about: true }] : []));
+  };
+  one.far.forEach((_, i) => say("far", i));
+  for (let i = 1 - one.deep.length; i <= markAt(one, "year", one.now); i++) say("year", i);
+  const first = daysFromCivil(1, 1, 1);
+  for (const [grain, few, step] of [["season", 12, 7], ["month", 30, 13], ["day", 60, 1499], ["part", 40, 8009], ["hour", 60, 48_017], ["minute", 90, 2_900_017]] as const) {
+    const last = markAt(one, grain, one.now) + (grain === "day" ? 1 : 0);
+    for (let i = 0; i < few; i++) say(grain, last - i);
+    for (let i = last - few; i > markAt(one, grain, { day: first, sec: 0 }); i -= step) say(grain, i);
+  }
+  return all;
+}
+
+describe("what it writes can be typed", () => {
+  for (const [name, from] of NOWS) {
+    test(`and is the same date: ${name}`, () => {
+      const dates = marks(discAt(from));
+      expect(dates.length).toBeGreaterThan(5000);
+      const wrong = dates.filter((date) => !Bun.deepEquals(readWhen(formatGiven(date, "en-US"), from), { ok: true, timing: { start: date, end: null } }));
+      expect(wrong.slice(0, 9).map((date) => formatGiven(date, "en-US"))).toEqual([]);
+    });
+  }
+  test("a century is not taken for its first ten years", () => {
+    expect(readWhen("the 1800s", context)).toMatchObject({ timing: { start: { from: { year: 1800 }, to: { year: 1899 } } } });
+    expect(dateAt(disc, { at: { day: daysFromCivil(1803, 1, 1), sec: 0 }, said: "far" })).toMatchObject({ said: "between 1800 and 1809", to: { year: 1809 } });
+  });
+  test.each([
+    ["66 million years ago", -65_999_999 + 2025 - 500_000, 1_000_000], ["about 66.04 million years ago", -66_042_973, 10_000], ["3 to 4 million years ago", null, 1_000_000],
+    ["two million years ago", null, 100_000], ["12,500 years ago", null, 100], ["30,000 years ago", null, 1000], ["13.8 billion years ago", -13_786_999_999, 487_002_026],
+  ])("%s", (typed, first, length) => {
+    const read = readWhen(typed, context);
+    if (!read.ok || read.timing.start === "unknown") throw new Error("not read");
+    const { from, to, said } = read.timing.start;
+    expect(said).toBe(typed);
+    if (first !== null) expect(Math.abs(from.year - first)).toBeLessThan(2);
+    expect(Math.abs(to!.year - from.year + 1 - length)).toBeLessThan(length / 10);
+  });
+  test.each(["66 million", "3–4 million", "30,000", "ad 30 minutes", "126", "around 126", "700s", "a million years", "4 to 3 million years ago", "20 billion years ago", "winter 2009–2015", "winter 1998-97"])("no date: %s", (typed) => {
+    const read = readWhen(typed, context);
+    expect(read.ok && read.timing.end === null).toBe(false);
+  });
 });

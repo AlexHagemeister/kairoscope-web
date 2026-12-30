@@ -1,7 +1,7 @@
 // Giving a date by tapping, one step at a time, from a decade down to an hour. Every step is an
 // answer already: the person stops where their memory does.
 
-import { formatGiven, precisionOf, unclippedExtent, yearLabel, type GivenDate } from "../time";
+import { formatGiven, precisionOf, unclippedExtent, yearAlone, yearLabel, type GivenDate } from "../time";
 import { clockTickLabel, monthTickLabel } from "../time/labels";
 import {
   clock, compare, dayOf, daysFromCivil, daysInMonth, inYears, isAhead, isDeep, justNow, PART_NAMES, PARTS, partOf, plain, seasonOf, SEASONS, today,
@@ -71,7 +71,9 @@ function levelOf({ from, to, said }: GivenDate): Level {
 
 export const decade = (year: number): Step => {
   const first = Math.floor(year / 10) * 10;
-  return { label: `${first}s`, spoken: `the ${first}s`, date: inYears(first, 10, `the ${first}s`) };
+  // "The 1800s" are the hundred years, but "the 2000s" are the ten.
+  const said = first % 100 === 0 && first !== 2000 ? `between ${first} and ${first + 9}` : `the ${first}s`;
+  return { label: `${first}s`, spoken: said, date: inYears(first, 10, said) };
 };
 
 /** Makes a step whose date reads as it is written, such as "June 2009". */
@@ -98,7 +100,7 @@ export function minuteStep(days: number, hour: number, minute: number, context: 
   return step(clockTickLabel(local, 60, context.locale), plain(clock(days, hour, minute, context)), context);
 }
 export const seasonStep = (year: number, season: Season): Step =>
-  ({ label: season, spoken: `${season} ${year}`, date: seasonOf(season, year, `${season} ${year}`) });
+  ({ label: season, spoken: `${season} ${yearAlone(year)}`, date: seasonOf(season, year, `${season} ${yearAlone(year)}`) });
 
 const count = (from: number, to: number) => Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => from + i);
 /** How many decades stand on one page. */

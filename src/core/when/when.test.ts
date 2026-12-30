@@ -710,7 +710,7 @@ describe("pointing", () => {
     expect(point("2009-06-20T19:30:00Z", YEAR / 40)).toBe("2009");
     expect(point("2009-06-20T19:30:00Z", YEAR / 5)).toBe("the 2000s");
     expect(point("1850-06-20T19:30:00Z", YEAR)).toBe("the 1800s");
-    expect(point("0850-06-20T19:30:00Z", 10 * YEAR)).toBe("500 to 999");
+    expect(point("0850-06-20T19:30:00Z", 10 * YEAR)).toBe("AD 500 to 999");
   });
 
   test("in deep time says what the ruler says, and no more", () => {

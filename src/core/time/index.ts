@@ -68,7 +68,7 @@ export {
   checkNewEntry, hasPlace, isSpan, parseTiming, SERVER_SLACK_SECONDS,
   type EntryTiming, type NewEntryProblem, type TimingProblem,
 } from "./entry-timing";
-export { caption, formatGiven, yearLabel } from "./labels";
+export { caption, formatGiven, yearAlone, yearLabel } from "./labels";
 export { YEAR_SECONDS } from "./numbers";
 export { atTheBigBang, BIG_BANG, BIG_BANG_YEARS_AGO, countsFromBigBang, isNearBigBang, secondsSince, sinceWords } from "./since";
 export { isSinceDate, type HistoryDate, type LineTiming, type SinceDate } from "./since-date";

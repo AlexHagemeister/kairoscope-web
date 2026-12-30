@@ -15,6 +15,7 @@ import { localBounds } from "../time/given-date";
 import { monthTickLabel } from "../time/labels";
 import { bigNumber, grouped, MILLION } from "../time/numbers";
 import { civilFromDays, daysFromCivil, daysInMonth, inYears, isAhead, PART_NAMES, PARTS, seasonOf, SEASONS, today, type Season, type WhenContext } from "./build";
+import { deepYears, fromTo, large, type Years } from "./deep";
 import { current, type Giving } from "./giving";
 import { dayStep, decade, hourStep, minuteStep, monthStep, partStep, seasonStep, yearStep } from "./steps";
 
@@ -34,13 +35,6 @@ export type DiscTime = LocalTime;
 const DAWN = PARTS.morning[0] * 3600;
 const DAY = 86_400;
 
-/** Years that stand under one mark. `count` is for those counted back from now. */
-interface Years {
-  first: number;
-  last: number;
-  count?: number;
-  next?: number;
-}
 export interface Disc {
   readonly context: WhenContext;
   readonly now: DiscTime;
@@ -60,25 +54,6 @@ export function discAt(context: WhenContext): Disc {
   for (let first = 0; first < DECADES_FROM; first += 100) far.push({ first: Math.max(1, first), last: first + 99 });
   for (let first = DECADES_FROM; first <= year; first += 10) far.push({ first, last: first + 9 });
   return { context, now: add(local, -DAWN), far, deep: deepYears(2, year) };
-}
-
-const BEGINS = civilFromDays(BIG_BANG.day).year;
-
-/** Oldest first. The 60 of the outer ring holds all that the inner one's 60 to 69 do, and 66 is what rounds to it. */
-function deepYears(figures: 1 | 2, year: number): Years[] {
-  const counts: number[] = [];
-  for (let k = 3; k <= 9; k++) for (let m = 10; m < 100; m += figures === 1 ? 10 : 1) counts.push(m * 10 ** (k - 1));
-  counts.push(...(figures === 1 ? [10e9, 12e9, 13e9] : [10e9, 11e9, 12e9, 13e9, 13.8e9]));
-  const size = (count: number) => 10 ** Math.floor(Math.log10(count) + 1e-9);
-  // Halfway to the inner ring's mark before it, which is closer below a power of ten.
-  const edge = (count: number) => count - size(count) / (count === size(count) ? 200 : 20);
-  const marks = counts.flatMap((count, i): Years[] => {
-    const next = counts[i + 1];
-    const near = Math.max(year, Math.round(edge(count)));
-    const first = next === undefined ? BEGINS : year - Math.round(edge(next)) + 1;
-    return first <= year - near ? [{ first, last: year - near, count, next: next ?? 13.8e9 }] : [];
-  });
-  return marks.reverse();
 }
 
 // --- marks. Each grain's marks are numbered in the order of time ---
@@ -185,13 +160,6 @@ function dateOf(disc: Disc, grain: Grain, i: number): GivenDate {
       return minuteStep(day(1440) + Math.floor(hour / 24), hour % 24, i - Math.floor(i / 60) * 60, context).date;
     }
   }
-}
-
-const large = (count: number) => (count < MILLION ? grouped.format(count) : bigNumber(count));
-/** "60–70 million", "900,000 to 1 million". */
-function fromTo(count: number, next: number): string {
-  const [[one, unit = ""], [two, other = ""]] = [large(count).split(" "), large(next).split(" ")];
-  return unit === other ? `${one}–${two}${unit && ` ${unit}`}` : `${large(count)} to ${large(next)}`;
 }
 
 /** Kept, since a wheel that turns asks for dozens in every frame. */

@@ -74,13 +74,13 @@ function formatFor(options: Options, locale: string): Intl.DateTimeFormat {
 const DAY_MS = 86_400_000;
 
 /** Writes a day and a time of day in ms. A year, when asked for, is written by yearLabel. */
-function write(day: number, ms: number, options: Options, locale: string): string {
+function write(day: number, ms: number, options: Options, locale: string, writeYear = yearLabel): string {
   const format = formatFor(options, locale);
   const stand = dayInDateRange(day) * DAY_MS + ms;
   if (!options.year) return format.format(stand);
   return format
     .formatToParts(stand)
-    .map((part) => (part.type === "year" ? yearLabel(civilFromDays(day).year) : part.value))
+    .map((part) => (part.type === "year" ? writeYear(civilFromDays(day).year) : part.value))
     .join("");
 }
 
@@ -159,18 +159,21 @@ const FIELD_OPTIONS: Record<Precision, Options> = {
   ms: { fractionalSecondDigits: 3 },
 };
 
+/** On the ruler a short year stands among others. By itself "126" could be anything. */
+export const yearAlone = (year: number) => (year > 0 && year < 1000 ? `AD ${year}` : yearLabel(year));
+
 function formatPartial(date: PartialDate, locale: string): string {
   const precision = precisionOf(date);
   if (precision === "year") {
     // Round deep years read as they are said. Curated history may count from year 0 or from 1 BC.
     const count = Math.round(-date.year / 10_000) * 10_000;
     const round = count >= MILLION && Math.abs(-date.year - count) <= 1 && count % bigNumberStep(count) === 0;
-    return round ? yearsAgo(count) : yearLabel(date.year);
+    return round ? yearsAgo(count) : yearAlone(date.year);
   }
   const options: Options = {};
   for (const field of FIELDS.slice(0, FIELDS.indexOf(precision) + 1)) Object.assign(options, FIELD_OPTIONS[field]);
   const { start } = localBounds(date);
-  return write(start.day, Math.round(start.sec * 1000), options, locale);
+  return write(start.day, Math.round(start.sec * 1000), options, locale, yearAlone);
 }
 
 /** The person's own words when there are any. Otherwise the date, exactly as precise as given. */
@@ -178,5 +181,5 @@ export function formatGiven(given: GivenDate, locale: string): string {
   if (given.said !== undefined) return given.said;
   const from = formatPartial(given.from, locale);
   const to = given.to ? formatPartial(given.to, locale) : from;
-  return (given.about ? "around " : "") + (from === to ? from : `${from} to ${to}`);
+  return (given.about ? "around " : "") + (from === to ? from : `${from} to ${from.startsWith("AD ") ? to.replace(/^AD /, "") : to}`);
 }

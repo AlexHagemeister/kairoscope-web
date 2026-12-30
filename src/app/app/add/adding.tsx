@@ -96,7 +96,6 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
   const button = useRef<HTMLButtonElement>(null);
   const focusPlus = useRef(false);
   const holder = useRef<HTMLDivElement>(null);
-  const openedAt = useRef(-Infinity);
 
   // Known a moment after the composer opened, or the same person again after being signed out.
   if (composing && mine && composing.mine !== mine && (!composing.userId || composing.userId === userId)) setComposing({ ...composing, mine, userId });
@@ -265,15 +264,8 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
     if (corner?.opens) onOpen(corner.opens);
   }
 
-  const isSecondTap = ({ timeStamp }: { timeStamp: number }) => timeStamp - openedAt.current < DOUBLE_TAP_MS;
-
   return (
-    <div
-      ref={holder} tabIndex={-1} className={styles.holder}
-      // Something else can stand under the "+" at once, and the second tap of a double-tap is not for that. Nor does it take the keyboard away.
-      onMouseDownCapture={(event) => isSecondTap(event) && event.preventDefault()}
-      onClickCapture={(event) => isSecondTap(event) && event.stopPropagation()}
-    >
+    <div ref={holder} tabIndex={-1} className={styles.holder}>
       {(where === "in" || where === "out" || where === "asking") && (
         <div className={`${styles.corner} ${hidden || isOpen ? styles.away : ""}`} inert={hidden || isOpen}>
           {/* A voice says what comes into it, but not every step of a count. */}
@@ -297,7 +289,6 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
             // It comes back to where something else was being tapped.
             onClick={({ nativeEvent }) => {
               if (isRepeat(nativeEvent, DOUBLE_TAP_MS)) return;
-              openedAt.current = nativeEvent.timeStamp;
               add(PLUS_ADDS_THERE ? looking() : null, false);
             }}
           >

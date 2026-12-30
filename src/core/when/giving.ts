@@ -1,15 +1,15 @@
-// What a person has said about when, while they are still saying it. Words, steps, and the line all
-// change the same thing. Pure: each function answers with the next state.
+// What a person has said about when, while they are still saying it. Words, the disc, and the line
+// all change the same thing. Pure: each function answers with the next state.
 //
 // A moment and a stretch are two shapes of one thing (VISION, open tensions): `timing.end` alone
 // tells them apart, and nothing else here or in storage knows of a type.
 
 import {
-  formatGiven, isNearBigBang, isSpan, sinceWords, unclippedExtent, UTC, type EntryTiming, type GivenDate,
+  formatGiven, isNearBigBang, isSpan, precisionOf, sinceWords, unclippedExtent, UTC, type EntryTiming, type GivenDate,
 } from "../time";
 import { justNow, type WhenContext } from "./build";
 import { inTheirWords, isPossible, readWhen, type Happened, type Possible, type Unread } from "./read";
-import { trail } from "./steps";
+import { canBeAround } from "./steps";
 
 export type Side = "start" | "end";
 
@@ -36,7 +36,7 @@ export interface Giving {
   years?: Possible;
   /** The words above still wait for a place. */
   unplaced: boolean;
-  /** Where the steps stand, or null at the beginning of them. */
+  /** Where the disc stands while words wait for a place, and otherwise the answer. Null when there is neither. */
   at: GivenDate | null;
   /** The answer before the words in the field, so that a half-typed date never leaves anything behind. */
   before: Answer | null;
@@ -50,7 +50,7 @@ const NO_WORDS = { apart: undefined, happened: undefined, words: "", unread: nul
 /** Words still waiting for a place stay in the field, whatever else is tapped. */
 const waiting = ({ words, unread, years, unplaced, happened }: Giving) => (unplaced ? { ...NO_WORDS, words, unread, years, unplaced, happened } : NO_WORDS);
 
-/** `chosen` when the person pointed at it or said it before. The steps then go on from there. */
+/** `chosen` when the person pointed at it or said it before. The disc then stands there. */
 export function given(timing: EntryTiming, chosen: boolean): Giving {
   const side = timing.start === "unknown" && isSpan(timing) ? "end" : "start";
   const state: Giving = { timing, side, chosen, ...NO_WORDS, at: null };
@@ -120,6 +120,23 @@ export function say(state: Giving, words: string, context: WhenContext): Giving 
   return { ...next, timing: put(before.timing, before.side, date), name: apart.name, apart: put(before.timing, before.side, plainly), at: plainly };
 }
 
+/**
+ * They go back to the field, and what they write there now is said on top of the answer as it stands.
+ * Words that could not be read are gone on with, also those of something that is on the line already.
+ */
+export function goOn(state: Giving, context: WhenContext): Giving {
+  if (state.unread) return state;
+  const clean: Giving = { ...state, ...NO_WORDS };
+  const date = current(clean);
+  if (date?.said === undefined) return clean;
+  const read = readWhen(date.said, context);
+  if (read.ok) return clean;
+  // Taken away, they leave the date they were given.
+  const plainly = { ...date };
+  delete plainly.said;
+  return { ...clean, words: date.said, unread: read.reason, years: read.years, before: { ...answerOf(clean), timing: put(state.timing, state.side, plainly), at: plainly } };
+}
+
 /** Words that could not be read, on the date they were given: as when it was, or as what happened then. */
 function named({ timing, side }: Giving, date: GivenDate, words: string, happened: Happened | undefined, name: string | undefined): Pick<Giving, "timing" | "name" | "apart" | "happened"> {
   const all = put(timing, side, inTheirWords(date, words));
@@ -140,10 +157,20 @@ export function place(state: Giving, date: GivenDate): Giving {
   return { ...answer, ...named(state, date, words, state.happened, state.before?.name), words, unread, years, unplaced: false, before: { ...answer, name: state.before?.name }, turned: null };
 }
 
-/** One step back toward the beginning. The answer gets looser with it, until there is nothing looser. */
-export function back(state: Giving, context: WhenContext): Giving {
-  const before = state.at && trail(state.at, context).at(-2);
-  return before ? place(state, before.date) : { ...state, at: null };
+/** What a finger on the disc said. "Around" stays with a time that is as exact as before. */
+export function turnedTo(state: Giving, date: GivenDate): Giving {
+  const before = state.unplaced ? null : current(state);
+  const isAlike = before?.about && !before.to && canBeAround(date) && precisionOf(before.from) === precisionOf(date.from);
+  return place(state, isAlike ? { ...date, about: true } : date);
+}
+
+/**
+ * Their words for the end being said that are more than a date. Without a date they have no place left there.
+ * Once they have one, the date keeps what is not in the title (`told`).
+ */
+export function wordsFor(state: Giving, context: WhenContext): string {
+  const { unread, words, unplaced } = goOn(state, context);
+  return !unread ? "" : unplaced ? words.trim() : (current(state)?.said ?? "");
 }
 
 /** An end that has no date: still going, or nobody remembers. That settles it, so words for it have no place left. */
@@ -151,6 +178,18 @@ export function leaveOpen(state: Giving, side: Side, as: "unknown" | "ongoing"):
   const { timing } = state;
   const next: EntryTiming = side === "end" ? { ...timing, end: as } : { ...timing, start: "unknown" };
   return { timing: next, side, at: null, chosen: true, name: state.name, ...NO_WORDS };
+}
+
+/** Nobody says when any more, so it is just now. What happened stays, and words that never had a place of their own wait for one again. */
+export function unsaid(state: Giving, context: WhenContext): Giving {
+  const name = state.unplaced ? state.before?.name ?? state.name : state.name;
+  const next: Giving = { timing: { start: justNow(context), end: null }, side: "start", chosen: false, name, ...NO_WORDS, at: null };
+  return state.unread ? say(next, state.words, context) : next;
+}
+
+/** The last of it was let go of on the disc: an end of a stretch then has no date, and a moment is just now. */
+export function saidNothing(state: Giving, context: WhenContext): Giving {
+  return isSpan(state.timing) ? leaveOpen(state, state.side, "unknown") : unsaid(state, context);
 }
 
 export function turnTo(state: Giving, side: Side): Giving {
@@ -178,7 +217,7 @@ export function reshape(state: Giving, stretch: boolean, context: WhenContext): 
 }
 
 export function toggleAround(state: Giving): Giving {
-  // While their words wait for a place, the steps may stand elsewhere than the answer.
+  // While their words wait for a place, the disc may stand elsewhere than the answer.
   const date = state.unplaced ? (state.at ?? current(state)) : current(state);
   if (!date) return state;
   const next = { ...date, about: !date.about };

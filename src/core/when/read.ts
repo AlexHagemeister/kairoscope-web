@@ -11,6 +11,7 @@ import {
   clock, dayOf, daysFromCivil, hoursOf, inYears, isAhead, isRealDay, justNow, monthsBack, partOf, plain, range, seasonOf, today,
   PARTS, type Part, type Season, type WhenContext,
 } from "./build";
+import { readDeep } from "./deep";
 
 /**
  * `unclear` means the words are fine and only their place on the line is missing. `birth` is the
@@ -56,7 +57,7 @@ export const PART = "(morning|afternoon|evening|night)";
 const PART_OF_A_MONTH = `(?:the )?(?:early|mid|middle|late|beginning|start|end)(?: of |[- ])${MONTH}`;
 /** "98" is a year. "12" could be a day or an hour, so from 0 to 31 it takes an apostrophe. */
 const BARE_YEAR = "3[2-9]|[4-9]\\d";
-const YEAR = `(\\d{4}|['’]\\d{2}|${BARE_YEAR})`;
+const YEAR = `(\\d{4}|['’]\\d{2}|ad 0*[1-9]\\d{0,2}|${BARE_YEAR})`;
 const DECADE = `(?:'?(\\d0)'?s|(\\d{2}[1-9]0)'?s|(${TENS.join("|")}))`;
 const DAY = "(\\d{1,2})(?:st|nd|rd|th)?";
 export const CLOCK = "(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm|a\\.m\\.|p\\.m\\.)?";
@@ -96,6 +97,8 @@ interface Read {
 export function readWhen(input: string, context: WhenContext): Reading {
   const text = tidy(input);
   if (!text || !isVisibleText(text)) return { ok: false, reason: "unclear" };
+  const whole = readDeep(text, today(context).year) ?? readWinter(text) ?? readFirstTen(text);
+  if (whole) return isAhead(whole, context) ? { ok: false, reason: "ahead" } : { ok: true, timing: { start: whole, end: null } };
   const spans = readSpan(text, context);
   if (spans) {
     const begins = spans.start;
@@ -481,7 +484,7 @@ function isLaterInMonth(first: string, second: string, [{ from: a }, { from: b }
   return (start?.[0] ?? a.day ?? 1) > (end?.[1] ?? b.day ?? 31);
 }
 
-const SAYS_A_YEAR = /\b\d{4}\b|'\d{2}\b|\b(?:ago|last|this|today|tonight|yesterday|now)\b/i;
+const SAYS_A_YEAR = /\b\d{4}\b|\bad \d{1,3}\b|'\d{2}\b|\b(?:ago|last|this|today|tonight|yesterday|now)\b/i;
 const HAS_A_SEASON = new RegExp(`\\b(?:${MONTH}|${SEASON}|${HOLIDAY})(?:\\b|$)`, "i");
 
 /** "June to August 2009", "June 3 to 9", "2003 to 07": each side takes from the other what it left out. */
@@ -714,11 +717,7 @@ function tonight(context: WhenContext): number {
   return hour < PARTS.morning[0] ? days - 1 : days;
 }
 const partWords = (part: Part, days: number, { locale }: WhenContext) => `the ${part} of ${dayWords(days, locale)}`;
-function dayWords(days: number, locale: string) {
-  const { year, month, day } = dayOf(days);
-  return new Intl.DateTimeFormat(locale, { year: "numeric", month: "long", day: "numeric", timeZone: "UTC", calendar: "gregory" })
-    .format(Date.UTC(year, month! - 1, day));
-}
+const dayWords = (days: number, locale: string) => formatGiven(plain(dayOf(days)), locale);
 
 function readAgo(text: string, context: WhenContext): Read | null {
   const m = match(text, `${COUNT} (minute|hour|day|week|month|year|decade)s? (?:ago|back)`);
@@ -910,12 +909,13 @@ function readYears(text: string, context: WhenContext): Read | null {
     // "The 20s" of a life still going are the ones that have begun.
     return { date: range({ year: first + from }, { year: first + to }), keep: true };
   }
-  if ((m = match(text, `${which}(\\d{2}00)'?s`)) || (m = match(text, `${which}(\\d{1,2})(?:st|nd|rd|th) century`))) {
-    const first = m[2].length === 4 ? Number(m[2]) : (Number(m[2]) - 1) * 100;
+  if ((m = match(text, `${which}(\\d{2}00|(?<=the )[1-9]00)'?s`)) || (m = match(text, `${which}(\\d{1,2}(?=st|nd|rd|th)|first)(?:st|nd|rd|th)? century`))) {
+    const isHundreds = /00$/.test(m[2]);
+    const first = isHundreds ? Number(m[2]) : ((parseInt(m[2], 10) || 1) - 1) * 100;
     // The 2000s are the ten years, as people say it, and the 1900s are the hundred.
-    const count = first === 2000 && m[2].length === 4 ? 10 : 100;
+    const count = first === 2000 && isHundreds ? 10 : 100;
     const [from, to] = within(m[1], count);
-    return { date: range({ year: first + from }, { year: first + to }), keep: true };
+    return { date: range({ year: Math.max(1, first + from) }, { year: first + to }), keep: true };
   }
   if ((m = match(text, `(?:the )?(early|mid|middle|late|beginning|start|end|first half|second half)(?:-| of |(?<!beginning) in | )?(?:the year )?${YEAR}`))) {
     const year = yearOf(m[2], now.year);
@@ -933,6 +933,19 @@ function readLasting(text: string, context: WhenContext): Read | null {
   return m && date && date.from.day === undefined && !outlasts(m[3], date) ? { date, keep: true } : null;
 }
 
+/** "Between 1800 and 1809", which the disc says of those ten years, since "the 1800s" are a hundred. */
+function readFirstTen(text: string): GivenDate | null {
+  const m = match(text, "between (\\d{2}00) and (\\d{4})");
+  return m && Number(m[2]) === Number(m[1]) + 9 ? inYears(Number(m[1]), 10, text) : null;
+}
+
+/** "Winter 2026–27", which is no stretch from one to the other. */
+function readWinter(text: string): GivenDate | null {
+  const m = match(text, "(?:the )?winter (?:of )?(\\d{4}) ?[-–/] ?(\\d{4}|\\d{2})");
+  const year = m && Number(m[1]) + 1;
+  return year && String(year).endsWith(m[2]) ? seasonOf("winter", year, text) : null;
+}
+
 /** The years of a decade or a century that "early" or "late" means, counted from its first. */
 function within(which: string | undefined, count: number): [number, number] {
   const third = (share: number) => Math.round(count * share);
@@ -944,7 +957,7 @@ function within(which: string | undefined, count: number): [number, number] {
 /** '95 is the last year that ended so. */
 function yearOf(text: string, now: number): number {
   const digits = text.replace(/\D/g, "");
-  if (digits.length > 2) return Number(digits);
+  if (digits.length > 2 || /^ad/i.test(text)) return Number(digits);
   const year = Math.floor(now / 100) * 100 + Number(digits);
   return year > now ? year - 100 : year;
 }

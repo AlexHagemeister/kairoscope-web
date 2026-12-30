@@ -189,7 +189,7 @@ describe("the formatter", () => {
 
   test("BC and deep time", () => {
     expect(say(given({ year: 0 }))).toBe("1 BC");
-    expect(say(given({ year: 1 }))).toBe("1");
+    expect(say(given({ year: 1 }))).toBe("AD 1");
     expect(say(given({ year: -43, month: 3, day: 15 }))).toBe("March 15, 44 BC");
     expect(say(given({ year: -9999 }))).toBe("10,000 BC");
     expect(say(given({ year: -66_000_000 }))).toBe("66 million years ago");

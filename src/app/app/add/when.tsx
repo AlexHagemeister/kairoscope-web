@@ -1,16 +1,13 @@
-import { useEffect, useRef, useState } from "react";
-import { formatGiven, isSpan, type EntryTiming } from "@/core/time";
+import { useRef, useState } from "react";
+import { formatGiven, formatTiming, isSpan, type EntryTiming } from "@/core/time";
 import {
-  back, canBeAround, covers, current, leaveOpen, offers, place, reshape, say, toggleAround, trail, turnTo,
-  type Giving, type Offer, type Side, type WhenContext,
+  canBeAround, current, goOn, justNow, leaveOpen, place, reshape, say, saidNothing, toggleAround, toldOf, turnedTo, turnTo, unsaid, wordsFor, type Giving, type Side, type WhenContext,
 } from "@/core/when";
 import styles from "./add.module.css";
 import { isRepeat } from "./deliberate";
-
-const NAMES: Record<Offer["kind"], string> = {
-  recent: "just now, or a day or so ago", decades: "decades", years: "years", seasons: "seasons", months: "months", days: "days",
-  parts: "parts of the day", hours: "hours", minutes: "minutes",
-};
+import { Disc } from "./disc/disc";
+import { AroundIcon, NowIcon, StretchIcon } from "./icons";
+import { Says, type Live } from "./live";
 
 /** What the field says while its words have no place on the line. */
 export const UNPLACED = {
@@ -19,138 +16,150 @@ export const UNPLACED = {
   birth: "Kairoscope does not know when you were born. About when was it?",
 };
 
-/** Saying when, by tapping or in words. Both change the same answer, and every tap is an answer. */
-export function When({ giving, said, context, onSetAside, onChange }: {
+interface Props {
   giving: Giving;
+  context: WhenContext;
+  live: Live;
+  onChange(next: Giving): void;
+}
+
+/**
+ * Saying when in words: the date that stands there is the field. The disc under it changes the same
+ * answer and writes it here. Of a stretch, the end that is being said is the field.
+ */
+export function InWords({ giving, text, said, isNoted, context, live, onChange }: Props & {
+  /** What stands there for a moment. */
+  text: string;
   /** Something is being said at the foot of the screen, so it is not said here too. */
   said: boolean;
-  context: WhenContext;
-  /** Words for an end that turned out to have no date. They go with the rest of what they wrote. */
-  onSetAside(words: string): void;
-  onChange(next: Giving): void;
+  /** Right under it stands what the photos do not say, and that is enough to read. */
+  isNoted: boolean;
 }) {
-  const { timing, side, at, words, unread, unplaced } = giving;
+  const { timing, side, unread, unplaced } = giving;
   const { locale } = context;
-  const stretch = isSpan(timing);
-  const [page, setPage] = useState(0);
-  const after = side === "end" && typeof timing.start === "object" ? timing.start : undefined;
-  const steps = at ? trail(at, context) : [];
-  const next = offers(at, context, { page, after });
+  /** The shape holds while they write, so that the field stays under the caret. "2003 to 2007" is two ends after that. */
+  const [writing, setWriting] = useState<{ isStretch: boolean; before: Giving; typed: string; isMore: boolean } | null>(null);
+  /** The tap that came here is over. */
+  const isHere = useRef(false);
+  const isStretch = writing ? writing.isStretch : isSpan(timing);
+
   const date = current(giving);
-  // What was read from their words. What they tapped needs no telling.
-  const plainly = date && words && covers(date, locale);
-
-  function change(to: Giving) {
-    setPage(0);
-    onChange(to);
+  const isUnsaid = isSpan(timing) ? timing.start === "unknown" && timing.end === "unknown" : !giving.chosen;
+  const note = unplaced ? (unread && !said ? UNPLACED[unread] : null) : date && giving.chosen ? toldOf(date, context) : null;
+  const endSays = (now: Giving, end: Side) => (now.unplaced && now.side === end ? now.words.trim() : endWords(now.timing, end, locale));
+  const stands = isStretch ? endSays(giving, side) : text;
+  /** What stands there goes dim, and is there again if they write nothing. So it is replaced whole, and one more tap brings it back to be changed. */
+  const value = writing ? writing.typed : stands;
+  function write(typed: string) {
+    if (!writing) return;
+    onChange(typed.trim() || writing.isMore ? say(writing.typed && giving !== writing.before ? giving : goOn(giving, context), typed, context) : writing.before);
+    setWriting({ ...writing, typed });
   }
-
-  function open(as: "unknown" | "ongoing") {
-    if (unplaced) onSetAside(words.trim());
-    change(leaveOpen(giving, side, as));
-  }
-
-  // The step that was tapped is gone, and what a voice was reading with it. It goes on from the answer.
-  const panel = useRef<HTMLDivElement>(null);
-  const stands = `${side} ${JSON.stringify(at)} ${page}`;
-  const stood = useRef(stands);
-  useEffect(() => {
-    if (stood.current === stands) return;
-    stood.current = stands;
-    const { activeElement } = document;
-    if (activeElement?.matches("input, textarea") || panel.current?.contains(activeElement)) return;
-    panel.current?.querySelector<HTMLElement>("[aria-current], [data-steps] button")?.focus({ preventScroll: true });
-  }, [stands]);
-
-  return (
-    <div ref={panel} className={styles.when}>
-      {stretch && (
-        <div className={styles.ends} role="group" aria-label="which end">
-          {(["start", "end"] as const).map((one) => (
-            <button key={one} type="button" aria-pressed={side === one} onClick={() => change(turnTo(giving, one))}>
-              <span>{one === "start" ? "began" : "ended"}</span> <b>{endWords(timing, one, locale)}</b>
-            </button>
-          ))}
-        </div>
-      )}
-
+  const typed = (
+    <span className={styles.said} data-writing={writing !== null || undefined} data-waits={unplaced || undefined}>
+      <span aria-hidden="true"><b>{writing ? value || stands : <Says live={live} says={(now) => (isStretch ? endSays(now, side) : formatTiming(now.timing, locale, context.zones))}>{stands}</Says>}</b></span>
       <input
-        className={styles.said}
+        id="when-in-words"
         type="text"
-        value={words}
+        value={value}
+        placeholder={stands}
         maxLength={200}
         autoComplete="off"
         autoCapitalize="off"
         enterKeyHint="done"
-        aria-label={stretch ? (side === "start" ? "when it began, in your words" : "when it ended, in your words") : "when, in your words"}
-        placeholder={stretch ? "say it, like “2003 to 2007”" : "say it, like “around 2009”"}
-        onChange={(event) => change(say(giving, event.target.value, context))}
-        onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
+        aria-label={!isStretch ? "when, in your words" : side === "start" ? "when it began, in your words" : "when it ended, in your words"}
+        onFocus={() => setWriting({ isStretch, before: giving, typed: "", isMore: false })}
+        onClick={() => {
+          if (isHere.current && writing && !writing.typed && giving.chosen && (date || unplaced)) setWriting({ ...writing, typed: stands, isMore: true });
+          isHere.current = true;
+        }}
+        onBlur={() => {
+          isHere.current = false;
+          setWriting(null);
+        }}
+        onChange={(event) => write(event.target.value)}
+        onKeyDown={(event) => event.key === "Enter" && !event.nativeEvent.isComposing && event.currentTarget.blur()}
       />
-      <p className={styles.read} role="status">
-        {/* That it has no place yet can be seen: over the field it says "when?". */}
-        {unplaced && unread ? !said && <span className={unread === "unclear" ? styles.spoken : ""}>{UNPLACED[unread]}</span> : plainly}
+    </span>
+  );
+  return (
+    <>
+      {!isStretch ? typed : (
+        <div className={styles.ends} role="group" aria-label="which end">
+          {(["start", "end"] as const).map((end) => {
+            const name = <span>{end === "start" ? "began" : "ended"}</span>;
+            return side === end ? <div key={end}>{name} {typed}</div> : (
+              <button key={end} type="button" onClick={() => onChange(turnTo(giving, end))}>{name} <b>{endWords(timing, end, locale)}</b></button>
+            );
+          })}
+        </div>
+      )}
+      <p className={styles.hint} role="status">
+        {/* A tap on it writes too. */}
+        {note ?? (isUnsaid && !isNoted && !unplaced && !writing?.typed && (
+          <label htmlFor="when-in-words" aria-hidden="true">or type it, like {isStretch ? "“2003 to 2007”" : "“around 2009”"}</label>
+        ))}
       </p>
+    </>
+  );
+}
 
-      {stretch && (
-        <div className={styles.open}>
-          {side === "end" && (
-            // It slides to where "I don't remember" was once that is tapped.
-            <button type="button" aria-pressed={timing.end === "ongoing"} onClick={(event) => !isRepeat(event.nativeEvent) && open("ongoing")}>
-              still going
-            </button>
+/** The disc, and the few signs for what a disc cannot say. The sign that puts it up stands among them, right over it. */
+export function OnDisc({ giving, context, live, canBeNow, onSetAside, onChange: onAnswer, children }: Props & {
+  /** Nobody has to say when: it is something new, from just now. */
+  canBeNow: boolean;
+  /** Words for an end that turned out to have no date. They go with the rest of what they wrote. */
+  onSetAside(words: string): void;
+  children: React.ReactNode;
+}) {
+  const { timing, side, unplaced } = giving;
+  const stretch = isSpan(timing);
+  const date = unplaced ? null : current(giving);
+  const about = date && !date.said && canBeAround({ ...date, said: undefined });
+
+  /** A tap on any of it is the end of typing. */
+  function onChange(next: Giving) {
+    const field = document.activeElement;
+    if (field instanceof HTMLInputElement && field.type === "text") field.blur();
+    onAnswer(next);
+  }
+  /** Their words go to "More" when they have no place left here. */
+  function letGo(next: Giving) {
+    const words = wordsFor(giving, context);
+    if (words && !next.unplaced) onSetAside(words);
+    onChange(next);
+  }
+
+  return (
+    <>
+      <div className={styles.signs}>
+        <div>
+          <button type="button" aria-label="a stretch of time" aria-pressed={stretch} onClick={() => onChange(reshape(giving, !stretch, context))}><StretchIcon /></button>
+          {about && <button type="button" aria-label="around then" aria-pressed={date.about} onClick={() => onChange(toggleAround(giving))}><AroundIcon /></button>}
+        </div>
+        {children}
+        <div>
+          {!stretch && (giving.chosen || unplaced || !canBeNow) && (
+            <button type="button" aria-label="just now" onClick={() => onChange(canBeNow && !giving.unread ? unsaid(giving, context) : place(giving, justNow(context)))}><NowIcon /></button>
+          )}
+          {/* It slides to where the other was once that is tapped. */}
+          {stretch && side === "end" && (
+            <button type="button" aria-label="still going" aria-pressed={timing.end === "ongoing"} onClick={(event) => !isRepeat(event.nativeEvent) && letGo(leaveOpen(giving, side, "ongoing"))}><NowIcon /></button>
           )}
           {/* Where it starts, so it is only there to go back to. */}
-          {(timing[side] !== "unknown" || unplaced) && (
-            <button type="button" onClick={() => open("unknown")}>I don’t remember</button>
+          {stretch && (timing[side] !== "unknown" || unplaced) && (
+            <button type="button" aria-label="I don’t remember" onClick={() => letGo(leaveOpen(giving, side, "unknown"))}><span className={styles.unknown}>?</span></button>
           )}
         </div>
-      )}
-
-      {(steps.length > 0 || page > 0) && (
-        <div className={styles.trail}>
-          <button type="button" aria-label="go back" onClick={() => (page > 0 ? setPage(page - 1) : change(back(giving, context)))}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6l-6 6 6 6" /></svg>
-          </button>
-          {steps.map((step, i) => (
-            <button
-              key={step.label}
-              type="button"
-              aria-label={step.spoken}
-              // While their words wait for a place, the step they had taken is no answer yet, and tapping it makes it one.
-              aria-current={i === steps.length - 1 && !unplaced ? "step" : undefined}
-              onClick={() => (i < steps.length - 1 || unplaced) && change(place(giving, step.date))}
-            >
-              {step.label}
-            </button>
-          ))}
-          {date && canBeAround({ ...date, said: undefined }) && !date.said && (
-            <button type="button" className={styles.around} aria-pressed={date.about} onClick={() => change(toggleAround(giving))}>
-              around {steps.at(-1)?.label}
-            </button>
-          )}
-        </div>
-      )}
-      {next.map(({ kind, columns, steps: some, weekdays, skip = 0 }) => (
-        <div key={kind} data-steps role="group" aria-label={NAMES[kind]} className={styles.steps} style={{ gridTemplateColumns: `repeat(${columns}, 1fr)` }}>
-          {weekdays?.map((letter, i) => <i key={i} aria-hidden="true">{letter}</i>)}
-          {some.map((step, i) => (
-            <button key={step.label} type="button" aria-label={step.spoken} style={i === 0 ? { gridColumnStart: skip + 1 } : undefined} onClick={() => change(place(giving, step.date))}>
-              {step.label}
-            </button>
-          ))}
-        </div>
-      ))}
-      {!at && !after && (
-        <button type="button" className={styles.earlier} onClick={() => setPage(page + 1)}>earlier than that</button>
-      )}
-
-      {/* After the answers: nobody has to decide this before they have said when. */}
-      <div className={styles.shape} role="group" aria-label="moment or stretch">
-        <button type="button" aria-pressed={!stretch} onClick={() => change(reshape(giving, false, context))}>a moment</button>
-        <button type="button" aria-pressed={stretch} onClick={() => change(reshape(giving, true, context))}>a stretch of time</button>
       </div>
-    </div>
+      <Disc
+        giving={giving}
+        context={context}
+        canBeNow={canBeNow}
+        onReading={(date) => live.set(date && turnedTo(giving, date))}
+        onSay={(date) => (date ? onChange(turnedTo(giving, date)) : letGo(saidNothing(giving, context)))}
+      />
+    </>
   );
 }
 

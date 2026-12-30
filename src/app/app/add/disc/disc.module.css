@@ -1,0 +1,59 @@
+/* The window the disc is seen through. How it looks is drawn (faces.ts). */
+.disc {
+  position: relative;
+  /* What the words leave of the screen is the rings'. */
+  flex: 1 1 200px;
+  min-height: 200px;
+  max-height: 310px;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  pointer-events: auto;
+  cursor: grab;
+  animation: comes 0.5s ease;
+}
+.disc canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+/* There for a key and a voice. A finger turns the disc itself. */
+.disc input {
+  position: absolute;
+  left: 40%;
+  width: 20%;
+  height: 44px;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.disc:has(input:focus-visible) {
+  outline: 1px solid var(--label);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+.disc input:nth-of-type(1) { top: 5%; }
+.disc input:nth-of-type(2) { top: 20%; }
+.disc input:nth-of-type(3) { top: 34%; }
+.disc input:nth-of-type(4) { top: 46%; }
+.disc input:nth-of-type(5) { top: 60%; }
+.disc input:nth-of-type(6) { top: 74%; }
+.disc input:nth-of-type(7) { top: 86%; }
+@keyframes comes {
+  from {
+    opacity: 0;
+  }
+}
+/* Held sideways it stands beside everything else, as tall as the screen. */
+@media (orientation: landscape) and (max-height: 519px) {
+  .disc {
+    position: absolute;
+    top: 10px;
+    bottom: max(10px, env(safe-area-inset-bottom, 0px));
+    left: calc(100% + 6px);
+    width: var(--disc-wide);
+    max-height: none;
+  }
+}

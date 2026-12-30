@@ -143,7 +143,7 @@
   position: absolute;
   top: var(--seen-top, 0px);
   left: 0;
-  right: 0;
+  right: var(--aside);
   height: var(--seen-height, 100%);
   display: flex;
   flex-direction: column;
@@ -179,8 +179,7 @@
   /* What goes on above and below ends softly. */
   mask-image: linear-gradient(transparent, #000 10px calc(100% - 6px), transparent);
 }
-.page > *,
-.when > * {
+.page > * {
   flex: none;
   width: 100%;
   box-sizing: border-box;
@@ -199,8 +198,23 @@
   display: flex;
   justify-content: center;
   height: 46px;
-  margin-bottom: -46px;
   pointer-events: none;
+}
+.composer:not([data-asking]) .put {
+  margin-bottom: -46px;
+}
+/* The picture stands in the middle until there is something to put up, and then makes room for the arrow beside it. */
+.put button:first-child {
+  min-width: 52px;
+  padding: 0;
+}
+.put[data-ready] button:first-child {
+  animation: aside 0.4s ease;
+}
+@keyframes aside {
+  from {
+    transform: translateX(32px);
+  }
 }
 .put button {
   min-width: 64px;
@@ -213,6 +227,8 @@
   animation: arrive 0.6s ease;
 }
 .put svg,
+.signs svg,
+.whenRow > button:not(.whenLine) svg,
 .actions svg {
   display: block;
   width: 26px;
@@ -237,26 +253,8 @@
     opacity: 0.35;
   }
 }
-/* While they say when, everything that says it stands together: the words, what happened, and the sign. */
-.page[data-asking] > :is(.whenRow, .offer) {
-  order: -9;
-}
-.page[data-asking] .when > * {
-  order: -7;
-}
-.page[data-asking] > .name[data-said] {
-  order: -6;
-}
-.page[data-asking] .when > .read ~ * {
-  order: -4;
-}
-/* Said and understood, so the sign stands right under it. A tap on the date brings the steps. */
-.page[data-folded] .when > .read ~ * {
-  display: none;
-}
-
 .page textarea,
-.page .said {
+.said input {
   display: block;
   width: 100%;
   margin: 0 auto;
@@ -410,7 +408,7 @@
   width: 100%;
   min-height: 44px;
   padding: 6px 0 !important;
-  font-size: 15px !important;
+  font-size: 16px !important;
   line-height: 1.5 !important;
   letter-spacing: 0.06em !important;
   color: var(--gold) !important;
@@ -435,9 +433,6 @@
 :global([data-typing][data-low]) .page .words {
   padding: 4px 0;
 }
-:global([data-typing][data-low]) .page .read:is(:empty, :has(.spoken)) {
-  min-height: 0;
-}
 /* What a photo says about when. Nobody has said when yet, so it may ask for a look. */
 .offer p,
 .page .note {
@@ -449,10 +444,14 @@
   text-wrap: balance;
   animation: arrive 0.6s ease;
 }
-/* The ways to say when are open under it, and need the room. */
+/* The ways to say when are open under it, and need the room. It stands right under the date, where the hint does, in the
+   room that is there for a longer one: so the words under it stay where they are when it goes. */
 .offer.small p {
   margin: 0;
   font-size: 15px;
+}
+.offer.small:has(p) {
+  min-height: calc(var(--when) - 36px);
 }
 .holder .putThere {
   display: block;
@@ -467,139 +466,202 @@
 }
 /* --- when --- */
 
-/* No box of its own, so that what happened can stand in the middle of it. */
-.when {
-  display: contents;
-  font-size: 14px;
-  letter-spacing: 0.04em;
+/* The date is the field, and looks as it does where a tap opens this. The words are drawn by the span,
+   which can break into lines and has the line under it, until they are written on. */
+.said {
+  position: relative;
+  display: block;
 }
-.when > * {
-  animation: arrive 0.45s ease;
+.said > span {
+  display: block;
+  box-sizing: border-box;
+  padding: 6px 34px 4px;
+  font-size: 16px;
+  line-height: 1.5;
+  letter-spacing: 0.06em;
+  color: var(--gold);
+  overflow-wrap: anywhere;
 }
-.when button {
-  min-height: 44px;
+.said b {
+  padding-bottom: 3px;
+  font-weight: inherit;
+  border-bottom: 1px solid var(--dim);
 }
-.when button[aria-pressed="true"],
-.when [aria-current] {
-  color: var(--gold-bright);
+.said[data-waits] b {
+  color: var(--label);
+  font-style: italic;
 }
-.shape,
-.ends,
-.open {
-  display: flex;
-  justify-content: center;
-  gap: 4px;
+/* 16 px, or the phone zooms in on it. */
+.page .said input {
+  position: absolute;
+  inset: 0;
+  height: 36px;
+  font-family: inherit;
+  font-weight: inherit;
+  font-size: 16px;
+  letter-spacing: 0.06em;
+  color: transparent;
 }
-.shape button,
-.open button {
-  padding: 0 13px;
+.said input::placeholder {
+  color: transparent;
 }
-.shape {
-  margin-top: 6px;
+.said[data-writing] > span {
+  color: transparent;
+  white-space: pre;
+  overflow: hidden;
 }
-.when .shape button[aria-pressed="true"] {
+.page .said[data-writing] b {
+  color: transparent;
+  border-color: var(--gold);
+}
+.page .said[data-writing] input {
   color: var(--gold);
 }
-.shape button[aria-pressed="true"],
-.open button[aria-pressed="true"],
-.around[aria-pressed="true"] {
-  text-decoration: underline;
-  text-decoration-color: var(--label);
-  text-decoration-thickness: 1px;
-  text-underline-offset: 7px;
-}
-.ends button {
-  flex: 1 1 0;
-  min-width: 0;
-  padding: 4px 8px;
-  overflow-wrap: anywhere;
-  border-bottom: 1px solid var(--dim);
-  border-radius: 0;
-}
-.ends button[aria-pressed="true"] {
-  border-bottom-color: var(--gold);
-}
-.ends button span {
-  display: block;
-  font-size: 12px;
+.said[data-writing] input::placeholder {
   color: var(--label);
 }
-.ends button b {
-  font-weight: inherit;
-}
-
-.page .said {
-  height: 44px;
-  font-family: inherit;
-  font-weight: 300;
-  font-size: 16px;
-  letter-spacing: 0.04em;
-  color: var(--gold);
-  border-bottom: 1px solid var(--dim);
-  max-width: 270px;
-  /* So that what was read from it, and what happened, can be seen under it. */
-  scroll-margin-bottom: 36px;
-}
-.page .said:focus {
-  border-bottom-color: var(--gold);
-}
-.read {
-  margin: 0;
-  min-height: 1.4em;
-  font-size: 13px;
-  line-height: 1.4;
-  text-wrap: balance;
-}
-.spoken {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-.trail {
+.ends {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   justify-content: center;
-}
-.trail button {
-  min-width: 34px;
-  padding: 0 7px;
-}
-.trail svg {
-  display: block;
-  width: 20px;
-  height: 20px;
-  margin: auto;
-  stroke: currentColor;
-  stroke-width: 1.3;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  fill: none;
-}
-.trail .around {
-  margin-left: 10px;
-  padding: 0 10px;
-}
-.steps {
-  display: grid;
-  margin-top: 4px;
-}
-.steps button {
+  gap: 6px;
+  padding: 0 38px;
   font-size: 15px;
-  color: var(--gold);
+  line-height: 1.4;
+  letter-spacing: 0.04em;
+  animation: arrive 0.45s ease;
 }
-.steps i {
-  padding-top: 8px;
-  font-style: normal;
+.ends > * {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 50px;
+  padding: 4px 0 !important;
+  overflow-wrap: anywhere;
+  color: var(--label) !important;
+  border-bottom: 1px solid var(--dim) !important;
+  border-radius: 0 !important;
+}
+.ends > div {
+  border-bottom-color: var(--gold) !important;
+}
+.ends > * > span:first-child {
+  display: block;
   font-size: 12px;
 }
-.steps + .steps {
-  border-top: 1px solid var(--dim);
+.ends b {
+  font-weight: inherit;
+  border: 0;
 }
-.earlier {
-  padding: 0 14px;
+.ends .said > span {
+  min-height: 0;
+  padding: 0;
+  font-size: 15px;
+  line-height: 1.4;
+  letter-spacing: 0.04em;
+}
+/* All of its column answers. */
+.page .ends .said input {
+  top: -20px;
+  height: calc(100% + 24px);
+  padding-top: 20px;
+  letter-spacing: 0.04em;
+}
+/* One quiet line for how it can be said, and what cannot be seen from the words or the disc. It belongs to the date, and stands closer to it than to the words. */
+.page .hint {
+  margin: 0;
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  letter-spacing: 0.04em;
+  text-wrap: balance;
+}
+.page .hint:not(:empty) {
+  padding-top: 3px;
+}
+.hint label {
+  position: relative;
+  display: block;
+  opacity: 0.8;
+}
+.whenRow:focus {
+  outline: none;
+}
+/* A finger turns the disc while the date over it is written, and a longer date takes one more line. So there is
+   room for that from the start: the disc and the words stay where they are, and what else there is scrolls. */
+.composer[data-asking] {
+  --says: 184px;
+  --when: 67px;
+}
+
+/* --- on the disc --- */
+
+/* Over the disc, in one row: what it cannot say, quietly on either side, and in the middle what puts it up. */
+.signs {
+  flex: none;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  max-width: 34em;
+  width: 100%;
+  margin: 0 auto 2px;
+}
+.signs > div:first-child,
+.signs > div:last-child {
+  display: flex;
+}
+.signs > div:last-child {
+  justify-content: flex-end;
+}
+.signs > div:not(.put) button {
+  min-width: 44px;
+  min-height: 46px;
+  color: var(--label);
+}
+.signs > div:not(.put) button[aria-pressed="true"] {
+  color: var(--gold-bright);
+}
+.unknown {
+  font-size: 18px;
+}
+/* While the disc has the foot of the screen, "close" stands beside the date. */
+.whenRow > button:not(.whenLine) {
+  position: absolute;
+  z-index: 1;
+  left: -12px;
+  top: 0;
+  width: 46px;
+  height: 44px;
+  color: var(--label);
+}
+.composer[data-asking] .page {
+  flex-basis: var(--says);
+}
+.composer[data-asking]:has(.files, .many) {
+  --says: 305px;
+}
+.composer[data-asking] .whenRow:not(:has(+ .offer p)) {
+  min-height: var(--when);
+}
+.composer[data-asking]:has(.ends) {
+  --when: 91px;
+}
+/* Beside the disc on a small phone the two ends are narrow, and take a line more. */
+@media (orientation: landscape) and (max-height: 519px) and (max-width: 740px) {
+  .composer[data-asking]:has(.ends) {
+    --when: 112px;
+  }
+}
+.composer[data-asking] .actions {
+  display: none;
+}
+/* Over a keyboard there is no disc, and the words are as close as they can be. */
+:global([data-typing]) .composer[data-asking] {
+  --says: auto;
+  --when: 0px;
+}
+/* The keyboard stands where the disc does. After Return it is there, turned to what was said. */
+:global([data-typing]) .signs ~ * {
+  display: none;
 }
 
 /* --- photos chosen and not sent yet --- */
@@ -667,9 +729,10 @@
   width: 64px;
   height: 64px;
 }
-/* Held sideways there is only room for the answers. */
+/* Held sideways there is only room for the answers. Under the words a photo would be cut to a sliver. */
 @media (max-height: 480px) {
-  .page .asked {
+  .page .asked,
+  .composer[data-asking] .page > textarea ~ :is(ul, div:not(.many)) {
     display: none;
   }
 }
@@ -794,7 +857,7 @@
 .holder .main {
   color: var(--gold-bright);
 }
-.holder .actions .photos {
+.holder .put .photos {
   color: var(--gold);
 }
 .holder .main span {
@@ -838,7 +901,6 @@
 }
 
 @media (hover: hover) {
-  .steps button:hover,
   .whenLine:hover {
     color: var(--gold-bright) !important;
   }

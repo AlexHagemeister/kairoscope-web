@@ -173,6 +173,8 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   let arrivesBy = 0;
   let held: { y: number; date: GivenDate | null } | null = null;
 
+  /** When it is, as far as it was said while adding. */
+  let drafted: EntryTiming | null = null;
   let last: { view: View; now: Moment; time: number; height: number; layout: Layout } | null = null;
   /** Where the stacks lie, also while they are away. */
   let lying: readonly Stack[] = [];
@@ -358,7 +360,9 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
       stacks: photosAway === 0 ? mine.stacks : photosAway === 1 ? [] : mine.stacks.map((stack) => ({ ...stack, passing: stack.passing || photosAway > 0.7, counted: stack.counted * (1 - photosAway), name: stack.name && { ...stack.name, opacity: stack.name.opacity * ownOpacity }, sheets: fade(stack.sheets, 1 - photosAway) })),
       more: mine.more && { ...mine.more, opacity: mine.more.opacity * ownOpacity * (1 - moreAway) },
     };
+    const isResized = last !== null && last.view.width !== view.width;
     last = { view, now, time, height, layout: shown };
+    if (isResized && composing) showDrafted();
 
     const lit = new Set(open);
     if (placed) lit.add(placed.id);
@@ -450,6 +454,12 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
       return entry ? [{ entry, count }] : [];
     });
   }
+  /** Also after the phone was turned, or the disc took a part of the width. */
+  function showDrafted() {
+    const heading = events.heading();
+    const gaze = drafted && last && lookAt(drafted, heading ? viewOf(heading, last.now, last.view.width) : last.view, intlZones, last.now);
+    if (gaze) events.goTo(gaze);
+  }
   function setDraft(timing: EntryTiming | null, each: readonly EntryTiming[] = []) {
     draft = timing;
     // They stay while the marks fade.
@@ -512,8 +522,8 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     /** When it is, as far as the person has said. The line goes there, unless it can be seen already. `each` is when each of several photos is. */
     setDraft(timing: EntryTiming | null, each?: readonly EntryTiming[]) {
       setDraft(timing, each);
-      const gaze = timing && last && lookAt(timing, last.view, intlZones, last.now);
-      if (gaze) events.goTo(gaze);
+      drafted = timing;
+      showDrafted();
     },
     /** Opens one of the person's own, wherever on the line it is. */
     visit(id: string) {

@@ -15,8 +15,6 @@ export interface WhenContext {
   locale: string;
   /** 6/7 is the 6th of July. */
   dayFirst?: boolean;
-  /** The first day of the week: 0 is Sunday. */
-  weekStart?: number;
   /** What is on the person's line already, so that "in college" can mean something. */
   known?: readonly { readonly name: string; readonly timing: EntryTiming }[];
 }

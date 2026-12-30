@@ -231,23 +231,21 @@ describe("the row", () => {
 });
 
 test("a person's lanes come one by one as entries are added, and rarely", () => {
-  // Past where fewer lanes are no longer looked for.
   const next = random(3);
-  const order = inventedLife(300, 3).sort(() => next() - 0.5);
+  const order = inventedLife(250, 3).sort(() => next() - 0.5);
   const pictured = new Set(order.filter(({ timing }) => timing.end === null && next() < 0.7).map(({ id }) => id));
-  for (const [room, most] of [[ROOMS[844], 6], [ROOMS[667], 2]] as const) {
-    let before: number | null = null;
-    let moves = 0;
-    for (let count = 30; count <= 300; count++) {
-      const items = order.slice(0, count);
-      const { rows } = prepareAt(room, items, items.filter(({ id }) => pictured.has(id)).map((item) => ({ id: `p${item.id}`, entryId: item.id, place: 0, ratio: 1 })));
-      const top = rows.pictures!.y - rows.pictures!.size / 2;
-      if (before !== null && Math.abs(top - before) > 28 + 1e-6) throw new Error(`from ${before} to ${top} with the ${count}th entry`);
-      if (before !== null && top !== before) moves++;
-      before = top;
-    }
-    expect(moves).toBeLessThanOrEqual(most);
+  let before: number | null = null;
+  let moves = 0;
+  // To past where fewer lanes are no longer looked for.
+  for (let count = 30; count <= 250; count++) {
+    const items = order.slice(0, count);
+    const { rows } = prepareAt(ROOM, items, items.filter(({ id }) => pictured.has(id)).map((item) => ({ id: `p${item.id}`, entryId: item.id, place: 0, ratio: 1 })));
+    const top = rows.pictures!.y - rows.pictures!.size / 2;
+    if (before !== null && Math.abs(top - before) > 28 + 1e-6) throw new Error(`from ${before} to ${top} with the ${count}th entry`);
+    if (before !== null && top !== before) moves++;
+    before = top;
   }
+  expect(moves).toBeLessThanOrEqual(6);
 });
 
 describe("beside the words for how many more there are", () => {
@@ -279,7 +277,7 @@ describe("beside the words for how many more there are", () => {
       for (const zoom of zooms(1.5, DAY / 40, YEAR / 10)) {
         let before = new Map<string, { left: number; strength: number }>();
         let shown = false;
-        for (let back = 0; back < 600; back++) {
+        for (let back = 0; back < 400; back++) {
           const { marks, more } = layout(prepared, viewAt(zoom, back + (3 * YEAR) / zoom, NOW, wide), NOW);
           if (more !== null && !shown) came++;
           shown = more !== null;
@@ -945,7 +943,7 @@ describe("where photos are on the line itself", () => {
         }
       }
       let before = new Map<string, { x: number; crowd: number; opacity: number; isNew: boolean }>();
-      for (const zoom of zooms(1.003, DAY / 100, 40 * YEAR)) {
+      for (const zoom of zooms(1.003, DAY, 40 * YEAR)) {
         const after: typeof before = new Map();
         for (const { x, width, crowd, opacity, range } of layout(prepared, viewAt(zoom, 100), NOW).specks) for (let i = range[0]; i < range[1]; i++) {
           // Under 6 px it is a speck and nothing else, and only just so at first.

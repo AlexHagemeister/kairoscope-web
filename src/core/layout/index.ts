@@ -87,7 +87,7 @@
  * A layout stays right as `now` moves on, for as long as the app is open. Prepare again if the clock
  * jumps back. `tuning.ts` holds every number that is a matter of taste.
  */
-export { prepare, widthsOf, type Entry, type Item, type Measure, type Prepared, type Room, type Rows } from "./prepare";
+export { isOnlyNow, prepare, widthsOf, type Entry, type Item, type Measure, type Prepared, type Room, type Rows } from "./prepare";
 export { layout, membersOf, moreItems, trace, type Group, type Layout, type Mark, type ShapeStop } from "./frame";
 export { clearOf, type Box } from "./clear";
 export { hits, type Hit } from "./hit";

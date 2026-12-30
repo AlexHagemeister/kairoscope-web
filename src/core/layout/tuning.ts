@@ -58,7 +58,7 @@ export const PICTURE_LEAVES_SCREENS = 2;
 
 /**
  * A screen this low is a phone held sideways, and there width is plenty and height is not. So photos go before lanes: one
- * lane stays beside them. The lowest rows stand between the buttons in the corners, and `more` beside the "?", level with
+ * lane stays beside them. The lowest rows stand between the buttons in the corners, and `more` beside the "+", level with
  * the last lane and not under it. The styles say the same number (line.module.css).
  */
 export const SIDEWAYS_PX = 440;

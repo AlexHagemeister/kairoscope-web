@@ -7,7 +7,7 @@ import {
 import { viewOf } from "../view";
 import { around, event, historyItems, inventedLife, measure, NOW, on, random, ROOM, ROOMS, span, withInsets, zones } from "./invented-life.fixture";
 import {
-  ARRIVES_EARLY, EVENT_LEAVES_SCREENS, FADE_ZOOM, GROUP_SPACING_PX, LANE_PX, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MIN_SHAPE_PX, NAME_INSET_PX, NAME_RISE_PX, NAME_TALL_PX, nameRise, RING_PX, SPAN_YIELDS_SCREENS, UNKNOWN_FADE_PX,
+  ARRIVES_EARLY, EVENT_LEAVES_SCREENS, FADE_ZOOM, GROUP_SPACING_PX, LANE_PX, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MIN_SHAPE_PX, NAME_INSET_PX, NAME_RISE_PX, NAME_TALL_PX, nameRise, RING_PX, SPAN_YIELDS_SCREENS, UNKNOWN_FADE_PX, OVER_YIELDS_SCREENS, PHONE_PX,
 } from "./tuning";
 import { isOnlyNow, lasting } from "./prepare";
 import { passesFrom } from "./size";
@@ -232,8 +232,10 @@ function whereIsEach(prepared: Prepared, own: Item[], zoom: number, back: number
     const { item, place, profile, from, to, anchor } = entry;
     const length = lasting(entry);
     const seconds = isOnlyNow(item) ? length : diffSeconds(from, now) < 0 ? fromNow(to, now) - fromNow(from, now) : diffSeconds(now, anchor);
-    // Far inside it, and closer in than it shows. What no lane has room for is counted from further out.
-    const inside = place ? length > WIDTH * zoom && zoom <= Math.max(place.shape.closest * FADE_ZOOM, passesFrom({ closest: place.shape.closest, widest: (place.name ?? place.shape).widest }, length))
+    // Far inside it, and closer in than it shows, or further out than one that comes in late. What no lane has room for is counted from further out.
+    const most = !profile.span ? EVENT_LEAVES_SCREENS : item.timing.end === "ongoing" ? SPAN_YIELDS_SCREENS : OVER_YIELDS_SCREENS;
+    const isLate = place && profile.span && length > most * WIDTH * place.shape.widest;
+    const inside = isLate ? length > most * WIDTH * zoom : place ? length > WIDTH * zoom && zoom <= Math.max(place.shape.closest * FADE_ZOOM, passesFrom({ closest: place.shape.closest, widest: (place.name ?? place.shape).widest }, length))
       : length > (profile.span ? SPAN_YIELDS_SCREENS : EVENT_LEAVES_SCREENS) * WIDTH * zoom;
     if (!where.has(item.id) && seconds > GROUP_SPACING_PX * zoom && inside) where.set(item.id, "outside");
   }
@@ -589,6 +591,30 @@ describe("overlapping spans", () => {
     // One that is half gone from its lane is not yet counted.
     expect(marks.length + more!.count).toBeGreaterThanOrEqual(many.length - 1);
     expect(layout(prepared, viewAt(1), NOW)).toMatchObject({ marks: [], groups: [], more: null });
+  });
+
+  test("what comes in late is not counted while one is far inside of it, and the count never jumps", () => {
+    const many = Array.from({ length: 24 }, (_, i) => span(`Span ${i}`, on(2026 - i), "ongoing"));
+    for (const own of [many, inventedLife(300)]) {
+      for (const height of [844, 667, 568, 390] as const) {
+        const prepared = prepare(own, { zones, now: NOW, room: ROOMS[height], measure });
+        const late = prepared.own.filter((e) => e.profile.span && e.item.timing.end === "ongoing" && e.place && lasting(e) > SPAN_YIELDS_SCREENS * FADE_ZOOM * PHONE_PX * e.place.shape.widest);
+        if (own === many) expect(late.length).toBeGreaterThan(3);
+        let before: number | null = null;
+        for (const zoom of zooms(1.01, 60, 40 * YEAR / WIDTH)) {
+          const view = viewAt(zoom);
+          const { more } = layout(prepared, view, NOW);
+          const counted = new Set(moreItems(prepared, view, NOW).map(({ id }) => id));
+          for (const e of late) {
+            const screens = lasting(e) / (PHONE_PX * zoom);
+            if (screens > SPAN_YIELDS_SCREENS * FADE_ZOOM && counted.has(e.item.id)) throw new Error(`${e.item.id} is counted from ${screens} screens inside`);
+          }
+          const strength = more?.opacity ?? 0;
+          if (before !== null && Math.abs(strength - before) > 0.13) throw new Error(`"and more" goes from ${before} to ${strength} at zoom ${zoom}, ${height}`);
+          before = strength;
+        }
+      }
+    }
   });
 
   test("each chapter of a life has its name on the line for a good stretch of zoom, at half its strength or more", () => {

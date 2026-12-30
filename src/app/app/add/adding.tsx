@@ -96,6 +96,7 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
   const button = useRef<HTMLButtonElement>(null);
   const focusPlus = useRef(false);
   const holder = useRef<HTMLDivElement>(null);
+  const openedAt = useRef(-Infinity);
 
   // Known a moment after the composer opened, or the same person again after being signed out.
   if (composing && mine && composing.mine !== mine && (!composing.userId || composing.userId === userId)) setComposing({ ...composing, mine, userId });
@@ -265,7 +266,11 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
   }
 
   return (
-    <div ref={holder} tabIndex={-1} className={styles.holder}>
+    <div
+      ref={holder} tabIndex={-1} className={styles.holder}
+      // Something else can stand under the "+" at once, and the second tap of a double-tap is not for that.
+      onClickCapture={(event) => event.timeStamp - openedAt.current < DOUBLE_TAP_MS && event.stopPropagation()}
+    >
       {(where === "in" || where === "out" || where === "asking") && (
         <div className={`${styles.corner} ${hidden || isOpen ? styles.away : ""}`} inert={hidden || isOpen}>
           {/* A voice says what comes into it, but not every step of a count. */}
@@ -286,8 +291,12 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
             data-plus
             className={styles.plus}
             aria-label="add to the line"
-            // It comes to stand where "let it go" and "close" were.
-            onClick={({ nativeEvent }) => !isRepeat(nativeEvent, DOUBLE_TAP_MS) && add(PLUS_ADDS_THERE ? looking() : null, false)}
+            // It comes back to where something else was being tapped.
+            onClick={({ nativeEvent }) => {
+              if (isRepeat(nativeEvent, DOUBLE_TAP_MS)) return;
+              openedAt.current = nativeEvent.timeStamp;
+              add(PLUS_ADDS_THERE ? looking() : null, false);
+            }}
           >
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5v11M6.5 12h11" /></svg>
           </button>

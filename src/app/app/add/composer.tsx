@@ -858,6 +858,9 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
   /** What is asked, and answered, is only about those without a date. */
   const isAboutUndated = asking && isBare && undated > 0 && undated < readable.length && (!said || isOf === "undated");
 
+  /** How many photos say nothing about when, where a person is told so. */
+  const lacksDate = isMany ? null : isBare && undated > 0 && (!said || (isOf === "undated" && undated < readable.length)) ? undated : taken === "undated" ? readable.length : null;
+
   /** Photos and the sign that puts it up stand together, right under what is being written. */
   const signs = (
     <div className={styles.put} data-ready={canPutUp || undefined}>
@@ -901,7 +904,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
         <div ref={whenRow} tabIndex={-1} className={styles.whenRow} data-notes={notes ?? undefined}>
           {asking && !question && closes}
           {asking ? (
-            <InWords giving={giving} text={whenSays} said={message !== null} context={context} live={live} onChange={saidWhen} />
+            <InWords giving={giving} text={whenSays} said={message !== null} isNoted={lacksDate !== null} context={context} live={live} onChange={saidWhen} />
           ) : (
             <button
               type="button"
@@ -942,8 +945,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
             </button>
           )}
           {isBare && !isMany && thereCount > 0 && !message && <p>{COPY.there(thereCount, good.length)}</p>}
-          {isBare && !isMany && undated > 0 && (!said || (isOf === "undated" && undated < readable.length)) && <p>{COPY.noDate(undated - ahead, ahead, readable.length)}</p>}
-          {taken === "undated" && !isMany && <p>{COPY.noDate(readable.length - ahead, ahead, readable.length)}</p>}
+          {lacksDate !== null && <p>{COPY.noDate(lacksDate - ahead, ahead, readable.length)}</p>}
         </div>
         <textarea
           ref={nameField}

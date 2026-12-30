@@ -27,11 +27,13 @@ interface Props {
  * Saying when in words: the date that stands there is the field. The disc under it changes the same
  * answer and writes it here. Of a stretch, the end that is being said is the field.
  */
-export function InWords({ giving, text, said, context, live, onChange }: Props & {
+export function InWords({ giving, text, said, isNoted, context, live, onChange }: Props & {
   /** What stands there for a moment. */
   text: string;
   /** Something is being said at the foot of the screen, so it is not said here too. */
   said: boolean;
+  /** Right under it stands what the photos do not say, and that is enough to read. */
+  isNoted: boolean;
 }) {
   const { timing, side, unread, unplaced } = giving;
   const { locale } = context;
@@ -94,7 +96,7 @@ export function InWords({ giving, text, said, context, live, onChange }: Props &
       )}
       <p className={styles.hint} role="status">
         {/* A tap on it writes too. */}
-        {note ?? (isUnsaid && !unplaced && !writing?.typed && (
+        {note ?? (isUnsaid && !isNoted && !unplaced && !writing?.typed && (
           <label htmlFor="when-in-words" aria-hidden="true">or type it, like {isStretch ? "“2003 to 2007”" : "“around 2009”"}</label>
         ))}
       </p>

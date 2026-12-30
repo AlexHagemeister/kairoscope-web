@@ -470,9 +470,8 @@
 }
 .said > span {
   display: block;
-  min-height: 44px;
   box-sizing: border-box;
-  padding: 6px 34px;
+  padding: 6px 34px 4px;
   font-size: 16px;
   line-height: 1.5;
   letter-spacing: 0.06em;
@@ -564,16 +563,17 @@
   padding-top: 20px;
   letter-spacing: 0.04em;
 }
-/* One quiet line for how it can be said, and what cannot be seen from the words or the disc. Always as tall, so nothing under it moves. */
+/* One quiet line for how it can be said, and what cannot be seen from the words or the disc. It belongs to the date, and stands closer to it than to the words. */
 .page .hint {
   margin: 0;
-  padding-top: 3px;
-  min-height: 20px;
   font: inherit;
   font-size: 13px;
   line-height: 20px;
   letter-spacing: 0.04em;
   text-wrap: balance;
+}
+.page .hint:not(:empty) {
+  padding-top: 3px;
 }
 .hint label {
   position: relative;
@@ -582,6 +582,12 @@
 }
 .whenRow:focus {
   outline: none;
+}
+/* A finger turns the disc while the date over it is written, and a longer date takes one more line. So there is
+   room for that from the start: the disc and the words stay where they are, and what else there is scrolls. */
+.composer[data-asking] {
+  --says: 184px;
+  --when: 67px;
 }
 
 /* --- on the disc --- */
@@ -623,8 +629,31 @@
   height: 44px;
   color: var(--label);
 }
+.composer[data-asking] .page {
+  flex-basis: var(--says);
+}
+.composer[data-asking]:has(.files, .many) {
+  --says: 305px;
+}
+.composer[data-asking] .whenRow {
+  min-height: var(--when);
+}
+.composer[data-asking]:has(.ends) {
+  --when: 91px;
+}
+/* Beside the disc on a small phone the two ends are narrow, and take a line more. */
+@media (orientation: landscape) and (max-height: 519px) and (max-width: 740px) {
+  .composer[data-asking]:has(.ends) {
+    --when: 112px;
+  }
+}
 .composer[data-asking] .actions {
   display: none;
+}
+/* Over a keyboard there is no disc, and the words are as close as they can be. */
+:global([data-typing]) .composer[data-asking] {
+  --says: auto;
+  --when: 0px;
 }
 /* The keyboard stands where the disc does. After Return it is there, turned to what was said. */
 :global([data-typing]) .signs ~ * {
@@ -696,9 +725,10 @@
   width: 64px;
   height: 64px;
 }
-/* Held sideways there is only room for the answers. */
+/* Held sideways there is only room for the answers. Under the words a photo would be cut to a sliver. */
 @media (max-height: 480px) {
-  .page .asked {
+  .page .asked,
+  .composer[data-asking] .page > textarea ~ :is(ul, div:not(.many)) {
     display: none;
   }
 }

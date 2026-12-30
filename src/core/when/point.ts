@@ -17,6 +17,9 @@ const UNITS: readonly [Precision, number][] = [
   ["minute", 60], ["hour", 3600], ["day", DAY], ["month", 30 * DAY], ["year", YEAR_SECONDS],
 ];
 
+/** Whether a finger there is on the dot. */
+export const isOnTheDot = (at: Moment, { secPerPx }: View, now: Moment) => Math.abs(diffSeconds(at, now)) <= NOW_PX * secPerPx;
+
 /** Counts of years that read as one stretch. After a century they need not be as round to be plain. */
 const stretches = function* () {
   yield 10;
@@ -26,7 +29,7 @@ const stretches = function* () {
 /** What a finger at `at` means in a view, or null where nothing has happened yet, or before anything did. */
 export function pointedAt(at: Moment, { center, secPerPx }: View, context: WhenContext): GivenDate | null {
   const { now, zones, tz } = context;
-  if (Math.abs(diffSeconds(at, now)) <= NOW_PX * secPerPx) return justNow(context);
+  if (isOnTheDot(at, { center, secPerPx, width: 0 }, now)) return justNow(context);
   if (compare(at, now) > 0 || compare(at, BIG_BANG) < 0) return null;
   const least = FINGER_PX * secPerPx;
   // Where the ruler counts from the Big Bang, this does too, right across the screen: no calendar reaches that far.

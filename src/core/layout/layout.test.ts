@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { add, BIG_BANG, diffSeconds, fromUnixMs, labelBaseline, moment, tickReach, ticks, UTC, type GivenDate, type Moment, type View } from "../time";
 import {
-  clearOf, hits, layout, membersOf, moreItems, openGroup, pack, prepare, trace, unpack, widthsOf,
+  clearOf, hits, isClear, layout, membersOf, moreItems, openGroup, pack, prepare, trace, unpack, widthsOf,
   type Item, type Layout, type Prepared, type Room,
 } from "./index";
 import { viewOf } from "../view";
@@ -919,6 +919,12 @@ describe("a finger", () => {
     expect(hits(l, lunch.center, lunch.y)).toEqual([{ mark: lunch }]);
     expect(hits(l, lunch.name!.left + lunch.name!.width, lunch.y - 10)).toEqual([{ mark: lunch }]);
     expect(hits(l, 200, 300)).toEqual([]);
+    expect(isClear(l, 200, 300)).toBe(true);
+    // Too faint to be meant by a finger, and still not empty line.
+    const faint = { ...l, marks: l.marks.map((mark) => ({ ...mark, opacity: 0.1 })) };
+    expect(hits(faint, lunch.center, lunch.y)).toEqual([]);
+    expect(isClear(faint, lunch.center, lunch.y)).toBe(false);
+    expect(isClear({ ...l, marks: l.marks.map((mark) => ({ ...mark, opacity: 0 })) }, lunch.center, lunch.y)).toBe(true);
   });
 
   test("between two things, it may mean either, and on one of them it does not", () => {

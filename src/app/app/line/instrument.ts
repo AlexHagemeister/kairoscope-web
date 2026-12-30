@@ -5,13 +5,14 @@ import { ageAt } from "@/core/beginning";
 import { caption, diffSeconds, fromUnixMs, type Moment, type View } from "@/core/time";
 import { deviceZone } from "@/core/time/intl-zones";
 import {
-  AT_PRESENT_PX, endOf, flight, HOME, isWidest, limit, pxFromNow, rest, SLIDE_GLIDE_MS, SLOW_SLIDE_PX, startReturn, stepReturn, strengthOf,
+  AT_PRESENT_PX, endOf, flight, HOME, isWidest, limit, looksStill, PINCH_PX, pxFromNow, rest, SLIDE_GLIDE_MS, SLOW_SLIDE_PX, startReturn, stepReturn, strengthOf,
   thumbHolds, travel, viewOf, zoom, zoomFrom,
   type Gaze, type Return, type Zoom,
 } from "@/core/view";
 import type { Beginning } from "./beginning";
 import { draw } from "./draw";
 import { createGestures } from "./gestures";
+import { player } from "../player";
 import { createSound } from "./sound";
 
 /**
@@ -23,8 +24,6 @@ const GLIDE_MS = 250;
 const GLIDE_FROM = 0.05;
 /** And a glide this slow has ended. */
 const GLIDE_TO = 0.005;
-/** A pinch by a factor of e counts as this many px. A slide has its own (SLOW_SLIDE_PX). */
-const PINCH_PX = 300;
 /** How long it takes to go to something that was tapped. */
 const FLIGHT_MS = 900;
 /** How long the fog's clouds take to go while the line rushes through them, and to come back. */
@@ -61,10 +60,20 @@ export interface Things {
   draw(ctx: CanvasRenderingContext2D, view: View, now: Moment, height: number, beginning: Beginning): void;
   /** How strong the ruler's words are, 0 to 1, on a screen this tall. */
   rulerWords(height: number): number;
-  /** Touched, and it may yet be a double-tap. */
-  press(x: number, y: number): void;
+  /** A finger came down there on a line that stood still, and may be a tap. */
+  touch(x: number, y: number): void;
+  /** It is no tap, or it is over. */
+  untouch(): void;
+  /** Touched, and it may yet be a double-tap. True when that began something at once. */
+  press(x: number, y: number): boolean;
   /** After `press`, once no second tap is coming. It means what the finger was on then. */
   tap(x: number): void;
+  /** What `press` began: no second tap came at once, it may be touched, a second tap may still undo it, and it did. */
+  alone(): void;
+  settled(): void;
+  mayTakeBack(): boolean;
+  /** Where they were looking before it. */
+  takeBack(): Gaze | null;
   /** A finger rests there. True when it means something. */
   hold(x: number, y: number): boolean;
   holdMove(x: number, y: number): void;
@@ -134,6 +143,8 @@ export function startInstrument(canvas: HTMLCanvasElement, returnText: HTMLEleme
   let frameId = 0;
   let lastFrame: number | null = null;
   let lastNow: Moment | null = null;
+  /** The last moments of a flight or a return cannot be seen, and a finger then is not there to stop it. */
+  let seemsStill = true;
   /** The zoom at the last frame. */
   let lastZoom = gaze.secPerPx;
 
@@ -186,15 +197,19 @@ export function startInstrument(canvas: HTMLCanvasElement, returnText: HTMLEleme
   }
 
   const gestures = createGestures({
-    onTouch() {
-      caught = returning !== null || glide !== null || going !== null;
+    onTouch(at) {
+      caught = glide !== null || ((returning !== null || going !== null) && !seemsStill);
       glide = null;
       slid = false;
       // A return or a flight goes on under the finger until it is a drag, so there is nothing to go back to.
       found = returning || going || !lastNow ? null : { gaze, now: lastNow };
+      if (at && !caught) things.touch(at.x, at.y);
+      else things.untouch();
     },
+    onLift: () => things.untouch(),
     // Not on touch: the second tap on "double-tap to return" would stop the return the first began.
     onGrab() {
+      things.untouch();
       returning = null;
       going = null;
       zoomedOut = 0;
@@ -244,12 +259,24 @@ export function startInstrument(canvas: HTMLCanvasElement, returnText: HTMLEleme
     },
     onFirstTap(x, y) {
       tapCaught = caught;
-      if (!tapCaught) things.press(x, y);
+      return !tapCaught && things.press(x, y);
     },
     onTap(x) {
       if (!tapCaught) things.tap(x);
     },
     onDoubleTap: returnToNow,
+    onAlone: () => things.alone(),
+    onSettled: () => things.settled(),
+    mayTakeBack: () => things.mayTakeBack(),
+    onTakenBack() {
+      const back = things.takeBack();
+      // It may be on its way to what the first tap began, and closer in or further out. The return keeps the zoom they had.
+      if (back) correct(() => {
+        going = null;
+        gaze = back;
+      });
+      returnToNow();
+    },
     // A finger that came down to stop the line is not pointing at anything.
     onHold: (x, y) => !caught && things.hold(x, y),
     onHoldMove: (x, y) => things.holdMove(x, y),
@@ -258,6 +285,7 @@ export function startInstrument(canvas: HTMLCanvasElement, returnText: HTMLEleme
   });
 
   function move(elapsed: number) {
+    const was = gaze;
     if (givingBack && (givingBack.t += elapsed / GIVE_BACK_MS) >= 1) givingBack = null;
     // A journey crosses powers of ten in a few frames, and the clouds of each would flash by.
     const rate = elapsed > 0 ? Math.abs(Math.log(gaze.secPerPx / lastZoom)) / elapsed : 0;
@@ -282,6 +310,7 @@ export function startInstrument(canvas: HTMLCanvasElement, returnText: HTMLEleme
       if (speedOf(glide) < GLIDE_TO) glide = null;
       if (zoomPerMs) gatherIfAllTheWayOut();
     }
+    seemsStill = returning?.by !== "dissolve" && looksStill(was, gaze, elapsed);
   }
 
   /** Leaves this much of what is drawn. */
@@ -332,7 +361,7 @@ export function startInstrument(canvas: HTMLCanvasElement, returnText: HTMLEleme
       gestures.takenAway();
       sound.sleep();
     } else {
-      sound.wake();
+      player.wake();
       frameId = requestAnimationFrame(frame);
     }
   }
@@ -357,6 +386,8 @@ export function startInstrument(canvas: HTMLCanvasElement, returnText: HTMLEleme
     } catch {
       // The finger is already gone. The gesture still works, up to the edge of the canvas.
     }
+    // A mouse's other buttons are the computer's own.
+    if (e.button > 0 || (e.pointerType === "mouse" && e.ctrlKey)) return;
     // The first finger of a new touch. If the phone never said the last ones lifted, they have.
     if (e.isPrimary) gestures.letGo();
     const phones = e.clientY < PHONES_PX || e.clientY > window.innerHeight - PHONES_PX;
@@ -370,6 +401,13 @@ export function startInstrument(canvas: HTMLCanvasElement, returnText: HTMLEleme
     surface.addEventListener("pointermove", (e) => gestures.move(e.pointerId, e.clientX, e.clientY, e.timeStamp), { signal });
     surface.addEventListener("pointerup", (e) => gestures.up(e.pointerId, e.timeStamp), { signal });
     surface.addEventListener("pointercancel", (e) => gestures.cancel(e.pointerId), { signal });
+  }
+  // A phone makes a click of a tap, after it. That would take the caret from what the tap opened, and with it the keyboard,
+  // or press what has come to stand there. A mouse takes the caret as it goes down.
+  for (const type of ["touchend", "mousedown"] as const) {
+    canvas.addEventListener(type, (e) => {
+      if (e.cancelable && gestures.isQuiet()) e.preventDefault();
+    }, { signal, passive: false });
   }
   // A drag that lifts on the text again is no tap on it.
   returnText.addEventListener("click", (e) => {
@@ -389,7 +427,8 @@ export function startInstrument(canvas: HTMLCanvasElement, returnText: HTMLEleme
 
   // A finger going down does not count as permission to play sound on a phone. Lifting it does.
   for (const type of ["pointerdown", "pointerup", "click"] as const) {
-    document.addEventListener(type, sound.unlock, { signal });
+    // Before anything else hears of it, so that this very touch can sound.
+    document.addEventListener(type, player.unlock, { signal, capture: true });
   }
   document.addEventListener("visibilitychange", run, { signal });
   window.addEventListener("pageshow", run, { signal });
@@ -411,7 +450,7 @@ export function startInstrument(canvas: HTMLCanvasElement, returnText: HTMLEleme
       sizes.disconnect();
       listening.abort();
       gestures.stop();
-      sound.close();
+      sound.sleep();
     },
   };
 }

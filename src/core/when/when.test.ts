@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { parseWhen } from "../entry";
 import { add, BIG_BANG, caption, countsFromBigBang, diffSeconds, formatTiming, fromUnixMs, ticks, unclippedExtent, UTC, YEAR_SECONDS, type EntryTiming, type GivenDate, type Moment } from "../time";
 import { intlZones, namedZone } from "../time/intl-zones";
-import { covers as spelled, dateAt, discAt, given, justNow, lookAt, lookedAt, pointedAt, readWhen, standing, type WhenContext } from "./index";
+import { covers as spelled, dateAt, discAt, given, isOnTheDot, justNow, lookAt, lookedAt, pointedAt, readWhen, standing, type WhenContext } from "./index";
 import { decadeOf } from "./read";
 
 // Sunday, December 27, 2026, 12:00:05 in Los Angeles.
@@ -804,4 +804,8 @@ describe("pointing", () => {
       }
     }
   });
+});
+
+test("the dot is as wide as a finger", () => {
+  expect([-23, -22, 0, 22, 23].map((px) => isOnTheDot(add(now, px * 1000), viewOn(now, 1000), now))).toEqual([false, true, true, true, false]);
 });

@@ -7,6 +7,7 @@ import { createEntriesClient, type Unsaved } from "../../entries-client";
 import { NO_ENTRY } from "../album";
 import { useErasing } from "../erasing";
 import { useAlbum, usePerson, type Mine } from "../person";
+import { player } from "../player";
 import { goSignIn } from "../sign-in";
 import {
   forgetIntent, forgetNote, leaveIntent, likelyPerson, notes as notesHere, rememberIntent, takeIntent, type Note, type Typed,
@@ -37,8 +38,8 @@ const COPY = {
   undated: (one: boolean) => (one ? "has no date" : "have no date"),
 };
 /**
- * What the "+" means while the person is looking at the past: always just now, since holding the line
- * already adds there. True makes it mean the time in the middle of the screen, as it did at first.
+ * What the "+" means while the person is looking at the past: always just now, since a tap on the
+ * line adds there. True makes it mean the time in the middle of the screen, as it did at first.
  */
 const PLUS_ADDS_THERE: boolean = false;
 /** How long the line says that something was kept. */
@@ -47,6 +48,18 @@ const SAID_MS = 4000;
 export interface AddingHandle {
   /** Adds something where a finger pointed. While something is being added already, it says when. */
   at(date: GivenDate): void;
+  /** Whether a tap on the line would begin something. */
+  canBegin(): boolean;
+  /**
+   * A tap on the line, or on the dot when null. It opens at once. A keyboard comes with `mayType`, and nothing here
+   * takes a touch until `mayTouch`: before it can be seen, a finger means what stood there. True when it began something.
+   */
+  tap(date: GivenDate | null): boolean;
+  mayType(): void;
+  mayTouch(): void;
+  /** Nothing has been said yet, so `takeBack` loses nothing. */
+  isUntouched(): boolean;
+  takeBack(): void;
   edit(entry: Entry): void;
 }
 
@@ -78,6 +91,8 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
   const [inviting, setInviting] = useState<{ timing: EntryTiming; now: boolean } | null>(null);
   /** What was typed and not kept, and whose it is: nobody else is shown it. */
   const [drafts, setDrafts] = useState<{ of: Mine | null; all: Unsaved[] }>({ of: null, all: [] });
+  /** What is open began with a tap on the line: just now, or a keyboard may come, or it can be touched too. */
+  const [byTap, setByTap] = useState<"fresh" | "typing" | "settled" | null>(null);
   const isErasing = useErasing();
   // What is being erased takes what was typed for it along.
   const waiting = mine && drafts.of === mine ? drafts.all.filter(({ id }) => !isErasing(id).busy) : [];
@@ -118,22 +133,27 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
     setNotes(notesHere());
   }, [mine]);
 
-  function begin(start: Start, type: boolean) {
+  function begin(start: Start, type: boolean, isTap = false) {
     // Not known yet, or not reached: what is typed is most likely by whoever was here last.
     const likely = userId ?? likelyPerson();
     // At once, because a phone opens its keyboard only for a field focused within the touch itself.
     flushSync(() => {
       setSaidSaved(null);
+      setByTap(isTap ? "fresh" : null);
       setComposing({ start, key: crypto.randomUUID(), userId: likely, mine, early: likely ? createEntriesClient({ userId: likely }) : null });
     });
     if (type) holder.current?.querySelector<HTMLElement>("[data-name]")?.focus({ preventScroll: true });
     else holder.current?.focus({ preventScroll: true });
   }
-  function add(date: GivenDate | null, chosen: boolean) {
+  function add(date: GivenDate | null, chosen: boolean, isTap = false) {
     const timing: EntryTiming = { start: date ?? now(), end: null };
-    if (isOut) setInviting({ timing, now: !date });
-    else begin({ base: null, timing, chosen, now: !date }, true);
+    if (isOut) flushSync(() => {
+      setByTap(isTap ? "fresh" : null);
+      setInviting({ timing, now: !date });
+    });
+    else begin({ base: null, timing, chosen, now: !date }, true, isTap);
   }
+  const canBegin = !isOpen && !hidden && where !== "none";
   function resume(seen: Unsaved) {
     // An answer may have come since the corner looked.
     const unsaved = mine?.entries.unsaved().find(({ draft }) => draft === seen.draft) ?? seen;
@@ -144,7 +164,29 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
   useImperativeHandle(ref, () => ({
     at(date) {
       if (composing) composer.current?.point(date);
-      else if (!hidden && where !== "none") add(date, true);
+      else if (!hidden && where !== "none") {
+        player.touch();
+        add(date, true);
+      }
+    },
+    canBegin: () => canBegin,
+    tap(date) {
+      if (!canBegin) return false;
+      // First, since opening takes a moment.
+      player.touch();
+      add(date, date !== null, true);
+      return true;
+    },
+    mayType: () => setByTap((is) => is && "typing"),
+    mayTouch: () => setByTap((is) => is && "settled"),
+    isUntouched: () => composer.current?.isBlank() ?? true,
+    takeBack() {
+      // At once, so that the line is free to go home.
+      flushSync(() => {
+        setComposing(null);
+        setInviting(null);
+        setByTap(null);
+      });
     },
     // One that says nothing was opened to say something.
     edit: (entry) => begin({ base: entry, timing: entry.timing, chosen: true }, isBare(entry)),
@@ -265,7 +307,7 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
   }
 
   return (
-    <div ref={holder} tabIndex={-1} className={styles.holder}>
+    <div ref={holder} tabIndex={-1} className={styles.holder} data-by-tap={(isOpen && byTap) || undefined}>
       {(where === "in" || where === "out" || where === "asking") && (
         <div className={`${styles.corner} ${hidden || isOpen ? styles.away : ""}`} inert={hidden || isOpen}>
           {/* A voice says what comes into it, but not every step of a count. */}
@@ -320,6 +362,7 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
           key={composing.key}
           ref={composer}
           start={composing.start}
+          waitsToType={byTap === "fresh"}
           mine={composing.mine}
           note={composing.key}
           early={composing.early}

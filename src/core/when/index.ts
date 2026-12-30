@@ -10,7 +10,7 @@
  * what is already on the person's line are passed in.
  */
 export { justNow, type WhenContext } from "./build";
-export { lookedAt, pointedAt } from "./point";
+export { isOnTheDot, lookedAt, pointedAt } from "./point";
 export { inTheirWords, readWhen, type Reading, type Unread } from "./read";
 export { canBeAround } from "./steps";
 export { lookAt, lookAtPlaced, lookAtShown } from "./look";

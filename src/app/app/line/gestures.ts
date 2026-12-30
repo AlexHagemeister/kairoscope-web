@@ -5,8 +5,13 @@
 import { slid, TAP_PX, thumbDown, thumbTo, type Thumb } from "@/core/view";
 
 export interface GestureHandlers {
-  /** A finger touched the screen. A line still gliding from the last drag should stop. */
-  onTouch(): void;
+  /**
+   * A finger touched the screen. A line still gliding from the last drag should stop. `at` is where, for one
+   * that may be a tap of its own: not a second finger, the second tap of two, or a touch on a control.
+   */
+  onTouch(at: { x: number; y: number } | null): void;
+  /** The last finger is gone, whatever it did. Comes after what it did. */
+  onLift?(): void;
   /** The touch turned out to be a drag or a pinch, and not a tap. */
   onGrab(): void;
   onDrag(dx: number): void;
@@ -28,8 +33,19 @@ export interface GestureHandlers {
   /** The phone took the touch of one finger for itself. */
   onTaken?(): void;
   onDoubleTap(): void;
-  /** One tap, at once. A second one may still be coming, so this is only for showing it was felt. */
-  onFirstTap?(x: number, y: number): void;
+  /**
+   * One tap, at once. A second one may still be coming, so this is for showing it was felt, or for what can be taken
+   * back. Say true when it began something: for SETTLE_MS nothing else is then heard but a second tap that takes it back.
+   */
+  onFirstTap?(x: number, y: number): boolean | void;
+  /** DOUBLE_TAP_MS after a tap that began something, and no second one is on its way. */
+  onAlone?(): void;
+  /** What a tap began is there to be touched. */
+  onSettled?(): void;
+  /** Whether what a tap began is as it was, so that a second tap may take it back. */
+  mayTakeBack?(): boolean;
+  /** A second tap took back what the first began. No `onDoubleTap` comes too. */
+  onTakenBack?(): void;
   /** One tap that did not turn into a double-tap, so it comes DOUBLE_TAP_MS late. */
   onTap?(x: number, y: number): void;
   /**
@@ -57,6 +73,8 @@ const TAP_MS = 500;
 /** From one tap's end to the next one's start. The prototype's 300 ms. */
 const DOUBLE_TAP_MS = 300;
 const DOUBLE_TAP_PX = 40;
+/** What a tap began takes no touch for this long, since a finger could only mean what stood there before. */
+const SETTLE_MS = 700;
 /** Speed is measured over the last moments only, so a drag that stops first does not glide. */
 const SPEED_MS = 80;
 /** The two fingers of a pinch rarely lift together. Within this long, it still counts as a pinch. */
@@ -75,14 +93,20 @@ interface Step {
 export function createGestures(handlers: GestureHandlers) {
   const fingers = new Map<number, Point>();
   let start: (Point & { t: number }) | null = null; // null once this touch cannot be a tap
+  /** A tap has begun something that is not settled. `second` is a finger that may be taking it back. */
+  let begun: (Point & { age: "new" | "alone" | "settled"; isTold: boolean; second: Point | null; timers: ReturnType<typeof setTimeout>[] }) | null = null;
+  /** The last finger came down in that time. */
+  let isQuiet = false;
+  /** Where and when the last double-tap ended. A third tap right after it means nothing. */
+  let doubled: (Point & { t: number }) | null = null;
   let lastTap: (Point & { t: number; timer: ReturnType<typeof setTimeout> }) | null = null;
   let steps: Step[] = [];
   /** What the one finger is doing. Null for a finger that was ever part of a pinch: it only drags. */
   let thumb: Thumb | null = null;
   /** Where that finger came down. */
   let downX = 0;
-  /** It came down on a control, whose taps are its own. */
-  let onControl = false;
+  /** It came down on a control, whose taps are its own, or right after a double-tap. */
+  let isTapless = false;
   const pinch = { x: 0, endedAt: -Infinity };
   let holdTimer: ReturnType<typeof setTimeout> | undefined;
   let holding = false;
@@ -118,6 +142,37 @@ export function createGestures(handlers: GestureHandlers) {
     handlers.onTap?.(x, y);
   }
 
+  const isNear = (one: Point, x: number, y: number) => Math.hypot(x - one.x, y - one.y) <= DOUBLE_TAP_PX;
+
+  function begin({ x, y }: Point) {
+    const grow = (age: "alone" | "settled", ms: number) => setTimeout(() => {
+      if (begun) begun.age = age;
+      tellBegun();
+    }, ms);
+    begun = { x, y, age: "new", isTold: false, second: null, timers: [grow("alone", DOUBLE_TAP_MS), grow("settled", SETTLE_MS)] };
+  }
+  /** Says what is due by now, once no finger is down that could still change it. */
+  function tellBegun() {
+    if (!begun || begun.second || begun.age === "new") return;
+    if (!begun.isTold) {
+      begun.isTold = true;
+      handlers.onAlone?.();
+    }
+    if (begun.age !== "settled" || fingers.size > 0) return;
+    begun = null;
+    handlers.onSettled?.();
+  }
+  function liftedQuiet(t: number) {
+    if (!begun || fingers.size > 0) return;
+    const { second, timers } = begun;
+    begun.second = null;
+    if (!second || !(handlers.mayTakeBack?.() ?? true)) return tellBegun();
+    timers.forEach(clearTimeout);
+    begun = null;
+    doubled = { ...second, t };
+    handlers.onTakenBack?.();
+  }
+
   function grab() {
     start = null;
     clearTimeout(holdTimer);
@@ -129,11 +184,46 @@ export function createGestures(handlers: GestureHandlers) {
     if (lastTap) {
       clearTimeout(lastTap.timer);
       lastTap = null;
+      doubled = { ...point, t };
       handlers.onDoubleTap();
-    } else {
-      lastTap = { ...point, t, timer: setTimeout(settleTap, DOUBLE_TAP_MS) };
-      handlers.onFirstTap?.(point.x, point.y);
+    } else if (handlers.onFirstTap?.(point.x, point.y)) begin(point);
+    else lastTap = { ...point, t, timer: setTimeout(settleTap, DOUBLE_TAP_MS) };
+  }
+
+  function lifted(id: number, t: number) {
+    const point = fingers.get(id)!;
+    fingers.delete(id);
+    if (begun) return liftedQuiet(t);
+    clearTimeout(holdTimer);
+    if (holding) {
+      holding = false;
+      handlers.onHoldEnd?.();
+      return;
     }
+    if (fingers.size === 1) pinch.endedAt = t;
+    // Of three fingers, the two that stay are another pinch.
+    if (fingers.size === 2) handlers.onPinchStart(pair().x);
+    if (fingers.size > 0) return;
+    if (start) {
+      if (isTapless) {
+        settleTap();
+        if (doubled) doubled.t = t;
+      }
+      else if (t - start.t <= TAP_MS) finishTap(point, t);
+      else settleTap();
+      start = null;
+      return;
+    }
+    if (thumb?.means === "zoom") {
+      handlers.onRelease({ pxPerMs: 0, zoomPerMs: speed(t, "zoom"), x: null });
+      return;
+    }
+    const pinched = t - pinch.endedAt <= PINCH_LIFT_MS;
+    handlers.onRelease({
+      pxPerMs: pinched ? 0 : speed(t, "px"),
+      zoomPerMs: pinched ? speed(pinch.endedAt, "zoom") : 0,
+      x: pinch.x,
+    });
   }
 
   return {
@@ -143,7 +233,16 @@ export function createGestures(handlers: GestureHandlers) {
      */
     down(id: number, x: number, y: number, t: number, mayZoom = true, onAControl = false) {
       fingers.set(id, { x, y });
-      handlers.onTouch();
+      isQuiet = begun !== null;
+      if (begun) {
+        begun.second = fingers.size === 1 && !onAControl && isNear(begun, x, y) ? { x, y } : null;
+        thumb = null;
+        return;
+      }
+      const isSecondTap = lastTap !== null && isNear(lastTap, x, y) && t - lastTap.t <= DOUBLE_TAP_MS;
+      const isThirdTap = doubled !== null && isNear(doubled, x, y) && t - doubled.t <= DOUBLE_TAP_MS;
+      if (!isThirdTap) doubled = null;
+      handlers.onTouch(fingers.size > 1 || onAControl || isSecondTap || isThirdTap ? null : { x, y });
       const held = holding;
       cancelHold();
       if (fingers.size > 1) {
@@ -156,16 +255,15 @@ export function createGestures(handlers: GestureHandlers) {
       start = { x, y, t };
       thumb = mayZoom ? thumbDown(x, y, t) : null;
       downX = x;
-      onControl = onAControl;
+      isTapless = onAControl || isThirdTap;
       steps = [];
       pinch.endedAt = -Infinity;
       if (lastTap) {
-        const near = Math.hypot(x - lastTap.x, y - lastTap.y) <= DOUBLE_TAP_PX;
-        if (near && !onControl && t - lastTap.t <= DOUBLE_TAP_MS) clearTimeout(lastTap.timer);
+        if (isSecondTap && !isTapless) clearTimeout(lastTap.timer);
         else settleTap();
       }
       // A second tap that lingers is still a second tap.
-      if (lastTap || onControl) return;
+      if (lastTap || isTapless) return;
       holdTimer = setTimeout(() => {
         if (!start || !handlers.onHold?.(start.x, start.y)) return;
         start = null;
@@ -176,6 +274,11 @@ export function createGestures(handlers: GestureHandlers) {
     move(id: number, x: number, y: number, t: number) {
       const was = fingers.get(id);
       if (!was) return;
+      if (begun) {
+        fingers.set(id, { x, y });
+        if (begun.second && Math.hypot(x - begun.second.x, y - begun.second.y) > TAP_PX) begun.second = null;
+        return tellBegun();
+      }
       if (holding) {
         fingers.set(id, { x, y });
         handlers.onHoldMove?.(x, y);
@@ -216,67 +319,54 @@ export function createGestures(handlers: GestureHandlers) {
     },
 
     up(id: number, t: number) {
-      const point = fingers.get(id);
-      if (!point) return;
-      fingers.delete(id);
-      clearTimeout(holdTimer);
-      if (holding) {
-        holding = false;
-        handlers.onHoldEnd?.();
-        return;
-      }
-      if (fingers.size === 1) pinch.endedAt = t;
-      // Of three fingers, the two that stay are another pinch.
-      if (fingers.size === 2) handlers.onPinchStart(pair().x);
-      if (fingers.size > 0) return;
-      if (start) {
-        if (onControl) settleTap();
-        else if (t - start.t <= TAP_MS) finishTap(point, t);
-        else settleTap();
-        start = null;
-        return;
-      }
-      if (thumb?.means === "zoom") {
-        handlers.onRelease({ pxPerMs: 0, zoomPerMs: speed(t, "zoom"), x: null });
-        return;
-      }
-      const pinched = t - pinch.endedAt <= PINCH_LIFT_MS;
-      handlers.onRelease({
-        pxPerMs: pinched ? 0 : speed(t, "px"),
-        zoomPerMs: pinched ? speed(pinch.endedAt, "zoom") : 0,
-        x: pinch.x,
-      });
+      if (!fingers.has(id)) return;
+      lifted(id, t);
+      if (fingers.size === 0) handlers.onLift?.();
     },
 
     /** The system took the touch away: a notification pulled down, a call coming in. */
     cancel(id: number) {
       cancelHold();
       fingers.delete(id);
+      if (begun) {
+        begun.second = null;
+        return tellBegun();
+      }
       const alone = thumb !== null;
       start = thumb = null;
       settleTap();
       steps = [];
       if (alone) handlers.onTaken?.();
+      if (fingers.size === 0) handlers.onLift?.();
     },
 
     /** The app left the screen, and took every finger with it. */
     takenAway() {
       if (thumb && fingers.size > 0) handlers.onTaken?.();
       this.letGo();
+      // The second tap that held it back is gone too.
+      settleTap();
     },
 
     /** Every finger is gone, whatever was heard about them. */
     letGo() {
       cancelHold();
+      if (fingers.size > 0) handlers.onLift?.();
       fingers.clear();
       start = thumb = null;
+      if (begun) begun.second = null;
+      tellBegun();
     },
+
+    /** Whether what a tap just began, or a touch in the time it takes to settle, is the last there was: the phone is to make nothing more of it. */
+    isQuiet: () => isQuiet || begun !== null,
 
     stop() {
       clearTimeout(holdTimer);
       fingers.clear();
       if (lastTap) clearTimeout(lastTap.timer);
-      lastTap = null;
+      begun?.timers.forEach(clearTimeout);
+      lastTap = begun = null;
     },
   };
 }

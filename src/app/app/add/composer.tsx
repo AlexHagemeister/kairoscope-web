@@ -102,12 +102,16 @@ export interface Start {
 export interface ComposerHandle {
   /** A finger on the line says when. */
   point(date: GivenDate): void;
+  /** Nothing has been typed or picked. */
+  isBlank(): boolean;
   close(): void;
 }
 
 interface Props {
   ref: Ref<ComposerHandle>;
   start: Start;
+  /** It came with a tap that may be the first of two, so no keyboard comes yet. */
+  waitsToType: boolean;
   /** How to save it. Null while nobody is known to be signed in. */
   mine: Mine | null;
   /** Names what is typed while the phone cannot tell whose it is. */
@@ -144,7 +148,7 @@ const LONG_DATE = 16;
 const SHORT_AGAIN = 120;
 
 /** Adding something, or changing it: what it is, when, and anything else that matters to them. */
-export function Composer({ ref, start, mine, note, early, out, entries, onTiming, onSaved, onOpenPhoto, onClose }: Props) {
+export function Composer({ ref, start, waitsToType, mine, note, early, out, entries, onTiming, onSaved, onOpenPhoto, onClose }: Props) {
   /** Both change when something deleted elsewhere is put back: it is then a new entry. */
   const [base, setBase] = useState(start.unsaved ? start.unsaved.base : start.base);
   const [id, setId] = useState(() => start.unsaved?.id ?? base?.id ?? crypto.randomUUID());
@@ -509,6 +513,7 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
       setMessage(null);
       setGiving(place(giving, date), true);
     },
+    isBlank: () => title === "" && words === "" && files.length === 0,
     close,
   }));
 
@@ -950,6 +955,8 @@ export function Composer({ ref, start, mine, note, early, out, entries, onTiming
         <textarea
           ref={nameField}
           data-name
+          // A phone opens its keyboard only for a field that got the caret within the touch, and with this it waits: the keyboard comes when it goes.
+          inputMode={waitsToType ? "none" : undefined}
           data-said={title !== "" || undefined}
           className={styles.name}
           rows={1}

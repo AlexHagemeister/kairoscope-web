@@ -4,7 +4,7 @@ import { namedZone } from "./intl-zones";
 import { caption, labelWidth } from "./labels";
 import { add, compare, diffSeconds, fromUnixMs, moment, type Moment } from "./moment";
 import { BIG_BANG, secondsSince, sinceWeight } from "./since";
-import { tickReach, ticks, type Tick } from "./ticks";
+import { finenessOf, tickReach, ticks, ticksPassed, type Tick } from "./ticks";
 import { toLocal, UTC, type Zone } from "./zone";
 
 const YEAR = 31_557_600;
@@ -344,4 +344,35 @@ test("the widest view ends in no stray piece of a word, and a label still slides
   for (const width of [320, 390]) for (const opacity of strengths(width)) expect(opacity).toBe(0);
   expect(strengths(390, 30)[0]).toBeGreaterThan(0.3);
   expect(strengths(390, 60)[0]).toBe(1);
+});
+
+describe("the ticks a finger goes over", () => {
+  const at = fromUnixMs(Date.parse("2026-12-20T20:00:05.400Z"));
+  const across = (secPerPx: number, center = at) => {
+    const ruler = ticks({ center, secPerPx, width: 390 }, UTC, "en-US");
+    return { ruler, passed: ticksPassed(ruler, 100, 220) };
+  };
+  test.each([
+    ["the opening view", 1 / 60, [5]], ["minutes", 1, [5, 4]], ["a day", 600, [3, 4]], ["a month", 6646, [3, 2]], ["a life", YEAR / 8, [0, 1]],
+  ])("%s has some under every slide of 120 px, all drawn, and tells fine from coarse", (_, secPerPx, fine) => {
+    const { ruler, passed } = across(secPerPx as number);
+    expect(passed.length).toBeGreaterThan(1);
+    expect(passed.every(({ x, drawn, opacity }) => drawn && x > 100 && x <= 220 && opacity >= 0.12)).toBe(true);
+    for (const { interval } of passed) expect(fine as number[]).toContain(finenessOf(interval));
+    expect(ticksPassed(ruler, 220, 100).map(({ x }) => x)).toEqual(passed.map(({ x }) => x).toReversed());
+  });
+  test("in steps or in one go they are the same, and a finger that rests goes over none", () => {
+    const { ruler, passed } = across(600);
+    const steps = Array.from({ length: 40 }, (_, i) => ticksPassed(ruler, 100 + 3 * i, 103 + 3 * i)).flat();
+    expect(steps).toEqual(passed);
+    expect(ticksPassed(ruler, 150, 150)).toEqual([]);
+  });
+  test("near the Big Bang there are some too", () => {
+    const secPerPx = 1000;
+    expect(across(secPerPx, add(BIG_BANG, 400 * secPerPx)).passed.length).toBeGreaterThan(0);
+  });
+  test("how fine they are", () => {
+    expect([0.1, 60, 3600, 21_600, 86_400, 7 * 86_400, 2_629_800, YEAR, 5 * YEAR, 10 * YEAR, 1e9 * YEAR].map(finenessOf))
+      .toEqual([5, 5, 4, 4, 3, 3, 2, 1, 1, 0, 0]);
+  });
 });

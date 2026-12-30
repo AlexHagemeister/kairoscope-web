@@ -97,7 +97,7 @@
 export { isOnlyNow, prepare, widthsOf, type Entry, type Item, type Measure, type Prepared, type Room, type Rows } from "./prepare";
 export { layout, membersOf, moreItems, trace, type Group, type Layout, type Mark, type ShapeStop } from "./frame";
 export { clearOf, namesClearOf, type Box } from "./clear";
-export { hits, type Hit } from "./hit";
+export { hits, isClear, type Hit } from "./hit";
 export { openGroup } from "./open-group";
 export { buffersOf, pack, unpack, type Packed } from "./pack";
 export { type Speck } from "./specks";

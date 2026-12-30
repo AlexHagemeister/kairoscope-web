@@ -117,4 +117,5 @@ export function isHome(gaze: Gaze): boolean {
 export { flight, gazeOver } from "./flight";
 export { endOf, startReturn, stepReturn, strengthOf, type Return } from "./home";
 export { zoomFrom, type Zoom } from "./light";
+export { looksStill, PINCH_PX } from "./still";
 export { AT_PRESENT_PX, slid, SLIDE_GLIDE_MS, SLOW_PX as SLOW_SLIDE_PX, TAP_PX, thumbDown, thumbHolds, thumbTo, type Thumb } from "./thumb";

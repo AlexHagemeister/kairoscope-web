@@ -48,6 +48,13 @@
 .composing .stage {
   transform: translateY(calc(var(--seen-top, 0px) + var(--line-room) - var(--line-foot) - 50%));
 }
+/* After a tap on the line it waits a moment, since a second tap may send everything home, and is up at the same time all the same (MAKE_ROOM_MS in things.ts). */
+.composing:has([data-by-tap="fresh"]) :is(.stage, .header, .around) {
+  transition-delay: 0.16s;
+}
+.composing:has([data-by-tap="fresh"]) .stage {
+  transition-duration: 0.54s, 0.35s;
+}
 /* No room for both. */
 .composing[data-short] .stage {
   opacity: 0;
@@ -525,5 +532,10 @@
   .return,
   .intro {
     transition: none;
+  }
+  /* It would jump there and back, so it waits until no second tap comes. */
+  .composing:has([data-by-tap="fresh"]) :is(.stage, .header, .around) {
+    transform: none;
+    opacity: 1;
   }
 }

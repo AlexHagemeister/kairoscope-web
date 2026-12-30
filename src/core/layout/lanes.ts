@@ -11,7 +11,7 @@
 // later of them comes in stand apart from there on.
 
 import { compare, diffSeconds, type Moment } from "../time";
-import { fittedAt, largestOf, type Stature } from "./size";
+import { fittedAt } from "./size";
 import { GAP_PX, LEAST_WINDOW, MAX_NAME_PX, MIN_SHAPE_PX, type Growth } from "./tuning";
 
 /** Shows when closest < zoom <= widest. */
@@ -33,7 +33,8 @@ export interface Request {
   readonly nameFrom: Moment;
   /** The zooms at which it is in scale. */
   readonly scale: Window;
-  readonly stature: Stature;
+  /** The most its name grows to. */
+  readonly most: number;
   /** Only lanes below this one. */
   readonly lanes: number;
 }
@@ -143,44 +144,25 @@ const touches = ({ needs: all, isFirst, other }: Near, zoom: number, mine: numbe
 };
 
 /** The parts of `window` in which a name has room. It comes in at the far end of each, at its smallest. */
-function nameGaps({ closest, widest }: Window, near: readonly Near[], stature: Stature, lane: Lane): Window[] {
+function nameGaps({ closest, widest }: Window, near: readonly Near[], most: number, lane: Lane): Window[] {
   const { growth } = lane;
   const free: Window[] = [];
   const smallest: Size = () => growth.smallest;
   let from = widest;
-  /** What it stands beside, but would touch if it grew more there because it is about to leave. */
-  let tight: Near[] = [];
-  const leave = (at: number) => {
-    let gone = at;
-    // From the closest one outward, since leaving further out it is larger there too.
-    for (const one of tight.toReversed()) {
-      const zoom = one.during.widest;
-      if (zoom > gone && touches(one, zoom, fittedAt(zoom, { from, gone }, stature, growth))) gone = zoom;
-    }
-    if (gone < from) free.push({ closest: gone, widest: from });
-    tight = [];
-  };
   // The one that comes in furthest out first: what is there already decides where the name can begin, and what comes in later whether it can stay.
   for (const one of near.toSorted((a, b) => b.during.widest - a.during.widest)) {
     const { during, needs: all, isFirst, other } = one;
     if (from <= closest || during.widest <= closest) break;
     if (during.closest >= from) continue;
     if (during.widest < from * SAME) {
-      const staying = fittedAt(during.widest, { from, gone: 0 }, stature, growth);
-      if (!touches(one, during.widest, staying)) {
-        if (touches(one, during.widest, staying * growth.passing)) tight.push(one);
-        continue;
-      }
-      leave(during.widest);
+      if (!touches(one, during.widest, fittedAt(during.widest, from, most, growth))) continue;
+      free.push({ closest: during.widest, widest: from });
       from = during.widest;
     }
     const apart = apartFrom(all, isFirst ? smallest : other, isFirst ? other : smallest, { closest: during.closest, widest: from }, lane);
-    if (apart < from * SAME) {
-      from = Math.max(apart, during.closest);
-      tight = [];
-    }
+    if (apart < from * SAME) from = Math.max(apart, during.closest);
   }
-  if (closest < from) leave(closest);
+  if (closest < from) free.push({ closest, widest: from });
   return free.filter(({ closest: c, widest: w }) => w >= c * LEAST_WINDOW);
 }
 
@@ -198,7 +180,7 @@ export class Lane {
   readonly most: number;
 
   constructor(private readonly dot: Moment, readonly growth: Growth) {
-    this.most = largestOf(growth);
+    this.most = Math.max(growth.largest, growth.largestSpan);
   }
 
   add(placed: Placed) {
@@ -241,8 +223,8 @@ export class Lane {
         block(apartFrom([shapes], NO_NAME, NO_NAME, other.shape, this), other.shape);
         keepClear(other.shape, [shapes, mine], !isSecond, NO_NAME);
         if (!other.name) continue;
-        const { name: { widest, closest }, request: { stature } } = other;
-        const size: Size = (zoom) => fittedAt(zoom, { from: widest, gone: closest }, stature, growth);
+        const { name: { widest }, request: { most: itsMost } } = other;
+        const size: Size = (zoom) => fittedAt(zoom, widest, itsMost, growth);
         block(apartFrom([shapes, its], size, size, other.name, this), other.name);
         keepClear(other.name, [shapes, nameOfA, nameOfB, names], !isSecond, size);
       }
@@ -290,7 +272,7 @@ export function assignLanes(
         const inScale = (w: Window) => size({ closest: Math.max(w.closest, request.scale.closest), widest: Math.min(w.widest, request.scale.widest) });
         // Not even with its name all the way through it.
         if (3 * inScale(free) <= bestScore + 1e-9) continue;
-        const name = largest(nameGaps(free, blocks.name, request.stature, lanes[lane]));
+        const name = largest(nameGaps(free, blocks.name, request.most, lanes[lane]));
         const shape = needName ? name : free;
         if (!shape) continue;
         const score = inScale(shape) + 2 * (name ? inScale(name) : 0);
@@ -318,7 +300,7 @@ export function stayWhenClose(places: readonly Placed[], lanes: readonly Lane[],
     const blocks = lane.blocks(placed.request, placed);
     shape.closest = blocks.shape.reduce((edge, b) => (b.closest < shape.closest ? Math.max(edge, Math.min(b.widest, shape.closest)) : edge), least);
     if (!name) continue;
-    const [first] = nameGaps({ closest: shape.closest, widest: name.widest }, blocks.name, placed.request.stature, lane);
+    const [first] = nameGaps({ closest: shape.closest, widest: name.widest }, blocks.name, placed.request.most, lane);
     if (first?.widest === name.widest) name.closest = Math.min(name.closest, first.closest);
   }
 }

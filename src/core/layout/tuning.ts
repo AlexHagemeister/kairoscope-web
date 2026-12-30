@@ -88,31 +88,26 @@ export const FADE_ZOOM = 1.5;
 /** How early in that what swells gets its strength: 1 for evenly. Larger, and it switches on small. */
 export const ARRIVES_EARLY = 1.5;
 
-/** How things grow as one goes closer. Sizes are shares of what things are drawn at elsewhere: a name of 1 is 13 px. */
+/** How things grow as one goes closer (size.ts). Sizes are shares of what things are drawn at elsewhere: a name of 1 is 13 px. A rate is how much of the zoom a size takes on: at 0.3, twice as close is 1.23 times as large. */
 export interface Growth {
-  /** Once it has come in. Smaller, and it cannot be read when the zoom rests there. */
+  /** What it has room for where it comes in. Smaller, and more things show, too small to read. */
   readonly smallest: number;
-  /** The share of that at which it begins to swell out of the line. Larger, and it fades in more than it grows. */
+  /** The share of that at which it begins. Smaller, and it comes from further off. */
   readonly swells: number;
-  /** Once one is as close as it is in scale. Larger, and names meet sooner, and the furthest ones reach what is over them. */
+  /** It is there in full once the zoom has changed by this factor. More, and more names are too small to read. Less, and they arrive instead of growing. */
+  readonly over: number;
+  /** The most it gets. Larger, and it reaches what is in the lane over it. */
   readonly largest: number;
   /** The same for a person's own spans, which are held at the edge of the screen up close. Larger, and they are the loudest thing at home. */
   readonly largestSpan: number;
-  /** What leaves because one has gone too close grows by this much more as it thins out. What is wider than the screen does not. */
-  readonly passing: number;
-  /** How much more of it comes early on, 0 for the same all the way, below 1. More, and it hardly moves later. */
-  readonly early: number;
-  /** It takes at least this much zooming, as a natural log. Less, and two names could meet again as one goes closer (the test in size.test.ts says so). */
-  readonly least: number;
-  /** And at most this much. More, and what is there for long hardly moves. */
-  readonly most: number;
+  /** Its rate where it comes in, below 1. Larger, and it is soon as large as it gets, and stands still. */
+  readonly first: number;
+  /** Its rate by the time it is as large as it gets. Under 0.165 one no longer sees it grow. */
+  readonly last: number;
 }
-export const GROWTH: Growth = { smallest: 0.75, swells: 0.6, largest: 1.3, largestSpan: 1.2, passing: 1.2, early: 0.5, least: 4, most: 9 };
-/** For Alex to compare on his phone, at /app?grows=more and less. Once he has picked, both go, and with them `growthFrom` in things.ts. */
-export const GROWS_MORE: Growth = { ...GROWTH, smallest: 0.62, largest: 1.5, largestSpan: 1.35, passing: 1.25 };
-export const GROWS_LESS: Growth = { ...GROWTH, smallest: 0.86, largest: 1.12, largestSpan: 1.08, passing: 1.1 };
+export const GROWTH: Growth = { smallest: 0.68, swells: 0.5, over: 1.8, largest: 1.6, largestSpan: 1.35, first: 0.3, last: 0.17 };
 /** The numbers in rings, whose row holds no larger ones: from where one parts from its neighbor. */
-export const LARGEST_NUMBER = 1;
+export const LARGEST_NUMBER = 1.1;
 /** The names under pictures, close over the first lane. Larger, and the two names read as one text. */
 export const LARGEST_PICTURE_NAME = 1.1;
 /** An item that would show for less than this factor of zoom does not show at all. It would only flicker. */

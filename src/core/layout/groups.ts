@@ -6,7 +6,7 @@
 // Photos gather by the same tree, into stacks (pictures.ts).
 
 import { add, diffSeconds, type Moment } from "../time";
-import { fittedAt, ofMoment, swelling } from "./size";
+import { fittedAt, growsFor, swelling } from "./size";
 import { FADE_ZOOM, GROUP_SPACING_PX, GROWTH, LARGEST_NUMBER, type Growth } from "./tuning";
 
 export interface Node {
@@ -175,10 +175,10 @@ export function gather(
 ): Gathering[] {
   if (!tree) return [];
   const far = reach + SLACK_PX * zoom;
-  const lines: Line[] = [{ into: null, given: 0, from: Infinity, leaf: null, weight: 0 }];
-  const numbers = { ...growth, largest: LARGEST_NUMBER };
+  // The one that parts from nothing is as large as numbers get once there are two, and shrinks as a whole life draws away.
+  const lines: Line[] = [{ into: null, given: 0, from: tree.parts ? tree.joins * Math.exp(growsFor(LARGEST_NUMBER, growth)) : Infinity, leaf: null, weight: 0 }];
   // It swells as it fades in, and is there by the time the larger one slides.
-  const sizeOf = ({ from, given }: Line) => (from === Infinity ? LARGEST_NUMBER : fittedAt(zoom, { from, gone: 0 }, ofMoment(from), numbers) * swelling(1 - given, numbers));
+  const sizeOf = ({ from, given }: Line) => fittedAt(zoom, from, LARGEST_NUMBER, growth) * swelling(1 - given, growth);
   // A loop and not recursion: a tree of evenly spaced days can be thousands deep.
   const stack = [{ node: tree, center: tree.center, opacity: 1, line: lines[0] }];
   while (stack.length > 0) {

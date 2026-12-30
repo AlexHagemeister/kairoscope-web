@@ -8,7 +8,7 @@ import { stacksAt, strengthAt, type Stack, type TakenByNumber } from "./pictures
 import { shareInside } from "./inside";
 import { canBeCounted, MORE_DIGITS, type Entry, type Inset, type Item, type Prepared } from "./prepare";
 import { SEEN, type Profile } from "./profile";
-import { sizeAt, statureOf } from "./size";
+import { mostOf, sizeAt } from "./size";
 import { ARRIVES_EARLY, CORNER_FADE_PX, EVENT_LEAVES_SCREENS, FADE_ZOOM, GAP_PX, GROUP_SPACING_PX, LOOSE_SECONDS, MIN_SHAPE_PX, MORE_GAP_PX, NAME_INSET_PX, OVER_YIELDS_SCREENS, PHONE_PX, RING_PAD_PX, RING_PX, SPAN_YIELDS_SCREENS, UNKNOWN_FADE_PX } from "./tuning";
 
 export interface ShapeStop {
@@ -176,8 +176,8 @@ export function layout(prepared: Prepared, view: View, now: Moment): Layout {
   const show = (entry: Entry, laneRows: readonly number[], opacity: number, nameInset = NAME_INSET_PX) => {
     const { place } = entry;
     if (!place || opacity < FAINT) return;
-    const stature = statureOf(entry.item, entry.length);
-    const sizeIn = ({ widest, closest }: Window) => sizeAt(zoom, { from: widest, gone: closest }, stature, growth);
+    const most = mostOf(entry.item, growth);
+    const sizeIn = ({ widest }: Window) => sizeAt(zoom, widest, most, growth);
     const nameSize = place.name ? sizeIn(place.name) : 1;
     // `markOf` drops what is off the screen, by its exact place. Thousands are worth a quick look first.
     const past = reach + entry.nameWidth * nameSize * zoom;

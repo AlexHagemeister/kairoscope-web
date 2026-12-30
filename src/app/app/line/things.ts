@@ -4,7 +4,7 @@
 // The two are laid out apart, so history waits for nobody and leaves without moving an entry.
 
 import {
-  clearOf, GROWS_LESS, GROWS_MORE, GROWTH, hits, largestOf, layout, moreItems, NAME_TALL_PX, nameRise, openGroup, picturesIn, prepare, SHEETS, SIDEWAYS_PX, trace, widthOf,
+  clearOf, GROWTH, hits, layout, moreItems, NAME_TALL_PX, nameRise, openGroup, picturesIn, prepare, SHEETS, SIDEWAYS_PX, trace, widthOf,
   type Box, type Entry, type Hit, type Item, type Layout, type Mark, type Picture, type Prepared, type Room, type Stack,
 } from "@/core/layout";
 import { diffSeconds, earliest, hasPlace, labelBaseline, type EntryTiming, type GivenDate, type Moment, type View } from "@/core/time";
@@ -100,7 +100,7 @@ export type Things = ReturnType<typeof createThings>;
 export function createThings(canvas: HTMLCanvasElement, history: readonly Item[], events: ThingsEvents) {
   const { fontFamily } = getComputedStyle(canvas);
   const ruler = document.createElement("canvas").getContext("2d")!;
-  const growth = growthFrom(new URLSearchParams(location.search).get("grows"));
+  const growth = GROWTH;
   let widths = new Map<string, number>();
   const measure = (text: string) => {
     let width = widths.get(text);
@@ -206,7 +206,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     zone = zoneName();
     const room = events.room();
     past = prepare(history, { zones: intlZones, now, room, measure, growth });
-    pastIsHigh = room.height / 2 + Math.min(...past.rows.history) - topOf(largestOf(growth)) < room.top;
+    pastIsHigh = room.height / 2 + Math.min(...past.rows.history) - topOf(growth.largest) < room.top;
     prepareOwn(now);
   }
 
@@ -326,7 +326,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     worldAway = ease(worldAway, composing ? 1 : 0);
     moreAway = ease(moreAway, noted ? 1 : 0);
     messageShown = ease(messageShown, message.on ? 1 : 0);
-    const isUnderMessage = ({ y }: Mark) => height / 2 + y - topOf(largestOf(growth)) < message.bottom;
+    const isUnderMessage = ({ y }: Mark) => height / 2 + y - topOf(growth.largest) < message.bottom;
     const historyOpacity = historyShown * (1 - worldAway);
     const ownOpacity = 1 - ownAway;
     let world = past && historyOpacity > 0 ? layout(past, view, now) : NO_LAYOUT;
@@ -656,6 +656,4 @@ const fade = <T extends { readonly opacity: number }>(things: readonly T[], shar
   share === 1 ? things : share === 0 ? [] : things.map((thing) => ({ ...thing, opacity: thing.opacity * share }));
 /** How far a name of that size reaches over its shape, with a little room. */
 const topOf = (size: number) => nameRise(size) + NAME_TALL_PX * size + 2;
-/** The other answers for how much things grow (DESIGN.md). To remove them, delete this, GROWS_MORE, and GROWS_LESS. */
-const growthFrom = (link: string | null) => (link === "more" ? GROWS_MORE : link === "less" ? GROWS_LESS : GROWTH);
 const zoneName = () => Intl.DateTimeFormat().resolvedOptions().timeZone;

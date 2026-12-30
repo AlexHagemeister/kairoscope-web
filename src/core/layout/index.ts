@@ -94,4 +94,5 @@ export { hits, type Hit } from "./hit";
 export { openGroup } from "./open-group";
 export { buffersOf, pack, unpack, type Packed } from "./pack";
 export { picturesIn, widthOf, type Picture, type Sheet, type Stack } from "./pictures";
+export { LARGEST_OF_ALL } from "./size";
 export { LARGEST, MOST_PICTURE_PX, NAME_TALL_PX, nameRise, SHEETS, SIDEWAYS_PX } from "./tuning";

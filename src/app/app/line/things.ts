@@ -4,7 +4,7 @@
 // The two are laid out apart, so history waits for nobody and leaves without moving an entry.
 
 import {
-  clearOf, hits, LARGEST, layout, moreItems, NAME_TALL_PX, nameRise, openGroup, picturesIn, prepare, SHEETS, SIDEWAYS_PX, trace, widthOf,
+  clearOf, hits, LARGEST, LARGEST_OF_ALL, layout, moreItems, NAME_TALL_PX, nameRise, openGroup, picturesIn, prepare, SHEETS, SIDEWAYS_PX, trace, widthOf,
   type Box, type Entry, type Hit, type Item, type Layout, type Mark, type Picture, type Prepared, type Room, type Stack,
 } from "@/core/layout";
 import { diffSeconds, earliest, hasPlace, labelBaseline, type EntryTiming, type GivenDate, type Moment, type View } from "@/core/time";
@@ -207,7 +207,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     zone = zoneName();
     const room = events.room();
     past = prepare(history, { zones: intlZones, now, room, measure });
-    pastIsHigh = room.height / 2 + Math.min(...past.rows.history) - topOf(LARGEST) < room.top;
+    pastIsHigh = room.height / 2 + Math.min(...past.rows.history) - topOf(LARGEST_OF_ALL) < room.top;
     prepareOwn(now);
   }
 
@@ -327,7 +327,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     worldAway = ease(worldAway, composing ? 1 : 0);
     moreAway = ease(moreAway, noted ? 1 : 0);
     messageShown = ease(messageShown, message.on ? 1 : 0);
-    const isUnderMessage = ({ y }: Mark) => height / 2 + y - topOf(LARGEST) < message.bottom;
+    const isUnderMessage = ({ y, name }: Mark) => height / 2 + y - topOf(Math.max(LARGEST, name?.size ?? 0)) < message.bottom;
     const historyOpacity = historyShown * (1 - worldAway);
     const ownOpacity = 1 - ownAway;
     let world = past && historyOpacity > 0 ? layout(past, view, now) : NO_LAYOUT;

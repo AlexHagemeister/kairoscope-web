@@ -169,6 +169,15 @@ describe("on the line", () => {
     }
   });
 
+  test("with 20 minutes to an hour across there is hardly a name, and none that is held at the edge", () => {
+    for (const { width, prepared } of [...lives.full, ...lives.few]) {
+      for (let across = 20 * MINUTE; across < 60 * MINUTE; across *= 1.05) {
+        const { marks } = layout(prepared, viewAt(across / PHONE_PX, 0, width), NOW);
+        expect(marks.filter((mark) => isSeen(mark, width) && mark.left < 0)).toEqual([]);
+      }
+    }
+  });
+
   // Every name counts, also one that is held at the edge. The moments that one has been close to for long are as large as they get, and in a day or two there is little else.
   test.each([
     ["an hour to a day", 60 * MINUTE, DAY, 0.6, 1],

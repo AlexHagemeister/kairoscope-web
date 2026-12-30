@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { formatGiven, formatTiming, isSpan, type EntryTiming, type GivenDate } from "@/core/time";
+import { formatGiven, formatTiming, isSpan, type EntryTiming } from "@/core/time";
 import {
   canBeAround, current, goOn, justNow, leaveOpen, place, reshape, say, toggleAround, toldOf, turnedTo, turnTo, unsaid, wordsFor, type Giving, type Side, type WhenContext,
 } from "@/core/when";

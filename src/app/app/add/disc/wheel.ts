@@ -10,7 +10,10 @@ const THROWN = 20;
 const FASTEST = 5200;
 const MOVES_PX = 5;
 const TAP_MS = 600;
-/** Two taps this close together, in time and in px, are one choice: a double-tap never lets go of what it just said. */
+/**
+ * One more tap this soon, or before the ring has come to rest, is the same choice when it is on the same mark
+ * or within so many px of the first: a double-tap never lets go of what it just said.
+ */
 const AGAIN_MS = 350;
 const AGAIN_PX = 24;
 /** How a wheel loses its speed. It begins as fast as the finger was. */
@@ -264,8 +267,8 @@ export function createWheel(first: { disc: Disc; limits: Limits; stand: Stand },
       const from = pxOf(ringOf(grain));
       const touched = markThere(grain, from + along);
       const mark = touched === null ? null : markThen(grain, touched);
-      const isSoon = last !== null && time - last.time < AGAIN_MS && Math.hypot(x - last.x, y - last.y) < AGAIN_PX;
-      const isAgain = last?.grain === grain && (isSoon || (last.mark === mark && ((motion !== null && !motion.quiet) || time - last.time < AGAIN_MS)));
+      const isAgain = last?.grain === grain && ((motion !== null && !motion.quiet) || time - last.time < AGAIN_MS) &&
+        (last.mark === mark || Math.hypot(x - last.x, y - last.y) < AGAIN_PX);
       const caught = motion?.runs === true;
       hand = { id, grain, x, y, along, from, since: time, seen: time, mark, caught, isAgain, moved: false, trail: [] };
       // Only a ring that was let fly is caught. Anything else goes on to where it is going, until the finger turns it.

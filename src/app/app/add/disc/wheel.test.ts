@@ -104,7 +104,8 @@ describe("tapping quickly", () => {
     });
   }
   test("a double-tap is one choice, also where the ring had nowhere to go, and with less motion", () => {
-    for (const calm of [false, true]) for (const wait of [60, 160, 290]) for (const typed of [null, "2016"]) {
+    for (const calm of [false, true]) for (const wait of [60, 160, 290, ...(calm ? [] : [410])]) for (const typed of [null, "2016"]) {
+      if (typed && wait > 350) continue; // There the ring rests already.
       const one = hand(typed, { calm });
       const s = one.where("far", one.far(2010));
       one.tap("far", s);

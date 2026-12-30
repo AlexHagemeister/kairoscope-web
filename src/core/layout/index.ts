@@ -48,7 +48,7 @@
  * too long up close to have a place there is out of scale, and leaves: it shows, or for an event is
  * counted, from further out.
  * One whose lane is taken where you are not far inside it, or further out, is counted in `more`:
- * `missed` in frame.ts says how far that is. So at
+ * `missed` in frame.ts says how far that is. It is not counted while you are further inside than that and it has yet to come in. So at
  * every zoom an own entry is shown, or counted once, or is something you are far inside of. When two groups are about to join, the smaller number fades out
  * and the larger one takes over its count, then slides to the middle of both. A number stands at the
  * middle of what it counts, up to about 100 px from any one entry. A moment that is its picture has no part in it. So an entry at the edge of the

@@ -372,7 +372,9 @@ export function createFaces(canvas: HTMLCanvasElement, fonts: { words: string; p
         const p = isGone ? seen[ring] : shown.px(ring);
         const moved = isFirst ? 0 : Math.abs(p - seen[ring]);
         seen[ring] = p;
-        if (!isGone) drawRing(ring, shown, p, moved, ring > 1 ? 1 - blank : 1, seconds);
+        // What is not drawn has nothing left to ease, or it would be drawn for ever.
+        if (isGone) whirls[ring] = 0;
+        else drawRing(ring, shown, p, moved, ring > 1 ? 1 - blank : 1, seconds);
         if (whirls[ring] > 0.02) isEasing = true;
       }
       g.restore();

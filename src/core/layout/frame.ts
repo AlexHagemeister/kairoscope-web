@@ -134,11 +134,13 @@ const ACROSS = 2;
  */
 function missed(entry: Entry, zoom: number): number {
   const { item, place, profile, length, pictured } = entry;
-  if (place && zoom > place.shape.closest * FADE_ZOOM) return 1;
   const screens = lasting(entry) / (PHONE_PX * zoom);
   // One dated to the day never leaves by itself, so where its picture has gone it is in its lane or counted, until one is far inside that day.
   const isDay = pictured !== null && length <= LOOSE_SECONDS;
   const most = !profile.span && !isDay ? (place || pictured !== null ? 1 : EVENT_LEAVES_SCREENS) : item.timing.end === "ongoing" ? SPAN_YIELDS_SCREENS : OVER_YIELDS_SCREENS;
+  // Some find a lane only when one is inside them already (`nameWhilePassing`). Until then they are as far out of scale as the rest.
+  const comesLate = place !== null && profile.span && lasting(entry) > most * PHONE_PX * place.shape.widest;
+  if (place && !comesLate && zoom > place.shape.closest * FADE_ZOOM) return 1;
   return ramp((most * FADE_ZOOM) / screens);
 }
 
@@ -282,7 +284,7 @@ function moreAt({ rows, digitWidth }: Prepared, { text, nameWidth }: Entry, coun
 
 /**
  * The marks of a lane that is as low as the buttons in the corners, with `taken` px more on the right for the words beside
- * the "?". A line runs on to the edge of the screen, since an end there would say when. Its name moves in, clear of the
+ * the "+". A line runs on to the edge of the screen, since an end there would say when. Its name moves in, clear of the
  * buttons, those words, and its neighbors, and where it has no room it fades and the line stays. A dot fades before it is
  * under a button, as it would at the edge.
  */

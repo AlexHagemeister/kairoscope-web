@@ -33,7 +33,7 @@
   border-radius: 3px;
 }
 
-/* --- the corner --- */
+/* --- the corner: right above the guidance row, near the thumb --- */
 
 .corner {
   position: absolute;
@@ -44,42 +44,16 @@
 .corner.away {
   opacity: 0;
 }
-.plus {
-  position: relative;
-  display: block;
-  width: 33px;
-  height: 33px;
-  pointer-events: auto;
-  color: var(--gold) !important;
-  border: 1px solid var(--label) !important;
-  border-radius: 50% !important;
-}
-.plus::before {
-  content: "";
+/* Not seen, but where a voice says it is. A keyboard sees a ring around the dot. */
+.holder .atTheDot {
   position: absolute;
-  inset: -8px;
+  top: calc(50% - 22px);
+  left: calc(50% - 22px);
+  width: 44px;
+  height: 44px;
 }
-.plus svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-  stroke: currentColor;
-  stroke-width: 1.3;
-  stroke-linecap: round;
-  fill: none;
-}
-/* Only for a voice, and for a keyboard, which sees it once it is there. */
-.plus.unseen {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  pointer-events: none;
-}
-.plus.unseen:not(:focus-visible) {
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
+.holder .atTheDot:focus-visible {
+  border-radius: 50%;
 }
 .corner .tells {
   position: absolute;
@@ -112,7 +86,7 @@
 .corner .tells > :first-child {
   max-width: 250px;
 }
-/* "Go on" stands over the "+", and "leave them out" where no thumb slips. */
+/* "Go on" stands nearest the thumb, and "leave them out" where it does not slip. */
 .corner .tells div {
   display: flex;
   flex: none;
@@ -127,8 +101,8 @@
   color: var(--gold);
 }
 
-/* Held sideways photos lie right over the "+" (440 as in core/layout), so the words stand beside the caption, under
-   where "Sign in" stands. The guidance row is on the side of the "+" there. All in one row, over what is above the line. */
+/* Held sideways photos lie in this corner (440 as in core/layout), so the words stand beside the caption, under
+   where "Sign in" stands. The guidance row is on the other side. All in one row, over what is above the line. */
 @media (max-height: 440px) {
   .corner .tells {
     position: fixed;

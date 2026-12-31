@@ -8,8 +8,7 @@ import {
   type GivenDate, type Moment, type View, type Zones,
 } from "../time";
 import { buildTree, type Node, type Range, type Tree } from "./groups";
-import { shareInside } from "./inside";
-import type { Entry, Inset, Rows } from "./prepare";
+import type { Entry, Rows } from "./prepare";
 import { fittedAt, swelling, slowestFor } from "./size";
 import {
   EVENT_LEAVES_SCREENS, FADE_ZOOM, LARGEST_PICTURE_NAME, LEAST_LIFE_YEARS, LIFE_GATHERS, LOOSE_SECONDS, NAME_INSET_PX, NAME_TO_PICTURE_PX, NAMED_AGAIN_PX, NARROWEST_PICTURE, PHONE_PX, PICTURE_GAP_PX, PICTURE_LEAVES_SCREENS,
@@ -86,8 +85,6 @@ export interface Stack {
   readonly counted: number;
   /** Under it, when all it shows is of one moment. Its middle is the picture's, but at the edge of the screen. */
   readonly name: { readonly text: string; readonly left: number; readonly width: number; readonly y: number; readonly opacity: number; readonly size: number } | null;
-  /** 0 to 1: how much of it is clear of the button in the corner, where its row is as low as that. It is in all its other strengths already. */
-  readonly clear: number;
   /** For `picturesIn`: ranges of `Pictures.placed`. Empty when passing. */
   readonly ranges: readonly Range[];
 }
@@ -236,7 +233,7 @@ interface Pile {
  * the smaller one's go under the larger one's. A stack stands at the middle of the photos that show, at
  * every zoom: beside the dot it reaches past it, since half a picture is wider than the time since it was taken.
  */
-export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { center, secPerPx: zoom, width }: View, { y, size, name: nameY, inset: corners }: NonNullable<Rows["pictures"]>, numbers: readonly TakenByNumber[] = [], inset: Inset = { left: 0, right: 0 }): Stack[] {
+export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { center, secPerPx: zoom, width }: View, { y, size, name: nameY }: NonNullable<Rows["pictures"]>, numbers: readonly Taken[] = []): Stack[] {
   if (!tree) return [];
   const n = placed.length;
   const shown = new Float64Array(n);
@@ -362,14 +359,13 @@ export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { cent
   // First how far each has swelled, all in the middle under their pictures: by the zoom, and not by where one looks from.
   const homes = named.map(({ x, width: whole }) => around(x, whole));
   const shares: number[] = [];
-  const anywhere = numbers.map((number) => ({ ...number, opacity: number.anywhere }));
   named.forEach(({ x, width: whole }, i) => {
     const least = whole * swelling(0);
-    shares.push(roomFor(i, around(x, least), homes, PICTURE_NAME_FADE_PX + (whole - least) / 2, shares, anywhere));
+    shares.push(roomFor(i, around(x, least), homes, PICTURE_NAME_FADE_PX + (whole - least) / 2, shares, numbers));
   });
   // Then where it is. At the edge of the screen it moves in, as far as its picture reaches, and goes as that leaves or as it meets another there.
   const placeIn = ({ x, wide }: (typeof named)[number], nameWidth: number): Edges => {
-    const [low, high] = [Math.min(Math.max(NAME_INSET_PX, inset.left), x - wide / 2), Math.max(width - Math.max(NAME_INSET_PX, inset.right), x + wide / 2) - nameWidth];
+    const [low, high] = [Math.min(NAME_INSET_PX, x - wide / 2), Math.max(width - NAME_INSET_PX, x + wide / 2) - nameWidth];
     const left = clamp(x - nameWidth / 2, Math.min(low, high), Math.max(low, high));
     return { left, right: left + nameWidth };
   };
@@ -380,21 +376,20 @@ export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { cent
     const share = swelling(shares[i]);
     const at = placeIn(one, one.width * share);
     const { x, wide } = one;
-    const seen = clamp((Math.min(width, x + wide / 2) - Math.max(0, x - wide / 2)) / (wide / 2), 0, 1) * shareInside(inset, width, at.left, at.right);
+    const seen = clamp((Math.min(width, x + wide / 2) - Math.max(0, x - wide / 2)) / (wide / 2), 0, 1);
     opacities.push(one.text ? Math.min(one.strength, shares[i], roomFor(i, at, whole, PICTURE_NAME_FADE_PX, opacities, numbers)) * seen : 0);
     names.push({ ...at, size: one.size * share, opacity: opacities[i] });
   });
   // Turned around, so that the ones that lie under others come first.
   return standing.flatMap(({ x, sheets, cover, ranges, count, sure, slid }, i): Stack[] => {
-    const { text, wide } = named[i];
+    const { text } = named[i];
     const { left, right, size: nameSize } = names[i];
-    const clear = shareInside(corners, width, x - wide / 2, x + wide / 2);
-    const opacity = names[i].opacity * clear;
-    if (sheets.length === 0 || Math.max(x + size, right) < 0 || Math.min(x - size, left) > width || clear < FAINT) return [];
+    const { opacity } = names[i];
+    if (sheets.length === 0 || Math.max(x + size, right) < 0 || Math.min(x - size, left) > width) return [];
     return [{
-      count, passing: count === 0, x, y, size, sheets: clear === 1 ? sheets : sheets.map((sheet) => ({ ...sheet, opacity: sheet.opacity * clear })), cover, clear, ranges, name: opacity < FAINT ? null : { text, left, width: right - left, y: nameY + NAME_TALL_PX * (Math.min(nameSize, RISES_TO) - 1), opacity, size: nameSize },
+      count, passing: count === 0, x, y, size, sheets, cover, ranges, name: opacity < FAINT ? null : { text, left, width: right - left, y: nameY + NAME_TALL_PX * (Math.min(nameSize, RISES_TO) - 1), opacity, size: nameSize },
       // Gone before the larger one is over it.
-      counted: clamp(sure - 1, 0, 1) * clamp(1 - 4 * slid, 0, 1) * clear,
+      counted: clamp(sure - 1, 0, 1) * clamp(1 - 4 * slid, 0, 1),
     }];
   }).reverse();
 }
@@ -407,12 +402,6 @@ interface Edges {
 /** Something else in the row of the names. */
 export interface Taken extends Edges {
   readonly opacity: number;
-}
-
-/** A number beside the button in the corner fades by where it is on the screen. */
-export interface TakenByNumber extends Taken {
-  /** How strong it is without that, at this zoom. */
-  readonly anywhere: number;
 }
 
 /** How strongly a name can show beside something: when they are too near, only as far as that has faded, and all of it `over` px further off. */

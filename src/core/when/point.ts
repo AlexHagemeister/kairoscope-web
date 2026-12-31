@@ -5,7 +5,7 @@ import {
   add, atTheBigBang, BIG_BANG, civilFromDays, countsFromBigBang, diffSeconds, givenAt, latest, sinceWords, toLocal, unclippedExtent, UTC, YEAR_SECONDS,
   type GivenDate, type Moment, type Precision, type View,
 } from "../time";
-import { compare, inYears, isAhead, isDeep, isHere, justNow, range, today, type WhenContext } from "./build";
+import { compare, inYears, isAhead, isDeep, isHere, justNow, range, type WhenContext } from "./build";
 
 /** The finest unit at least this wide is the one a finger means. */
 const FINGER_PX = 26;
@@ -83,19 +83,6 @@ function underFinger(at: Moment, seconds: number): GivenDate {
   const begins = civilFromDays(BIG_BANG.day).year;
   const [first, last] = ends.map((end) => Math.round((civilFromDays(end.day).year - begins) / step) * step);
   return inYears(begins + first, last - first);
-}
-
-/** Longer ago than this, nobody means their own life. */
-const LIFE_YEARS = 120;
-
-/**
- * What the button that adds something means while this is in the middle of the screen: that time, if
- * a person could have lived it and it can be told from the present. Otherwise null, for now.
- */
-export function lookedAt(at: Moment, view: View, context: WhenContext): GivenDate | null {
-  const date = pointedAt(at, view, context);
-  if (!date || date.from.year < today(context).year - LIFE_YEARS) return null;
-  return (date.to ?? date.from).year - date.from.year < 10 ? date : null;
 }
 
 /** "the 1990s", "the 1800s". Longer stretches read better as their two years. */

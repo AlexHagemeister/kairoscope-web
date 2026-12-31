@@ -4,13 +4,12 @@
 import { compare, diffSeconds, earliest, type Moment, type View } from "../time";
 import { gather, type Range } from "./groups";
 import type { Window } from "./lanes";
-import { stacksAt, strengthAt, type Stack, type TakenByNumber } from "./pictures";
-import { shareInside } from "./inside";
-import { canBeCounted, isOnlyNow, lasting, MORE_DIGITS, type Entry, type Inset, type Item, type Prepared } from "./prepare";
+import { stacksAt, strengthAt, type Stack, type Taken } from "./pictures";
+import { canBeCounted, isOnlyNow, lasting, MORE_DIGITS, type Entry, type Item, type Prepared } from "./prepare";
 import { SEEN, type Profile } from "./profile";
 import { specksAt, type Speck } from "./specks";
 import { mostOf, passesFrom, sizeAt } from "./size";
-import { ARRIVES_EARLY, CORNER_FADE_PX, EVENT_LEAVES_SCREENS, FADE_ZOOM, GAP_PX, GROUP_SPACING_PX, LOOSE_SECONDS, MIN_SHAPE_PX, MORE_GAP_PX, NAME_INSET_PX, OPEN_PX, OVER_YIELDS_SCREENS, PHONE_PX, RING_PAD_PX, RING_PX, SPAN_YIELDS_SCREENS, THINS_LATE, TOUCHABLE, UNKNOWN_FADE_PX } from "./tuning";
+import { ARRIVES_EARLY, MORE_FADE_PX, EVENT_LEAVES_SCREENS, FADE_ZOOM, GAP_PX, GROUP_SPACING_PX, LOOSE_SECONDS, MIN_SHAPE_PX, MORE_GAP_PX, NAME_INSET_PX, OPEN_PX, OVER_YIELDS_SCREENS, PHONE_PX, RING_PAD_PX, RING_PX, SPAN_YIELDS_SCREENS, THINS_LATE, TOUCHABLE, UNKNOWN_FADE_PX } from "./tuning";
 
 export interface ShapeStop {
   readonly x: number;
@@ -191,7 +190,7 @@ export function layout(prepared: Prepared, view: View, now: Moment): Layout {
   const reach = (width / 2 + UNKNOWN_FADE_PX + EDGE_PX) * zoom;
 
   const marks: Mark[] = [];
-  const show = (entry: Entry, laneRows: readonly number[], opacity: number, nameInset = NAME_INSET_PX) => {
+  const show = (entry: Entry, laneRows: readonly number[], opacity: number) => {
     const { place } = entry;
     if (!place || opacity < FAINT) return;
     const most = mostOf(entry.item);
@@ -207,13 +206,13 @@ export function layout(prepared: Prepared, view: View, now: Moment): Layout {
     if (diffSeconds(center, entry.to) > past || diffSeconds(earliest(entry.from, now), center) > past) return;
     // The mark's own strength is on it too. Both at once, and it would come in twice as fast.
     const nameOpacity = Math.min(1, strength(place.name, zoom, entry.pictured !== null, place.name?.closest === place.shape.closest ? passes : 0) / opacity);
-    const mark = markOf(entry, xOf, dotX, width, opacity, place.lane, laneRows[place.lane], nameOpacity, nameInset, sizeIn(place.shape), nameSize, swells * entry.nameWidth);
+    const mark = markOf(entry, xOf, dotX, width, opacity, place.lane, laneRows[place.lane], nameOpacity, sizeIn(place.shape), nameSize, swells * entry.nameWidth);
     if (mark) marks.push(mark);
   };
   for (const entry of history) show(entry, rows.history, strength(entry.place && entry.place.shape, zoom, false, passesAt(entry)));
   const { shown, state, weight: hidden } = whereabouts(own, zoom, now);
   const ownFrom = marks.length;
-  for (let i = 0; i < own.length; i++) if (shown[i] >= FAINT) show(own[i], rows.own, shown[i], Math.max(NAME_INSET_PX, rows.insets.own[own[i].place!.lane].left));
+  for (let i = 0; i < own.length; i++) if (shown[i] >= FAINT) show(own[i], rows.own, shown[i]);
 
   // Sums up to each of those a number can count, so that any run of them can be weighed at once.
   const weights = new Float64Array(counted.length + 1);
@@ -242,7 +241,7 @@ export function layout(prepared: Prepared, view: View, now: Moment): Layout {
   const countIn = (ranges: readonly Range[]) =>
     ranges.reduce((sum, [first, end]) => sum + counts[end] - counts[first], 0);
   const groups: Group[] = [];
-  const numbers: TakenByNumber[] = [];
+  const numbers: Taken[] = [];
   const half = (width / 2 + EDGE_PX) * zoom;
   const weight = (first: number, end: number) => weights[end] - weights[first];
   for (const g of gather(prepared.tree, zoom, center, half, counted, weight)) {
@@ -251,9 +250,9 @@ export function layout(prepared: Prepared, view: View, now: Moment): Layout {
     if (count === 0 || (holds === 0 && g.opacity < FAINT)) continue;
     const groupWidth = count === 1 ? MIN_SHAPE_PX : g.size * Math.max(RING_PX, String(count).length * prepared.digitWidth + RING_PAD_PX);
     const x = xOf(g.center);
-    const opacity = g.opacity * shareInside(rows.insets.groups, width, x - groupWidth / 2, x + groupWidth / 2);
-    numbers.push({ left: x - groupWidth / 2, right: x + groupWidth / 2, opacity, anywhere: g.opacity });
-    if (x < -EDGE_PX || x > width + EDGE_PX || opacity < Math.min(FAINT, g.opacity)) continue;
+    const { opacity } = g;
+    numbers.push({ left: x - groupWidth / 2, right: x + groupWidth / 2, opacity });
+    if (x < -EDGE_PX || x > width + EDGE_PX) continue;
     const [left, right] = reachOf(holds === 0 ? g.passing : g.ranges, counts).map((i) => xOf(counted[i].anchor));
     groups.push({
       left: Math.min(left, dotX), right: Math.min(right, dotX),
@@ -263,22 +262,16 @@ export function layout(prepared: Prepared, view: View, now: Moment): Layout {
   }
 
   const more = across && moreAt(prepared, across, acrossCount, acrossWeight, width);
-  rows.insets.own.forEach((inset, lane) => {
-    const words = more && rows.moreFromRight !== null && lane === rows.own.length - 1 ? { px: more.width + MORE_GAP_PX + (inset.right === 0 ? rows.moreFromRight : 0), opacity: more.opacity } : NO_WORDS;
-    if (inset.left === 0 && inset.right === 0 && words.opacity === 0) return;
-    besideButtons(marks, ownFrom, lane, inset, words, width, dotX);
-  });
+  if (more && rows.moreFromRight !== null) besideWords(marks, ownFrom, rows.own.length - 1, { px: more.width + MORE_GAP_PX + rows.moreFromRight, opacity: more.opacity }, width, dotX);
 
   return {
     marks: marks.filter(({ opacity }) => opacity >= FAINT),
     groups,
-    stacks: rows.pictures && prepared.pictures ? stacksAt(prepared.pictures, view, rows.pictures, rows.pictures.name < rows.pictures.y ? numbers : [], rows.insets.groups) : [],
+    stacks: rows.pictures && prepared.pictures ? stacksAt(prepared.pictures, view, rows.pictures, rows.pictures.name < rows.pictures.y ? numbers : []) : [],
     specks: prepared.pictures ? specksAt(prepared.pictures, view) : [],
     more,
   };
 }
-
-const NO_WORDS = { px: 0, opacity: 0 };
 
 /** Where the words for how many more there are stand. */
 function moreAt({ rows, digitWidth }: Prepared, { text, nameWidth }: Entry, count: number, opacity: number, screen: number): NonNullable<Layout["more"]> {
@@ -288,37 +281,32 @@ function moreAt({ rows, digitWidth }: Prepared, { text, nameWidth }: Entry, coun
 }
 
 /**
- * The marks of a lane that is as low as the button in the corner, or has the words for how many more there are at its right
- * end, which take so many px there, as far as they show. A line runs on to the edge of the screen, since an end there would say when. Its name moves in, clear of the
- * buttons, those words, and its neighbors, and where it has no room it fades and the line stays. A dot fades before it is
- * under a button, as it would at the edge.
+ * The marks of a lane that has the words for how many more there are at its right end, which take so many px there, as far as
+ * they show. A line runs on to the edge of the screen, since an end there would say when. Its name moves in, clear of those
+ * words and its neighbors, and where it has no room it fades and the line stays. A dot fades before it is under them.
  */
-function besideButtons(marks: Mark[], first: number, lane: number, button: Inset, words: typeof NO_WORDS, width: number, dotX: number) {
+function besideWords(marks: Mark[], first: number, lane: number, words: { px: number; opacity: number }, width: number, dotX: number) {
+  if (words.opacity === 0) return;
   const row = marks.map((mark, i) => ({ mark, i })).filter(({ mark, i }) => i >= first && mark.lane === lane).sort((a, b) => a.mark.center - b.mark.center);
-  const withWords = { left: button.left, right: button.right + words.px };
+  /** Where the lane ends beside them. */
+  const end = width - words.px;
   /** From how it is without the words to how it is beside them, as they come. */
   const asTheyCome = (without: number, beside: number) => without + words.opacity * (beside - without);
   // A finger finds the words where they can be read, and not the line under them.
-  const touchEnd = width - button.right - (words.opacity >= TOUCHABLE ? words.px : 0);
+  const touchEnd = words.opacity >= TOUCHABLE ? end : width;
   const near = (gap: number, opacity: number) => 1 - opacity * clamp(1 - gap / GAP_PX, 0, 1);
   row.forEach(({ mark, i }, k) => {
     const { left, right, dot, center, name } = mark;
-    const dotIn = (inset: Inset) => shareInside(inset, width, center - MIN_SHAPE_PX / 2, center + MIN_SHAPE_PX / 2);
-    const opacity = mark.opacity * (1 - dot * (1 - asTheyCome(dotIn(button), dotIn(withWords))));
-    marks[i] = { ...mark, opacity, touch: [Math.max(left, button.left), Math.min(right, touchEnd)] };
+    const opacity = mark.opacity * (1 - dot * (1 - asTheyCome(1, shareBefore(end, center + MIN_SHAPE_PX / 2))));
+    marks[i] = { ...mark, opacity, touch: [left, Math.min(right, touchEnd)] };
     if (!name) return;
     // A name passes the dot by no more than it swells, and goes as its line leaves the part of the lane that names have.
-    const placeIn = (inset: Inset) => {
-      if (inset.left === 0 && inset.right === 0) return { at: name.left, free: 1 };
-      const [low, high] = [inset.left > 0 ? inset.left : -Infinity, width - inset.right];
-      const at = Math.min(clamp(name.left, low, Math.max(low, high - name.width)), dotX + (name.pastDot ?? 0) - name.width);
-      return { at, free: Math.min(shareInside(inset, width, at, at + name.width), clamp(Math.min(right - low, high - left) / CORNER_FADE_PX + 1, 0, 1)) };
-    };
-    const [without, beside] = [placeIn(button), placeIn(withWords)];
+    const beside = Math.min(name.left, end - name.width, dotX + (name.pastDot ?? 0) - name.width);
+    const besideFree = Math.min(shareBefore(end, beside + name.width), clamp((end - left) / MORE_FADE_PX + 1, 0, 1));
     // One that would go further than that is gone there, and so need not hurry.
-    const at = asTheyCome(without.at, Math.max(beside.at, without.at - name.width - CORNER_FADE_PX));
+    const at = asTheyCome(name.left, Math.max(beside, name.left - name.width - MORE_FADE_PX));
     // On its way it can still reach under the words.
-    let free = asTheyCome(without.free, Math.min(beside.free, shareInside(withWords, width, at, at + name.width)));
+    let free = asTheyCome(1, Math.min(besideFree, shareBefore(end, at + name.width)));
     row.forEach((other, n) => {
       if (n === k || (n > k && at <= name.left)) return;
       // Those before it have moved already.
@@ -356,7 +344,6 @@ function markOf(
   lane: number,
   y: number,
   nameOpacity: number,
-  nameInset = NAME_INSET_PX,
   size = 1,
   nameSize = 1,
   pastDot = 0,
@@ -378,7 +365,7 @@ function markOf(
   const seen = points.filter((p) => p.alpha >= SEEN);
   const seenLeft = tiny ? left : Math.min(seen[0].x, right);
   const seenRight = tiny ? right : Math.min(seen[seen.length - 1].x, right);
-  let nameLeft = seenLeft + clamp(nameInset - seenLeft, 0, Math.max(0, seenRight + pastDot - seenLeft - nameWidth));
+  let nameLeft = seenLeft + clamp(NAME_INSET_PX - seenLeft, 0, Math.max(0, seenRight + pastDot - seenLeft - nameWidth));
   nameLeft = Math.min(nameLeft, dotX + pastDot - nameWidth);
   const named = nameOpacity >= FAINT;
   if (right < -EDGE_PX && (!named || nameLeft + nameWidth < 0)) return null;
@@ -466,3 +453,6 @@ export function moreItems(prepared: Prepared, view: View, now: Moment): Item[] {
     .filter((entry, i) => state[i] === ACROSS && missed(entry, view.secPerPx) > 0 && pxOnScreen(entry, view, now) > 0)
     .map((entry) => entry.item);
 }
+
+/** How strongly something can show that ends at `to`: all of it before the end of the row, and less as it runs past. */
+const shareBefore = (end: number, to: number) => clamp(1 - (to - end) / MORE_FADE_PX, 0, 1);

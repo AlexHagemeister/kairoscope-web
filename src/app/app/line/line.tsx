@@ -33,8 +33,6 @@ const FIRST = "Tap the dot to add this moment";
 const HINT_FADES_MS = 1200;
 /** Between the words at the top or bottom of the screen and the things on the line. */
 const CLEAR_PX = 14;
-/** A finger finds the "+" this far outside its ring (add.module.css). */
-const PLUS_REACH_PX = 8;
 /** Semitones for a tick that goes by under a finger, from tens of years to minutes. The same as on the disc, and one step more. */
 const PITCHES = [-4, -2, 0, 2, 4, 6];
 /** A tick on the line is softer than one on the disc. */
@@ -63,7 +61,7 @@ function Screen() {
   const [soundOn, setSoundOn] = useState(() => !recall("sound-off"));
   const [menuOpen, setMenuOpen] = useState(false);
   const [historyOn, setHistoryOn] = useState(() => !recall("history-off"));
-  /** What needs no hint any more. For adding: something that began with a finger on the line was put up. */
+  /** What needs no hint any more. For adding: something that began with a finger there was put up. */
   const [known, setKnown] = useState(knownHere);
   const learn = useCallback((hint: Hint) => {
     rememberKnown(hint);
@@ -87,8 +85,8 @@ function Screen() {
   const [photo, setPhoto] = useState<{ entryId: string; id: string } | null>(null);
   const screen = useRef<HTMLDivElement>(null);
   const adding = useRef<AddingHandle>(null);
-  /** What is being added began with a finger on the line, and not on the dot. */
-  const beganThere = useRef(false);
+  /** Where a finger began what is being added: on the line, or on the dot. */
+  const beganBy = useRef<"add" | "now" | null>(null);
 
   const hint = useRef<HTMLParagraphElement>(null);
   /** For the line, which tells later what was done. */
@@ -155,14 +153,14 @@ function Screen() {
       onPoint(date, lifted) {
         setPointed(lifted ? null : date);
         if (!date || !lifted) return;
-        if (adding.current?.canBegin()) beganThere.current = true;
+        if (adding.current?.canBegin()) beganBy.current = "add";
         adding.current?.at(date);
       },
       onMark: (fine) => player.click(PITCHES[fine], MARK_LOUD),
       canAdd: () => adding.current?.canBegin() ?? false,
       onAdd(date) {
         const began = adding.current?.tap(date) ?? false;
-        beganThere.current = began && date !== null;
+        beganBy.current = began ? (date ? "add" : "now") : null;
         return began;
       },
       onAddAlone: () => adding.current?.mayType(),
@@ -189,11 +187,7 @@ function Screen() {
         const said = isAtTop ? returnText.current!.offsetTop + returnText.current!.offsetHeight + UNDER_RETURN_PX : ageText.current!.getBoundingClientRect().bottom + CLEAR_PX;
         // On a narrow screen signing in stands under the caption, and a finger must not find it by mistake.
         const account = screen.current!.querySelector("[data-account]")?.getBoundingClientRect().bottom ?? 0;
-        // They move in with the safe area when the phone is held sideways.
-        const plus = screen.current!.querySelector("[data-plus]")?.getBoundingClientRect();
-        const corner = plus ? screen.current!.clientWidth - plus.left + PLUS_REACH_PX + CLEAR_PX : 0;
-        const cornerRise = plus ? height - plus.top + PLUS_REACH_PX : 0;
-        return { height, top: Math.max(said, account), bottom, corner, cornerRise };
+        return { height, top: Math.max(said, account), bottom };
       },
       note: () => screen.current!.querySelector("[data-tells]")?.getBoundingClientRect() ?? null,
       header() {
@@ -260,7 +254,7 @@ function Screen() {
     // At once, before the line goes anywhere: this is the view they come back to.
     things.current?.setComposing(on);
     setComposing(on);
-    if (!on) beganThere.current = false;
+    if (!on) beganBy.current = null;
   }, []);
   const openMenu = useCallback(() => setMenuOpen(true), []);
   const closeMenu = useCallback(() => setMenuOpen(false), []);
@@ -277,7 +271,7 @@ function Screen() {
   }, []);
   const onSaved = useCallback((placed: { id: string; timing: EntryTiming }[]) => {
     player.touch();
-    if (beganThere.current) learn("add");
+    if (beganBy.current) learn(beganBy.current);
     const { id, timing } = placed.at(-1)!;
     things.current?.place(id, timing, covering(placed.map((one) => one.timing), { zones: intlZones, now: fromUnixMs(Date.now()) }) ?? timing, placed.length > 1);
   }, [learn]);
@@ -378,7 +372,6 @@ function Screen() {
         <Adding
           ref={adding}
           hidden={isOpen || menuOpen}
-          looking={() => (away ? (things.current?.lookingAt() ?? null) : null)}
           onComposing={onComposing}
           onTiming={onTiming}
           onNoted={onNoted}

@@ -70,7 +70,7 @@ export const MANY_ENTRIES = 240;
 
 /**
  * A screen this low is a phone held sideways, and there width is plenty and height is not. So photos go before lanes: one
- * lane stays over them. The lowest row stands beside the button in the corner, and `more` at the right, level with
+ * lane stays over them. `more` stands at the right, level with
  * the last lane and not under it. The styles say the same number (line.module.css).
  */
 export const SIDEWAYS_PX = 440;
@@ -80,8 +80,8 @@ export const SIDEWAYS_GAP_PX = 6;
 export const SIDEWAYS_HISTORY_GAP_PX = 22;
 /** Between the last name in the lane there and the words for how many more there are. Less, and they read as one name. */
 export const MORE_GAP_PX = 28;
-/** What comes near a button in a corner is gone before it is under it, over this much. */
-export const CORNER_FADE_PX = 24;
+/** What comes near the words for how many more there are is gone before it is under them, over this much. */
+export const MORE_FADE_PX = 24;
 
 /** Fainter than this, a thing is not there for a finger yet. */
 export const TOUCHABLE = 0.3;

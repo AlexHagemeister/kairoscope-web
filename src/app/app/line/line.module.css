@@ -15,7 +15,7 @@
   --edge-top: max(4vh, env(safe-area-inset-top, 0px) + 16px);
   --edge-bottom: max(5vh, env(safe-area-inset-bottom, 0px) + 24px);
   --edge-left: max(20px, env(safe-area-inset-left, 0px) + 14px);
-  /* The bottom row keeps clear of the "+", and stays in the middle. */
+  /* The bottom row keeps clear of the phone's round corners. */
   --clear-left: max(64px, env(safe-area-inset-left, 0px) + 58px);
   --clear-right: max(64px, env(safe-area-inset-right, 0px) + 58px);
   /* While something is being added: what the keyboard leaves of the screen (seen-screen.ts), how much

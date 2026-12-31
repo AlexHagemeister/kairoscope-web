@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { knownHere, nextHint, rememberKnown, shownBy, type Hint, type Known } from "./hints";
 
-const NOTHING: Known = { see: false, travel: false, zoom: false, add: false };
+const NOTHING: Known = { see: false, travel: false, zoom: false, now: false, add: false };
 const line = { historyOn: true, canAdd: true };
 
 let stored: Map<string, string>;
@@ -20,7 +20,7 @@ test("one thing at a time, each once the last was done, and then nothing", () =>
     said.push(hint);
     known = { ...known, [hint]: true };
   }
-  expect(said).toEqual(["see", "travel", "zoom", "add"]);
+  expect(said).toEqual(["see", "travel", "zoom", "now", "add"]);
 });
 
 test("what was done before its turn is not taught", () => {
@@ -50,8 +50,11 @@ test("a new device knows nothing, and remembers what was done", () => {
 
 test("a device from before is not taught again what its row always said", () => {
   stored.set("kairoscope.history-seen", "1");
-  expect(knownHere()).toEqual({ see: true, travel: true, zoom: true, add: false });
+  expect(knownHere()).toEqual({ see: true, travel: true, zoom: true, now: false, add: false });
   stored.set("kairoscope.tapped-line", "1");
+  // There was a "+" for this moment then, and now there is the dot.
+  expect(nextHint(knownHere(), line)).toBe("now");
+  rememberKnown("now");
   expect(nextHint(knownHere(), line)).toBeNull();
 });
 

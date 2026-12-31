@@ -29,10 +29,6 @@ export interface Room {
   /** Px taken at the top by the wordmark, the caption, and what is said under it, and at the bottom by the hint row and the buttons beside it. Held sideways that row is at the top, and only the phone's own edge counts. */
   readonly top: number;
   readonly bottom: number;
-  /** How far in from the right edge the button in the bottom corner reaches. 0 when there is none. */
-  readonly corner: number;
-  /** How far up from the bottom edge a finger finds it. */
-  readonly cornerRise: number;
 }
 
 /** The width in px of a text as names are drawn. */
@@ -79,12 +75,6 @@ export interface Prepared {
   readonly rows: Rows;
 }
 
-/** How far in from the screen's sides a row begins and ends. 0 for one that runs from edge to edge, and more for one that is as low as the button in the corner. */
-export interface Inset {
-  readonly left: number;
-  readonly right: number;
-}
-
 /** Px from the line to each row, negative above it. A lane's row is where its shape is drawn. */
 export interface Rows {
   /** The first is nearest the line, here and in `own`. On a short screen the only lane of history can reach up to what is at the top, and its names make way there (`clearOf`). */
@@ -92,19 +82,15 @@ export interface Rows {
   readonly groups: number;
   /**
    * The middle of the photos' row, how tall a picture is, and the baseline of the names: under the pictures, or held sideways over them, in the
-   * row of the numbers. `inset` is how far in the row ends, where it is as low as the button in the corner. Null when there is no such row.
+   * row of the numbers. Null when there is no such row.
    */
-  readonly pictures: { readonly y: number; readonly size: number; readonly name: number; readonly inset: Inset } | null;
+  readonly pictures: { readonly y: number; readonly size: number; readonly name: number } | null;
   readonly own: readonly number[];
   /** For the words that say how much more is here: below the last lane, or with photos level with its names. A baseline. */
   readonly more: number;
   /** Level with the last lane they stand at the right, this far in from the edge, and give no name: beside a line they would read as its name. Null when they do not. */
   readonly moreFromRight: number | null;
-  /** Of the row with the numbers, and of each of a person's lanes. */
-  readonly insets: { readonly groups: Inset; readonly own: readonly Inset[] };
 }
-
-const EDGE_TO_EDGE: Inset = { left: 0, right: 0 };
 
 /** What a person's entries turned out to need: so many lanes, and a row for numbers. */
 interface Needs {
@@ -113,7 +99,7 @@ interface Needs {
 }
 
 /** Without `needs`, with as many lanes as there is room for. */
-function rowsFor({ height, top, bottom, corner, cornerRise }: Room, hasPhotos: boolean, needs?: Needs): Rows {
+function rowsFor({ height, top, bottom }: Room, hasPhotos: boolean, needs?: Needs): Rows {
   const reach = tickReach(1, height);
   const count = (room: number, most: number, fewest = 1) => Math.max(fewest, Math.min(most, Math.floor(room / LANE_PX)));
   const isSideways = height <= SIDEWAYS_PX;
@@ -148,22 +134,16 @@ function rowsFor({ height, top, bottom, corner, cornerRise }: Room, hasPhotos: b
   const isBeside = isSideways || pictured;
   const more = isBeside ? lanes[lanes.length - 1] - NAME_RISE_PX : ownTo + 16;
   // Counted from the foot of its letters.
-  /** Of a row whose lowest px is this far below the line. */
-  const insetOf = (foot: number): Inset => (isSideways && height / 2 - foot < cornerRise ? { left: 0, right: corner } : EDGE_TO_EDGE);
   return {
     history: Array.from({ length: history }, (_, k) => -(historyFrom + k * LANE_PX)),
     groups: groupsFrom + RING_PX / 2,
     pictures: pictured ? {
-      y: picturesFrom + size / 2, size, inset: insetOf(picturesFrom + size),
+      y: picturesFrom + size / 2, size,
       name: isShared ? groupsFrom + NAME_OVER_PICTURE_PX : picturesFrom + size + PICTURE_NAME_PX,
     } : null,
     own: lanes,
     more,
-    moreFromRight: isSideways ? Math.max(corner, NAME_INSET_PX) : pictured ? NAME_INSET_PX : null,
-    insets: {
-      groups: insetOf(groupsFrom + GROUP_ROW_PX),
-      own: lanes.map((lane) => insetOf(lane + 4)),
-    },
+    moreFromRight: isBeside ? NAME_INSET_PX : null,
   };
 }
 

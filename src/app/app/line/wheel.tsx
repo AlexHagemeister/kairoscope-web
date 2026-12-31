@@ -1,5 +1,4 @@
-// The one button's drawing: a wheel of a watch, and the jewel it turns on. It is all here, so that another one is
-// one line: `WHEEL` at the bottom.
+// The one button's drawing: a wheel of a watch, and the jewel it turns on.
 
 const MIDDLE = 12;
 const at = (radius: number, turn: number) =>
@@ -11,14 +10,9 @@ const around = (count: number, from: number, to: number) =>
 export const TEETH = 20;
 const teeth = <path d={around(TEETH, 8.2, 10.4)} strokeWidth={0.9} />;
 const rim = <circle cx={MIDDLE} cy={MIDDLE} r={8.2} strokeWidth={0.9} />;
-const spokes = (from: number, to: number) => <path d={around(5, from, to)} strokeWidth={0.8} />;
-const jewel = (radius: number) => <circle data-jewel cx={MIDDLE} cy={MIDDLE} r={radius} />;
+const spokes = <path d={around(5, 3.9, 8.2)} strokeWidth={0.8} />;
+const hub = <circle cx={MIDDLE} cy={MIDDLE} r={3.7} strokeWidth={0.8} />;
+const jewel = <circle data-jewel cx={MIDDLE} cy={MIDDLE} r={1.7} />;
 
-/** Three ways to shorten the spokes (DESIGN.md, "The one button"). */
-const DRAWINGS = {
-  hub: <>{rim}{teeth}{spokes(3.9, 8.2)}<circle cx={MIDDLE} cy={MIDDLE} r={3.7} strokeWidth={0.8} />{jewel(1.7)}</>,
-  bigJewel: <>{rim}{teeth}{spokes(3, 8.2)}{jewel(3)}</>,
-  deepRim: <><circle cx={MIDDLE} cy={MIDDLE} r={7.6} strokeWidth={2} />{teeth}{spokes(1.8, 6.7)}{jewel(1.9)}</>,
-};
-
-export const WHEEL = DRAWINGS.hub;
+/** Alex chose it (DESIGN.md, "The one button"). */
+export const WHEEL = <>{rim}{teeth}{spokes}{hub}{jewel}</>;

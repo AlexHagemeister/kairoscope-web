@@ -16,7 +16,7 @@ export function isClear({ marks, groups, stacks, more }: Layout, x: number, y: n
   return hits({
     marks: marks.map((mark) => ({ ...seen(mark), name: mark.name && seen(mark.name) })),
     groups: groups.map((group) => ({ ...seen(group), passing: false })),
-    stacks: stacks.map((stack) => ({ ...stack, passing: false, clear: stack.sheets.some(({ opacity }) => opacity >= SEEN) ? 1 : 0 })),
+    stacks: stacks.filter(({ sheets }) => sheets.some(({ opacity }) => opacity >= SEEN)).map((stack) => ({ ...stack, passing: false })),
     more: more && seen(more),
     specks: [],
   }, x, y).length === 0;
@@ -50,7 +50,6 @@ export function hits({ marks, groups, stacks, more }: Layout, x: number, y: numb
   }
   // Backwards, because the one that lies over another comes after it.
   for (const stack of stacks.toReversed()) {
-    if (stack.clear < TOUCHABLE) continue;
     // The one that shows most, since a faint one may lie on it.
     const { width, opacity } = stack.sheets.reduce((most, sheet) => (sheet.opacity > most.opacity ? sheet : most));
     // What holds a photo can be touched. What has slid halfway into another means that one, as long as it shows.

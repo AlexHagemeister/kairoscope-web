@@ -95,7 +95,7 @@ function Screen() {
   const floor = useRef<HTMLDivElement>(null);
   const things = useRef<Things | null>(null);
   const account = useAccount();
-  const { userId, entries: saved, isRead, mine } = usePerson();
+  const { where, userId, entries: saved, isRead, mine } = usePerson();
   const album = useAlbum(mine?.album);
   const entries = useOwnEntries(saved, album);
   const pictures = useOwnPictures(album);
@@ -286,8 +286,9 @@ function Screen() {
 
   // Photos on their way count, and so does anything the corner speaks of.
   const isEmpty = mine !== null && isRead && entries.size === 0 && album.sending.length === 0 && !noted;
-  // The dot asks already, and one thing at a time is enough.
-  const next = isEmpty ? null : nextHint(known, { historyOn, canAdd: mine !== null });
+  // The dot asks already, and one thing at a time is enough. Until it is known whether it will, neither says anything.
+  const isUnsure = where === "asking" || (mine !== null && !isRead);
+  const next = isEmpty || isUnsure ? null : nextHint(known, { historyOn, canAdd: mine !== null });
   useEffect(() => {
     hintNow.current = next;
   }, [next]);

@@ -1,0 +1,333 @@
+/* The one button, and the page it opens over the line. */
+
+.wheel {
+  /* 44 px for a finger, around a wheel of 27 that stands 20 in from the edge, level with the wordmark. */
+  position: absolute;
+  z-index: 21;
+  top: calc(var(--edge-top) - 6.5px);
+  right: calc(max(20px, env(safe-area-inset-right, 0px) + 14px) - 8.5px);
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 8.5px;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  transition: opacity 0.45s ease;
+}
+.wheel.away {
+  opacity: 0;
+}
+.wheel:focus-visible {
+  outline: 2px solid var(--gold-bright);
+  outline-offset: -2px;
+  border-radius: 50%;
+}
+.wheel svg {
+  display: block;
+  width: 27px;
+  height: 27px;
+  fill: none;
+  stroke: var(--label);
+  transition: transform 0.45s cubic-bezier(0.2, 1.6, 0.4, 1), stroke 0.35s ease;
+}
+.wheel [data-jewel] {
+  fill: var(--gold-bright);
+  stroke: none;
+}
+.turned svg {
+  transform: rotate(var(--tooth));
+  stroke: var(--gold);
+}
+
+.shield {
+  position: absolute;
+  inset: 0;
+  z-index: 19;
+  visibility: hidden;
+  transition: visibility 0s 0.35s;
+}
+.shield.up {
+  visibility: visible;
+  transition: none;
+}
+
+.ground {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  background: rgba(5, 4, 3, 0.94);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.9s ease;
+}
+.ground.open {
+  opacity: 1;
+  pointer-events: auto;
+  /* It answers a touch, so it is there sooner than it leaves. */
+  transition-duration: 0.45s;
+}
+.page {
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  outline: none;
+}
+.inner {
+  box-sizing: border-box;
+  max-width: 696px;
+  min-height: 100%;
+  margin: 0 auto;
+  padding: calc(var(--edge-top) + 50px) max(28px, env(safe-area-inset-right, 0px) + 14px) max(9vh, env(safe-area-inset-bottom, 0px) + 24px)
+    max(28px, env(safe-area-inset-left, 0px) + 14px);
+  color: var(--label);
+}
+/* Where the words are as wide as the screen, they are gone before they come to the wheel. */
+@media (max-width: 760px) {
+  .page {
+    --from: calc(var(--edge-top) + 24px);
+    -webkit-mask-image: linear-gradient(transparent var(--from), #000 calc(var(--from) + 22px));
+    mask-image: linear-gradient(transparent var(--from), #000 calc(var(--from) + 22px));
+  }
+}
+.inner section + section {
+  margin-top: 44px;
+}
+.inner h2 {
+  margin: 0 0 0.7em;
+  font-family: var(--font-cormorant), Georgia, serif;
+  font-weight: 600;
+  font-style: italic;
+  font-size: 21px;
+  line-height: 1.3;
+  color: var(--gold);
+}
+
+/* --- how to use it --- */
+
+.how {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 10px 32px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.how li {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  font-size: 15px;
+  line-height: 1.35;
+  letter-spacing: 0.02em;
+}
+.how b {
+  display: block;
+  font-weight: 300;
+  color: var(--gold);
+}
+.how svg {
+  flex: none;
+  width: 96px;
+  height: 48px;
+  fill: none;
+  stroke: var(--gold);
+  stroke-linecap: round;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 14% 86%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 14% 86%, transparent);
+}
+.how svg * {
+  vector-effect: non-scaling-stroke;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.line {
+  opacity: 0.45;
+}
+.ticks {
+  opacity: 0.7;
+}
+.ahead {
+  opacity: 0.2;
+}
+.dot {
+  fill: var(--gold-bright);
+  stroke: none;
+}
+.light {
+  fill: var(--gold-bright);
+  stroke: none;
+  opacity: 0.3;
+}
+.finger {
+  stroke: var(--gold-bright);
+  stroke-width: 1.2;
+}
+.arrow {
+  stroke: var(--label);
+  opacity: 0.8;
+}
+.photo {
+  fill: var(--ground);
+}
+.photoLines {
+  opacity: 0.7;
+}
+.again {
+  transform: scale(1.5);
+  opacity: 0.6;
+}
+
+.taps { animation: taps 6s ease-out infinite; }
+.taps.again { animation: taps 6s ease-out 0.4s infinite backwards; }
+.stays { animation: stays 6s ease infinite; }
+.travels { animation: travels 7s ease-in-out infinite; }
+.slides { animation: slides 7s ease-in-out infinite; }
+.how .zooms { animation: zooms 7s ease-in-out infinite; transform-box: view-box; transform-origin: 48px 24px; }
+.returns { animation: returns 6s ease infinite; }
+.picks { animation: picks 7s ease-in-out infinite; }
+.opens { animation: opens 6s ease infinite; }
+
+@keyframes taps {
+  0%, 14% { transform: scale(1.5); opacity: 0; }
+  22% { transform: scale(1); opacity: 1; }
+  28% { transform: scale(0.9); opacity: 1; }
+  42%, 100% { transform: scale(1.6); opacity: 0; }
+}
+@keyframes stays {
+  0%, 22% { opacity: 0; }
+  32%, 78% { opacity: 0.34; }
+  96%, 100% { opacity: 0; }
+}
+@keyframes travels {
+  0%, 100% { transform: translateX(-12px); }
+  50% { transform: translateX(14px); }
+}
+@keyframes slides {
+  0%, 100% { transform: translateY(10px); }
+  50% { transform: translateY(-10px); }
+}
+@keyframes zooms {
+  0%, 100% { transform: scaleX(1.9); }
+  50% { transform: scaleX(0.55); }
+}
+@keyframes returns {
+  0%, 34% { transform: translateX(34px); opacity: 1; }
+  56%, 88% { transform: none; opacity: 1; }
+  94% { transform: none; opacity: 0; }
+  95% { transform: translateX(34px); opacity: 0; }
+  100% { transform: translateX(34px); opacity: 1; }
+}
+@keyframes picks {
+  0%, 20%, 100% { transform: translateX(-6px); }
+  60%, 75% { transform: translateX(20px); }
+}
+@keyframes opens {
+  0%, 26% { transform: none; }
+  42%, 80% { transform: scale(1.5); }
+  96%, 100% { transform: none; }
+}
+
+/* --- settings --- */
+
+.row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  min-height: 50px;
+  border-bottom: 1px solid var(--dim);
+  font-size: 15px;
+  letter-spacing: 0.02em;
+}
+.row > span {
+  min-width: 0;
+  padding: 6px 0;
+}
+.row small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  opacity: 0.85;
+}
+.row button {
+  flex: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  color: var(--gold);
+  cursor: pointer;
+}
+.row button[aria-checked="false"],
+.row button[aria-disabled="true"] {
+  color: var(--label);
+}
+.row button::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.row button:focus-visible {
+  outline: none;
+}
+.row button:focus-visible::before {
+  outline: 2px solid var(--gold-bright);
+  outline-offset: 2px;
+}
+.says {
+  margin: 0;
+  font-family: var(--font-cormorant), Georgia, serif;
+  font-weight: 500;
+  font-size: 19px;
+  line-height: 1.4;
+}
+.says > span {
+  display: block;
+  padding-top: 12px;
+}
+
+/* --- Alex's text, as it was behind the "?" --- */
+
+.text {
+  max-width: 30em;
+  font-family: var(--font-cormorant), Georgia, serif;
+  font-weight: 300;
+  font-size: clamp(17px, 2.5vmin, 22px);
+  line-height: 1.75;
+  letter-spacing: 0.02em;
+}
+.text p {
+  margin: 0 0 1em;
+}
+.text > span {
+  display: block;
+  margin-top: 2.2em;
+  font-family: var(--font-jost), system-ui, sans-serif;
+  font-size: 11px;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+/* A phone keeps "hover" on after a tap, so only a real pointer gets it. */
+@media (hover: hover) {
+  .wheel:hover svg {
+    stroke: var(--gold);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wheel svg,
+  .ground {
+    transition: none;
+  }
+  .how svg * {
+    animation: none !important;
+  }
+}

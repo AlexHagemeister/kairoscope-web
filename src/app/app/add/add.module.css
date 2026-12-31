@@ -68,6 +68,19 @@
   stroke-linecap: round;
   fill: none;
 }
+/* Only for a voice, and for a keyboard, which sees it once it is there. */
+.plus.unseen {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  pointer-events: none;
+}
+.plus.unseen:not(:focus-visible) {
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
 .corner .tells {
   position: absolute;
   right: 2px;
@@ -114,10 +127,16 @@
   color: var(--gold);
 }
 
+/* Without a "+" what it says stands in the corner itself. */
+.corner.alone .tells {
+  bottom: -8px;
+}
+
 /* Held sideways photos lie right over the "+" (440 as in core/layout), so the words stand beside the caption, under
-   "Sign out". The guidance row is on the side of the "+" there. All in one row, over what is above the line. */
+   where "Sign in" stands. The guidance row is on the side of the "+" there. All in one row, over what is above the line. */
 @media (max-height: 440px) {
-  .corner .tells {
+  .corner .tells,
+  .corner.alone .tells {
     position: fixed;
     left: max(20px, env(safe-area-inset-left, 0px) + 14px);
     right: auto;

@@ -36,7 +36,7 @@ const everything = make([...life, ...historyItems]);
 
 /** Screens with room for six lanes of a person's own, for four, for three, for one, which is no phone's. What must always hold, holds on each. */
 const UPRIGHT = [...[844, 667, 664, 568].map((height) => ROOMS[height as keyof typeof ROOMS]), { ...ROOMS[568], height: 441 }];
-/** And phones held sideways, where the lowest rows end beside the buttons in the corners and not at the edge of the screen. pictures.test.ts has more on those. */
+/** And phones held sideways, where the lowest rows end beside the button in the corner and not at the edge of the screen. pictures.test.ts has more on those. */
 const ALL = [...UPRIGHT, withInsets(ROOMS[402]), ROOMS[375]].map((room) => {
   const makeHere = makeIn(room);
   return { room, height: room.height, width: room.height === 402 ? 874 : room.height === 375 ? 667 : WIDTH, make: makeHere, everything: makeHere([...life, ...historyItems]) };

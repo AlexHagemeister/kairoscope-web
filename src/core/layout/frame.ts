@@ -284,11 +284,11 @@ const NO_WORDS = { px: 0, opacity: 0 };
 function moreAt({ rows, digitWidth }: Prepared, { text, nameWidth }: Entry, count: number, opacity: number, screen: number): NonNullable<Layout["more"]> {
   const name = count === 1 && rows.moreFromRight === null ? text : null;
   const width = name === null ? MORE_DIGITS * digitWidth : 4 * digitWidth + nameWidth;
-  return { count, name, width, left: rows.moreFromRight === null ? rows.moreLeft : screen - rows.moreFromRight - width, y: rows.more, opacity };
+  return { count, name, width, left: rows.moreFromRight === null ? NAME_INSET_PX : screen - rows.moreFromRight - width, y: rows.more, opacity };
 }
 
 /**
- * The marks of a lane that is as low as the buttons in the corners, or has the words for how many more there are at its right
+ * The marks of a lane that is as low as the button in the corner, or has the words for how many more there are at its right
  * end, which take so many px there, as far as they show. A line runs on to the edge of the screen, since an end there would say when. Its name moves in, clear of the
  * buttons, those words, and its neighbors, and where it has no room it fades and the line stays. A dot fades before it is
  * under a button, as it would at the edge.

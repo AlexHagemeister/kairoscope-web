@@ -86,7 +86,7 @@ export interface Stack {
   readonly counted: number;
   /** Under it, when all it shows is of one moment. Its middle is the picture's, but at the edge of the screen. */
   readonly name: { readonly text: string; readonly left: number; readonly width: number; readonly y: number; readonly opacity: number; readonly size: number } | null;
-  /** 0 to 1: how much of it is clear of the buttons in the corners, where its row is as low as those. It is in all its other strengths already. */
+  /** 0 to 1: how much of it is clear of the button in the corner, where its row is as low as that. It is in all its other strengths already. */
   readonly clear: number;
   /** For `picturesIn`: ranges of `Pictures.placed`. Empty when passing. */
   readonly ranges: readonly Range[];
@@ -409,7 +409,7 @@ export interface Taken extends Edges {
   readonly opacity: number;
 }
 
-/** A number beside the buttons in the corners fades by where it is on the screen. */
+/** A number beside the button in the corner fades by where it is on the screen. */
 export interface TakenByNumber extends Taken {
   /** How strong it is without that, at this zoom. */
   readonly anywhere: number;

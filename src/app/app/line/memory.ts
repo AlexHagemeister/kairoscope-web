@@ -1,6 +1,6 @@
 // Small things this device remembers. Storage can be off or full, and then it just forgets.
 
-type Key = "intro-seen" | "sound-off" | "history-off" | "history-seen" | "tapped-line";
+type Key = "intro-seen" | "sound-off" | "history-off" | "history-seen" | "traveled" | "slid" | "tapped-line" | "one-at-a-time";
 const name = (key: Key) => `kairoscope.${key}`;
 
 export function recall(key: Key): boolean {

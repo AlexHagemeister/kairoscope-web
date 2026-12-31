@@ -42,6 +42,12 @@ const COPY = {
  * line adds there. True makes it mean the time in the middle of the screen, as it did at first.
  */
 const PLUS_ADDS_THERE: boolean = false;
+/**
+ * Whether the "+" is on the screen, beside a tap on the line and on the dot. The other answer is at /app?plus=no.
+ * Without it a voice and a keyboard still find it, since they cannot tap the line.
+ */
+const HAS_PLUS: boolean = true;
+const hasPlus = () => HAS_PLUS && new URLSearchParams(location.search).get("plus") !== "no";
 /** How long the line says that something was kept. */
 const SAID_MS = 4000;
 
@@ -81,7 +87,7 @@ interface Props {
 
 const now = () => givenAt(fromUnixMs(Date.now()), "minute", deviceZone, Intl.DateTimeFormat().resolvedOptions().timeZone);
 
-/** The button in the corner, what it opens, and a word there about what is not on the line yet. */
+/** The button in the corner, if there is one, what it opens, and a word there about what is not on the line yet. */
 export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, onSaved, onOpen, onOpenPhoto }: Props) {
   const { where, unreached, userId, entries, mine } = usePerson();
   const isOut = where === "out" && !unreached;
@@ -94,6 +100,7 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
   /** What is open began with a tap on the line: just now, or a keyboard may come, or it can be touched too. */
   const [byTap, setByTap] = useState<"fresh" | "typing" | "settled" | null>(null);
   const isErasing = useErasing();
+  const [isPlusSeen] = useState(hasPlus);
   // What is being erased takes what was typed for it along.
   const waiting = mine && drafts.of === mine ? drafts.all.filter(({ id }) => !isErasing(id).busy) : [];
   /** Closed for later on this page before it was known whose they are. They can be opened once that is. */
@@ -309,7 +316,7 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
   return (
     <div ref={holder} tabIndex={-1} className={styles.holder} data-by-tap={(isOpen && byTap) || undefined}>
       {(where === "in" || where === "out" || where === "asking") && (
-        <div className={`${styles.corner} ${hidden || isOpen ? styles.away : ""}`} inert={hidden || isOpen}>
+        <div className={`${styles.corner} ${isPlusSeen ? "" : styles.alone} ${hidden || isOpen ? styles.away : ""}`} inert={hidden || isOpen}>
           {/* A voice says what comes into it, but not every step of a count. */}
           <div role="status" aria-live={moving > 0 && going === "on" ? "off" : "polite"} className={styles.tells} data-tells>
             {corner && (corner.opens || corner.does || corner.resumes || corner.claims ? <button type="button" onClick={follow}><span>{corner.text}</span></button> : <span>{corner.text}</span>)}
@@ -325,8 +332,8 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
           <button
             ref={button}
             type="button"
-            data-plus
-            className={styles.plus}
+            data-plus={isPlusSeen || undefined}
+            className={`${styles.plus} ${isPlusSeen ? "" : styles.unseen}`}
             aria-label="add to the line"
             // It comes back to where something else was being tapped.
             onClick={({ nativeEvent }) => {

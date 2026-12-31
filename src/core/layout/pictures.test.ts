@@ -87,11 +87,11 @@ describe("the row", () => {
       expect(groups + RING_PX / 2 + 4.5).toBeLessThanOrEqual(y - size / 2);
       expect(y + size / 2).toBeLessThanOrEqual(height / 2 - bottom + 1e-6);
       expect(y + size / 2).toBeGreaterThan(height / 2 - cornerRise);
-      expect([inset, moreFromRight]).toEqual([{ left: corner, right: corner }, corner]);
+      expect([inset, moreFromRight]).toEqual([{ left: 0, right: corner }, corner]);
       expect([insets.groups, insets.own[0]]).toEqual([{ left: 0, right: 0 }, { left: 0, right: 0 }]);
     });
   });
-  test("without buttons in the corners they have the whole width", () => {
+  test("without a button in the corner they have the whole width", () => {
     for (const room of [...SIDEWAYS, ...PHONES]) expect(prepareAt({ ...room, corner: 0, cornerRise: 0 }, life, photos).rows.pictures!.inset).toEqual({ left: 0, right: 0 });
   });
   test("someone with few entries has as few lanes over their photos as those need, and the pictures get the room", () => {
@@ -125,10 +125,10 @@ describe("the row", () => {
         for (const zoom of zooms(1.2, 1)) {
           for (const back of [0, 300, (4 * YEAR) / zoom, (20 * YEAR) / zoom]) {
             const l = layout(prepared, viewAt(zoom, back, NOW, wide), NOW);
-            const [low, high] = [room.corner - 14, wide - room.corner + 14];
+            const high = wide - room.corner + 14;
             const cornerTop = room.height / 2 - room.cornerRise;
             const clear = (what: string, left: number, right: number, foot: number) => {
-              if (foot > cornerTop && (left < low || right > high)) throw new Error(`${what} is under a button at zoom ${zoom}, back ${back}, ${room.height}`);
+              if (foot > cornerTop && right > high) throw new Error(`${what} is under a button at zoom ${zoom}, back ${back}, ${room.height}`);
             };
             for (const { x, y, size, sheets: [{ width }], clear: seen } of l.stacks) if (seen >= 0.5) clear("a picture", x - width / 2, x + width / 2, y + size / 2);
             for (const { x, y, width, opacity } of l.groups) if (opacity >= 0.5) clear("a number", x - width / 2, x + width / 2, y + RING_PX / 2);
@@ -156,7 +156,7 @@ describe("the row", () => {
       }
     }
   });
-  test("a name under a picture is the same size wherever one looks from, also beside the buttons in the corners", () => {
+  test("a name under a picture is the same size wherever one looks from, also beside the button in the corner", () => {
     let compared = 0;
     for (const [room, wide] of [[ROOMS[375], 667], [ROOMS[390], 844], [withInsets(ROOMS[390]), 844], [ROOM, WIDTH]] as const) {
       const some = inventedLife(150);
@@ -200,7 +200,7 @@ describe("the row", () => {
             const { left: low, right: high } = prepared.rows.insets.own[lane];
             // Up to the button, or to the words beside it where those can be read.
             const end = more && more.opacity >= TOUCHABLE && lane === prepared.rows.own.length - 1 ? more.left - MORE_GAP_PX : wide - high;
-            if (low > 0) {
+            if (high > 0) {
               expect(touch![0]).toBe(Math.max(left, low));
               expect(touch![1]).toBeCloseTo(Math.min(right, end), 6);
             } else expect(touch ?? [left, right]).toEqual([left, right]);

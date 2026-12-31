@@ -27,7 +27,7 @@ export const HOW: readonly { does: string; so: string; figure: ReactNode }[] = [
   {
     does: "Tap the line",
     so: "to add something there",
-    figure: <Figure><Line dot={84} /><Dot x={84} /><Light x={36} className={styles.stays} /><Finger x={36} className={styles.taps} /></Figure>,
+    figure: <Figure><Line dot={78} /><Dot x={78} /><Light x={36} className={styles.stays} /><Finger x={36} className={styles.taps} /></Figure>,
   },
   {
     does: "Tap the dot",
@@ -39,8 +39,8 @@ export const HOW: readonly { does: string; so: string; figure: ReactNode }[] = [
     so: "to travel",
     figure: (
       <Figure>
-        <g className={styles.travels}><Line dot={72} /><Dot x={72} /><Finger x={40} y={34} className={styles.rests} /></g>
-        <path className={styles.arrow} d="M34 45H62M37 42l-3 3 3 3M59 42l3 3-3 3" />
+        <g className={styles.travels}><Line dot={72} /><Dot x={72} /><Finger x={40} className={styles.rests} /></g>
+        <path className={styles.arrow} d="M26 43H54M29 40l-3 3 3 3M51 40l3 3-3 3" />
       </Figure>
     ),
   },
@@ -50,8 +50,8 @@ export const HOW: readonly { does: string; so: string; figure: ReactNode }[] = [
     figure: (
       <Figure>
         <g className={styles.zooms}><Line dot={MIDDLE} /></g><Dot x={MIDDLE} />
-        <Finger x={76} className={`${styles.rests} ${styles.slides}`} />
-        <path className={styles.arrow} d="M91 10V38M88 13l3-3 3 3M88 35l3 3 3-3" />
+        <Finger x={68} className={`${styles.rests} ${styles.slides}`} />
+        <path className={styles.arrow} d="M82 10V38M79 13l3-3 3 3M79 35l3 3 3-3" />
       </Figure>
     ),
   },
@@ -70,7 +70,7 @@ export const HOW: readonly { does: string; so: string; figure: ReactNode }[] = [
     so: "to pick when",
     figure: (
       <Figure>
-        <Line dot={84} /><Dot x={84} />
+        <Line dot={78} /><Dot x={78} />
         <g className={styles.picks}><Light x={36} /><Finger x={36} className={styles.rests} /></g>
         <path className={styles.arrow} d="M24 43H60M27 40l-3 3 3 3M57 40l3 3-3 3" />
       </Figure>
@@ -81,12 +81,12 @@ export const HOW: readonly { does: string; so: string; figure: ReactNode }[] = [
     so: "to open it",
     figure: (
       <Figure>
-        <g transform="translate(0 -12)"><Line dot={84} /><Dot x={84} /></g>
-        <g className={styles.opens}>
+        <g transform="translate(0 -13)"><Line dot={78} /><Dot x={78} /></g>
+        <g transform="translate(0 -1.5)"><g className={styles.opens}>
           <rect className={styles.photo} x={30} y={27} width={22} height={17} rx={1.5} />
-          <path className={styles.photoLines} d="M31 41l6-6 5 4 4-4 5 5" /><circle className={styles.photoLines} cx={45} cy={31.5} r={1.5} />
+          <path className={styles.photoLines} d="M31 41l6-6 5 4 4-4 5 5" /><circle className={styles.photoLines} cx={45} cy={31.5} r={1.5} /></g>
         </g>
-        <Finger x={41} y={36} className={styles.taps} />
+        <Finger x={41} y={34} className={styles.taps} />
       </Figure>
     ),
   },

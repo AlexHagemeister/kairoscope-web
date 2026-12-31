@@ -242,8 +242,9 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
   useEffect(() => {
     if (isOpen || !focusPlus.current) return;
     focusPlus.current = false;
-    button.current?.focus({ preventScroll: true });
-  }, [isOpen]);
+    // One that is not on the screen would show itself, as it does for a keyboard.
+    (isPlusSeen ? button : holder).current?.focus({ preventScroll: true });
+  }, [isOpen, isPlusSeen]);
 
   function claim(note: Note) {
     if (!mine) return;
@@ -316,7 +317,7 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
   return (
     <div ref={holder} tabIndex={-1} className={styles.holder} data-by-tap={(isOpen && byTap) || undefined}>
       {(where === "in" || where === "out" || where === "asking") && (
-        <div className={`${styles.corner} ${isPlusSeen ? "" : styles.alone} ${hidden || isOpen ? styles.away : ""}`} inert={hidden || isOpen}>
+        <div className={`${styles.corner} ${hidden || isOpen ? styles.away : ""}`} inert={hidden || isOpen}>
           {/* A voice says what comes into it, but not every step of a count. */}
           <div role="status" aria-live={moving > 0 && going === "on" ? "off" : "polite"} className={styles.tells} data-tells>
             {corner && (corner.opens || corner.does || corner.resumes || corner.claims ? <button type="button" onClick={follow}><span>{corner.text}</span></button> : <span>{corner.text}</span>)}

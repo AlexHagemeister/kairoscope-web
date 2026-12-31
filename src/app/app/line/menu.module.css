@@ -225,7 +225,7 @@
 }
 @keyframes opens {
   0%, 26% { transform: none; }
-  42%, 80% { transform: scale(1.5); }
+  42%, 80% { transform: scale(1.25); }
   96%, 100% { transform: none; }
 }
 

@@ -64,7 +64,7 @@ It is for things one handles. It is no reason to restyle the line, which is look
 
 ## The main screen
 
-From top to bottom: the wordmark, the caption right under it (the nameplate over the dial), the stream across the exact middle, and one guidance row at the bottom. Held sideways that row stands elsewhere, see below. That much is *settled (Alex, 2026-08-29)*, and so is the sound control at the top right. The "?" was settled at the bottom right too, until Alex gave that corner to the "+" (2026-12-29, below). The app adds only the controls that VISION.md's Core needs, each as quiet as these. They are marked one by one.
+From top to bottom: the wordmark, the caption right under it (the nameplate over the dial), the stream across the exact middle, and one guidance row at the bottom. Held sideways that row stands elsewhere, see below. That much is *settled (Alex, 2026-08-29)*. The finished screen is the name, the time, the line, one's life, and one small button at the top right, which has taken the place of the speaker, the planet, the "?", and "Sign out" ([The one button](#the-one-button)). What else is on it is marked one by one.
 
 - **It opens on the present,** at the middle of the screen, with one second every 60 px. *Settled (Alex, 2026-08-29).*
 - **The caption tells the time in the middle of the screen.** Up close "Sunday 11:00:03 PM", from 40 s a px "Sun, December 27 at 11:00 PM", and from 20,000 s a px "December 27, 2026". `caption` in `src/core/time` writes it. *Settled (Alex, 2026-08-29).*
@@ -72,12 +72,13 @@ From top to bottom: the wordmark, the caption right under it (the nameplate over
 - **A million years off or more, the caption never names a day or a year,** however close one looks: "11.145 billion years ago" *(to judge; the other answer: a year and a clock time, which nobody knows)*.
 - **The guidance row helps with one thing at a time.** At the present it says how to move. More than 30 px away it says how to return, as quiet underlined text and not a filled button. The text can be tapped. It never teaches the return where you do not need it. *Settled (Alex, 2026-08-29).*
 - **Held sideways, the guidance row stands beside the caption,** at the right, in two short lines, and takes no room from what is on the line. *Alex, 2026-12-29:* "if I turn my phone into landscape mode, the photos go away and are hidden. But especially for doing actual, like, exploration of the timeline, it is much easier in landscape mode. I think the issue is that the placement of the like instructions to control it like take up space that the photos otherwise would." Where it stands is *to judge; the other answer: no hints there, and only the way back and "close"*. The words keep their size and spacing there, and are set closer only on screens under 844 wide, where they would run into the longest caption. Sideways is a screen up to 440 px tall.
-- **Its words name touch only:** "Slide up or down to zoom" over "drag sideways to travel", and "double-tap to return" over "to the present moment" *(to judge; the other answer: the prototype's "Pinch or scroll to zoom" and "double-click to return to the present moment")*. The row names the slide and not the pinch, because people try a pinch without being told *(to judge; the other answer: "Pinch to zoom")*.
-- **The first hint is "Pinch to see all of time"** until this device has shown some history once *(kept for now, Alex, 2026-12-28; the other answer: an opening that zooms out by itself)*. The line opens at one second, where nothing shows that the past is full. Until then both lines of the row are in the label gold and not the dim tone, so that a newcomer can read them.
-- **The second hint is "tap the line to add there"** for someone signed in who has seen some history, until something that began with a finger on the line was put up *(to judge; the other answer: always "drag sideways to travel")*. A tap alone does not count.
-- **Signing in and out** is small underlined text at the top left, across from the sound *(to judge; the other answer: out of sight, behind the "?")*. What it has to say appears under the caption, below the name of the time in view. What has happened, such as "Signed out.", leaves by itself after 8 s, and what is still true, such as "Could not reach your entries", stays *(to judge; the other answer: both stay)*. Any history that would stand behind those words fades out while they are there, and so do the ruler's labels on the few screens where two lines reach that far down.
-- **The "+"** for adding something is in the bottom right corner. *Settled: Alex, 2026-12-29:* "the + button should be on the bottom right not the left, so its easier for your thumb to reach." It is a thin gold ring like the "?", a little larger *(to judge; the other answer: no button, and only holding the line)*. The "?" has the bottom left corner in exchange, as far in as it was on the right *(to judge; the other answer: at the top, with the sound and the planet)*. A second tap in the same moment opens nothing that has come to stand under the "+". Signed out, it is there too, and answers "Sign in to put your own life on the line."
-- **History is turned off and on by a small ringed planet under the sound control,** drawn like it and struck through when off *(to judge; the other answers: above the "?" as before, a word, or a line in the "?" text)*. It is on history's side of the line, and the thumb's part of the screen is left to a person's own things. It says "history off" under itself for 2.5 s, because up close no history leaves the screen to show it. The device remembers.
+- **It teaches one gesture at a time** *(to judge; the other answer: two at once and always, as before)*. "Pinch to see all of time", "drag sideways to travel", "Slide up or down to zoom", and for someone signed in "tap the line to add there". The next one comes only when the last was done, a thing done before its turn is not taught, and then the row stays empty. The device remembers. One that had shown history before this came counts as knowing how to travel and zoom, since its row had always said so. A pinch answers the hint about sliding, so that it never nags. The rules are in `hints.ts`. The hints are in the label gold and not the dim tone, since each is there only to be read once *(to judge; the other answer: dim)*. The way back and "close" are controls and not lessons, and stay.
+- **Its words name touch only:** "Slide up or down to zoom", and "double-tap to return" over "to the present moment" *(to judge; the other answer: the prototype's "Pinch or scroll to zoom" and "double-click to return to the present moment")*. The row names the slide and not the pinch, because people try a pinch without being told *(to judge; the other answer: "Pinch to zoom")*.
+- **The first hint is "Pinch to see all of time"** until this device has shown some history once *(kept for now, Alex, 2026-12-28; the other answer: an opening that zooms out by itself)*. The line opens at one second, where nothing shows that the past is full. With history off it is left out.
+- **The last hint is "tap the line to add there",** until something that began with a finger on the line was put up *(to judge; the other answer: a tap alone counts)*. The dot does not count, since it does not show that the rest of the line can be tapped.
+- **On an empty line the dot asks for the first thing:** "Tap the dot to add this moment", in the voice of an opened thing, under the ticks *(to judge; the other answer: nothing asks)*. Only for someone signed in, at the present, once it is known that nothing of theirs is there or on its way. It goes with the first thing, and the row does not speak of adding while it stands. It never counts, reminds, or comes back while something is there.
+- **"Sign in" is on the screen only while nobody is signed in,** small underlined text at the top left, across from the wheel *(to judge; the other answer: only behind the wheel, and when one taps the line to add)*. Someone whose life is missing from the line has to see the way back to it. Signed in, nothing stands there, and signing out is on the page. What there is to say about it appears under the caption, below the name of the time in view, and on the page too while that is open. What has happened, such as "Signed out.", leaves by itself after 8 s, and what is still true, such as "Could not reach your entries", stays *(to judge; the other answer: both stay)*. Any history that would stand behind those words fades out while they are there, and so do the ruler's labels on the few screens where two lines reach that far down.
+- **The "+"** for adding something is in the bottom right corner. *Settled: Alex, 2026-12-29:* "the + button should be on the bottom right not the left, so its easier for your thumb to reach." It is a thin gold ring *(to judge; the other answer, at `/app?plus=no`: no button, and only tapping the line and the dot. A voice and a keyboard would still find it)*. `HAS_PLUS` in `adding.tsx` is that switch. The bottom left corner is free. A second tap in the same moment opens nothing that has come to stand under the "+". Signed out, it is there too, and answers "Sign in to put your own life on the line."
 - **Every control takes a touch at least 44 px wide,** larger than what is drawn *(to judge; the other answer: the prototype's smaller areas)*.
 
 ## Moving
@@ -247,7 +248,7 @@ Where things go is worked out in `src/core/layout`. Its header explains the rule
 
 How dates are read, said on the disc, and pointed at is in `src/core/when`. How the disc looks, turns, and sounds is in `src/app/app/add/disc`.
 
-- **A tap on the line adds there.** *Alex's direction, 2026-12-30:* "Being able to tap on the line might be enough. Though I may want that to be more snappy, like just a tap being enough, and getting a click sound with it." The "+" and the "?" stay until he has tried it. The crew's answers, *to judge:*
+- **A tap on the line adds there.** *Alex's direction, 2026-12-30:* "Being able to tap on the line might be enough. Though I may want that to be more snappy, like just a tap being enough, and getting a click sound with it." The "+" stays until he has tried it. The crew's answers, *to judge:*
   - **It answers at the touch.** The place under the finger lights up as it lands, and as it lifts the jewel sounds once. The instrument begins to glide up 160 ms after that, and arrives when it would have without the wait, so a quick double-tap never sees it move *(the other answers: at once, or after the 300 ms in which a second tap may come, as for a thing on the line)*. When the phone asks for reduced motion it jumps up only once those 300 ms are over.
   - **A small soft light is on the line right under the finger** for as long as it is down, and on the dot where it means now. It fades as the finger lifts, and the light of the date stays. It says where the finger is, and has no point in it, since the date is not that exact. The light of the date alone would not do: in the opening view a minute is 3,600 px wide.
   - **What it means is what holding means there,** as exact as a finger is at that zoom. On the dot, or within a finger of it, it is the "+": just now, and the date of a photo still counts. After now it does nothing, without a light or a sound.
@@ -319,7 +320,7 @@ How dates are read, said on the disc, and pointed at is in `src/core/when`. How 
 - **For something that is being named, a photo's date is offered and never used by itself** *(kept for now, Alex, 2026-12-28; the other answer: use it, and say so)*. It stands under "just now", "taken June 3, 2009 at 4:05 PM", and a tap takes it. For something new, a photo with no date says so. A moment that is being changed is offered the date of a photo just added to it, or else of the first of its photos with one, unless it has the date of one already. A stretch of time is not.
 - **What cannot be taken back answers only a tap of its own** *(to judge; the other answer: at once)*. What loses nothing stands where the finger already is, and for 0.6 s the rest fades in and does nothing. So a double-tap on "close" or "delete" throws nothing away.
 - **Deleting takes two taps,** and there is no undo *(kept for now, Alex, 2026-12-28; the other answer: one tap, and a while to undo it)*. The first is answered with what it means: "This erases it for good. Nobody can open it any more." It never says more than that about how soon storage forgets. After the second, nothing offers to keep it, because it cannot be stopped: it says "erasing" until it is gone, also when it is closed and opened again.
-- **One quiet line above the "+",** ending where the "+" does at the right, says what is not on the line yet: photos on their way, one that was not added, or something typed and not kept, by name *(to judge; the other answer: a mark on the entry itself)*. Tapping it goes there. What one can do about it stands beside it in the same row, and long words break there, since photos lie right above. Held sideways, up to 440 px tall, photos can stand right over the "+", so it stands beside the caption instead, under "Sign out" and not on the side of the "+", where the guidance row is, in one row with what can be tapped *(to judge; the other answer: nothing is said there while the phone is held so)*.
+- **One quiet line above the "+",** ending where the "+" does at the right, says what is not on the line yet: photos on their way, one that was not added, or something typed and not kept, by name *(to judge; the other answer: a mark on the entry itself)*. Tapping it goes there. What one can do about it stands beside it in the same row, and long words break there, since photos lie right above. Held sideways, up to 440 px tall, photos can stand right over the "+", so it stands beside the caption instead, where "Sign in" stands, under it, and not on the side of the "+", where the guidance row is, in one row with what can be tapped *(to judge; the other answer: nothing is said there while the phone is held so)*.
 - **What stops on a lost connection goes on by itself** *(to judge; the other answer: ask for a tap)*. Until then the line above the "+" says "14 photos waiting, stay here".
 - **Many photos go up while the line is used.** The quiet line counts down, with "stop" beside it, then "go on" and "leave them out", or "leave it out" when it is one *(to judge; the other answers: no way to stop, or a bar that fills)*. "Stop" is for the ones on their way then: a photo added later goes up, and after it the line speaks of the stopped ones again *(to judge; the other answer: adding one sends them all)*. None of them opens by itself afterwards. While they go up the phone is asked not to sleep.
 - **When the server or the storage keeps saying no, it stops and says so:** "They cannot be stored right now." or "Kairoscope is not working right now." A moment of trouble is not enough for that: it takes three refusals over about 15 seconds, and until then it says "61 photos waiting, stay here". After that nothing more is sent until the person comes back to the page or taps "try again" *(to judge; the other answer: keep trying, more and more slowly)*.
@@ -334,19 +335,27 @@ How dates are read, said on the disc, and pointed at is in `src/core/when`. How 
 
 - **The tick is the present's heartbeat, not the ruler's.** One tick on every whole second, at every zoom. Alex's ruling: "the tick sound should always tick seconds, regardless of zoom level. its just that they should remain synced when you zoom in and see them pass through the dot." Whole seconds are where the 1-second ticks are drawn, so that follows by itself. An earlier design tied the sound to the ruler, slowing and silencing it as you zoomed out. Alex heard the gaps as a bug. The sound belongs to kairos, not chronos.
 - **It is the jewel, 4 semitones down,** as loud as on the disc, where the widest ring sounds the same. *Settled: Alex, 2026-12-30:* "can we make the tick the -4 jewel sound?" Before, it was a dull woody tap. The recipe is under [The jewel](#the-jewel).
-- **The jewel is also what a touch sounds like,** as it was made, 4 semitones over the tick. *Alex's direction, 2026-12-30:* "I like that jewel sound, that might be the go to sound for interactions". Which touches is *to judge*. They are few: something begins to be added from the line, a thing on the line opens (also from a list of names, or from photos that are spread out), a number flies in to what it holds, a stack spreads, and what was written has gone up. Zooming, traveling, typing, closing, the "+", and the small signs are silent.
+- **The jewel is also what a touch sounds like,** as it was made, 4 semitones over the tick. *Alex's direction, 2026-12-30:* "I like that jewel sound, that might be the go to sound for interactions". Which touches is *to judge*. They are few: something begins to be added from the line, a thing on the line opens (also from a list of names, or from photos that are spread out), a number flies in to what it holds, a stack spreads, and what was written has gone up. Zooming, traveling, typing, closing, the "+", and the small signs are silent. The wheel sounds each time it is touched, and so does a switch on its page *(to judge; the other answer: only the wheel)*.
 - **A finger that holds and slides clicks for each tick of the ruler it goes over,** half as loud as the disc, higher for finer ticks as its rings are, and never two within 24 ms. Ticks too faint to see are silent *(to judge; the other answer: where the date under the finger changes, which is silent in the opening view)*. A finger that rests is silent, also where the line flows by under it *(to judge; the other answer: it clicks about three times a second in the opening view)*.
 - **Muting is for the ticking only,** as on the disc.
 - **One constant sound.** An alternating tick-tock was tried and Alex rejected it. The hollow, tube-like quality of an early draft came from too narrow a band (Q 8), and widening it fixed that, not pitch alone.
 - **Silent until the black of the intro has fully lifted** ("the ticking shouldnt start till the timeline actually appears"), then it swells in over 4 seconds. The same swell comes whenever ticking starts again, as after unmuting.
-- **The control** is a thin-stroke gold speaker at the upper right. Muting fades the waves out and a slash in. It began as dim "sound on/off" text at the bottom right, and Alex asked for the icon.
+- **The control** is "Ticking" on the page behind the wheel. Until 2026-12-31 it was a thin-stroke gold speaker at the upper right, which Alex had asked for in place of dim "sound on/off" text.
 - **Muting is remembered on the device** *(to judge; the other answer: it ticks again at the next visit, as in the prototype)*.
 
 On the web a phone allows sound only after a touch, so on a visit without an intro the ticking begins at the first one. That is the web's rule and not a choice.
 
-## The help overlay
+## The one button
 
-*Settled (Alex, 2026-08-29).* A small "?" in a thin gold circle at the bottom left (at the bottom right until 2026-12-29, when the "+" took that corner) opens Alex's short text on the difference between a feed and the line, and where the instrument is headed. It speaks in the intro's register, left-aligned, on a near-opaque ground with the instrument still running beneath. A tap anywhere returns, and "tap anywhere to return" in the hint style is the only chrome. This is the one place the product's future is described. The words are Alex's, and change only at his direction:
+*Alex's direction, 2026-12-31:* "what should the "?" be? should it go away? like im wondering what the user actually ought to see. like if it should intead be an info button that lets them see all the interactions avaiable, like hoe to use the app. also if we should have a settings page. think about waht this app is going to be, what its final form will be as a polished app." And: "ok so that would become a single menu button, yes?"
+
+- **It is a spoked wheel from a watch, with the jewel in its middle.** On the first drawing: "I like the gear but it looks kind of off for some reason." On three finer ones: "spoked, but the spokes in that one feel too long I think." So a small hub holds the jewel, and five spokes run from there to a rim with 20 fine teeth *(to judge; the other answers: a larger jewel and no hub, or a deeper rim. All three are in `wheel.tsx`, and one line picks)*.
+- **It turns one tooth when touched, with the jewel's click,** and turns back when the page closes *(to judge; the other answer: it stands still)*. Open, it is a brighter gold. While something is being added it is away, like the wordmark.
+- **It opens one page over the line,** which goes on underneath and stays where it was, on the near-opaque ground the "?" had. What was open on the line is still open afterwards. The wheel stays put above the page, and words fade before they reach it.
+- **It closes by the wheel, by a tap anywhere that is not a setting, or by Escape.** The second tap of a double-tap is not for the line. "tap anywhere to return" still ends Alex's text, and is still true but for the settings.
+- **How to use it comes first:** seven small moving pictures in the line's own gold, where a ring is the finger, each with a few words *(to judge; the other answer: settings first)*. They take 6 to 7 seconds a turn. When the phone asks for reduced motion they stand still, and an arrow or a second ring says what moves.
+- **Then the settings:** "Ticking", "History", and "Account" with the address one signed in with. Only what works is there. The device remembers the first two. History and ticking say "on" or "off" and the whole row takes the tap, and signing out takes a tap on its words *(to judge; the other answer: drawn switches)*.
+- **Then Alex's text** on the difference between a feed and the line, and where the instrument is headed, in the intro's register and left-aligned. This is the one place the product's future is described. *Settled (Alex, 2026-08-29).* The words change only at his direction:
 
 > **Where does this go from here?**
 >
@@ -368,7 +377,7 @@ On the web a phone allows sound only after a touch, so on a visit without an int
 - The etymology on the main screen.
 - A ring around the dot.
 - Parts of a second in the caption.
-- A second accent color, filled buttons, or any lasting control beyond those listed under "The main screen".
+- A second accent color, filled buttons, or any lasting control beyond those listed under "The main screen". New settings go on the page behind the wheel.
 - A grab hand or pointer hand over the line, on a computer (Alex, 2026-09-22: the hand looked "cheap and weird").
 
 When adding anything, the bar is: does it serve observing the moment, or does it serve the interface? The second kind loses.
@@ -387,7 +396,7 @@ Read from the code. *Smooth* between a and b means t²(3 − 2t), with t running
 | gold | #E8C56A | the line, ticks, headwords in the intro |
 | bright gold | #FFD780 | the dot, the wordmark, the label tier's ticks |
 | label gold | #9C8A5E | labels, the caption, prose, icons |
-| dim | #3A3020 | hints, thin underlines, the ring of the "?" |
+| dim | #3A3020 | thin underlines, lines between settings, "tap anywhere to return" |
 
 | Text | Face and weight | Size | Letter spacing |
 |---|---|---|---|
@@ -397,8 +406,7 @@ Read from the code. *Smooth* between a and b means t²(3 − 2t), with t running
 | hints, uppercase | Jost 300 | 10 | 0.24 em |
 | the return, uppercase, underlined 1 px in dim | Jost 300 | 11 | 0.24 em |
 | intro cards, centered both ways, 24 in from the sides | Cormorant 300, headword 600, "(n.)" italic at 0.8 em | 19, line height 1.7, at most 26 em wide | 0.04 em |
-| help text | Cormorant 300, title 600 italic at 1.25 em in gold | 17, line height 1.75, at most 30 em wide | 0.02 em |
-| "?" | Cormorant 500 | 15, in a ring 27 wide | none |
+| Alex's text on the page | Cormorant 300, title 600 italic at 1.25 em in gold | 17, line height 1.75, at most 30 em wide | 0.02 em |
 
 *To judge, like the behaviors they belong to; the other answer for each is another size:*
 
@@ -409,31 +417,31 @@ Read from the code. *Smooth* between a and b means t²(3 − 2t), with t running
 | an opened thing: name, when, words | Cormorant 600 in bright gold, Jost 300, Cormorant 300 | 24, 13, 19 | 0.02, 0.08, 0.02 em |
 | adding: name, when, words | the same faces, "when" in gold | 24, 15, 19 | 0.02, 0.06, 0.02 em |
 | "Sign in" | Jost 300, underlined in dim | 12 | 0.06 em |
+| the page: headings, what to do and settings, the address | Cormorant 600 italic in gold, Jost 300, Jost 300 | 21, 15, 12 | none, 0.02, 0.02 em |
+| the dot's first question | Cormorant 500 italic, label gold | 19 | none |
 
 ### Places on the screen
 
-*Settled (Alex, 2026-08-29)*, but for the last four rows, which are *to judge* with their controls.
+*Settled (Alex, 2026-08-29)*, but for the last five rows, which are *to judge* with their controls.
 
 | What | Where |
 |---|---|
-| wordmark and sound control, top | 4% of h, or 16 below the safe area, whichever is lower |
+| wordmark, top | 4% of h, or 16 below the safe area, whichever is lower |
 | caption | 1.2 em (14 px) under the wordmark |
 | the line | exactly h / 2 |
-| guidance row (upright), "?", bottom | 5% of h, or 24 above the safe area, whichever is higher |
-| guidance row, sides | 64 in, clear of the corners. Two lines, 0.5 em apart. |
-| sound, "?", sides | 20 from the right, and the "?" 20 from the left. The sound icon is 19 wide in 6 of padding, and the 20 is to the padding. |
-| planet | 14 under the sound control, the same size and as far from the right. Another 24 down on a screen up to 380 wide, clear of a long caption. "history off" is 36 under it. |
+| guidance row (upright), bottom | 5% of h, or 24 above the safe area, whichever is higher |
+| guidance row, sides | 64 in, clear of the "+". It keeps the height of two lines, the way back's, also when it is empty. |
+| wheel | 27 wide in 44 for a finger, 20 from the right, its middle 15.5 under the top of the wordmark |
+| the dot's first question | 16 under the tallest tick can reach |
 | "+" | 18 from the right, its bottom 3 below the row's, a ring 33 wide, gold in a label gold ring |
-| "Sign in" | 20 from the left, level with the sound icon |
+| "Sign in" | 20 from the left, level with the wheel |
 | the name of the time in view | 0.7 em under the caption |
 
-The icons are drawn in a 24 by 24 box and scaled with it, lines 1.3 of its units thick, with round ends, in label gold (the "+" in gold). Text lines have the faces' own height where none is given. Muted, the waves (and the planet's ring) go and the slash comes, over 0.3 s.
+The icons are drawn in a 24 by 24 box and scaled with it, lines 1.3 of its units thick, with round ends, in label gold (the "+" in gold). The wheel is the exception: its lines are 0.9 and 0.8 thick with straight ends. Text lines have the faces' own height where none is given.
 
 ```svg
-<!-- sound -->
-<path d="M11.5 6.5 8 9.5H5.5v5H8l3.5 3v-11z" /> <path class="wave" d="M14.5 9.8a3.6 3.6 0 0 1 0 4.4" /> <path class="wave" d="M16.8 7.8a6.6 6.6 0 0 1 0 8.4" /> <line class="slash" x1="5" y1="5" x2="20" y2="19" />
-<!-- history -->
-<circle cx="12" cy="12" r="4.6" /> <path class="wave" d="M16.1 9.7c2.7-.5 4.5-.3 4.8.6.5 1.4-3 3.7-7.8 5.2s-9.2 1.7-9.7.3c-.3-.9 1-2.2 3.4-3.5" /> <line class="slash" x1="5" y1="5" x2="19" y2="19" />
+<!-- wheel: a rim, 20 teeth from 8.2 to 10.4 (the first points up), 5 spokes from 3.9 to 8.2, a hub, and the jewel in bright gold. wheel.tsx draws the teeth and spokes. -->
+<circle cx="12" cy="12" r="8.2" stroke-width="0.9" /> <circle cx="12" cy="12" r="3.7" stroke-width="0.8" /> <circle class="jewel" cx="12" cy="12" r="1.7" />
 <!-- + -->
 <path d="M12 6.5v11M6.5 12h11" />
 <!-- while adding, 26 px: up it goes, the change is kept, close, photos -->
@@ -468,7 +476,9 @@ The icons are drawn in a 24 by 24 box and scaled with it, lines 1.3 of its units
 | return | what is left × 0.88 every 1/60 s, done within half a px | settled (Alex, 2026-08-29) |
 | away from the present | more than 30 px | settled (Alex, 2026-08-29) |
 | hint fades, return text fades | 1.2 s, 0.35 s with 8 px of rise | settled (Alex, 2026-08-29) |
-| help fades | 0.9 s, over the ground at 0.94 | settled (Alex, 2026-08-29) |
+| the page fades away | 0.9 s, over the ground at 0.94 | settled (Alex, 2026-08-29) |
+| the page comes | 0.45 s | to judge |
+| the wheel turns | one tooth, 18°, in 0.45 s, a little past and back | to judge |
 | double-tap | the second tap lands within 300 ms | settled (Alex, 2026-08-29) |
 | double-tap | and within 40 px | to judge |
 | tap | within 10 px and 500 ms. Longer is a hold. | to judge |
@@ -553,7 +563,7 @@ The Big Bang is 13.787 billion years ago. All of it is laid over the ground at i
 | a photo is loaded | after 200 ms on the screen, 6 at once, over an empty frame in dim at 0.35, and comes in over 350 ms. After a failure in 4 s, doubling up to 60. |
 | held sideways | up to 440 tall. T is 6 with photos. The last lane's shape is at least 4 above the foot, which is 16 from the edge or the safe area, whichever is more. With photos there is one lane, and the pictures have the rest. In a row that reaches lower than the top of the touch area of the "+" and the "?", pictures, names, numbers, and dots keep 14 beside it, and fade over 24. Lines run on. |
 | guidance row, held sideways | its right end 8 from the sound control, 38 under the wordmark's top, lines 15 tall. Up to 840 wide the spacing is 0.04 em. The return and "close" take a touch 44 tall. Up to 700 wide the name of the time in view is 14 px. |
-| "and 3 more" | 16 from the left, its baseline 20 below the last lane's shape. Where a finger 22 below its letters would find the "?", such as on a small phone, it stands 73 from the left, 26 beside the "?". With photos it ends 16 from the right, level with the last lane's name. Held sideways it ends 14 beside the touch area of the "+", level with the last lane's name, which keeps 28 before it. As it comes, a name that was there goes over to its place beside it. |
+| "and 3 more" | 16 from the left, its baseline 20 below the last lane's shape. With photos it ends 16 from the right, level with the last lane's name. Held sideways it ends 14 beside the touch area of the "+", level with the last lane's name, which keeps 28 before it. As it comes, a name that was there goes over to its place beside it. |
 | room | from 14 below the name of the time in view to 14 above the guidance row. Held sideways from 7 below the underline of the return text, so 94 from the top, whether or not it shows. The furthest name of history needs 18 over its shape, and "and 3 more" 22 under the last lane. The header and the guidance row have set heights (1.2143, 1.5, and 1.5 of their sizes), so that a font still loading changes no lanes. On 390 by 844 that is 6 lanes and 4 of history, on 375 by 667 and 390 by 664 it is 4 and 3. With photos, a person has 4 on 390 by 844, 2 on the other two, and 1 on 320 by 568. On 320 by 568 history has 1. |
 | your shapes | bright gold, strength 0.92, dot radius 3, span 2 thick |
 | history's shapes | label gold, strength 0.85, dot radius 2.5, span 1.5 thick |

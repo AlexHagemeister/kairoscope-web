@@ -10,7 +10,7 @@ import {
 import { diffSeconds, earliest, finenessOf, hasPlace, labelBaseline, tickReach, ticks, ticksPassed, type EntryTiming, type GivenDate, type Moment, type View } from "@/core/time";
 import { deviceZone, intlZones } from "@/core/time/intl-zones";
 import { momentAt, rest, viewOf, xOf, type Gaze } from "@/core/view";
-import { isOnTheDot, lookAt, lookAtPlaced, lookAtShown, lookedAt, pointedAt } from "@/core/when";
+import { isOnTheDot, lookAt, lookAtPlaced, lookAtShown, pointedAt } from "@/core/when";
 import type { Beginning } from "./beginning";
 import { drawCounts, drawFinger, drawMark, drawMarks, drawPhotoCount, drawPhotoName, drawSpecks, drawStack, drawTrace, nameFont, type Brush } from "./draw-things";
 import { createPictures, type LoadPicture } from "./pictures";
@@ -505,13 +505,12 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   document.addEventListener("visibilitychange", onReturn);
 
   const locale = new Intl.DateTimeFormat().resolvedOptions().locale;
-  /** What a place on the screen means, as one of core/when's readings of it. */
-  const meant = (x: number, reads: typeof pointedAt): GivenDate | null => {
+  /** What a place on the screen means. */
+  const pointed = (x: number): GivenDate | null => {
     if (!last) return null;
     const { view, now } = last;
-    return reads(momentAt(x, view), view, { now, zones: intlZones, tz: zoneName(), locale });
+    return pointedAt(momentAt(x, view), view, { now, zones: intlZones, tz: zoneName(), locale });
   };
-  const pointed = (x: number) => meant(x, pointedAt);
   const isNow = (x: number) => last !== null && isOnTheDot(momentAt(x, last.view), last.view, last.now);
   /** The line itself, as far up and down as its tallest tick, where nothing else is near. */
   const isOnLine = (x: number, y: number) =>
@@ -587,8 +586,6 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
       point(null, false);
     },
 
-    /** The time in the middle of the screen, or null when adding something there would not make sense. */
-    lookingAt: () => (last ? meant(last.view.width / 2, lookedAt) : null),
     /** Something is being added or changed: the rest steps back, and the line takes it in. */
     setComposing(on: boolean) {
       if (on === composing) return;

@@ -37,6 +37,9 @@ const PHONES_PX = 34;
 const GATHER_FROM = 0.15;
 /** One finger that stays and drags this far has gone somewhere on purpose. */
 const DRAG_ON_PX = 10;
+/** A touch that moved the line this far, or zoomed by this power of e, has done what a hint asks for. */
+const TRAVELED_PX = 60;
+const ZOOMED = 0.5;
 
 /** What a finger did before it was clear what it meant is given back in this long. */
 const GIVE_BACK_MS = 100;
@@ -51,6 +54,8 @@ export interface InstrumentEvents {
   onAge(name: string, strength: number): void;
   /** The present went out of reach, or came back. */
   onAway(away: boolean): void;
+  /** One touch moved the line that way, and clearly so. */
+  onMoved(how: "travel" | "slide" | "pinch"): void;
   /** Whether a finger that comes down there would scroll something, if it goes up or down. */
   scrolls(y: number): boolean;
 }
@@ -136,6 +141,8 @@ export function startInstrument(canvas: HTMLCanvasElement, returnText: HTMLEleme
   /** How far the fingers have zoomed out in this touch, as a natural log, limit or not. */
   let zoomedOut = 0;
   let draggedSincePinch = 0;
+  /** How far this touch has moved the line, each way. */
+  let moved = { travel: 0, slide: 0, pinch: 0 };
   let away = false;
   let shownCaption = "";
   let shownAge = 0;
@@ -213,18 +220,22 @@ export function startInstrument(canvas: HTMLCanvasElement, returnText: HTMLEleme
       returning = null;
       going = null;
       zoomedOut = 0;
+      moved = { travel: 0, slide: 0, pinch: 0 };
       if (lastNow) found ??= { gaze, now: lastNow };
       if (textDown) textMoved = true;
     },
     onDrag(dx) {
       if (!returning) gaze = travel(gaze, -dx);
       draggedSincePinch += dx;
+      moved.travel += dx;
       if (Math.abs(draggedSincePinch) > DRAG_ON_PX) zoomedOut = 0;
     },
     onSlideStart(turned) {
       if (!turned) correct(goBack);
       ({ x: slideX, zoom: pinchZoom } = thumbHolds(gaze, present(), width));
       slid = true;
+      // What it moved sideways first was given back.
+      if (!turned) moved.travel = 0;
     },
     onSlideUndone(dx) {
       correct(() => {
@@ -233,11 +244,13 @@ export function startInstrument(canvas: HTMLCanvasElement, returnText: HTMLEleme
       });
       zoomedOut = 0;
       slid = false;
+      moved = { travel: dx, slide: 0, pinch: 0 };
     },
     onSlide(by) {
       zoomBy(Math.exp(by * way), slideX, slideX);
       zoomedOut += by * way;
       draggedSincePinch = 0;
+      moved.slide += by;
     },
     onPinchStart(x) {
       pinchZoom = zoomFrom(gaze, x, present(), width);
@@ -246,6 +259,7 @@ export function startInstrument(canvas: HTMLCanvasElement, returnText: HTMLEleme
       zoomBy(factor, fromX, toX);
       zoomedOut += Math.log(factor);
       draggedSincePinch = 0;
+      moved.pinch += Math.log(factor);
     },
     onRelease({ pxPerMs, zoomPerMs, x }) {
       const next = x === null
@@ -253,6 +267,9 @@ export function startInstrument(canvas: HTMLCanvasElement, returnText: HTMLEleme
         : { pxPerMs, zoomPerMs, x, perE: PINCH_PX, ms: GLIDE_MS };
       if (GLIDE_MS > 0 && speedOf(next) > GLIDE_FROM && !calm.matches) glide = next;
       gatherIfAllTheWayOut();
+      if (Math.abs(moved.travel) > TRAVELED_PX) events.onMoved("travel");
+      if (Math.abs(moved.slide) > ZOOMED) events.onMoved("slide");
+      if (Math.abs(moved.pinch) > ZOOMED) events.onMoved("pinch");
     },
     onTaken() {
       if (slid) goBack();
@@ -413,6 +430,7 @@ export function startInstrument(canvas: HTMLCanvasElement, returnText: HTMLEleme
   returnText.addEventListener("click", (e) => {
     if (textMoved && e.detail > 0) e.stopPropagation();
   }, { signal });
+  const wheeled = { travel: 0, slide: 0 };
   canvas.addEventListener("wheel", (e) => {
     e.preventDefault();
     returning = null;
@@ -420,8 +438,15 @@ export function startInstrument(canvas: HTMLCanvasElement, returnText: HTMLEleme
     pinchZoom = zoom;
     if (e.ctrlKey || Math.abs(e.deltaY) >= Math.abs(e.deltaX)) {
       zoomBy(Math.exp(e.deltaY * 0.0015), e.clientX, e.clientX);
+      wheeled.slide += e.deltaY * 0.0015;
     } else {
       gaze = travel(gaze, e.deltaX);
+      wheeled.travel += e.deltaX;
+    }
+    for (const [how, enough] of [["travel", TRAVELED_PX], ["slide", ZOOMED]] as const) {
+      if (Math.abs(wheeled[how]) <= enough) continue;
+      wheeled[how] = 0;
+      events.onMoved(how);
     }
   }, { signal, passive: false });
 

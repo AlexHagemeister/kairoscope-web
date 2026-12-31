@@ -13,7 +13,7 @@ import {
   forgetIntent, forgetNote, leaveIntent, likelyPerson, notes as notesHere, rememberIntent, takeIntent, type Note, type Typed,
 } from "../typed-early";
 import styles from "./add.module.css";
-import { Deliberate, DOUBLE_TAP_MS, isRepeat } from "./deliberate";
+import { Deliberate } from "./deliberate";
 import { cannotWords, countOf } from "./counts";
 import { onlyPhotos } from "./on-its-way";
 import { Composer, type ComposerHandle, type Early, type Start } from "./composer";
@@ -37,11 +37,6 @@ const COPY = {
   notWorking: "Kairoscope is not working right now.",
   undated: (one: boolean) => (one ? "has no date" : "have no date"),
 };
-/**
- * What the "+" means while the person is looking at the past: always just now, since a tap on the
- * line adds there. True makes it mean the time in the middle of the screen, as it did at first.
- */
-const PLUS_ADDS_THERE: boolean = false;
 /** How long the line says that something was kept. */
 const SAID_MS = 4000;
 
@@ -67,12 +62,12 @@ interface Props {
   ref: Ref<AddingHandle>;
   /** Something else has the screen. */
   hidden: boolean;
-  /** When the person is looking at, or null at the present. */
-  looking(): GivenDate | null;
   onComposing(on: boolean): void;
   onTiming(timing: EntryTiming | null, each?: readonly EntryTiming[]): void;
   /** The corner says something, or no longer does. */
   onNoted(on: boolean): void;
+  /** Adding began at the dot, without a finger. */
+  onDotPressed(): void;
   /** Several when photos were put there by themselves. */
   onSaved(entries: { id: string; timing: EntryTiming }[]): void;
   onOpen(entryId: string): void;
@@ -81,8 +76,8 @@ interface Props {
 
 const now = () => givenAt(fromUnixMs(Date.now()), "minute", deviceZone, Intl.DateTimeFormat().resolvedOptions().timeZone);
 
-/** The button in the corner, what it opens, and a word there about what is not on the line yet. */
-export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, onSaved, onOpen, onOpenPhoto }: Props) {
+/** What a tap on the line opens, a way in for a voice, and a word in the corner about what is not on the line yet. */
+export function Adding({ ref, hidden, onComposing, onTiming, onNoted, onDotPressed, onSaved, onOpen, onOpenPhoto }: Props) {
   const { where, unreached, userId, entries, mine } = usePerson();
   const isOut = where === "out" && !unreached;
   const album = useAlbum(mine?.album);
@@ -108,8 +103,7 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
   /** The entry it says of that it is on the line. */
   const [saidSaved, setSaidSaved] = useState<string | null>(null);
   const composer = useRef<ComposerHandle>(null);
-  const button = useRef<HTMLButtonElement>(null);
-  const focusPlus = useRef(false);
+  const focusBack = useRef(false);
   const holder = useRef<HTMLDivElement>(null);
 
   // Known a moment after the composer opened, or the same person again after being signed out.
@@ -229,13 +223,14 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
     setComposing(null);
     if (later && !mine) setEarly([...early, later]);
     lookForWaiting();
-    focusPlus.current = true;
+    focusBack.current = true;
   }
-  // The corner is out of reach until it is drawn again.
+  // What was open is gone by then.
   useEffect(() => {
-    if (isOpen || !focusPlus.current) return;
-    focusPlus.current = false;
-    button.current?.focus({ preventScroll: true });
+    if (isOpen || !focusBack.current) return;
+    focusBack.current = false;
+    // Right before the button for a voice, which would show itself here after typing.
+    holder.current?.focus({ preventScroll: true });
   }, [isOpen]);
 
   function claim(note: Note) {
@@ -248,7 +243,7 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
   function disown(note: Note) {
     setPassed({ of: userId, ids: [...(passed.of === userId ? passed.ids : []), note.id] });
     setClaiming(null);
-    focusPlus.current = true;
+    focusBack.current = true;
   }
 
   async function signIn() {
@@ -308,6 +303,10 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
 
   return (
     <div ref={holder} tabIndex={-1} className={styles.holder} data-by-tap={(isOpen && byTap) || undefined}>
+      {/* The line is a drawing, which a voice and a keyboard cannot tap. Fingers pass through this to the dot under it. */}
+      {where !== "none" && (
+        <button type="button" className={styles.atTheDot} aria-label="add this moment" inert={hidden || isOpen} onClick={() => { onDotPressed(); add(null, false); }} />
+      )}
       {(where === "in" || where === "out" || where === "asking") && (
         <div className={`${styles.corner} ${hidden || isOpen ? styles.away : ""}`} inert={hidden || isOpen}>
           {/* A voice says what comes into it, but not every step of a count. */}
@@ -322,20 +321,6 @@ export function Adding({ ref, hidden, looking, onComposing, onTiming, onNoted, o
               </div>
             )}
           </div>
-          <button
-            ref={button}
-            type="button"
-            data-plus
-            className={styles.plus}
-            aria-label="add to the line"
-            // It comes back to where something else was being tapped.
-            onClick={({ nativeEvent }) => {
-              if (isRepeat(nativeEvent, DOUBLE_TAP_MS)) return;
-              add(PLUS_ADDS_THERE ? looking() : null, false);
-            }}
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5v11M6.5 12h11" /></svg>
-          </button>
         </div>
       )}
       {inviting && (

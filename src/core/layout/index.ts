@@ -81,8 +81,6 @@
  * HELD SIDEWAYS (`SIDEWAYS_PX`) there is little height and much width. Photos go before lanes there: one lane stays over
  * them, and the names of moments have no row of their own. They stand over their photos, in the row of the numbers, between
  * the lane and the photos. "and 3 more" stands level with the last lane, at the right, as it does upright for someone with photos.
- * What is as low as the buttons in the corners keeps clear of them, and fades near one as it would at the edge of the screen. Which
- * rows those are comes from `Room.corner` and `cornerRise` alone (`insetOf` in prepare.ts): with both at 0 every row has the whole width.
  * On the shortest screens the one lane of history reaches up beside the caption, and `clearOf` fades the names that would touch it.
  * A line runs on to that edge: an end that fades would say that nobody knows when.
  *

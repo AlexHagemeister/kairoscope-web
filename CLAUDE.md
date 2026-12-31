@@ -73,7 +73,7 @@ Alex, 2026-12-27: a real iPhone app is a couple of months away, and the web vers
 ## What is protected
 
 - **The tuned look and sound.** Alex set the values DESIGN.md marks *settled* by eye and ear. New screens follow that register. Changing one is his call. What it marks *to judge* is the crew's, until he rules.
-- **Alex's words.** The intro cards and the "?" text are his and stay as they are. Agents write other interface copy in the same quiet voice, and list new copy in the PR body.
+- **Alex's words.** The intro cards and the text on the page behind the wheel are his and stay as they are. Agents write other interface copy in the same quiet voice, and list new copy in the PR body.
 - **The line needs no account.** Anyone who opens the site sees the running line and its history. Signing in is only for keeping entries of your own.
 - **The live site.** Alex shows https://kairoscope.alexhagemeister.dev to people, and every merge to `main` deploys to it. It works after every merge. The prototype stays at `/` until the app does everything the prototype does. Meanwhile the app lives at `/app` on the same site, not linked from the prototype, and that is where Alex tries it on his phone. `src/app/route.ts` serves the prototype from `index.html`, byte for byte. Swapping the app into `/` waits for Alex's yes.
 

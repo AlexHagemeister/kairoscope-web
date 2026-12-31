@@ -36,7 +36,7 @@ const everything = make([...life, ...historyItems]);
 
 /** Screens with room for six lanes of a person's own, for four, for three, for one, which is no phone's. What must always hold, holds on each. */
 const UPRIGHT = [...[844, 667, 664, 568].map((height) => ROOMS[height as keyof typeof ROOMS]), { ...ROOMS[568], height: 441 }];
-/** And phones held sideways, where the lowest rows end beside the buttons in the corners and not at the edge of the screen. pictures.test.ts has more on those. */
+/** And phones held sideways, where there is little height. pictures.test.ts has more on those. */
 const ALL = [...UPRIGHT, withInsets(ROOMS[402]), ROOMS[375]].map((room) => {
   const makeHere = makeIn(room);
   return { room, height: room.height, width: room.height === 402 ? 874 : room.height === 375 ? 667 : WIDTH, make: makeHere, everything: makeHere([...life, ...historyItems]) };
@@ -80,9 +80,9 @@ test("nothing overlaps the ruler's labels or a tick at any zoom, and names stand
     }
   }
 });
-test("on a screen too short for it, 'and 3 more' keeps clear of the corner, and a finger finds it there", () => {
+test("held sideways 'and 3 more' stands at the right, and a finger finds it at either place", () => {
   const many = Array.from({ length: 24 }, (_, i) => span(`Span ${i}`, on(2026 - i), "ongoing"));
-  for (const [room, left] of [[ROOM, NAME_INSET_PX], [ROOMS[390], WIDTH - ROOM.corner - 11 * measure("0")]] as const) {
+  for (const [room, left] of [[ROOM, NAME_INSET_PX], [ROOMS[390], WIDTH - NAME_INSET_PX - 11 * measure("0")]] as const) {
     const l = layout(makeIn(room)(many), viewAt((12 * YEAR) / WIDTH), NOW);
     expect(l.more!.left).toBe(left);
     expect(hits(l, left + 20, l.more!.y + 4)).toEqual([{ more: true }]);

@@ -1,39 +1,38 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type Ref } from "react";
 import { covering } from "@/core/photo";
 import { formatGiven, fromUnixMs, type EntryTiming, type GivenDate } from "@/core/time";
 import { intlZones } from "@/core/time/intl-zones";
+import { Account, useAccount } from "../account";
 import { Adding, type AddingHandle } from "../add/adding";
-import { DOUBLE_TAP_MS, isRepeat } from "../add/deliberate";
 import { OwnActions, OwnPhotos } from "../add/own";
 import { Viewer } from "../add/photos";
 import { useAlbum, usePerson } from "../person";
 import { player } from "../player";
 import { describeEntry, describeHistory, HISTORY_ITEMS, type Description } from "./describe";
-import { Help } from "./help";
+import { HINTS, knownHere, nextHint, rememberKnown, shownBy, type Hint } from "./hints";
 import { startInstrument, type Instrument } from "./instrument";
 import { Intro } from "./intro";
 import styles from "./line.module.css";
 import { recall, remember } from "./memory";
+import { Menu } from "./menu";
 import { Opened } from "./opened";
 import { idInRow, loaderFor, useOwnEntries, useOwnItems, useOwnPictures, usePlaces } from "./own-pictures";
 import openedStyles from "./opened.module.css";
 import { useSeenScreen } from "./seen-screen";
 import { Spread } from "./spread";
 import { createThings, type Lying, type Things } from "./things";
-import { HELP_TITLE } from "./words";
 
 const never = () => () => {};
 /** Photos that are spread out take most of the screen, and a tap on one opens it. */
 const CLOSES = { anywhere: "tap anywhere to close", here: "tap here to close" };
-/** How long a switch says what it did. */
-const SAID_MS = 2500;
+/** What the dot asks for while nothing of theirs is on the line. */
+const FIRST = "Tap the dot to add this moment";
+/** How long a hint takes to leave (line.module.css). The next one comes after it. */
+const HINT_FADES_MS = 1200;
 /** Between the words at the top or bottom of the screen and the things on the line. */
 const CLEAR_PX = 14;
-/** A finger finds the "+" this far outside its ring (add.module.css), and the "?" about as far. */
-const PLUS_REACH_PX = 8;
-const HELP_REACH_PX = 9;
 /** Semitones for a tick that goes by under a finger, from tens of years to minutes. The same as on the disc, and one step more. */
 const PITCHES = [-4, -2, 0, 2, 4, 6];
 /** A tick on the line is softer than one on the disc. */
@@ -44,14 +43,13 @@ const UNDER_RETURN_PX = 7;
 /**
  * The line, full screen. Nothing of it comes from the server: the server and the phone write dates
  * differently, and only the phone knows whether it has seen the intro.
- * `children` are controls that belong on the line's screen and are not the line's own.
  */
-export function Line({ children }: { children?: ReactNode }) {
+export function Line() {
   const onPhone = useSyncExternalStore(never, () => true, () => false);
-  return onPhone ? <Screen>{children}</Screen> : null;
+  return onPhone ? <Screen /> : null;
 }
 
-function Screen({ children }: { children?: ReactNode }) {
+function Screen() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const captionText = useRef<HTMLSpanElement>(null);
   const ageText = useRef<HTMLParagraphElement>(null);
@@ -61,12 +59,14 @@ function Screen({ children }: { children?: ReactNode }) {
   const [live, setLive] = useState(false);
   const [away, setAway] = useState(false);
   const [soundOn, setSoundOn] = useState(() => !recall("sound-off"));
-  const [helpOpen, setHelpOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [historyOn, setHistoryOn] = useState(() => !recall("history-off"));
-  const [historySeen, setHistorySeen] = useState(() => recall("history-seen"));
-  /** Something that began with a finger on the line was put up. */
-  const [hasTapped, setTapped] = useState(() => recall("tapped-line"));
-  const [historySaid, setHistorySaid] = useState(false);
+  /** What needs no hint any more. For adding: something that began with a finger there was put up. */
+  const [known, setKnown] = useState(knownHere);
+  const learn = useCallback((hint: Hint) => {
+    rememberKnown(hint);
+    setKnown((was) => (was[hint] ? was : { ...was, [hint]: true }));
+  }, []);
   const [openIds, setIds] = useState<string[]>([]);
   /** The photo on the line that they came to an entry by. */
   const [cameBy, setCameBy] = useState<string | null>(null);
@@ -85,14 +85,17 @@ function Screen({ children }: { children?: ReactNode }) {
   const [photo, setPhoto] = useState<{ entryId: string; id: string } | null>(null);
   const screen = useRef<HTMLDivElement>(null);
   const adding = useRef<AddingHandle>(null);
-  /** What is being added began with a finger on the line. */
-  const beganThere = useRef(false);
+  /** Where a finger began what is being added: on the line, or on the dot. */
+  const beganBy = useRef<"add" | "now" | null>(null);
 
   const hint = useRef<HTMLParagraphElement>(null);
+  /** For the line, which tells later what was done. */
+  const hintNow = useRef<Hint | null>(null);
   const returnText = useRef<HTMLButtonElement>(null);
   const floor = useRef<HTMLDivElement>(null);
   const things = useRef<Things | null>(null);
-  const { userId, entries: saved, mine } = usePerson();
+  const account = useAccount();
+  const { where, userId, entries: saved, isRead, mine } = usePerson();
   const album = useAlbum(mine?.album);
   const entries = useOwnEntries(saved, album);
   const pictures = useOwnPictures(album);
@@ -150,12 +153,16 @@ function Screen({ children }: { children?: ReactNode }) {
       onPoint(date, lifted) {
         setPointed(lifted ? null : date);
         if (!date || !lifted) return;
-        if (adding.current?.canBegin()) beganThere.current = true;
+        if (adding.current?.canBegin()) beganBy.current = "add";
         adding.current?.at(date);
       },
       onMark: (fine) => player.click(PITCHES[fine], MARK_LOUD),
       canAdd: () => adding.current?.canBegin() ?? false,
-      onAdd: (date) => (beganThere.current = adding.current?.tap(date) ?? false),
+      onAdd(date) {
+        const began = adding.current?.tap(date) ?? false;
+        beganBy.current = began ? (date ? "add" : "now") : null;
+        return began;
+      },
       onAddAlone: () => adding.current?.mayType(),
       onAddSettled: () => adding.current?.mayTouch(),
       isAddUntouched: () => adding.current?.isUntouched() ?? true,
@@ -167,8 +174,7 @@ function Screen({ children }: { children?: ReactNode }) {
       onHistorySeen: () => {
         if (noted) return;
         noted = true;
-        remember("history-seen", true);
-        setHistorySeen(true);
+        learn("see");
       },
       room() {
         const height = canvas.current!.clientHeight;
@@ -179,14 +185,9 @@ function Screen({ children }: { children?: ReactNode }) {
         // The name of the time in view shows only near the beginning, and there history is at its fullest. The return text is
         // measured where it stands when it shows, and not on its way there.
         const said = isAtTop ? returnText.current!.offsetTop + returnText.current!.offsetHeight + UNDER_RETURN_PX : ageText.current!.getBoundingClientRect().bottom + CLEAR_PX;
-        // On a narrow screen signing out stands under the caption, and a finger must not find it by mistake.
+        // On a narrow screen signing in stands under the caption, and a finger must not find it by mistake.
         const account = screen.current!.querySelector("[data-account]")?.getBoundingClientRect().bottom ?? 0;
-        // They move in with the safe area when the phone is held sideways.
-        const plus = screen.current!.querySelector("[data-plus]")?.getBoundingClientRect();
-        const help = screen.current!.querySelector("[data-help]")!.getBoundingClientRect();
-        const corner = Math.max(plus ? screen.current!.clientWidth - plus.left + PLUS_REACH_PX : 0, help.right + HELP_REACH_PX) + CLEAR_PX;
-        const cornerRise = height - Math.min(plus ? plus.top - PLUS_REACH_PX : Infinity, help.top - HELP_REACH_PX);
-        return { height, top: Math.max(said, account), bottom, corner, cornerRise };
+        return { height, top: Math.max(said, account), bottom, side: canvas.current!.getBoundingClientRect().right - floor.current!.getBoundingClientRect().right };
       },
       note: () => screen.current!.querySelector("[data-tells]")?.getBoundingClientRect() ?? null,
       header() {
@@ -211,6 +212,10 @@ function Screen({ children }: { children?: ReactNode }) {
         ageText.current.style.opacity = String(strength);
       },
       onAway: setAway,
+      onMoved(how) {
+        const hint = shownBy(how, hintNow.current);
+        if (hint) learn(hint);
+      },
       // Words too long for their room take the finger themselves, but not between them and beside them.
       scrolls(y) {
         const words = screen.current?.querySelector(`:not([inert]) > * > .${openedStyles.scrolls} .${openedStyles.text} > *`);
@@ -231,7 +236,7 @@ function Screen({ children }: { children?: ReactNode }) {
       laid.stop();
       instrument.current = things.current = null;
     };
-  }, [setOpenIds]);
+  }, [setOpenIds, learn]);
 
   useEffect(() => instrument.current?.setSoundOn(soundOn), [soundOn]);
   useEffect(() => things.current?.setOwn(userId, own, onLine, coming, mine && loaderFor(mine, (id) => latest.current?.get(id))), [userId, own, onLine, coming, mine]);
@@ -239,11 +244,6 @@ function Screen({ children }: { children?: ReactNode }) {
   useSeenScreen(screen, composing);
   useEffect(() => things.current?.setOpen(open.map(({ id }) => id)), [open]);
   useEffect(() => things.current?.setSpread(spreading && spread ? spread.ids : null), [spread, spreading]);
-  useEffect(() => {
-    if (!historySaid) return;
-    const timer = setTimeout(() => setHistorySaid(false), SAID_MS);
-    return () => clearTimeout(timer);
-  }, [historySaid, historyOn]);
   useEffect(() => {
     if (introGone) instrument.current?.reveal();
   }, [introGone]);
@@ -254,9 +254,10 @@ function Screen({ children }: { children?: ReactNode }) {
     // At once, before the line goes anywhere: this is the view they come back to.
     things.current?.setComposing(on);
     setComposing(on);
-    if (!on) beganThere.current = false;
+    if (!on) beganBy.current = null;
   }, []);
-  const closeHelp = useCallback(() => setHelpOpen(false), []);
+  const openMenu = useCallback(() => setMenuOpen(true), []);
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
   const close = useCallback(() => setOpenIds([]), [setOpenIds]);
   const onCover = useCallback((share: number) => {
     // Long words scroll up over the line, and it makes way for them.
@@ -270,13 +271,10 @@ function Screen({ children }: { children?: ReactNode }) {
   }, []);
   const onSaved = useCallback((placed: { id: string; timing: EntryTiming }[]) => {
     player.touch();
-    if (beganThere.current) {
-      remember("tapped-line", true);
-      setTapped(true);
-    }
+    if (beganBy.current) learn(beganBy.current);
     const { id, timing } = placed.at(-1)!;
     things.current?.place(id, timing, covering(placed.map((one) => one.timing), { zones: intlZones, now: fromUnixMs(Date.now()) }) ?? timing, placed.length > 1);
-  }, []);
+  }, [learn]);
   const closePhoto = useCallback(() => setPhoto(null), []);
   const isOpen = open.length > 0 || spreading;
   // It stays as it was while it fades.
@@ -286,6 +284,15 @@ function Screen({ children }: { children?: ReactNode }) {
   const locale = new Intl.DateTimeFormat().resolvedOptions().locale;
   const photos = (photo && album.photos.get(photo.entryId)) || [];
 
+  // Photos on their way count, and so does anything the corner speaks of.
+  const isEmpty = mine !== null && isRead && entries.size === 0 && album.sending.length === 0 && !noted;
+  // The dot asks already, and one thing at a time is enough. Until it is known whether it will, neither says anything.
+  const isUnsure = where === "asking" || (mine !== null && !isRead);
+  const next = isEmpty || isUnsure ? null : nextHint(known, { historyOn, canAdd: mine !== null });
+  useEffect(() => {
+    hintNow.current = next;
+  }, [next]);
+
   function toggleSound() {
     remember("sound-off", soundOn);
     setSoundOn(!soundOn);
@@ -294,15 +301,14 @@ function Screen({ children }: { children?: ReactNode }) {
   function toggleHistory() {
     remember("history-off", historyOn);
     setHistoryOn(!historyOn);
-    setHistorySaid(true);
-    // An opened piece of history goes with it.
-    setOpenIds([]);
+    // An opened piece of history goes with it, and what is theirs stays open under the page.
+    if (open.some(({ entry }) => !entry)) setOpenIds([]);
   }
 
   return (
     <div ref={screen} className={`${styles.screen} ${composing ? styles.composing : ""}`}>
       <canvas ref={canvas} className={styles.stage} aria-hidden="true" />
-      <header className={styles.header}>
+      <header className={styles.header} inert={menuOpen}>
         <h1 className={styles.wordmark}>Kairoscope</h1>
         <p className={styles.caption}>
           <span ref={captionText} className={pointed ? styles.gone : ""} />
@@ -312,7 +318,7 @@ function Screen({ children }: { children?: ReactNode }) {
       </header>
 
       {/* Out of reach behind the intro, for a keyboard or VoiceOver too. */}
-      <div className={styles.around} inert={!live || composing}>
+      <div className={styles.around} inert={!live || composing || menuOpen}>
         {/* Keyed by person, so nothing of one is left fading out in front of the next. */}
         <Opened
           key={userId}
@@ -356,67 +362,21 @@ function Screen({ children }: { children?: ReactNode }) {
         >
           <span>{closing}</span>
         </button>
-        <p ref={hint} className={`${styles.hint} ${historySeen || !historyOn ? "" : styles.first} ${away || isOpen ? styles.gone : ""}`}>
-          {/* At the present, up close, nothing shows that the past is full. Until they have seen it, say so. */}
-          <span>{historySeen || !historyOn ? "Slide up or down to zoom" : "Pinch to see all of time"}</span>
-          <span className={styles.separator}> · </span>
-          {/* Nothing on the screen shows that the line can be tapped, so this does, until something was added that way. */}
-          <span>{mine && historySeen && !hasTapped ? "tap the line to add there" : "drag sideways to travel"}</span>
-        </p>
+        <HintRow ref={hint} hint={next} hidden={away || isOpen} />
+        <p className={`${styles.first} ${isEmpty && introGone && !away && !isOpen ? "" : styles.gone}`}>{isEmpty && FIRST}</p>
 
         <div ref={floor} className={styles.floor} />
 
-        <button
-          type="button"
-          className={`${styles.chip} ${styles.sound} ${soundOn ? "" : styles.muted}`}
-          aria-label={soundOn ? "mute ticking sound" : "unmute ticking sound"}
-          onClick={toggleSound}
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M11.5 6.5 8 9.5H5.5v5H8l3.5 3v-11z" />
-            <path className={styles.wave} d="M14.5 9.8a3.6 3.6 0 0 1 0 4.4" />
-            <path className={styles.wave} d="M16.8 7.8a6.6 6.6 0 0 1 0 8.4" />
-            <line className={styles.slash} x1="5" y1="5" x2="20" y2="19" />
-          </svg>
-        </button>
-        <button
-          type="button"
-          className={`${styles.chip} ${styles.history} ${historyOn ? "" : styles.muted} ${isOpen ? styles.away : ""}`}
-          aria-label={historyOn ? "hide history" : "show history"}
-          inert={isOpen}
-          onClick={toggleHistory}
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="12" cy="12" r="4.6" />
-            <path className={styles.wave} d="M16.1 9.7c2.7-.5 4.5-.3 4.8.6.5 1.4-3 3.7-7.8 5.2s-9.2 1.7-9.7.3c-.3-.9 1-2.2 3.4-3.5" />
-            <line className={styles.slash} x1="5" y1="5" x2="19" y2="19" />
-          </svg>
-        </button>
-        <p className={`${styles.said} ${historySaid ? styles.visible : ""}`} role="status">
-          {historySaid && (historyOn ? "history on" : "history off")}
-        </p>
-        {children}
-        {/* Last here, so that the "?" and then the "+" come in the order they stand in. */}
-        <button
-          type="button"
-          data-help
-          className={`${styles.chip} ${styles.helpChip}`}
-          aria-label={HELP_TITLE.toLowerCase()}
-          aria-expanded={helpOpen}
-          // "Close" and "keep it for later" stood over it a moment ago, and a second tap on them is not for it.
-          onClick={({ nativeEvent }) => !isRepeat(nativeEvent, DOUBLE_TAP_MS) && setHelpOpen(true)}
-        >
-          ?
-        </button>
+        <Account account={account} />
       </div>
-      <div inert={!live}>
+      <div inert={!live || menuOpen}>
         <Adding
           ref={adding}
-          hidden={isOpen || helpOpen}
-          looking={() => (away ? (things.current?.lookingAt() ?? null) : null)}
+          hidden={isOpen || menuOpen}
           onComposing={onComposing}
           onTiming={onTiming}
           onNoted={onNoted}
+          onDotPressed={() => { beganBy.current = "now"; }}
           onSaved={onSaved}
           onOpen={(id) => things.current?.visit(id)}
           onOpenPhoto={(entryId, id) => setPhoto({ entryId, id })}
@@ -425,8 +385,36 @@ function Screen({ children }: { children?: ReactNode }) {
       {photo && mine && (
         <Viewer key={photo.id} photos={photos} start={photo.id} album={mine.album} client={mine.photos} onClose={closePhoto} />
       )}
-      <Help open={helpOpen} onClose={closeHelp} />
+      <Menu
+        open={menuOpen}
+        hidden={!live || (composing && !menuOpen)}
+        onOpen={openMenu}
+        onClose={closeMenu}
+        settings={[
+          { name: "Ticking", isOn: soundOn, onChange: toggleSound },
+          { name: "History", isOn: historyOn, onChange: toggleHistory },
+        ]}
+        account={account}
+      />
       {!introGone && <Intro onSeen={onIntroSeen} onGone={onIntroGone} />}
     </div>
+  );
+}
+
+/**
+ * One thing to try, at the present. It keeps its room when there is nothing to say, since the way back takes turns with it
+ * and what is on the line must not move.
+ */
+function HintRow({ ref, hint, hidden }: { ref: Ref<HTMLParagraphElement>; hint: Hint | null; hidden: boolean }) {
+  const [said, setSaid] = useState(hint);
+  useEffect(() => {
+    if (said === hint) return;
+    const timer = setTimeout(() => setSaid(hint), said ? HINT_FADES_MS : 0);
+    return () => clearTimeout(timer);
+  }, [said, hint]);
+  return (
+    <p ref={ref} className={`${styles.hint} ${hidden || !said || said !== hint ? styles.gone : ""}`}>
+      <span>{said && HINTS[said]}</span>
+    </p>
   );
 }

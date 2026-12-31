@@ -26,7 +26,11 @@ export type Where = "asking" | "none" | "out" | "in";
 export interface Person {
   where: Where;
   userId: string | null;
+  /** What they signed in with, to show them. */
+  email: string | null;
   entries: ReadonlyMap<string, Entry>;
+  /** Whether these are their entries. Until then there may be some that did not come yet. */
+  isRead: boolean;
   /** "out" only because nobody could be asked. They may well be signed in. */
   unreached: boolean;
   /** What to tell the person about their entries, if anything. */
@@ -42,10 +46,10 @@ export interface Mine {
   album: AlbumStore;
 }
 
-const NOBODY: Person = { where: "asking", unreached: false, userId: null, entries: NOTHING_KNOWN.items, note: null, mine: null };
+const NOBODY: Person = { where: "asking", unreached: false, userId: null, email: null, entries: NOTHING_KNOWN.items, isRead: false, note: null, mine: null };
 
 /** An answer to "who is signed in?", or null when none came. */
-export type Who = { where: "none" | "out" } | { where: "in"; userId: string } | null;
+export type Who = { where: "none" | "out" } | { where: "in"; userId: string; email?: string } | null;
 
 /** After a failure, how long until the next try. The last one repeats. */
 const TRY_AGAIN_MS = [2_000, 5_000, 15_000, 60_000];
@@ -124,7 +128,7 @@ export function createPerson({ ask, clientFor, mineFor, tryAgainMs = TRY_AGAIN_M
       forget("in");
       client = clientFor(who.userId);
       onKnown(who.userId);
-      set({ userId: who.userId, mine: mineFor?.(who.userId, client) ?? null });
+      set({ userId: who.userId, email: who.email ?? null, mine: mineFor?.(who.userId, client) ?? null });
     }
     // Photos are read apart from entries, and neither waits for the other.
     void person.mine?.album.refresh();
@@ -149,7 +153,7 @@ export function createPerson({ ask, clientFor, mineFor, tryAgainMs = TRY_AGAIN_M
       // Photos still on their way to something deleted elsewhere have nowhere to go, and the album says so.
       for (const { id } of answer.deleted) person.mine?.album.entryGone(id);
       next = answer.next;
-      set({ entries: known.items, note: null });
+      set({ entries: known.items, isRead: true, note: null });
       return person.mine?.album.entriesRead();
     }
     if (answer.error === "signed_out" || answer.error === "another_person") {
@@ -204,8 +208,8 @@ async function whoIsThere(): Promise<Who> {
       // Previews answer 404: there is no signing in there.
       if (response.status === 404) return { where: "none" };
       if (!response.ok) continue;
-      const session: { user?: { id?: string } } | null = await response.json();
-      return session?.user?.id ? { where: "in", userId: session.user.id } : { where: "out" };
+      const session: { user?: { id?: string; email?: string } } | null = await response.json();
+      return session?.user?.id ? { where: "in", userId: session.user.id, email: session.user.email } : { where: "out" };
     } catch {}
   }
   return null;

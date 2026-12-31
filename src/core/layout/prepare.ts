@@ -7,7 +7,7 @@ import { assignLanes, stayWhenClose, stayWhenFar, within, type Lane, type Place,
 import { profileOf, SEEN, type Profile } from "./profile";
 import { mostOf } from "./size";
 import {
-  CHAPTERS_YEARS, EARLIEST_SEC_PER_PX, EVENT_LANES, EVENT_LEAVES_SCREENS, EVENT_YIELDS_SCREENS, FADE_ZOOM, FINGER_PX, FURTHEST_SEC_PER_PX, GROUP_GAP_PX, GROUP_ROW_PX, GROUP_SPACING_PX, HISTORY_GAP_PX, HISTORY_FROM_BIG_BANG_PX, FROM_DOT_PX, INSIDE_SCREENS, PASSED_SCREENS, LANE_PX,
+  CHAPTERS_YEARS, EARLIEST_SEC_PER_PX, EVENT_LANES, EVENT_LEAVES_SCREENS, EVENT_YIELDS_SCREENS, FADE_ZOOM, FURTHEST_SEC_PER_PX, GROUP_GAP_PX, GROUP_ROW_PX, GROUP_SPACING_PX, HISTORY_GAP_PX, HISTORY_FROM_BIG_BANG_PX, FROM_DOT_PX, INSIDE_SCREENS, PASSED_SCREENS, LANE_PX,
   LEAST_AGE_SECONDS, LEAST_LIFE_YEARS, LEAST_PICTURE_PX, LIFE_PX, LOOSE_SECONDS, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MAX_PICTURE_NAME_PX, MIN_SHAPE_PX, MORE_ROW_PX, MOST_GROUP_GAP_PX, MOST_HISTORY_GAP_PX, MOST_PICTURE_PX, NAME_INSET_PX, NAME_RISE_PX, NAME_TALL_PX, PICTURE_NAME_PX, NAME_OVER_PICTURE_PX, FEW_ENTRIES, MANY_ENTRIES, KEEPS_NAMED, SPARED_PICTURE_PX, UNDER_LANE_PX, CLOSEST_PICTURED, SIDEWAYS_GAP_PX, SIDEWAYS_HISTORY_GAP_PX, SIDEWAYS_PX, PICTURE_ROW_PX, OVER_YIELDS_SCREENS, PHONE_PX, RING_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS, STAYS_LONGER, CLOSEST_LATE, LATE_LANES,
   UNKNOWN_FADE_PX,
 } from "./tuning";
@@ -26,13 +26,11 @@ export interface Item {
 export interface Room {
   /** The screen's height. The line runs across its middle. */
   readonly height: number;
-  /** Px taken at the top by the wordmark, the caption, and what is said under it, and at the bottom by the hint row and the buttons beside it. Held sideways that row is at the top, and only the phone's own edge counts. */
+  /** Px taken at the top by the wordmark, the caption, and what is said under it, and at the bottom by the hint row. Held sideways that row is at the top, and only the phone's own edge counts. */
   readonly top: number;
   readonly bottom: number;
-  /** How far in from either edge the buttons in the bottom corners reach. */
-  readonly corner: number;
-  /** How far up from the bottom edge a finger finds them. */
-  readonly cornerRise: number;
+  /** Px at the right that words keep clear of, where the phone's camera can be. Without it, as much as a name keeps. */
+  readonly side?: number;
 }
 
 /** The width in px of a text as names are drawn. */
@@ -79,12 +77,6 @@ export interface Prepared {
   readonly rows: Rows;
 }
 
-/** How far in from the screen's sides a row begins and ends. 0 for one that runs from edge to edge, and more for one that is as low as the buttons in the corners. */
-export interface Inset {
-  readonly left: number;
-  readonly right: number;
-}
-
 /** Px from the line to each row, negative above it. A lane's row is where its shape is drawn. */
 export interface Rows {
   /** The first is nearest the line, here and in `own`. On a short screen the only lane of history can reach up to what is at the top, and its names make way there (`clearOf`). */
@@ -92,21 +84,15 @@ export interface Rows {
   readonly groups: number;
   /**
    * The middle of the photos' row, how tall a picture is, and the baseline of the names: under the pictures, or held sideways over them, in the
-   * row of the numbers. `inset` is how far in the row ends, where it is as low as the buttons in the corners. Null when there is no such row.
+   * row of the numbers. Null when there is no such row.
    */
-  readonly pictures: { readonly y: number; readonly size: number; readonly name: number; readonly inset: Inset } | null;
+  readonly pictures: { readonly y: number; readonly size: number; readonly name: number } | null;
   readonly own: readonly number[];
   /** For the words that say how much more is here: below the last lane, or with photos level with its names. A baseline. */
   readonly more: number;
-  /** Where those words begin. Clear of the button in the corner, where a finger meant for them could find that. */
-  readonly moreLeft: number;
   /** Level with the last lane they stand at the right, this far in from the edge, and give no name: beside a line they would read as its name. Null when they do not. */
   readonly moreFromRight: number | null;
-  /** Of the row with the numbers, and of each of a person's lanes. */
-  readonly insets: { readonly groups: Inset; readonly own: readonly Inset[] };
 }
-
-const EDGE_TO_EDGE: Inset = { left: 0, right: 0 };
 
 /** What a person's entries turned out to need: so many lanes, and a row for numbers. */
 interface Needs {
@@ -115,7 +101,7 @@ interface Needs {
 }
 
 /** Without `needs`, with as many lanes as there is room for. */
-function rowsFor({ height, top, bottom, corner, cornerRise }: Room, hasPhotos: boolean, needs?: Needs): Rows {
+function rowsFor({ height, top, bottom, side = 0 }: Room, hasPhotos: boolean, needs?: Needs): Rows {
   const reach = tickReach(1, height);
   const count = (room: number, most: number, fewest = 1) => Math.max(fewest, Math.min(most, Math.floor(room / LANE_PX)));
   const isSideways = height <= SIDEWAYS_PX;
@@ -149,25 +135,16 @@ function rowsFor({ height, top, bottom, corner, cornerRise }: Room, hasPhotos: b
   const lanes = Array.from({ length: Math.max(1, own) }, (_, k) => ownFrom + (k + 1) * LANE_PX - 4);
   const isBeside = isSideways || pictured;
   const more = isBeside ? lanes[lanes.length - 1] - NAME_RISE_PX : ownTo + 16;
-  // Counted from the foot of its letters.
-  const isByCorner = height / 2 - (more + 4) - FINGER_PX < cornerRise;
-  /** Of a row whose lowest px is this far below the line. */
-  const insetOf = (foot: number): Inset => (isSideways && height / 2 - foot < cornerRise ? { left: corner, right: corner } : EDGE_TO_EDGE);
   return {
     history: Array.from({ length: history }, (_, k) => -(historyFrom + k * LANE_PX)),
     groups: groupsFrom + RING_PX / 2,
     pictures: pictured ? {
-      y: picturesFrom + size / 2, size, inset: insetOf(picturesFrom + size),
+      y: picturesFrom + size / 2, size,
       name: isShared ? groupsFrom + NAME_OVER_PICTURE_PX : picturesFrom + size + PICTURE_NAME_PX,
     } : null,
     own: lanes,
     more,
-    moreLeft: isByCorner ? Math.max(corner, NAME_INSET_PX) : NAME_INSET_PX,
-    moreFromRight: isSideways ? Math.max(corner, NAME_INSET_PX) : pictured ? NAME_INSET_PX : null,
-    insets: {
-      groups: insetOf(groupsFrom + GROUP_ROW_PX),
-      own: lanes.map((lane) => insetOf(lane + 4)),
-    },
+    moreFromRight: isBeside ? Math.max(NAME_INSET_PX, side) : null,
   };
 }
 

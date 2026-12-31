@@ -43,8 +43,8 @@ function takeErrorCode(): string | null {
  * Signing in and out. The page itself never waits for this: it asks who is
  * signed in after the page has loaded, and any failure reads as signed out.
  */
-export function Account() {
-  const { where, note } = usePerson();
+export function useAccount() {
+  const { where, note, email } = usePerson();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -91,31 +91,47 @@ export function Account() {
   /** The sentence that has left. Said again, it shows again. */
   const [left, setLeft] = useState<string | null>(null);
   if (left !== null && left !== said) setLeft(null);
+  return {
+    where,
+    email,
+    busy,
+    said: said === left ? null : said,
+    onLeft: () => setLeft(said),
+    press: () => {
+      if (!busy) void (where === "in" ? signOut() : signIn());
+    },
+  };
+}
+export type AccountState = ReturnType<typeof useAccount>;
+
+/** What there is to say about signing in, and about entries that do not come. */
+export function AccountSays({ said, onLeft }: AccountState) {
+  return said && (
+    <span
+      key={said}
+      className={`${styles.said} ${said === COPY.openingGoogle ? styles.atOnce : OVER.includes(said) ? styles.leaves : ""}`}
+      onAnimationEnd={({ animationName }) => animationName.includes("leave") && onLeft()}
+    >
+      {said}
+    </span>
+  );
+}
+
+/**
+ * On the line's screen: what there is to say, and the way in for someone whose own life is not there because nobody
+ * is signed in. Signed in there is no control. Signing out is on the page behind the wheel.
+ */
+export function Account({ account }: { account: AccountState }) {
   return (
     <div className={styles.account}>
       <p data-message className={styles.message} role="status">
-        {said && said !== left && (
-          <span
-            key={said}
-            className={said === COPY.openingGoogle ? styles.atOnce : OVER.includes(said) ? styles.leaves : undefined}
-            onAnimationEnd={({ animationName }) => animationName.includes("leave") && setLeft(said)}
-          >
-            {said}
-          </span>
-        )}
+        <AccountSays {...account} />
       </p>
-      {(where === "in" || where === "out") && (
+      {account.where === "out" && (
         // aria-disabled and not disabled, which would drop keyboard focus.
-        // An opened photo's "close" stands right over it, and a double-tap there is not about signing out.
-        <Deliberate
-          data-account
-          className={styles.control}
-          aria-disabled={busy}
-          onClick={() => {
-            if (!busy) void (where === "in" ? signOut() : signIn());
-          }}
-        >
-          <span>{where === "in" ? "Sign out" : "Sign in"}</span>
+        // An opened photo's "close" stands right over it, and a double-tap there is not about signing in.
+        <Deliberate data-account className={styles.control} aria-disabled={account.busy} onClick={account.press}>
+          <span>Sign in</span>
         </Deliberate>
       )}
     </div>

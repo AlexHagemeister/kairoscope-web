@@ -41,6 +41,18 @@ test("signed out, nothing is read", async () => {
   expect(asked).toEqual([]);
 });
 
+test("a line is known to be empty only once it was read, and nobody's email outlives them", async () => {
+  const whos: Who[] = [{ where: "in", userId: "ana", email: "ana@example.com" }];
+  const { person } = setUp(whos, [failure("unreachable"), page([])], [60_000]);
+  await person.refresh();
+  expect([person.get().email, person.get().isRead]).toEqual(["ana@example.com", false]);
+  await person.refresh();
+  expect([person.get().isRead, person.get().entries.size]).toEqual([true, 0]);
+  whos[0] = { where: "out" };
+  await person.refresh();
+  expect([person.get().email, person.get().isRead]).toEqual([null, false]);
+});
+
 test("signed in, entries are read, and then only what is new", async () => {
   const { person, asked, names } = setUp([ana], [page([entry("a"), entry("b")], "7"), page([entry("c")], "8", ["a"])]);
   await person.refresh();

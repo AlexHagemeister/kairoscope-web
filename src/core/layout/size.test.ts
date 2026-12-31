@@ -92,7 +92,7 @@ describe("on the line", () => {
         for (const back of [0, 0.4 * width, 3 * width]) {
           const lanes = new Map<number, { from: number; to: number }[]>();
           for (const { y, left, right, name, touch } of look(prepared, zoom, back, width)) {
-            // Beside the buttons in the corners names move, and fade as they meet.
+            // Beside the words for how many more there are names move, and fade as they meet.
             if (touch) continue;
             if (name && !(name.size >= SMALLEST * SWELLS_FROM - 1e-9 && name.size <= LARGEST * MOST_PASSING + 1e-9)) throw new Error(`size ${name.size}`);
             const one = { from: Math.min(left, name?.left ?? left), to: Math.max(right, name ? name.left + name.width : right) };

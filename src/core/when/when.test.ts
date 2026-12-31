@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { parseWhen } from "../entry";
 import { add, BIG_BANG, caption, countsFromBigBang, diffSeconds, formatTiming, fromUnixMs, ticks, unclippedExtent, UTC, YEAR_SECONDS, type EntryTiming, type GivenDate, type Moment } from "../time";
 import { intlZones, namedZone } from "../time/intl-zones";
-import { covers as spelled, dateAt, discAt, given, isOnTheDot, justNow, lookAt, lookedAt, pointedAt, readWhen, standing, type WhenContext } from "./index";
+import { covers as spelled, dateAt, discAt, given, isOnTheDot, justNow, lookAt, pointedAt, readWhen, standing, type WhenContext } from "./index";
 import { decadeOf } from "./read";
 
 // Sunday, December 27, 2026, 12:00:05 in Los Angeles.
@@ -38,7 +38,6 @@ const covers = (text: string, more?: Partial<WhenContext>) => {
 /** A view with this in its middle. */
 const viewOn = (center: Moment, secPerPx: number) => ({ center, secPerPx, width: 390 });
 const pointed = (at: Moment, secPerPx: number, there: WhenContext) => pointedAt(at, viewOn(at, secPerPx), there);
-const looked = (at: Moment, secPerPx: number, there: WhenContext) => lookedAt(at, viewOn(at, secPerPx), there);
 
 describe("what cannot be placed", () => {
   test.each(["tomorrow", "Tomorrow morning", "the day after tomorrow", "next week", "next summer", "in 3 days", "in two weeks time", "later today", "sometime tomorrow", "next christmas", "2030", "June 14, 2027", "2030 to 2035"])(
@@ -774,15 +773,6 @@ describe("pointing", () => {
     const date = pointed(add(BIG_BANG, 1), 0.01, context)!;
     const view = { center: add(BIG_BANG, 2.9), secPerPx: 0.01, width: 390 };
     expect(lookAt({ start: date, end: null }, view, zones, now)!.secPerPx).toBeLessThan(0.02);
-  });
-
-  test("the button means the time in view only where someone could have lived it", () => {
-    const look = (iso: string, secPerPx: number) => looked(at(iso), secPerPx, context)?.from.year ?? null;
-    expect(look("2009-06-20T19:30:00Z", YEAR / 40)).toBe(2009);
-    expect(look("1950-06-20T19:30:00Z", YEAR / 5)).toBe(1950);
-    expect(look("1226-06-20T19:30:00Z", YEAR / 40)).toBeNull();
-    expect(look("1950-06-20T19:30:00Z", YEAR)).toBeNull();
-    expect(looked(BIG_BANG, 1, context)).toBeNull();
   });
 
   test("keeps the zone for this week only: an older time could have been anywhere", () => {

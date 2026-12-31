@@ -1,4 +1,4 @@
-/* On the line's screen. The control sits top left, across from the sound. The sentences go under the caption
+/* On the line's screen. The control sits top left, across from the wheel. The sentences go under the caption
    and the name of the time in view, clear of the guidance row, and fingers pass through them to the
    line. */
 .account {
@@ -24,20 +24,20 @@
   color: var(--label);
 }
 
-.message span {
+.said {
   animation: arrive 0.9s ease;
 }
 
-.message .atOnce {
+.atOnce {
   animation: none;
 }
 
-.message .leaves {
+.leaves {
   animation: arrive 0.9s ease, leave 0.9s ease 8s forwards;
 }
 
 .control {
-  /* 44 px tall, with its words level with the sound icon, which is 31 px tall. */
+  /* 44 px tall, with its words level with the middle of the wheel. */
   position: absolute;
   top: -6.5px;
   left: calc(var(--edge-left) - 10px);

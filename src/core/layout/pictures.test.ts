@@ -73,26 +73,34 @@ describe("the row", () => {
     expect([rows, pictures]).toEqual([prepareAt(ROOM, life, []).rows, null]);
     expect(layout(prepareAt(ROOM, life, []), viewAt(DAY), NOW).stacks).toEqual([]);
   });
-  test("held sideways they are as large, and stand lowest, clear of the buttons", () => {
+  test("held sideways they are as large, and stand lowest", () => {
     const rows = SIDEWAYS.map((room) => prepareAt(room, life, photos).rows);
     expect(rows.map(({ pictures }) => pictures!.size)).toEqual([82, 77, 70, 77, 72]);
     expect(rows.map(({ own }) => own.length)).toEqual([1, 1, 1, 1, 1]);
-    rows.forEach(({ pictures, own, groups, insets, moreFromRight }, i) => {
-      const { height, bottom, corner, cornerRise } = SIDEWAYS[i];
-      const { y, size, name, inset } = pictures!;
+    rows.forEach(({ pictures, own, groups, moreFromRight }, i) => {
+      const { height, bottom } = SIDEWAYS[i];
+      const { y, size, name } = pictures!;
       expect(own[0] - 24).toBeGreaterThanOrEqual(tickReach(1, height) + 6 - 1e-6);
       expect(groups - RING_PX / 2).toBeGreaterThanOrEqual(own[0] + 4 - 1e-6);
       // The names share the row of the numbers there, over the photos.
       expect(name + 4).toBeLessThanOrEqual(y - size / 2);
       expect(groups + RING_PX / 2 + 4.5).toBeLessThanOrEqual(y - size / 2);
       expect(y + size / 2).toBeLessThanOrEqual(height / 2 - bottom + 1e-6);
-      expect(y + size / 2).toBeGreaterThan(height / 2 - cornerRise);
-      expect([inset, moreFromRight]).toEqual([{ left: corner, right: corner }, corner]);
-      expect([insets.groups, insets.own[0]]).toEqual([{ left: 0, right: 0 }, { left: 0, right: 0 }]);
+      expect(moreFromRight).toBe(16);
     });
   });
-  test("without buttons in the corners they have the whole width", () => {
-    for (const room of [...SIDEWAYS, ...PHONES]) expect(prepareAt({ ...room, corner: 0, cornerRise: 0 }, life, photos).rows.pictures!.inset).toEqual({ left: 0, right: 0 });
+  test("'and 3 more' keeps clear of a camera at the right", () => {
+    for (const room of SIDEWAYS) for (const side of [16, 73]) {
+      const prepared = prepareAt({ ...room, side }, life, photos);
+      let seen = 0;
+      for (const zoom of zooms(1.3, DAY / 100, 40 * YEAR)) {
+        const { more } = layout(prepared, viewAt(zoom, 0, NOW, 844), NOW);
+        if (!more) continue;
+        seen++;
+        expect(more.left + more.width).toBeCloseTo(844 - side);
+      }
+      expect(seen).toBeGreaterThan(0);
+    }
   });
   test("someone with few entries has as few lanes over their photos as those need, and the pictures get the room", () => {
     const notes = [span("By the lake", on(2017, 8), "ongoing"), event("Dinner", on(2026, 12, 18, 19, 30)), event("Snow", on(2026, 12, 27)), event("Quit smoking", on(2024, 11)), event("Museum", on(2026, 10, 3))];
@@ -115,7 +123,7 @@ describe("the row", () => {
       }
     }
   });
-  test("held sideways, nothing a finger finds is under a button in a corner, and all that is there can be found", () => {
+  test("held sideways, all that is there can be found, and no name meets the words at the right", () => {
     // The last two are a browser with its bars showing.
     const widths = [874, 844, 667, 874, 844, 844, 667];
     for (const [i, room] of [...SIDEWAYS, withInsets(ROOMS[340]), ROOMS[310]].entries()) {
@@ -125,20 +133,9 @@ describe("the row", () => {
         for (const zoom of zooms(1.2, 1)) {
           for (const back of [0, 300, (4 * YEAR) / zoom, (20 * YEAR) / zoom]) {
             const l = layout(prepared, viewAt(zoom, back, NOW, wide), NOW);
-            const [low, high] = [room.corner - 14, wide - room.corner + 14];
-            const cornerTop = room.height / 2 - room.cornerRise;
-            const clear = (what: string, left: number, right: number, foot: number) => {
-              if (foot > cornerTop && (left < low || right > high)) throw new Error(`${what} is under a button at zoom ${zoom}, back ${back}, ${room.height}`);
-            };
-            for (const { x, y, size, sheets: [{ width }], clear: seen } of l.stacks) if (seen >= 0.5) clear("a picture", x - width / 2, x + width / 2, y + size / 2);
-            for (const { x, y, width, opacity } of l.groups) if (opacity >= 0.5) clear("a number", x - width / 2, x + width / 2, y + RING_PX / 2);
-            for (const { name } of l.stacks) if (name && name.opacity >= 0.5) clear(name.text, name.left, name.left + name.width, name.y);
-            for (const { y, name, opacity, item, dot, center, touch } of l.marks) {
+            for (const { y, name, opacity, item } of l.marks) {
               if (item.kind !== "own" || opacity < 0.5) continue;
-              if (dot === 1) clear(item.name, center - 3, center + 3, y);
-              else if (touch) clear(item.name, touch[0], touch[1], y);
-              if (name && name.opacity >= 0.5) clear(`the name ${item.name}`, name.left, name.left + name.width, y);
-              // And "and 3 more" has its place to itself.
+              // "And 3 more" has its place to itself.
               if (l.more && l.more.opacity > 0.9 && y === prepared.rows.own.at(-1) && name && name.opacity > 0.5 && name.left + name.width > l.more.left) throw new Error(`${item.name} meets more at zoom ${zoom}`);
             }
             const there = new Set([...l.marks.map(({ item }) => item.id), ...l.groups.flatMap((group) => membersOf(prepared, group, viewAt(zoom, back, NOW, wide), NOW).map(({ id }) => id)), ...moreItems(prepared, viewAt(zoom, back, NOW, wide), NOW).map(({ id }) => id),
@@ -148,7 +145,7 @@ describe("the row", () => {
               const length = lasting(entry);
               const x = wide / 2 + back + diffSeconds(anchor, NOW) / zoom;
               // A number can stand 110 px from what it counts, and is gone within a fade of the row's end.
-              if (x < room.corner + 135 || x > wide - room.corner - 135 || length > wide * zoom || there.has(item.id)) continue;
+              if (x < 135 || x > wide - 135 || length > wide * zoom || there.has(item.id)) continue;
               throw new Error(`${item.name} is nowhere at zoom ${zoom}, back ${back}, ${room.height}`);
             }
           }
@@ -156,7 +153,7 @@ describe("the row", () => {
       }
     }
   });
-  test("a name under a picture is the same size wherever one looks from, also beside the buttons in the corners", () => {
+  test("a name under a picture is the same size wherever one looks from", () => {
     let compared = 0;
     for (const [room, wide] of [[ROOMS[375], 667], [ROOMS[390], 844], [withInsets(ROOMS[390]), 844], [ROOM, WIDTH]] as const) {
       const some = inventedLife(150);
@@ -182,7 +179,7 @@ describe("the row", () => {
   });
   test("held sideways, whatever of a stretch of time is in clear view shows, with or without room for its name", () => {
     for (const [room, wide] of [[ROOMS[375], 667], [ROOMS[402], 874], [withInsets(ROOMS[390]), 844]] as const) {
-      // The lane is as low as the buttons for someone without photos.
+      // The last lane has the words for how many more there are at its end.
       const prepared = prepareAt(room, inventedLife(150), []);
       let nameless = 0;
       for (const zoom of zooms(1.15, DAY / 40, YEAR)) {
@@ -197,13 +194,10 @@ describe("the row", () => {
             const goes = passes === 0 ? Math.log(zoom / shape.closest) / Math.log(FADE_ZOOM) : zoom >= passes ? 1 : 1 - (Math.log(passes / zoom) / Math.log(passes / shape.closest)) ** THINS_LATE;
             const whole = Math.min(1, goes, 1 - (1 - Math.min(1, Math.log(shape.widest / zoom) / Math.log(FADE_ZOOM))) ** ARRIVES_EARLY);
             expect(opacity).toBeCloseTo(whole, 6);
-            const { left: low, right: high } = prepared.rows.insets.own[lane];
-            // Up to the button, or to the words beside it where those can be read.
-            const end = more && more.opacity >= TOUCHABLE && lane === prepared.rows.own.length - 1 ? more.left - MORE_GAP_PX : wide - high;
-            if (low > 0) {
-              expect(touch![0]).toBe(Math.max(left, low));
-              expect(touch![1]).toBeCloseTo(Math.min(right, end), 6);
-            } else expect(touch ?? [left, right]).toEqual([left, right]);
+            // Up to the edge, or to the words there where those can be read.
+            const end = more && more.opacity >= TOUCHABLE && lane === prepared.rows.own.length - 1 ? more.left - MORE_GAP_PX : wide;
+            const found = touch ?? [left, Math.min(right, wide)];
+            if (found[0] !== left || Math.abs(found[1] - Math.min(right, end)) > 1e-6) throw new Error(`${item.name} is found from ${found[0]} to ${found[1]} at zoom ${zoom}, back ${back}, ${wide} wide`);
             if (name && name.opacity < 0.1) nameless++;
           }
         }
@@ -668,7 +662,7 @@ describe("a picture's middle is its time", () => {
             // While two slide together each is on its way to the middle of both, and never outside of what they hold.
             const xs = inside.map(({ id }) => width / 2 + back - ago.get(id)! / zoom);
             // Near the left edge, or a button there, the one it slides with may be out of sight.
-            if (stack.passing || inside.length === 0 || stack.x < prepared.rows.pictures!.inset.left + 2 * stack.size) continue;
+            if (stack.passing || inside.length === 0 || stack.x < 2 * stack.size) continue;
             const mean = xs.reduce((sum, x) => sum + x, 0) / xs.length;
             if (Math.abs(stack.x - mean) > (isSliding || isNear(stacks, stack) ? 1.5 * stack.size : 0.1)) throw new Error(`${stack.x} and not ${mean}, zoom ${zoom}, ${width} wide`);
             if (stacks.length === 1 && inside.length === some.length) {

@@ -15,7 +15,7 @@
   --edge-top: max(4vh, env(safe-area-inset-top, 0px) + 16px);
   --edge-bottom: max(5vh, env(safe-area-inset-bottom, 0px) + 24px);
   --edge-left: max(20px, env(safe-area-inset-left, 0px) + 14px);
-  /* The bottom row keeps clear of a chip in either corner. */
+  /* The bottom row keeps clear of the phone's round corners. */
   --clear-left: max(64px, env(safe-area-inset-left, 0px) + 58px);
   --clear-right: max(64px, env(safe-area-inset-right, 0px) + 58px);
   /* While something is being added: what the keyboard leaves of the screen (seen-screen.ts), how much
@@ -49,7 +49,7 @@
   transform: translateY(calc(var(--seen-top, 0px) + var(--line-room) - var(--line-foot) - 50%));
 }
 /* After a tap on the line it waits a moment, since a second tap may send everything home, and is up at the same time all the same (MAKE_ROOM_MS in things.ts). */
-.composing:has([data-by-tap="fresh"]) :is(.stage, .header, .around) {
+.composing:has([data-by-tap="fresh"]) :is(.stage, .header, .around, [data-wheel]) {
   transition-delay: 0.16s;
 }
 .composing:has([data-by-tap="fresh"]) .stage {
@@ -230,12 +230,14 @@
   letter-spacing: 0.24em;
   text-indent: 0.24em;
   text-transform: uppercase;
-  color: var(--dim);
-  transition: opacity 1.2s ease;
-}
-/* The only word a newcomer gets that the past is full, so it can be read. */
-.hint.first {
+  /* It is there until it is done once, so it can be read. */
   color: var(--label);
+  transition: opacity 1.2s ease;
+  /* As tall as the way back, which takes turns with it. */
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  min-height: 3.5em;
 }
 .hint.gone {
   opacity: 0;
@@ -243,16 +245,28 @@
 .hint span {
   white-space: nowrap;
 }
+
+/* Under the ticks, where nothing stands while their line is empty. */
+.first {
+  position: absolute;
+  top: calc(50% + var(--tick-reach) + 16px);
+  left: 24px;
+  right: 24px;
+  margin: 0;
+  text-align: center;
+  pointer-events: none;
+  font-family: var(--font-cormorant), Georgia, serif;
+  font-weight: 500;
+  font-style: italic;
+  font-size: 19px;
+  line-height: 1.4;
+  color: var(--label);
+  transition: opacity 1.2s ease;
+}
+.first.gone {
+  opacity: 0;
+}
 @media (max-width: 620px) {
-  .hint .separator {
-    display: none;
-  }
-  .hint span {
-    display: block;
-  }
-  .hint span + span {
-    margin-top: 0.5em;
-  }
   /* Two even lines, with the underline no wider than they are. */
   .return span {
     display: block;
@@ -265,7 +279,7 @@
   .hint,
   .return {
     left: auto;
-    /* Beside the sound control. What spacing there is after the last letter hangs past the edge. */
+    /* Beside the wheel. What spacing there is after the last letter hangs past the edge. */
     right: calc(max(20px, env(safe-area-inset-right, 0px) + 14px) + 31px + 8px);
     margin-right: -0.24em;
     top: calc(var(--edge-top) + 38px);
@@ -286,15 +300,13 @@
   .return.close {
     --reach: -12px 0 -17px -8px;
   }
-  .hint .separator {
-    display: none;
+  .hint {
+    align-items: flex-start;
+    justify-content: flex-end;
+    min-height: 30px;
   }
-  .hint span,
   .return span {
     display: block;
-  }
-  .hint span + span {
-    margin-top: 0;
   }
 }
 /* From 844 wide they fit beside the longest caption, "248.207 million years after the Big Bang", with a notch too. Below that they are set closer. */
@@ -311,106 +323,13 @@
   }
 }
 /* How far down things may stand then: clear of the edge where a swipe goes home. */
+/* Where the phone's own edges end, for what is drawn. */
 .floor {
   position: absolute;
   left: 0;
+  right: max(16px, env(safe-area-inset-right, 0px) + 14px);
   bottom: max(16px, env(safe-area-inset-bottom, 0px));
   pointer-events: none;
-}
-
-.sound {
-  --reach: -7px;
-  top: var(--edge-top);
-  right: max(20px, env(safe-area-inset-right, 0px) + 14px);
-  padding: 6px;
-  line-height: 0;
-}
-.sound svg {
-  width: 19px;
-  height: 19px;
-  stroke: currentColor;
-  fill: none;
-  stroke-width: 1.3;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.wave,
-.slash {
-  transition: opacity 0.3s ease;
-}
-.slash,
-.muted .wave {
-  opacity: 0;
-}
-.muted .slash {
-  opacity: 1;
-}
-
-.helpChip {
-  /* From inside the 1px border. */
-  --reach: -10px;
-  bottom: var(--edge-bottom);
-  /* Across from the "+", which has the thumb's corner (add.module.css). */
-  left: max(20px, env(safe-area-inset-left, 0px) + 14px);
-  width: 27px;
-  height: 27px;
-  box-sizing: border-box;
-  border: 1px solid var(--dim);
-  border-radius: 50%;
-  font-family: var(--font-cormorant), Georgia, serif;
-  font-weight: 500;
-  font-size: 15px;
-  line-height: 1;
-  transition: color 0.35s ease, border-color 0.35s ease;
-}
-
-/* Under the sound, on the side of the line where history is, and out of the way of the thumb. */
-.history {
-  --reach: -7px;
-  top: calc(var(--edge-top) + 31px + 14px);
-  right: max(20px, env(safe-area-inset-right, 0px) + 14px);
-  padding: 6px;
-  line-height: 0;
-  transition: color 0.35s ease, opacity 0.35s ease;
-}
-/* A long caption reaches this far on a narrow screen, so it goes under it. */
-@media (max-width: 380px) {
-  .history {
-    margin-top: 24px;
-  }
-}
-.history svg {
-  width: 19px;
-  height: 19px;
-  stroke: currentColor;
-  fill: none;
-  stroke-width: 1.3;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.history.away {
-  opacity: 0;
-}
-.said {
-  position: absolute;
-  /* Under the planet, and clear of the caption and of the name of the time in view. */
-  top: calc(var(--edge-top) + 31px + 14px + 31px + 36px);
-  right: max(24px, env(safe-area-inset-right, 0px) + 18px);
-  margin: 0;
-  font-size: 11px;
-  letter-spacing: 0.12em;
-  color: var(--label);
-  pointer-events: none;
-  opacity: 0;
-}
-@media (max-width: 380px) {
-  .said {
-    margin-top: 24px;
-  }
-}
-.said.visible {
-  opacity: 1;
-  transition: opacity 0.35s ease;
 }
 
 /* A phone keeps "hover" on after a tap, so only a real pointer gets it. */
@@ -418,72 +337,15 @@
   .chip:hover {
     color: var(--gold);
   }
-  .return:hover,
-  .helpChip:hover {
+  .return:hover {
     border-color: var(--label);
   }
-}
-
-.help {
-  position: absolute;
-  inset: 0;
-  z-index: 20;
-  background: rgba(5, 4, 3, 0.94);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  touch-action: pan-y;
-  outline: none;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.9s ease;
-}
-.help.open {
-  opacity: 1;
-  pointer-events: auto;
-}
-.helpInner {
-  min-height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: max(9vh, env(safe-area-inset-top, 0px) + 16px) max(28px, env(safe-area-inset-right, 0px) + 14px)
-    max(9vh, env(safe-area-inset-bottom, 0px) + 24px) max(28px, env(safe-area-inset-left, 0px) + 14px);
-  box-sizing: border-box;
-}
-.helpText {
-  font-family: var(--font-cormorant), Georgia, serif;
-  font-weight: 300;
-  font-size: clamp(17px, 2.5vmin, 22px);
-  line-height: 1.75;
-  letter-spacing: 0.02em;
-  color: var(--label);
-  max-width: 30em;
-  text-align: left;
-}
-.helpText h2 {
-  font-weight: 600;
-  font-style: italic;
-  font-size: 1.25em;
-  color: var(--gold);
-  margin: 0 0 1.1em;
-}
-.helpText p {
-  margin: 0 0 1em;
-}
-.helpText > span {
-  display: block;
-  margin-top: 2.2em;
-  font-family: var(--font-jost), system-ui, sans-serif;
-  font-size: 11px;
-  letter-spacing: 0.24em;
-  text-transform: uppercase;
-  color: var(--dim);
 }
 
 .intro {
   position: absolute;
   inset: 0;
-  z-index: 10;
+  z-index: 30;
   background: var(--ground);
   display: flex;
   align-items: center;

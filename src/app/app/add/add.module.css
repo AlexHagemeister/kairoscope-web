@@ -44,7 +44,7 @@
 .corner.away {
   opacity: 0;
 }
-/* Not seen, but where a voice says it is. A keyboard sees a ring around the dot. */
+/* Not seen. It stays where the dot is at home, also while one looks at the past, and always adds this moment. */
 .holder .atTheDot {
   position: absolute;
   top: calc(50% - 22px);

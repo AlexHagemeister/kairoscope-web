@@ -274,7 +274,7 @@ describe("where to look", () => {
     for (const from of [{ ...at, minute: 0 }, at]) {
       const timing = { start: { v: 1, from, about: true }, end: null } as const;
       const gaze = lookAtPlaced(timing, home, zones, now)!;
-      const room = { height: 844, top: 149.83, bottom: 91.19, corner: 73, cornerRise: 80.2 };
+      const room = { height: 844, top: 149.83, bottom: 91.19 };
       const prepared = prepare([{ id: "a", kind: "own", name: "Tea", timing }], { zones, now, room, measure: (text) => text.length * 6 });
       const [mark] = layout(prepared, viewOf(gaze, now, 390), now).marks;
       expect([gaze.offset, mark.opacity, mark.name!.opacity]).toEqual([{ day: 0, sec: 0 }, 1, 1]);

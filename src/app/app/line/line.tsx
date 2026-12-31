@@ -187,7 +187,7 @@ function Screen() {
         const said = isAtTop ? returnText.current!.offsetTop + returnText.current!.offsetHeight + UNDER_RETURN_PX : ageText.current!.getBoundingClientRect().bottom + CLEAR_PX;
         // On a narrow screen signing in stands under the caption, and a finger must not find it by mistake.
         const account = screen.current!.querySelector("[data-account]")?.getBoundingClientRect().bottom ?? 0;
-        return { height, top: Math.max(said, account), bottom };
+        return { height, top: Math.max(said, account), bottom, side: canvas.current!.getBoundingClientRect().right - floor.current!.getBoundingClientRect().right };
       },
       note: () => screen.current!.querySelector("[data-tells]")?.getBoundingClientRect() ?? null,
       header() {
@@ -286,8 +286,8 @@ function Screen() {
 
   // Photos on their way count, and so does anything the corner speaks of.
   const isEmpty = mine !== null && isRead && entries.size === 0 && album.sending.length === 0 && !noted;
-  // The dot asks already.
-  const next = nextHint(known, { historyOn, canAdd: mine !== null && !isEmpty });
+  // The dot asks already, and one thing at a time is enough.
+  const next = isEmpty ? null : nextHint(known, { historyOn, canAdd: mine !== null });
   useEffect(() => {
     hintNow.current = next;
   }, [next]);
@@ -375,6 +375,7 @@ function Screen() {
           onComposing={onComposing}
           onTiming={onTiming}
           onNoted={onNoted}
+          onDotPressed={() => { beganBy.current = "now"; }}
           onSaved={onSaved}
           onOpen={(id) => things.current?.visit(id)}
           onOpenPhoto={(entryId, id) => setPhoto({ entryId, id })}

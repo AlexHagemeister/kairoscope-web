@@ -55,7 +55,9 @@ export function Menu({ open, hidden, onOpen, onClose, settings, account }: {
     document.addEventListener("keydown", onKey, true);
     return () => {
       document.removeEventListener("keydown", onKey, true);
-      button?.focus({ preventScroll: true });
+      if (!button?.inert) return button?.focus({ preventScroll: true });
+      // What was being written under the page goes on.
+      document.querySelector<HTMLElement>("section[role=dialog]:not([inert]) textarea")?.focus({ preventScroll: true });
     };
   }, [open, onClose]);
   useKeptPlace(page, open);
@@ -124,7 +126,7 @@ export function Menu({ open, hidden, onOpen, onClose, settings, account }: {
   );
 }
 
-/** The whole row is the control's. */
+/** A tap in it is meant for its control, and does not close the page. A switch has all of it. */
 const Row = ({ name, more, children }: { name: string; more?: string | null; children: ReactNode }) => (
   <div data-row className={styles.row}>
     <span>{name}{more && <small>{more}</small>}</span>

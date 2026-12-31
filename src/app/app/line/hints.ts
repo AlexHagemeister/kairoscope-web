@@ -35,9 +35,9 @@ export function shownBy(moved: "travel" | "slide" | "pinch", hint: Hint | null):
 }
 
 export function knownHere(): Known {
-  // The row used to say how to move all the time. Who had seen history by then has read it often enough.
+  // The row used to say how to move all the time. Who had seen history by then, or turned it off, has read it often enough.
   if (!recall("one-at-a-time")) {
-    if (recall(KEYS.see)) for (const hint of ["travel", "zoom"] as const) remember(KEYS[hint], true);
+    if (recall(KEYS.see) || recall("history-off")) for (const hint of ["travel", "zoom"] as const) remember(KEYS[hint], true);
     remember("one-at-a-time", true);
   }
   return { see: recall(KEYS.see), travel: recall(KEYS.travel), zoom: recall(KEYS.zoom), now: recall(KEYS.now), add: recall(KEYS.add) };

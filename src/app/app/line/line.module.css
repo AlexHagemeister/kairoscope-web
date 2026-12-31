@@ -323,9 +323,11 @@
   }
 }
 /* How far down things may stand then: clear of the edge where a swipe goes home. */
+/* Where the phone's own edges end, for what is drawn. */
 .floor {
   position: absolute;
   left: 0;
+  right: max(16px, env(safe-area-inset-right, 0px) + 14px);
   bottom: max(16px, env(safe-area-inset-bottom, 0px));
   pointer-events: none;
 }

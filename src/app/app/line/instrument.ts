@@ -430,6 +430,7 @@ export function startInstrument(canvas: HTMLCanvasElement, returnText: HTMLEleme
   returnText.addEventListener("click", (e) => {
     if (textMoved && e.detail > 0) e.stopPropagation();
   }, { signal });
+  const wheeled = { travel: 0, slide: 0 };
   canvas.addEventListener("wheel", (e) => {
     e.preventDefault();
     returning = null;
@@ -437,8 +438,15 @@ export function startInstrument(canvas: HTMLCanvasElement, returnText: HTMLEleme
     pinchZoom = zoom;
     if (e.ctrlKey || Math.abs(e.deltaY) >= Math.abs(e.deltaX)) {
       zoomBy(Math.exp(e.deltaY * 0.0015), e.clientX, e.clientX);
+      wheeled.slide += e.deltaY * 0.0015;
     } else {
       gaze = travel(gaze, e.deltaX);
+      wheeled.travel += e.deltaX;
+    }
+    for (const [how, enough] of [["travel", TRAVELED_PX], ["slide", ZOOMED]] as const) {
+      if (Math.abs(wheeled[how]) <= enough) continue;
+      wheeled[how] = 0;
+      events.onMoved(how);
     }
   }, { signal, passive: false });
 

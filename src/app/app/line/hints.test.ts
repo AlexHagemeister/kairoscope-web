@@ -58,6 +58,11 @@ test("a device from before is not taught again what its row always said", () => 
   expect(nextHint(knownHere(), line)).toBeNull();
 });
 
+test("nor is one that had turned history off", () => {
+  stored.set("kairoscope.history-off", "1");
+  expect(knownHere()).toEqual({ ...NOTHING, travel: true, zoom: true });
+});
+
 test("without storage everything still works", () => {
   put(undefined);
   expect(knownHere()).toEqual(NOTHING);

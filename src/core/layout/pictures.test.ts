@@ -89,6 +89,19 @@ describe("the row", () => {
       expect(moreFromRight).toBe(16);
     });
   });
+  test("'and 3 more' keeps clear of a camera at the right", () => {
+    for (const room of SIDEWAYS) for (const side of [16, 73]) {
+      const prepared = prepareAt({ ...room, side }, life, photos);
+      let seen = 0;
+      for (const zoom of zooms(1.3, DAY / 100, 40 * YEAR)) {
+        const { more } = layout(prepared, viewAt(zoom, 0, NOW, 844), NOW);
+        if (!more) continue;
+        seen++;
+        expect(more.left + more.width).toBeCloseTo(844 - side);
+      }
+      expect(seen).toBeGreaterThan(0);
+    }
+  });
   test("someone with few entries has as few lanes over their photos as those need, and the pictures get the room", () => {
     const notes = [span("By the lake", on(2017, 8), "ongoing"), event("Dinner", on(2026, 12, 18, 19, 30)), event("Snow", on(2026, 12, 27)), event("Quit smoking", on(2024, 11)), event("Museum", on(2026, 10, 3))];
     const seen = [event("The lighthouse", on(2026, 7, 4)), event("Bonfire", on(2025, 8, 9))];

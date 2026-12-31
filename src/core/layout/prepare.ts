@@ -26,9 +26,11 @@ export interface Item {
 export interface Room {
   /** The screen's height. The line runs across its middle. */
   readonly height: number;
-  /** Px taken at the top by the wordmark, the caption, and what is said under it, and at the bottom by the hint row and the buttons beside it. Held sideways that row is at the top, and only the phone's own edge counts. */
+  /** Px taken at the top by the wordmark, the caption, and what is said under it, and at the bottom by the hint row. Held sideways that row is at the top, and only the phone's own edge counts. */
   readonly top: number;
   readonly bottom: number;
+  /** Px at the right that words keep clear of, where the phone's camera can be. Without it, as much as a name keeps. */
+  readonly side?: number;
 }
 
 /** The width in px of a text as names are drawn. */
@@ -99,7 +101,7 @@ interface Needs {
 }
 
 /** Without `needs`, with as many lanes as there is room for. */
-function rowsFor({ height, top, bottom }: Room, hasPhotos: boolean, needs?: Needs): Rows {
+function rowsFor({ height, top, bottom, side = 0 }: Room, hasPhotos: boolean, needs?: Needs): Rows {
   const reach = tickReach(1, height);
   const count = (room: number, most: number, fewest = 1) => Math.max(fewest, Math.min(most, Math.floor(room / LANE_PX)));
   const isSideways = height <= SIDEWAYS_PX;
@@ -133,7 +135,6 @@ function rowsFor({ height, top, bottom }: Room, hasPhotos: boolean, needs?: Need
   const lanes = Array.from({ length: Math.max(1, own) }, (_, k) => ownFrom + (k + 1) * LANE_PX - 4);
   const isBeside = isSideways || pictured;
   const more = isBeside ? lanes[lanes.length - 1] - NAME_RISE_PX : ownTo + 16;
-  // Counted from the foot of its letters.
   return {
     history: Array.from({ length: history }, (_, k) => -(historyFrom + k * LANE_PX)),
     groups: groupsFrom + RING_PX / 2,
@@ -143,7 +144,7 @@ function rowsFor({ height, top, bottom }: Room, hasPhotos: boolean, needs?: Need
     } : null,
     own: lanes,
     more,
-    moreFromRight: isBeside ? NAME_INSET_PX : null,
+    moreFromRight: isBeside ? Math.max(NAME_INSET_PX, side) : null,
   };
 }
 

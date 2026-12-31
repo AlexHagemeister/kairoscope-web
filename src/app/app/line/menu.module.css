@@ -274,6 +274,13 @@
   position: absolute;
   inset: 0;
 }
+/* A slip must not sign anybody out. Safari gives a near miss to the nearest button from up to 14 px off, and that makes a finger's room of this. */
+.row button:not([role="switch"]) {
+  position: relative;
+}
+.row button:not([role="switch"])::before {
+  inset: -5px -8px;
+}
 .row button:focus-visible {
   outline: none;
 }

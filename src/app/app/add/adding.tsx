@@ -66,6 +66,8 @@ interface Props {
   onTiming(timing: EntryTiming | null, each?: readonly EntryTiming[]): void;
   /** The corner says something, or no longer does. */
   onNoted(on: boolean): void;
+  /** Adding began at the dot, without a finger. */
+  onDotPressed(): void;
   /** Several when photos were put there by themselves. */
   onSaved(entries: { id: string; timing: EntryTiming }[]): void;
   onOpen(entryId: string): void;
@@ -75,7 +77,7 @@ interface Props {
 const now = () => givenAt(fromUnixMs(Date.now()), "minute", deviceZone, Intl.DateTimeFormat().resolvedOptions().timeZone);
 
 /** What a tap on the line opens, a way in for a voice, and a word in the corner about what is not on the line yet. */
-export function Adding({ ref, hidden, onComposing, onTiming, onNoted, onSaved, onOpen, onOpenPhoto }: Props) {
+export function Adding({ ref, hidden, onComposing, onTiming, onNoted, onDotPressed, onSaved, onOpen, onOpenPhoto }: Props) {
   const { where, unreached, userId, entries, mine } = usePerson();
   const isOut = where === "out" && !unreached;
   const album = useAlbum(mine?.album);
@@ -303,7 +305,7 @@ export function Adding({ ref, hidden, onComposing, onTiming, onNoted, onSaved, o
     <div ref={holder} tabIndex={-1} className={styles.holder} data-by-tap={(isOpen && byTap) || undefined}>
       {/* The line is a drawing, which a voice and a keyboard cannot tap. Fingers pass through this to the dot under it. */}
       {where !== "none" && (
-        <button type="button" className={styles.atTheDot} aria-label="add to the line" inert={hidden || isOpen} onClick={() => add(null, false)} />
+        <button type="button" className={styles.atTheDot} aria-label="add this moment" inert={hidden || isOpen} onClick={() => { onDotPressed(); add(null, false); }} />
       )}
       {(where === "in" || where === "out" || where === "asking") && (
         <div className={`${styles.corner} ${hidden || isOpen ? styles.away : ""}`} inert={hidden || isOpen}>

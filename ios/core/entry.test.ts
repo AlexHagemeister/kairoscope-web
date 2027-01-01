@@ -280,6 +280,132 @@ describe("the core of the iPhone app", () => {
     expect(last("when")).toContain("2019");
   });
 
+  describe("typing when", () => {
+    const beside = (text?: string) => JSON.parse(text!) as { note: string; ends: string[] | null; side: string; whole: string | null; isSaid: boolean; waits: boolean };
+    const type = (core: Calls, words: string) => {
+      for (let i = 1; i <= words.length; i++) core.type(words.slice(0, i));
+    };
+
+    test("loose words stay loose, and the disc turns to them without changing them", () => {
+      const { core, run, last } = phone();
+      core.addNow();
+      core.openDisc(353, 310, 3);
+      expect(beside(last("beside")).note).toContain("or type it");
+      expect(core.startTyping()).toBe("just now");
+      type(core, "summer 2009");
+      run(2000);
+      core.stopTyping();
+      expect(last("when")).toBe("summer 2009");
+      expect(JSON.parse(core.said(""))).toEqual({ title: "" });
+      const { timing } = JSON.parse(core.wrote());
+      expect([timing.start.from.year, timing.start.from.month, timing.start.to?.month, timing.end]).toEqual([2009, 6, 8, null]);
+      // And a photo that says something else does not change it.
+      expect(JSON.parse(core.chosen())).toMatchObject({ hasPlace: true, isSaid: true });
+      expect(JSON.parse(core.chose("2014:02:01 10:00:00", "", "")).timing).toEqual(timing);
+    });
+    test("what happened is the title, unless there is one", () => {
+      for (const [title, called, said] of [["", "born", undefined], ["My first day", "My first day", "born March 3rd, 1984"]] as const) {
+        const { core } = phone();
+        core.addNow();
+        core.startTyping();
+        type(core, "born March 3rd, 1984");
+        expect(JSON.parse(core.said(title)).title).toBe(called);
+        const { start } = JSON.parse(core.wrote()).timing;
+        expect([start.from.year, start.said]).toEqual([1984, said]);
+      }
+    });
+    test("a stretch has both its ends there, and the one that is being said is the field", () => {
+      const { core, last } = phone();
+      core.addNow();
+      core.startTyping();
+      type(core, "2003 to 2007");
+      expect(beside(last("beside")).ends).toBeNull();
+      core.stopTyping();
+      expect(beside(last("beside"))).toMatchObject({ ends: ["2003", "2007"], side: "start" });
+      core.turnSide("end");
+      expect(core.startTyping()).toBe("2007");
+      type(core, "2008");
+      core.stopTyping();
+      const { start, end } = JSON.parse(core.wrote()).timing;
+      expect([start.from.year, end.from.year, beside(last("beside")).whole]).toEqual([2003, 2008, "2003 to 2008"]);
+    });
+    test("words with no place are kept and asked about, and nothing is done with them until they have one", () => {
+      const { core, run, last } = phone();
+      core.addNow();
+      core.openDisc(353, 310, 3);
+      core.startTyping();
+      type(core, "before 1995");
+      core.stopTyping();
+      run(3000);
+      expect(beside(last("beside"))).toMatchObject({ note: "About when was it?", waits: true, isSaid: false });
+      expect([core.said(""), last("when")]).toEqual(["", "before 1995"]);
+    });
+    test("leaving it changes nothing, and one more tap brings back what stood there", () => {
+      const { core, last } = phone();
+      core.have(JSON.stringify({ entries: [{ id: "e", name: "A day", timing: at(day(2019, 6, 3)) }], photos: [] }));
+      core.edit("e");
+      const stood = last("when");
+      core.startTyping();
+      core.stopTyping();
+      expect([last("when"), JSON.parse(core.keep())]).toEqual([stood, at(day(2019, 6, 3))]);
+      core.startTyping();
+      type(core, "May");
+      core.type("");
+      expect(last("when")).toBe(stood);
+      expect(core.typeMore()).toBe(stood!);
+      core.type(stood!.replace("2019", "2018"));
+      expect(JSON.parse(core.keep()).start.from.year).toBe(2018);
+    });
+  });
+
+  describe("several that were chosen together", () => {
+    test("each says when it is, and one without a date or from a time to come says nothing", () => {
+      const { core } = phone();
+      const { timing, taken } = JSON.parse(core.dated("2015:06:13 10:20:30", "", "-07:00"));
+      expect([timing.start.from.minute, timing.start.from.second, taken.from.second]).toEqual([20, undefined, 30]);
+      expect(JSON.parse(core.dated("", "", ""))).toEqual({ timing: null, taken: null, isAhead: false });
+      expect(JSON.parse(core.dated("2150:01:01 00:00:00", "", ""))).toEqual({ timing: null, taken: null, isAhead: true });
+    });
+    test("one photo that is dated in the future does not take the line there", () => {
+      const { core } = phone();
+      core.addNow();
+      const { timing, taken } = JSON.parse(core.chose("2150:01:01 00:00:00", "", ""));
+      expect([timing.start.from.year, taken]).toEqual([new Date().getFullYear(), null]);
+    });
+    test("the line eases out until all that came are in view, and they can go at once", () => {
+      const { core, run } = phone();
+      const some = (...years: number[]) => JSON.stringify({
+        entries: years.map((year) => ({ id: `e${year}`, name: "", timing: at(day(year, 6, 3)) })), photos: years.map((year) => ({ id: `p${year}`, entryId: `e${year}`, place: 1, ratio: 1 })),
+      });
+      core.arrive(some(2021), true, true);
+      run(3000);
+      core.arrive(some(2009, 2015), false, true);
+      run(4000);
+      for (const year of [2009, 2015, 2021]) {
+        const lies = core.lies(`p${year}`)!;
+        expect(lies.x).toBeGreaterThan(0);
+        expect(lies.x).toBeLessThan(WIDTH);
+      }
+      core.removeAll(["e2009", "e2021"]);
+      expect(core.newest()).toEqual(["p2015"]);
+    });
+    test("where the library opens: at what is pointed at or said, and nowhere for just now", () => {
+      const { core } = phone();
+      core.addNow();
+      expect(core.near()).toBeNull();
+      core.startTyping();
+      core.type("June 2015");
+      expect(new Date(core.near()!).toISOString().slice(0, 7)).toBe("2015-06");
+    });
+    test("those without a date are asked about, and just now is an answer", () => {
+      const { core, last } = phone();
+      core.ask();
+      expect([last("when"), core.said("")]).toEqual(["when?", ""]);
+      core.unsay();
+      expect([core.said("") !== "", JSON.parse(core.chosen()).hasPlace]).toEqual([true, true]);
+    });
+  });
+
   test("the disc turns to another time and clicks on its way", () => {
     const { core, run, last, clicks } = phone();
     core.have(JSON.stringify({ entries: [{ id: "e", name: "A day", timing: at(day(2019, 6, 3)) }], photos: [] }));

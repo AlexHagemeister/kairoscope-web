@@ -21,7 +21,8 @@ import { arrive, asChange, onlyPhotos, part, standHere, wait, ways, type Chosen,
 import { ClosesIcon, KeepsIcon, PhotosIcon, PutsUpIcon, TakesIcon, UndoesIcon } from "./icons";
 import { Picked, Strip } from "./photos";
 import { createLive } from "./live";
-import { InWords, OnDisc, UNPLACED } from "./when";
+import { InWords, OnDisc } from "./when";
+import { UNPLACED } from "./when-words";
 
 const COPY = {
   name: "A few words",

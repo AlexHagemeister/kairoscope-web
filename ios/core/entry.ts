@@ -11,16 +11,17 @@ import { startInstrument } from "@/app/app/line/instrument";
 import { createThings } from "@/app/app/line/things";
 import { jewel } from "@/app/app/jewel";
 import { settle } from "@/app/app/add/few-words";
+import { endWords, orType, UNPLACED } from "@/app/app/add/when-words";
 import { ENTRY_PROBLEMS, isBare, parseText, spokenName } from "@/core/entry";
 import type { Box, Item, Picture, Room } from "@/core/layout";
-import { toMinute } from "@/core/photo";
+import { ownTime, toMinute } from "@/core/photo";
 import { takenAt } from "@/core/photo/file";
-import { add, diffSeconds, extent, formatGiven, formatTiming, fromUnixMs, givenAt, parseTiming, type EntryTiming, type GivenDate, type Moment } from "@/core/time";
+import { add, compare, diffSeconds, extent, formatGiven, formatTiming, fromUnixMs, givenAt, isSpan, parseTiming, type EntryTiming, type GivenDate, type Moment } from "@/core/time";
 import { deviceZone, intlZones } from "@/core/time/intl-zones";
 import { HOME, momentAt, viewOf, xOf } from "@/core/view";
 import {
-  current, dateAt, discAt, given, isBlank, isOnTheDot, justNow, limitsOf, place, saidNothing, standing, turnedTo, unsaid,
-  type Disc, type Giving, type Grain, type WhenContext,
+  current, dateAt, discAt, given, goOn, isBlank, isOnTheDot, justNow, limitsOf, place, say as sayInWords, saidNothing, standing, told, toldOf, turnedTo, turnTo, unsaid,
+  type Disc, type Giving, type Grain, type Side, type WhenContext,
 } from "@/core/when";
 
 /** A moment on the line, with what was said about it. What it is without, such as words, is left out. */
@@ -71,14 +72,36 @@ interface Adding {
   isSaid: boolean;
   /** Something that is on the line already. */
   changes: string | null;
+  /** Photos that have no date, and nothing stands for them until someone says when. */
+  asks?: true;
   context: WhenContext;
 }
 let adding: Adding | null = null;
 
-const wordsOf = ({ giving }: Adding) => {
+/** They are typing when. The shape holds meanwhile, so that the field stays under the caret (when.tsx). */
+let typing: { isStretch: boolean; before: Giving; typed: string; isMore: boolean } | null = null;
+const isStretch = (giving: Giving) => typing?.isStretch ?? isSpan(giving.timing);
+/** What stands in the field: all of it, or of a stretch the end that is being said. */
+function wordsOf({ giving, asks }: Adding): string {
+  if (giving.unplaced) return giving.words.trim();
+  if (isStretch(giving)) return endWords(giving.timing, giving.side, locale);
+  if (isSpan(giving.timing)) return formatTiming(giving.timing, locale, intlZones);
   const date = giving.chosen ? current(giving) : null;
-  return date ? formatGiven(date, locale) : "just now";
-};
+  return date ? formatGiven(date, locale) : asks ? "when?" : "just now";
+}
+/** What stands beside it: both ends of a stretch, and one quiet line. */
+function besideOf({ giving, context }: Adding) {
+  const { timing, side, unread, unplaced, chosen } = giving;
+  const date = current(giving);
+  const isUnsaid = isSpan(timing) ? timing.start === "unknown" && timing.end === "unknown" : !chosen;
+  const note = unplaced ? unread && UNPLACED[unread] : date && chosen ? toldOf(date, context) : isUnsaid && !typing?.typed ? orType(isStretch(giving)) : null;
+  const ends = isStretch(giving) ? (["start", "end"] as const).map((end) => (unplaced && side === end ? giving.words.trim() : endWords(timing, end, locale))) : null;
+  return { note: note ?? "", ends, side, whole: isSpan(timing) ? formatTiming(timing, locale, intlZones) : null, isSaid: chosen && !unplaced, waits: unplaced };
+}
+function tellAs(now: Adding) {
+  native.tell("when", wordsOf(now));
+  native.tell("beside", JSON.stringify(besideOf(now)));
+}
 function begin(next: Adding) {
   adding = next;
   things.setComposing(true);
@@ -87,7 +110,7 @@ function begin(next: Adding) {
 function tellWhen() {
   if (!adding) return;
   things.setDraft(adding.giving.timing);
-  native.tell("when", wordsOf(adding));
+  tellAs(adding);
 }
 function addAt(date: GivenDate | null): boolean {
   if (adding || isBusy) return false;
@@ -102,7 +125,7 @@ function say(giving: Giving) {
   tellWhen();
 }
 function end() {
-  adding = null;
+  adding = typing = null;
   closeDisc();
   things.setDraft(null);
   things.setComposing(false);
@@ -178,6 +201,9 @@ function choose(ids: readonly string[]) {
   const all = [...new Set(ids)].flatMap((id) => entries.get(id) ?? []);
   native.tell("choose", JSON.stringify(all.map((entry) => ({ entry: entry.id, name: spokenName(entry, photosOf(entry.id).length), when: formatTiming(entry.timing, locale, intlZones) }))));
 }
+/** What came of those that were chosen together: the first and the last of them in time. */
+let arrived: { first: GivenDate; last: GivenDate } | null = null;
+const fromOf = (date: GivenDate) => extent(date, intlZones, present()).from;
 /** How long ago an entry began, in seconds. */
 const ageOf = ({ timing: { start } }: Entry) => (start === "unknown" ? Infinity : diffSeconds(present(), extent(start, intlZones, present()).from));
 function lay() {
@@ -222,7 +248,7 @@ function openDisc(width: number, height: number, scale: number) {
   wheel = createWheel(wheelFor(adding, disc.of), () => motion.matches, {
     onReading: (stand) => {
       const date = stand && disc && dateAt(disc.of, stand);
-      if (date) native.tell("when", formatGiven(date, locale));
+      if (date && adding) tellAs({ ...adding, giving: turnedTo(adding.giving, date) });
     },
     onRest(stand) {
       if (!adding || !disc) return;
@@ -370,10 +396,113 @@ const calls = {
   chose(when: string, fraction: string, offset: string): string {
     if (!adding) return "";
     const taken = takenAt(when || undefined, fraction || undefined, offset || undefined);
-    const isPast = taken && diffSeconds(present(), extent(taken, intlZones, present()).from) >= 0;
-    if (taken && isPast && !adding.isSaid) say(place(adding.giving, toMinute(taken)));
-    return JSON.stringify({ timing: adding.giving.timing, taken: isPast ? taken : null, x: pointX(adding) });
+    const own = ownTime(taken, { zones: intlZones, now: present() });
+    if (taken && own && !adding.isSaid) say(place(adding.giving, toMinute(taken)));
+    return JSON.stringify({ timing: adding.giving.timing, taken: own ? taken : null, x: pointX(adding) });
   },
+  /**
+   * What one of several says that were chosen together: when it was taken, and the same as the line has it, which is null where that
+   * is not known or is still to come.
+   */
+  dated(when: string, fraction: string, offset: string): string {
+    const taken = takenAt(when || undefined, fraction || undefined, offset || undefined);
+    const timing = ownTime(taken, { zones: intlZones, now: present() });
+    return JSON.stringify(timing ? { timing, taken } : { timing: null, taken: null, isAhead: taken !== undefined });
+  },
+  /** What was said about when so far, for all that are chosen now: whether a place is meant, and whether it is more than where the line was touched. */
+  chosen: (): string => (adding ? JSON.stringify({ timing: adding.giving.timing, hasPlace: adding.giving.chosen, isSaid: adding.isSaid }) : ""),
+  /** About when that is, in ms since 1970, so that the library can open there. Nothing for just now. */
+  near(): number | null {
+    const date = adding?.giving.chosen ? current(adding.giving) : null;
+    if (!date) return null;
+    const { from, to } = extent(date, intlZones, present());
+    return diffSeconds(add(from, diffSeconds(to, from) / 2), fromUnixMs(0)) * 1000;
+  },
+  /** Some of those that were chosen together are on the line now. It eases out, if it `follows`, until all that came so far are in view. */
+  arrive(some: string, isFirst: boolean, follows: boolean) {
+    const all = JSON.parse(some) as { entries: Entry[]; photos: Photo[] };
+    if (isFirst) arrived = null;
+    for (const entry of all.entries) {
+      entries.set(entry.id, entry);
+      const { start } = entry.timing;
+      if (start === "unknown") continue;
+      arrived = {
+        first: arrived && compare(fromOf(arrived.first), fromOf(start)) <= 0 ? arrived.first : start,
+        last: arrived && compare(fromOf(arrived.last), fromOf(start)) >= 0 ? arrived.last : start,
+      };
+    }
+    for (const photo of all.photos) photos.set(photo.id, photo);
+    const one = all.entries.at(-1);
+    if (follows && one && arrived && !adding) {
+      const isOne = JSON.stringify(arrived.first) === JSON.stringify(arrived.last);
+      things.place(one.id, one.timing, isOne ? one.timing : { start: arrived.first, end: arrived.last }, !isOne);
+    }
+    lay();
+  },
+  /** Several go at once, with their photos. */
+  removeAll(ids: readonly string[]) {
+    const gone = new Set(ids);
+    for (const { id, entryId } of [...photos.values()]) if (gone.has(entryId)) {
+      forget(id);
+      photos.delete(id);
+    }
+    ids.forEach((id) => entries.delete(id));
+    lay();
+  },
+  /** Asks when photos were that have no date. */
+  ask() {
+    if (adding) return;
+    const context = contextNow();
+    begin({ giving: given({ start: justNow(context), end: null }, false), began: null, isSaid: false, changes: null, asks: true, context });
+  },
+
+  // --- typing when (InWords in when.tsx) ---
+
+  /** They are in the field. Gives what stands there, which goes dim and is replaced whole. */
+  startTyping(): string {
+    if (!adding) return "";
+    const { giving } = adding;
+    typing = { isStretch: isSpan(giving.timing), before: giving, typed: "", isMore: false };
+    return wordsOf(adding);
+  },
+  /** One more tap there brings back what stands there, to be changed. */
+  typeMore(): string {
+    if (!adding || !typing || typing.typed || !adding.giving.chosen && !adding.giving.unplaced) return "";
+    const stands = wordsOf(adding);
+    typing = { ...typing, typed: stands, isMore: true };
+    return stands;
+  },
+  type(words: string) {
+    if (!adding || !typing) return;
+    const { giving, context } = adding;
+    const next = words.trim() || typing.isMore ? sayInWords(typing.typed && giving !== typing.before ? giving : goOn(giving, context), words, context) : typing.before;
+    typing = { ...typing, typed: words };
+    say(next);
+    turnToAnswer();
+  },
+  stopTyping() {
+    typing = null;
+    tellWhen();
+  },
+  /** The other end of a stretch is being said now. */
+  turnSide(side: Side) {
+    if (!adding) return;
+    adding = { ...adding, giving: turnTo(adding.giving, side) };
+    tellWhen();
+    turnToAnswer();
+  },
+  /**
+   * They are done with saying when. Gives what it is called by now: what happened may have been said in the same breath, and is the
+   * title where there is none. Nothing while their words wait for a place.
+   */
+  said(title: string): string {
+    typing = null;
+    if (!adding || adding.giving.unplaced || (adding.asks && !adding.giving.chosen)) return "";
+    const now = told(adding.giving, title);
+    adding = { ...adding, giving: now.giving };
+    return JSON.stringify({ title: now.title });
+  },
+
   /** Something was written and no photo taken. Gives when it is: just now is when the line was tapped. */
   wrote: (): string => (adding ? JSON.stringify({ timing: adding.giving.timing, x: pointX(adding) }) : ""),
   /**
@@ -472,7 +601,8 @@ const calls = {
   /** Nobody says when any more. */
   unsay() {
     if (!adding || adding.changes) return;
-    say(unsaid(adding.giving, adding.context));
+    // Of a photo without a date, just now is an answer like any other.
+    say(adding.asks ? place(adding.giving, justNow(contextNow())) : unsaid(adding.giving, adding.context));
     turnToAnswer();
   },
   /** Gives something that is there another date. */

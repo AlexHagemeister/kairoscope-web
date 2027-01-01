@@ -116,12 +116,13 @@ final class FakeServer: Server, @unchecked Sendable {
             return .saved(lives[who.person]!.entries[id]!)
         }
     }
-    func delete(entry: String, version: Int, _ who: Sender) async throws -> TheirEntry? {
+    func delete(entry: String, version: Int, _ who: Sender) async throws -> Ended {
         try change("delete entry \(entry)", who) {
-            if isGone(who.person, .entry, entry) { return nil }
-            if let one = lives[who.person]?.entries[entry], one.version != version { return one }
+            if isGone(who.person, .entry, entry) { return .deleted }
+            if let one = lives[who.person]?.entries[entry], one.version != version { return .elsewhere(one) }
+            if uploading.values.contains(where: { $0.photo.entry == entry }) { return .awaitsPhoto }
             delete(who.person, .entry, entry)
-            return nil
+            return .deleted
         }
     }
     func delete(photo: String, _ who: Sender) async throws { try change("delete photo \(photo)", who) { if !isGone(who.person, .photo, photo) { delete(who.person, .photo, photo) } } }
@@ -201,7 +202,7 @@ let ada = Member(id: "ada", email: "ada@example.com"), ben = Member(id: "ben", e
 
 @MainActor func settle(_ account: Account) async throws {
     for _ in 0..<400 where !account.isQuiet { try await Task.sleep(for: .milliseconds(5)) }
-    expect(account.isQuiet, "reading comes to an end")
+    if !account.isQuiet { expect(false, "reading comes to an end") }
 }
 @MainActor func wait(_ until: () throws -> Bool) async throws { for _ in 0..<400 where try !until() { try await Task.sleep(for: .milliseconds(5)) } }
 @MainActor func signIn(_ account: Account, _ token: String) async throws {
@@ -457,7 +458,7 @@ private func twins() async throws {
         }
         let theirs = server.photo("ada", isRandom ? newID() : PhotoID.photo(of: "ada", on: theirEntry, hash: file.hash, nth: nth), on: theirEntry, alike)
         let account = Account(store: store, server: server, keys: keys)
-        expect(try !store.joinTwins(), "nothing is joined before the account was read")
+        expect(try !store.joinTwins().isNew, "nothing is joined before the account was read")
         try await signIn(account, "a")
         _ = try store.joinTwins()
         if diesAt != nil { store = try place.open() }
@@ -518,9 +519,9 @@ private func twins() async throws {
     pairs.sort { $0.mine < $1.mine }
     try await signIn(Account(store: store, server: server, keys: FakeKeys()), "a")
     try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: store.copy(pairs[0].mine).path)
-    expect(try store.joinTwins() && store.read(photo: pairs[1].mine) == nil && store.read(photo: pairs[0].mine) != nil, "one that cannot be joined does not hold up the others")
+    expect(try store.joinTwins().isNew && store.read(photo: pairs[1].mine) == nil && store.read(photo: pairs[0].mine) != nil, "one that cannot be joined does not hold up the others")
     try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: store.copy(pairs[0].mine).path)
-    expect(try store.joinTwins() && store.read(photo: pairs[0].mine) == nil, "and is joined the next time")
+    expect(try store.joinTwins().isNew && store.read(photo: pairs[0].mine) == nil, "and is joined the next time")
 
     try said.store.signedOut()
     expect(try said.store.entries().map(\.id) == [said.mine.id] && said.store.photos().count == 1, "and signing out leaves it")

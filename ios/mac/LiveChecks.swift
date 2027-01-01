@@ -95,7 +95,8 @@ func liveChecks(at base: URL) async throws {
     let asker = Sender(person: a.account.member!.id, token: try a.keys.token(of: a.account.member!.id)!)
     for old in [0, 1] {
         let now = try await server.delete(entry: said, version: old, asker)
-        expect(now.map(Content.init) == (try a.store.read(entry: said)).map(Content.init), "an entry is not deleted as version \(old), which it does not have")
+        guard case .elsewhere(let it) = now else { return expect(false, "an entry is not deleted as version \(old)") }
+        expect(Content(it) == (try a.store.read(entry: said)).map(Content.init), "an entry is not deleted as version \(old), which it does not have")
     }
     try await a.sync()
     expect(try a.says().contains("River|From A.\n\nFrom B.|1"), "and its photo is still there")

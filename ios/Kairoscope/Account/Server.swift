@@ -23,6 +23,14 @@ enum Saved: Sendable {
     case elsewhere(TheirEntry)
     case deleted
 }
+/// What became of an entry that was to go.
+enum Ended: Sendable {
+    case deleted
+    /// It has another version by now, and nothing was deleted. This is what it is.
+    case elsewhere(TheirEntry)
+    /// Another device is sending a photo for it, which nobody here has seen. Nothing was deleted, and it is asked again later.
+    case awaitsPhoto
+}
 /// What became of a photo that the account was asked to take.
 enum Placed: Sendable {
     case kept(TheirPhoto)
@@ -62,8 +70,8 @@ protocol Server: Sendable {
 
     // What goes there. Each of these may be asked again with no harm.
     func save(_ id: String, _ content: Content, version: Int?, _ who: Sender) async throws -> Saved
-    /// Only while it has that version. Otherwise nothing is deleted, and this gives what it is now.
-    func delete(entry: String, version: Int, _ who: Sender) async throws -> TheirEntry?
+    /// Only while it has that version, and no photo is on its way to it.
+    func delete(entry: String, version: Int, _ who: Sender) async throws -> Ended
     /// What it still is when it was not empty, and then it stays.
     func deleteIfEmpty(entry: String, _ who: Sender) async throws -> TheirEntry?
     func add(_ photo: PhotoToSend, smallBytes: Int, _ who: Sender) async throws -> Placed
@@ -256,14 +264,15 @@ struct Kairoscope: Server {
         case let code?: throw ServerProblem.refused(code)
         }
     }
-    func delete(entry: String, version: Int, _ who: Sender) async throws -> TheirEntry? {
+    func delete(entry: String, version: Int, _ who: Sender) async throws -> Ended {
         let (code, answer) = try await tell("DELETE", "entries/\(entry)", nil, who, [URLQueryItem(name: "version", value: String(version))])
         switch code {
-        case "changed_elsewhere": return try Kairoscope.read(answer, "entry", Kairoscope.entry)
+        case "changed_elsewhere": return .elsewhere(try Kairoscope.read(answer, "entry", Kairoscope.entry))
+        case "photo_expected": return .awaitsPhoto
         case let code?: throw ServerProblem.refused(code)
         case nil:
             guard answer["deleted"] is [String: Any] else { throw ServerProblem.unavailable }
-            return nil
+            return .deleted
         }
     }
     func delete(photo: String, _ who: Sender) async throws { try await delete("photos/\(photo)", who) }

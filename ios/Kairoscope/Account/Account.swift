@@ -82,7 +82,7 @@ final class Account {
                 onLeaving()
                 let waiting = try store.signedIn(new)
                 keys.drop(but: new.id)
-                (member, turn, failures, readAt) = (new, turn + 1, 0, .distantPast)
+                (member, turn, failures, readAt) = (new, turn + 1, 0, nil)
                 if waiting > 0 { says = .waits }
                 onPerson()
                 onChange()
@@ -141,16 +141,18 @@ final class Account {
 
     private var isReading = false
     /// When all that was new was last read, in this run of the app.
-    private var readAt = Date.distantPast
+    private var readAt: ContinuousClock.Instant?
     /// Reads what is new, unless that was done just now. False when it could not be. What is taken off is told only after that, since
     /// something may have been added to it.
     func catchUp(within seconds: Double = 60) async -> Bool {
-        let began = Date()
-        if isReading || began.timeIntervalSince(readAt) > seconds {
+        // Not by the phone's own time, which can be set back, and then nothing would be read for as long.
+        let began = ContinuousClock.now
+        func isFresh() -> Bool { readAt.map { $0 + .seconds(seconds) >= began } ?? false }
+        if isReading || !isFresh() {
             if !isReading { refresh() }
             while isReading { try? await Task.sleep(for: .seconds(0.02)) }
         }
-        return member != nil && Date().timeIntervalSince(readAt) <= seconds + Date().timeIntervalSince(began)
+        return member != nil && isFresh()
     }
     private var isWanted = false
     private var failures = 0
@@ -184,7 +186,7 @@ final class Account {
         defer { slow.cancel() }
         do {
             guard let token = try keys.token(of: member.id) else { return try goOut(.wereSignedOut) }
-            if try Date().timeIntervalSince(store.askedAt()) >= Account.day {
+            if try abs(Date().timeIntervalSince(store.askedAt())) >= Account.day {
                 // Where it does not answer, nothing is known, and what is new may come all the same.
                 do { try await ask(token, mine) } catch is ServerProblem {}
             }
@@ -194,7 +196,7 @@ final class Account {
                 if mine == turn { throw ServerProblem.unavailable }
             }
             guard mine == turn else { return }
-            (failures, readAt) = (0, Date())
+            (failures, readAt) = (0, .now)
             if says == .finding || says == .entriesNotReached { says = nil }
             onRead()
         } catch {

@@ -3,12 +3,12 @@ import Foundation
 // What was caught or changed on the phone goes to the account: once, whole, to the right person, and after they agreed. Killed between
 // any two steps, with answers that get lost, and with changes on both sides. The server is the made-up one of AccountChecks.swift.
 
-private let taken = #"{"about":false,"from":{"day":14,"hour":15,"minute":32,"month":6,"second":10,"year":2009},"v":1}"#
-private let then = #"{"end":null,"start":{"about":false,"from":{"day":14,"hour":15,"minute":32,"month":6,"year":2009},"v":1}}"#
+let taken = #"{"about":false,"from":{"day":14,"hour":15,"minute":32,"month":6,"second":10,"year":2009},"v":1}"#
+let then = #"{"end":null,"start":{"about":false,"from":{"day":14,"hour":15,"minute":32,"month":6,"year":2009},"v":1}}"#
 private let other = #"{"end":null,"start":{"about":true,"from":{"year":1999},"said":"the last summer","v":1}}"#
 
 /// A phone with the app on it. `restart` is the next start of the app.
-@MainActor private final class Phone {
+@MainActor final class Phone {
     let place = Place(), server: FakeServer, keys = FakeKeys()
     var store: Store, account: Account, sending: Sending
     let waits: [Double], waitsOfOne: [Double]
@@ -38,10 +38,13 @@ private let other = #"{"end":null,"start":{"about":true,"from":{"year":1999},"sa
         sending.wake()
         try await wait { [self] in sending.isQuiet }
     }
-    /// What Screen does when the app opens, or something is new.
-    func sync() async throws {
+    func read() async throws {
         account.refresh()
         try await settle(account)
+    }
+    /// What Screen does when the app opens, or something is new.
+    func sync() async throws {
+        try await read()
         try ready()
         try await send()
     }
@@ -89,6 +92,7 @@ func sendingChecks() async throws {
     try await stepFive()
     try await outOfBackup()
     try await waitingWhenOut()
+    try await crossedChecks()
 }
 
 private func merging() {
@@ -266,7 +270,7 @@ private func lostAnswers() async throws {
         for isDone in [false, true] {
             for problem in [ServerProblem.unreached, .unavailable] {
                 for times in 1...3 {
-                    let phone = try Phone()
+                    let phone = try Phone(waitsOfOne: [0.05, 3600])
                     let of = try busy(phone)
                     try await phone.signIn()
                     try act(phone, of)

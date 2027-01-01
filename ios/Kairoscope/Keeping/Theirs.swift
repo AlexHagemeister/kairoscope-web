@@ -149,6 +149,8 @@ extension Store {
     enum Kind: String {
         case entry, photo
         fileprivate var table: String { self == .entry ? "entries" : "photos" }
+        /// What another person changed and did not send is here too, and says nothing of this account.
+        fileprivate var isTheirs: String { self == .entry ? "owner = ?" : "entry_id IN (SELECT id FROM entries WHERE owner = ?)" }
     }
     /// How far it was read. Nil for not at all.
     func next(_ kind: Kind) throws -> String? { try database.rows("SELECT \(kind.table)_next FROM account") { $0.text(0) }.first ?? nil }
@@ -159,7 +161,7 @@ extension Store {
     func readAgain(_ kind: Kind, of person: String) throws {
         try database.change {
             try check(person)
-            try database.run("UPDATE \(kind.table) SET seen = 0 WHERE version IS NOT NULL")
+            try database.run("UPDATE \(kind.table) SET seen = 0 WHERE version IS NOT NULL AND \(kind.isTheirs)", .text(person))
             try database.run("UPDATE account SET \(kind.table)_next = NULL, \(kind.table)_again = 1")
         }
     }
@@ -211,7 +213,7 @@ extension Store {
             var isNew = try database.changes() != before
             for one in news.items { try database.run("UPDATE \(kind.table) SET seen = 1 WHERE id = ? AND seen = 0", .text(id(one))) }
             if !news.hasMore {
-                let missing = try database.rows("SELECT id FROM \(kind.table) WHERE seen = 0 AND version IS NOT NULL") { $0.text(0)! }
+                let missing = try database.rows("SELECT id FROM \(kind.table) WHERE seen = 0 AND version IS NOT NULL AND \(kind.isTheirs)", .text(person)) { $0.text(0)! }
                 for one in missing { erased += try takeOff(kind, one, at: nil, of: person) }
                 isNew = isNew || !missing.isEmpty
                 try database.run("UPDATE account SET \(kind.table)_again = 0")
@@ -264,8 +266,8 @@ extension Store {
     }
     /// The account does not have it any more. Gives the photos that went. `at` is when it was deleted, and nil when that is not known to be so.
     ///
-    /// A deletion holds for what was there to be seen. Where a lost answer leaves that open, they were not: what comes back can be taken
-    /// off again, and words that are gone cannot be had back. Words that were written here since, and photos that never arrived, go on as
+    /// A deletion holds for what was there to be seen, and of a photo only the account's own word says that it was. Where a lost answer
+    /// leaves that open, it was not: what comes back can be taken off again, and what is gone cannot be had back. Words that were written here since, and photos that never arrived, go on as
     /// a moment of their own. So nothing of it is brought back that someone deleted, and nothing is lost that nobody did.
     @discardableResult
     func takeOff(_ kind: Kind, _ id: String, at: String?, of person: String) throws -> [String] {
@@ -273,10 +275,9 @@ extension Store {
         let photos = try kind == .photo ? [read(photo: id)].compactMap { $0 } : self.photos(of: id)
         if at != nil, kind == .photo { try database.run("DELETE FROM taken_off WHERE photo_id = ?", .text(id)) }
         for photo in photos {
-            let hasArrived = try photo.isFromAccount || sent(photo.id) == 2
-            guard hasArrived || kind == .photo else { continue }
+            guard photo.isFromAccount || kind == .photo else { continue }
             if at != nil { try database.run("DELETE FROM taken_off WHERE photo_id = ?", .text(photo.id)) }
-            if !hasArrived {
+            if !photo.isFromAccount {
                 // It was deleted there before it came from here, which is another time. It gets the next ID.
                 try database.run("UPDATE photos SET is_ready = 0, sent = 0 WHERE id = ?", .text(id))
                 continue
@@ -320,15 +321,23 @@ extension Store {
     /// change, and only then is the old file erased. Where the account's is the photo and nothing else, and what is here may be sent,
     /// it becomes that one too, and what it says goes there. Where neither is so they are two moments with one photo, as on the web.
     /// As long as nothing may be sent, `twin` says which is the same, and the one from here stands for both.
-    /// One that fails is logged and tried the next time, and the others go on. True when something is different now.
-    func joinTwins() throws -> Bool {
-        guard let person = try member()?.id, try hasRead() else { return false }
+    /// One that fails is logged and tried the next time, and the others go on. `isNew` when something is different now, and `renamed` has
+    /// the photos and entries that are one of the account's now.
+    @discardableResult
+    func joinTwins() throws -> (isNew: Bool, renamed: [String: String]) {
+        var renamed: [String: String] = [:]
+        guard let person = try member()?.id, try hasRead() else { return (false, renamed) }
         let sends = try sends()
         struct One { let id, entry, hash, type: String; let bytes, width, height: Int; let taken, twin: String? }
         let here = try database.rows("""
             SELECT p.id, p.entry_id, p.hash, p.type, p.bytes, p.width, p.height, p.taken, p.twin FROM photos p JOIN entries e ON e.id = p.entry_id
             WHERE e.owner = ? AND e.version IS NULL AND e.tried IS NULL AND p.sent = 0 AND p.version IS NULL AND p.hash IS NOT NULL AND p.type IS NOT NULL AND p.id NOT IN (SELECT photo_id FROM shots) ORDER BY p.id
             """, .text(person)) { One(id: $0.text(0)!, entry: $0.text(1)!, hash: $0.text(2)!, type: $0.text(3)!, bytes: $0.whole(4)!, width: $0.whole(5)!, height: $0.whole(6)!, taken: $0.text(7), twin: $0.text(8)) }
+        func become(_ theirs: (id: String, entry: String, taken: String?), _ one: One, saying said: Entry? = nil) throws -> Bool {
+            guard try self.become(theirs.id, one.id, of: one.entry, saying: said) else { return false }
+            (renamed[one.id], renamed[one.entry]) = (theirs.id, theirs.entry)
+            return true
+        }
         func join(_ one: One) throws -> Bool {
             let alike = try database.rows("SELECT id, entry_id, taken FROM photos WHERE version IS NOT NULL AND bytes = ? AND type = ? AND width = ? AND height = ? ORDER BY id",
                                           .whole(one.bytes), .text(one.type), .whole(one.width), .whole(one.height)) { (id: $0.text(0)!, entry: $0.text(1)!, taken: $0.text(2)) }
@@ -349,11 +358,11 @@ extension Store {
                 let saysNoMore = entry.isBare || (entry.name == other.name && entry.words == other.words)
                 return saysNoMore && (Given.isSame(entry.timing, other.timing) || entry.isBare && one.taken.map { Given.isJust(entry.timing, $0) } == true)
             }
-            if let mate { return try become(mate.id, one.id, of: one.entry) }
+            if let mate { return try become(mate, one) }
             if sends {
                 if isAlone, let bare = try same.first(where: { try isOnlyPhoto($0.id) }) {
                     let isDateTheirs = one.taken.map { Given.isJust(entry.timing, $0) } == true
-                    return try become(bare.id, one.id, of: one.entry, saying: Entry(id: bare.entry, name: entry.name, words: entry.words, timing: isDateTheirs ? read(entry: bare.entry)?.timing ?? entry.timing : entry.timing))
+                    return try become(bare, one, saying: Entry(id: bare.entry, name: entry.name, words: entry.words, timing: isDateTheirs ? read(entry: bare.entry)?.timing ?? entry.timing : entry.timing))
                 }
                 // It was put on the line again since, so the other one stays as well.
                 for theirs in same { try database.run("DELETE FROM taken_off WHERE photo_id = ?", .text(theirs.id)) }
@@ -373,7 +382,7 @@ extension Store {
                 if try read(photo: one.id) == nil { isNew = true }
             }
         }
-        return isNew
+        return (isNew, renamed)
     }
     /// It is one of the account's, and all there is of its moment.
     func isOnlyPhoto(_ id: String) throws -> Bool { try !database.rows("SELECT 1 FROM photos a JOIN entries e ON e.id = a.entry_id WHERE a.id = ? AND a.version IS NOT NULL AND \(Store.saysNothing)", .text(id)) { _ in }.isEmpty }

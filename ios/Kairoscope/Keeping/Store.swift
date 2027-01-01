@@ -35,6 +35,13 @@ struct Photo: Equatable {
     var isFromAccount = false
 }
 
+/// What someone had before them when they said or did something about a moment. It may be more by now, since what comes from the account
+/// comes at any time.
+struct Seen: Equatable {
+    var entry: Entry
+    var photos: Set<String>
+}
+
 /// A photo as it came from the camera: the file, untouched, and what the phone has to do with it.
 struct Shot: Sendable {
     let data: Data
@@ -188,6 +195,16 @@ final class Store: Sendable {
         """, """
         -- The account's version of an entry when it was taken off, or a later one that says nothing they had not seen.
         ALTER TABLE gone ADD COLUMN version INTEGER;
+        """, """
+        -- Photos that were taken off before the account was ever asked to take them, under an ID that every device makes of them. The mark
+        -- kept the same photo from another device off this line, so it goes, and what was passed over is read again.
+        CREATE TEMP TABLE passed_over AS SELECT kind, id, owner FROM gone g WHERE is_told = 0 AND substr(id, 15, 1) = '8'
+          AND NOT EXISTS (SELECT 1 FROM unsent u WHERE u.kind = g.kind AND u.id = g.id OR u.kind = 'entry' AND u.id = g.entry);
+        UPDATE entries SET seen = 0 WHERE version IS NOT NULL AND owner = (SELECT person FROM account) AND EXISTS (SELECT 1 FROM passed_over);
+        UPDATE photos SET seen = 0 WHERE version IS NOT NULL AND entry_id IN (SELECT id FROM entries WHERE owner = (SELECT person FROM account)) AND EXISTS (SELECT 1 FROM passed_over);
+        UPDATE account SET entries_next = NULL, photos_next = NULL, entries_again = 1, photos_again = 1 WHERE EXISTS (SELECT 1 FROM passed_over);
+        DELETE FROM gone WHERE EXISTS (SELECT 1 FROM passed_over p WHERE p.kind = gone.kind AND p.id = gone.id);
+        DROP TABLE passed_over;
         """]
 
     private func bringUpToDate() throws {
@@ -281,30 +298,42 @@ final class Store: Sendable {
     }
 
     /// Off the line, for good. Only the IDs and the time stay. A shot the library does not have yet stays too, until it does.
-    /// `note` is where its words go back to, if they do.
-    func remove(entry id: String, into note: (name: String, text: String)? = nil) throws {
+    /// `seen` is what they had before them when they said so. If it says something else by now, or has another photo, all of it stays, and
+    /// this is false. `note` is where its words go back to, if they do.
+    @discardableResult
+    func remove(entry id: String, seen: Seen? = nil, into note: (name: String, text: String)? = nil) throws -> Bool {
         var photos: [String] = []
-        try database.change {
-            if try read(entry: id)?.isFromAccount == true, try !sends() { throw Store.notHere }
+        let went = try database.change {
+            let now = try read(entry: id)
+            if now?.isFromAccount == true, try !sends() { throw Store.notHere }
             photos = try self.photos(of: id).map(\.id)
+            if let now, let seen, !Content(now).saysTheSame(as: Content(seen.entry)) || !seen.photos.isSuperset(of: photos) { return false }
+            // An upload of this phone's that is not finished would hold up the end of its entry (API.md).
+            let begun = Set(try database.rows("SELECT id FROM photos WHERE entry_id = ? AND version IS NULL AND sent > 0", .text(id)) { $0.text(0)! })
             let known = try known(of: id)
             // One that was only its photos may have got words elsewhere by now. So its photos are deleted, and it goes if it is empty then.
             let isOnlyPhotos = known.allSatisfy(\.isBare)
             for photo in photos { try forget("photo", photo, with: id) }
             // The server deletes an entry's photos with it, so nothing has to be said of them.
-            if !isOnlyPhotos { for photo in photos { try database.run("DELETE FROM unsent WHERE kind = 'photo' AND id = ?", .text(photo)) } }
+            if !isOnlyPhotos { for photo in photos where !begun.contains(photo) { try database.run("DELETE FROM unsent WHERE kind = 'photo' AND id = ?", .text(photo)) } }
             try forget("entry", id)
             try database.run("UPDATE gone SET seen = ?, if_empty = ? WHERE kind = 'entry' AND id = ?", .text(Content.hashes(of: known)), .whole(isOnlyPhotos ? 1 : 0), .text(id))
             if let note { try self.note(note.name, note.text) }
+            return true
         }
+        guard went else { return false }
         photos.forEach(erase(copyOf:))
         erased()
+        return true
     }
     /// The photo, and with it an entry that has nothing else to say.
     func remove(photo id: String) throws {
         guard let photo = try read(photo: id) else { return }
         if photo.isFromAccount, try !sends() { throw Store.notHere }
-        if try read(entry: photo.entry)?.isBare == true, try photos(of: photo.entry).count == 1 { return try remove(entry: photo.entry) }
+        if try read(entry: photo.entry)?.isBare == true, try photos(of: photo.entry).count == 1 {
+            try remove(entry: photo.entry)
+            return
+        }
         try database.change { try forget("photo", id) }
         erase(copyOf: id)
         erased()
@@ -316,6 +345,13 @@ final class Store: Sendable {
         // What it never was asked to take, the account need not be told of.
         let isKnown = try !database.rows(kind == "entry" ? "SELECT 1 FROM entries WHERE id = ? AND (version IS NOT NULL OR tried IS NOT NULL)" : "SELECT 1 FROM photos WHERE id = ? AND (version IS NOT NULL OR sent > 0)", .text(id)) { _ in }.isEmpty
         let owner = kind == "entry" ? "SELECT owner FROM entries WHERE id = ?2" : "SELECT e.owner FROM entries e JOIN photos p ON p.entry_id = e.id WHERE p.id = ?2"
+        // Every device makes the same ID of that photo. So what the account was never asked to take leaves no mark, or the same photo from
+        // another device would count as deleted here.
+        if !isKnown, PhotoID.isWorkedOut(id) {
+            try database.run("DELETE FROM \(kind == "entry" ? "entries" : "photos") WHERE id = ?", .text(id))
+            try database.run("DELETE FROM unsent WHERE kind = ? AND id = ?", .text(kind), .text(id))
+            return
+        }
         try database.run("INSERT OR IGNORE INTO gone (kind, id, at, owner, version) VALUES (?1, ?2, ?3, (\(owner)), \(kind == "entry" ? "(SELECT version FROM entries WHERE id = ?2)" : "NULL"))", .text(kind), .text(id), .text(Date().formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))))
         try database.run(kind == "entry" ? "DELETE FROM entries WHERE id = ?" : "DELETE FROM photos WHERE id = ?", .text(id))
         if let entry { try database.run("UPDATE gone SET entry = ? WHERE kind = 'photo' AND id = ?", .text(entry), .text(id)) }

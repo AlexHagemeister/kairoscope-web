@@ -9,7 +9,7 @@ final class Sending {
     private let keys: Keys
     /// Something on the line is different now, such as what was changed elsewhere too.
     var onLine: () -> Void = {}
-    /// There is something to say, or not any more (isStuck).
+    /// There is something to say, or not any more (stuck).
     var onChange: () -> Void = {}
 
     /// In seconds, after a failure. The last one repeats.
@@ -17,11 +17,29 @@ final class Sending {
     /// For one thing that does not go while others do, such as a photo that another device is sending whole.
     private let waitsOfOne: [Double]
     private var failures = 0
-    private var later: [String: (times: Int, until: Date)] = [:]
+    /// Nobody can set this clock, and it goes on while the phone sleeps.
+    private typealias Time = ContinuousClock.Instant
+    /// `fails` when nothing is being waited for, and it should have gone.
+    private struct Later { var turn: Int, times: Int, until: Time, fails: Bool }
+    private var later: [String: Later] = [:] { didSet { tellStuck() } }
     /// The account refused these, and will again. They are tried again once they are changed, or the app begins anew. By their turn.
-    private var refused: [String: Int] = [:] { didSet { if refused.isEmpty != oldValue.isEmpty { onChange() } } }
-    /// Something stays on this phone, and does not go by itself.
-    var isStuck: Bool { !refused.isEmpty }
+    private var refused: [String: Int] = [:] { didSet { tellStuck() } }
+    /// How often the server could not answer for one, while others may go.
+    private var unanswered: [String: Int] = [:]
+    /// That often in a row, and the others go first.
+    private static let most = 3
+    /// That often after a wait of its own, which is more than an hour, and it does not look as if it would go.
+    private static let tooOften = 4
+    /// What stays on this phone, and does not go by itself: entries and photos.
+    private(set) var stuck: Set<String> = [] { didSet { if stuck != oldValue { onChange() } } }
+    var isStuck: Bool { !stuck.isEmpty }
+    private func tellStuck() { stuck = Set(refused.keys).union(later.filter { $0.value.fails && $0.value.times >= Sending.tooOften }.keys) }
+    /// What was changed since, or went another way, such as with its moment, is not waited for any more, and nothing is said of it.
+    private func letGo() {
+        // What cannot be read stays.
+        refused = refused.filter { (try? store.isStill($0.value)) ?? true }
+        later = later.filter { (try? store.isStill($0.value.turn)) ?? true }
+    }
 
     private var running: Task<Void, Never>?
     private var nap: Task<Void, Never>?
@@ -29,6 +47,8 @@ final class Sending {
     private var isBusy = false
     private var isWanted = false
     var isQuiet: Bool { running == nil || nap != nil }
+    /// Nothing is waited for either.
+    var isAsleep: Bool { running == nil }
 
     init(account: Account, keys: Keys, waits: [Double] = [2, 5, 15, 60, 300, 900], waitsOfOne: [Double] = [60, 600, 3600, 14400]) { (self.account, self.keys, self.waits, self.waitsOfOne) = (account, keys, waits, waitsOfOne) }
 
@@ -38,7 +58,7 @@ final class Sending {
         isWanted = true
         guard running == nil else {
             // It sleeps over one thing, and the others need not wait for that.
-            if failures == 0 { nap?.cancel() }
+            if failures == 0 { endNap() }
             return
         }
         running = Task {
@@ -51,25 +71,31 @@ final class Sending {
     func wakeAnew() {
         if !isBusy {
             failures = 0
-            nap?.cancel()
+            endNap()
         }
         wake()
     }
+    /// It is not quiet from here on, and not only once the nap has heard of it.
+    private func endNap() {
+        nap?.cancel()
+        nap = nil
+    }
     /// Someone else is here, or nobody, or they do not want it any more.
     func forget() {
-        (later, refused, failures, isBusy) = ([:], [:], 0, false)
-        nap?.cancel()
+        (later, refused, unanswered, failures, isBusy) = ([:], [:], [:], 0, false)
+        endNap()
     }
     /// Waits for what can go now, and no longer than this.
     func finish(within seconds: Double) async {
         wake()
-        let end = Date().addingTimeInterval(seconds)
-        while !isQuiet, Date() < end { try? await Task.sleep(for: .seconds(0.05)) }
+        let end = Time.now + .seconds(seconds)
+        while !isQuiet, Time.now < end { try? await Task.sleep(for: .seconds(0.05)) }
     }
 
     private func run() async {
         while let person = account.member?.id {
             isWanted = false
+            letGo()
             let turn = account.turn
             var (last, times) = ("", 0)
             do {
@@ -85,7 +111,7 @@ final class Sending {
                     // Each answer leaves less to do. Should one ever not, it does not go round and round.
                     (last, times) = (work.id, last == work.id ? times + 1 : 1)
                     if times > 5 {
-                        wait(for: work.id)
+                        wait(for: work, fails: true)
                         times = 0
                         continue
                     }
@@ -98,12 +124,16 @@ final class Sending {
                 return
             }
             if isWanted { continue }
+            // One whose time is over would have come up just now, so it is no work any more.
+            let now = Time.now
+            later = later.filter { $0.value.until > now }
+            letGo()
             guard turn == account.turn, let until = later.values.map(\.until).min() else { return }
-            await rest(until.timeIntervalSinceNow)
+            await rest(now.duration(to: until) / .seconds(1))
         }
     }
     private func next(for person: String) throws -> Store.Work? {
-        let now = Date()
+        let now = Time.now
         var skipped = Set(later.filter { $0.value.until > now }.keys)
         while let work = try store.nextWork(of: person, without: skipped) {
             guard refused[work.id] == work.turn else {
@@ -133,8 +163,8 @@ final class Sending {
             let (store, server) = (store, account.server)
             let went = try await Task.detached(priority: .utility) { try await Sending.send(work, to: server, Sender(person: person, token: token), from: store) }.value
             guard turn == account.turn else { return }
-            (failures, isBusy) = (0, false)
-            if went == .later { wait(for: work.id) } else { later[work.id] = nil }
+            (failures, isBusy, unanswered[work.id]) = (0, false, nil)
+            if went == .later { wait(for: work, fails: false) } else { later[work.id] = nil }
             if went == .isNews || went == .isBack { onLine() }
             if went == .isBack { account.refresh() }
         } catch {
@@ -147,19 +177,24 @@ final class Sending {
             case is ServerProblem:
                 failures += 1
                 isBusy = error as? ServerProblem != .unreached
+                if error as? ServerProblem == .unavailable {
+                    unanswered[work.id, default: 0] += 1
+                    // It may be this one alone that it cannot answer for.
+                    if unanswered[work.id]! >= Sending.most { wait(for: work, fails: true) }
+                }
                 // Only get-session knows that.
                 if error as? ServerProblem == .signedOut { account.refresh() }
             case is Store.AccountProblem: break
             default:
                 // Something here, such as a full phone, or a small copy that cannot be read just now.
                 NSLog("Something could not be sent: \(type(of: error))")
-                wait(for: work.id)
+                wait(for: work, fails: true)
             }
         }
     }
-    private func wait(for id: String) {
-        let times = later[id]?.times ?? 0
-        later[id] = (times + 1, Date().addingTimeInterval(waitsOfOne[min(times, waitsOfOne.count - 1)]))
+    private func wait(for work: Store.Work, fails: Bool) {
+        let times = later[work.id].map { $0.turn == work.turn && $0.fails == fails ? $0.times : 0 } ?? 0
+        later[work.id] = Later(turn: work.turn, times: times + 1, until: Time.now + .seconds(waitsOfOne[min(times, waitsOfOne.count - 1)]), fails: fails)
     }
 
     /// One thing, and its answer written down.
@@ -167,8 +202,14 @@ final class Sending {
         let person = who.person, now = { Date().formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true)) }
         switch work {
         case .save(let id, let content, let version, let turn):
+            // Nobody would see it without its photo, so that has to be there to follow.
+            if version == nil, content.isBare, let photo = try store.photos(of: id).first(where: { !$0.isFromAccount }) { _ = try Data(contentsOf: store.copy(photo.id)) }
             guard try store.trying(work, of: person) else { return .done }
-            switch try await server.save(id, content, version: version, who) {
+            let saved: Saved
+            do { saved = try await server.save(id, content, version: version, who) } catch ServerProblem.refused("name_missing") {
+                return try store.staysAsItWas(id, turn, of: person) ? .isNews : .later
+            }
+            switch saved {
             case .saved(let entry): try store.wasSaved(content, turn, as: entry, of: person)
             // It goes again, made from what is there now.
             case .elsewhere(let entry):
@@ -184,13 +225,18 @@ final class Sending {
             guard try store.trying(work, of: person) else { return .done }
             var placed = try await server.add(photo, smallBytes: small.count, who)
             if case .waits(let place) = placed {
+                // They may have said "stop" meanwhile, or taken it off. Nothing goes after that.
+                guard try store.trying(work, of: person) else { return .done }
                 try await server.upload(small, to: place)
-                try store.isAllThere(photo.id)
+                guard try store.trying(work, of: person) else { return .done }
                 placed = try await server.add(photo, smallBytes: small.count, who)
             }
             switch placed {
             case .kept(let theirs): try store.hasArrived(theirs, turn, of: person)
-            case .waits, .awaitsWhole: return .later
+            case .waits: return .later
+            case .awaitsWhole:
+                try store.isAnothers(photo.id)
+                return .later
             case .deleted(let id):
                 try store.takeOffNow(id == photo.entry ? .entry : .photo, id, at: now(), of: person)
                 return .isNews
@@ -208,8 +254,12 @@ final class Sending {
         case .deleteEntry(let id, let ifEmpty, let version, let turn):
             guard try store.trying(work, of: person) else { return .done }
             if !ifEmpty {
+                switch try await server.delete(entry: id, version: version, who) {
+                case .deleted: break
                 // Changed there since it was read. It comes back, or it is asked again.
-                if let now = try await server.delete(entry: id, version: version, who) { return try store.metGone(now, turn, of: person) ? .isBack : .done }
+                case .elsewhere(let now): return try store.metGone(now, turn, of: person) ? .isBack : .done
+                case .awaitsPhoto: return .later
+                }
             } else if try await server.deleteIfEmpty(entry: id, who) != nil {
                 // It got something meanwhile.
                 try store.comesBack(id, of: person)

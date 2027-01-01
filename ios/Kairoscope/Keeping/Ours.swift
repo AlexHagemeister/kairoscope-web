@@ -57,12 +57,11 @@ extension Store {
     func wasThere(_ said: Content, of entry: Entry) throws -> Bool {
         if try !isUnsent(.entry, entry.id) { return true }
         if entry.isFromAccount { return try base(entry.id)?.saysTheSame(as: said) == true }
-        // No other device makes its ID, so one of those that were sent did arrive.
+        // Nobody else makes a random ID, so one of those that were sent did arrive. One that is worked out may be another device's that
+        // came and went there, and never said this.
         let tried = try tried(entry.id)
-        return tried.count == 1 && tried[0].saysTheSame(as: said)
+        return !PhotoID.isWorkedOut(entry.id) && tried.count == 1 && tried[0].saysTheSame(as: said)
     }
-    /// How far a photo got (photos.sent).
-    func sent(_ photo: String) throws -> Int { try database.rows("SELECT sent FROM photos WHERE id = ?", .text(photo)) { $0.whole(0) ?? 0 }.first ?? 0 }
 
     // MARK: getting ready
 
@@ -80,6 +79,8 @@ extension Store {
     ///
     /// An entry keeps the ID it has, as it says something. One that is a single photo and nothing else gets the one that every device
     /// makes of that photo. A photo gets the one that is made of it and its entry.
+    ///
+    /// `renamed` has the entries too.
     func getReady(atMost: Int = 50) throws -> (renamed: [String: String], hasMore: Bool) {
         guard let person = try member()?.id, try hasRead(), try sends() else { return ([:], false) }
         try takeOffTheirs(of: person)
@@ -112,6 +113,7 @@ extension Store {
                         try database.run("UPDATE unsent SET id = ? WHERE kind = 'entry' AND id = ?", .text(home), .text(id))
                     }
                     try database.run("UPDATE entries SET is_ready = 1 WHERE id = ?", .text(home))
+                    if home != id { renamed[id] = home }
                 }
                 for photo in photos {
                     var new = photo.id
@@ -186,7 +188,8 @@ extension Store {
         var turn: Int { switch self { case .save(_, _, _, let turn), .add(_, let turn), .name(_, _, _, let turn), .deleteEntry(_, _, _, let turn), .deletePhoto(_, let turn): turn } }
     }
     /// The next thing that can go for this person, and nil when there is nothing. First what was taken off, and then each entry before its
-    /// photos. But one that would say nothing any more waits for the photo it got, since the account refuses an entry with neither.
+    /// photos. One that says nothing goes only when its photo can follow, and then that is next, so that the account does not have a
+    /// moment with neither for longer. And one that would say nothing any more waits for the photo it got, or the account refuses it.
     func nextWork(of person: String, without skipped: Set<String> = []) throws -> Work? {
         try database.change {
             try check(person)
@@ -197,21 +200,25 @@ extension Store {
                 """, .text(person)) { (isPhoto: $0.text(0) == "photo", id: $0.text(1)!, turn: $0.whole(2)!, ifEmpty: $0.whole(3) == 1, photos: $0.whole(4) ?? 0, version: $0.whole(5) ?? 0) }
             for one in gone where !skipped.contains(one.id) {
                 if one.isPhoto { return .deletePhoto(one.id, turn: one.turn) }
-                if !one.ifEmpty || one.photos == 0 { return .deleteEntry(one.id, ifEmpty: one.ifEmpty, version: one.version, turn: one.turn) }
+                if one.photos == 0 { return .deleteEntry(one.id, ifEmpty: one.ifEmpty, version: one.version, turn: one.turn) }
             }
             let photos = try database.rows("""
-                SELECT p.id, p.entry_id, p.place, p.taken, p.type, p.bytes, p.width, p.height, l.library_id, u.turn, p.version, p.is_ready, e.version FROM unsent u JOIN photos p ON p.id = u.id JOIN entries e ON e.id = p.entry_id
+                SELECT p.id, p.entry_id, p.place, p.taken, p.type, p.bytes, p.width, p.height, l.library_id, u.turn, p.version, p.is_ready, e.version, e.name = '' AND e.words IS NULL FROM unsent u JOIN photos p ON p.id = u.id JOIN entries e ON e.id = p.entry_id
                 LEFT JOIN links l ON l.photo_id = p.id WHERE u.kind = 'photo' AND e.owner = ? ORDER BY u.turn
                 """, .text(person)) { row in
                 (photo: PhotoToSend(id: row.text(0)!, entry: row.text(1)!, place: row.number(2), taken: row.text(3), type: row.text(4) ?? "", bytes: row.whole(5) ?? 0, width: row.whole(6) ?? 0, height: row.whole(7) ?? 0, libraryId: row.text(8)),
-                 turn: row.whole(9)!, version: row.whole(10), isReady: row.whole(11) == 1, hasEntry: !row.isNull(12))
+                 turn: row.whole(9)!, version: row.whole(10), isReady: row.whole(11) == 1, hasEntry: !row.isNull(12), isAllThereIs: row.whole(13) == 1)
             }.filter { !skipped.contains($0.photo.id) }
-            let entries = try database.rows("SELECT e.id, e.name, e.words, e.timing, e.version, e.is_ready, u.turn FROM unsent u JOIN entries e ON e.id = u.id WHERE u.kind = 'entry' AND e.owner = ? ORDER BY u.turn", .text(person)) {
-                (id: $0.text(0)!, content: Content(name: $0.text(1)!, words: $0.text(2), timing: $0.text(3)!), version: $0.whole(4), isReady: $0.whole(5) == 1, turn: $0.whole(6)!)
+            if let one = photos.first(where: { $0.isAllThereIs && $0.version == nil && $0.isReady && $0.hasEntry }) { return .add(one.photo, turn: one.turn) }
+            let entries = try database.rows("SELECT e.id, e.name, e.words, e.timing, e.version, e.is_ready, u.turn, EXISTS (SELECT 1 FROM photos WHERE entry_id = e.id AND version IS NOT NULL), EXISTS (SELECT 1 FROM photos WHERE entry_id = e.id AND version IS NULL) FROM unsent u JOIN entries e ON e.id = u.id WHERE u.kind = 'entry' AND e.owner = ? ORDER BY u.turn", .text(person)) {
+                (id: $0.text(0)!, content: Content(name: $0.text(1)!, words: $0.text(2), timing: $0.text(3)!), version: $0.whole(4), isReady: $0.whole(5) == 1, turn: $0.whole(6)!, hasTheirs: $0.whole(7) == 1, hasNew: $0.whole(8) == 1)
             }
             for one in entries where !skipped.contains(one.id) && (one.version != nil || one.isReady) {
-                let new = one.content.isBare ? photos.first { $0.photo.entry == one.id && $0.version == nil && $0.isReady } : nil
-                if one.version != nil, let new { return .add(new.photo, turn: new.turn) }
+                if one.content.isBare, !one.hasTheirs {
+                    // A photo that may go was looked at above, and of a new entry it is still to come.
+                    let canFollow = photos.contains { $0.photo.entry == one.id && $0.version == nil && $0.isReady }
+                    if one.version == nil ? !canFollow : one.hasNew { continue }
+                }
                 return .save(one.id, one.content, version: one.version, turn: one.turn)
             }
             for one in photos {
@@ -239,8 +246,8 @@ extension Store {
         }
     }
     func isStill(_ turn: Int) throws -> Bool { try !database.rows("SELECT 1 FROM unsent WHERE turn = ?", .whole(turn)) { _ in }.isEmpty }
-    /// Its small copy is there. With the next request it is on the account, whether or not an answer comes.
-    func isAllThere(_ photo: String) throws { try database.run("UPDATE photos SET sent = 2 WHERE id = ?", .text(photo)) }
+    /// Another device is sending it whole. That is not to be ended from here, so it counts as never asked for.
+    func isAnothers(_ photo: String) throws { try database.run("UPDATE photos SET sent = 0 WHERE id = ? AND version IS NULL", .text(photo)) }
 
     // MARK: what the account answers
 
@@ -249,7 +256,8 @@ extension Store {
         try database.change {
             try check(person)
             try between("before the answer is written down")
-            guard let version = try versionOf(theirs.id) else { return }
+            // A later one was read meanwhile. What is here was put together with that one, and may have to go still.
+            guard let version = try versionOf(theirs.id), theirs.version >= version else { return }
             let isSame = try isStill(turn)
             if isSame { try database.run("DELETE FROM unsent WHERE turn = ?", .whole(turn)) }
             guard theirs.version > version || isSame else { return }
@@ -285,6 +293,19 @@ extension Store {
                              .text(all.name), .init(all.words), .text(all.timing), .whole(theirs.version), .text(theirs.changedAt), all == new ? .null : .text(new.written()), .text(theirs.id))
             if all == new { try database.run("DELETE FROM unsent WHERE kind = 'entry' AND id = ?", .text(theirs.id)) } else if all != mine || left != nil { try unsent("entry", theirs.id) }
             if let left { try put(Entry(id: UUID().uuidString.lowercased(), name: left.name, words: left.words, timing: left.timing)) }
+        }
+    }
+    /// The account refused to have nothing left of it: the photo that it had there is gone. Where another one is still to come, or that was
+    /// not heard of yet, this is false, and it waits. Otherwise what it says there stands again, since the words went for a photo.
+    func staysAsItWas(_ id: String, _ turn: Int, of person: String) throws -> Bool {
+        try database.change {
+            try check(person)
+            guard try isStill(turn), let mine = try read(entry: id) else { return true }
+            guard try photos(of: id).isEmpty, let base = try base(id) else { return false }
+            let isAll = Given.isSame(mine.timing, base.timing)
+            try database.run("UPDATE entries SET name = ?, words = ?, tried = NULL, base = ? WHERE id = ?", .text(base.name), .init(base.words), isAll ? .null : .text(base.written()), .text(id))
+            if isAll { try database.run("DELETE FROM unsent WHERE turn = ?", .whole(turn)) } else { try unsent("entry", id) }
+            return true
         }
     }
     /// The photo is on the account. One that another device had added whole stays whole there.

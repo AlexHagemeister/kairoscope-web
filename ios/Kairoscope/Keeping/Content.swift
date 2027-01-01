@@ -34,6 +34,8 @@ struct Content: Codable, Equatable, Sendable {
         if base.map({ Given.isSame(mine.timing, $0.timing) }) ?? isDateJustTaken { all.timing = theirs.timing }
         else if !Given.isSame(theirs.timing, mine.timing), !Given.isSame(theirs.timing, base?.timing ?? "") { more += Given.said(theirs.timing) }
         if mine.words == base?.words { all.words = theirs.words }
+        // What was written on from is in there as a piece of its own, such as after they were put together once. So that piece becomes this.
+        else if let was = base?.words, let now = theirs.words, let on = replaced(was, in: now, with: mine.words) { all.words = on }
         else if theirs.words != base?.words, let words = theirs.words { more.append(words) }
         // What is in there already is not said twice.
         for text in more.reversed() where !text.isEmpty && !says(text, in: all.words ?? "") {
@@ -41,6 +43,22 @@ struct Content: Codable, Equatable, Sendable {
         }
         guard (all.words ?? "").utf16.count > most else { return (all, nil) }
         return (Content(name: theirs.name, words: theirs.words, timing: all.timing), mine)
+    }
+
+    /// Nil where it is no paragraph of its own in there, or where one of the two says all of the other already.
+    private static func replaced(_ old: String, in all: String, with new: String?) -> String? {
+        let gap = "\n\n"
+        if let new, says(all, in: new) || says(new, in: all) { return nil }
+        var from = all.startIndex
+        while !old.isEmpty, let found = all.range(of: old, range: from..<all.endIndex) {
+            let (before, after) = (all[..<found.lowerBound], all[found.upperBound...])
+            if before.isEmpty || before.hasSuffix(gap), after.isEmpty || after.hasPrefix(gap) {
+                let left = [String(before.dropLast(before.isEmpty ? 0 : 2)), new ?? "", String(after.dropFirst(after.isEmpty ? 0 : 2))].filter { !$0.isEmpty }
+                return left.isEmpty ? nil : left.joined(separator: gap)
+            }
+            from = all.index(after: found.lowerBound)
+        }
+        return nil
     }
 
     /// Whether it is in there as it is, and not only as a part of other words.

@@ -39,7 +39,7 @@ export async function readPhotoFile(read: ReadBytes): Promise<PhotoFileInfo> {
  * When a photo was taken that comes straight from the camera, or undefined when it does not. On an iPhone
  * "Take Photo" on a page gives one new JPEG without a date, always called "image.jpg" (WebKit's WKFileUploadPanel),
  * and its file is made once the person says to use it. So it is younger than the tap that opened the picker, at `opened`.
- * A picture from elsewhere with that very name is one too if the phone makes a new copy of it. Nothing tells them apart.
+ * A JPEG from elsewhere with that very name is one too if the phone makes a new copy of it. Nothing tells them apart.
  */
 export function justTaken(picked: readonly { name: string; lastModified: number }[], opened: number, zone: Zone): GivenDate | undefined {
   const [{ name, lastModified }, ...others] = picked;

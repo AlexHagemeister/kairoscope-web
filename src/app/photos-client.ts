@@ -119,7 +119,7 @@ export function createPhotosClient({
     try {
       const { type, isVideo, ...said } = await readPhotoFile(bytesOf(file));
       if (!type) return isVideo ? refusal("video", "No videos yet.") : refusal("photo_type_unknown", PHOTO_PROBLEMS.photo_type_unknown);
-      const taken = said.taken ?? fromCamera.get(file);
+      const taken = said.taken ?? (type === "image/jpeg" ? fromCamera.get(file) : undefined);
       return { ok: true, ...said, ...(taken && { taken }), type, print: await printOf(bytesOf(file), file.size, sha256) };
     } catch {
       return unreadable();

@@ -243,6 +243,10 @@ test("a photo just taken has its time for everyone who looks, and one saved earl
   notePicked([saved], opened);
   for (const one of [client(), client()]) expect(must(await one.glance(snapped)).taken?.from).toMatchObject({ year: 2026, month: 12, day: 31, minute: 0 });
   expect(must(await client().glance(saved)).taken).toBeUndefined();
+  // The camera makes only JPEGs, whatever a file is called.
+  const png = new File([picture()], "image.jpg", { lastModified: opened + 5000 });
+  notePicked([png], opened);
+  expect(must(await client().glance(png)).taken).toBeUndefined();
 });
 
 test("stopping ends what is on its way, and it goes on from there", async () => {

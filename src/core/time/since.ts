@@ -6,7 +6,7 @@
 
 import { daysFromCivil } from "./civil";
 import { bigNumber, bigNumberStep, grouped, MILLION, YEAR_SECONDS, yearsOnTick } from "./numbers";
-import { byTens, bySixty, inTurn, type LabelKind, type LabelMark } from "./label-kinds";
+import { bySix, byTens, bySixty, inTurn, type LabelKind, type LabelMark } from "./label-kinds";
 import type { LabelText } from "./label-row";
 import { add, DAY_SECONDS, diffSeconds, moment, type Moment } from "./moment";
 
@@ -77,15 +77,35 @@ export const SINCE_LADDER: readonly SinceTier[] = [
 const within = (ms: number) => SINCE_LADDER.find((tier) => tier.kind === "within" && tier.ms === ms)!;
 const TENS_OF_YEARS = SINCE_LADDER.filter((tier) => tier.kind === "years" && Number.isInteger(Math.log10(tier.years))).toReversed();
 
+const [[fifties, ...tens], ones] = [10, 1].map((days) => byTens(within(days * DAY)));
+/**
+ * A year ends in the middle of a stretch, and the last time before it that its neighbors would name is too far from it. So
+ * one nearer comes with them, out of a finer tier. `before` is how far apart those stand that they come between.
+ */
+const last = (tier: number, ms: number, before: number): LabelKind<SinceTier, LabelMark> =>
+  ({ tier: within(tier), apart: before / SEC, has: ({ index }) => index * tier === ms });
+
 /** Which of them are named, each kind between those of the one before it. */
 export const SINCE_KINDS: readonly LabelKind<SinceTier, LabelMark>[] = [
-  ...inTurn(TENS_OF_YEARS.slice(0, 1), Infinity),
+  ...inTurn(TENS_OF_YEARS.slice(0, 1)),
   ...TENS_OF_YEARS.slice(1).flatMap(byTens),
-  ...inTurn([within(100 * DAY)], YEAR_SECONDS),
-  ...[10, 1].flatMap((days) => byTens(within(days * DAY))),
-  ...inTurn([12, 6, 3, 1].map((hours) => within(hours * HOUR)), DAY_SECONDS),
-  ...bySixty(within(30 * MIN), within(5 * MIN), within(MIN)),
-  ...bySixty(within(30 * SEC), within(5 * SEC), within(SEC)),
+  // The 200th day is the nearest to the middle of a year.
+  { tier: within(100 * DAY), apart: YEAR_SECONDS / 2, has: ({ index }) => index === 2 },
+  ...inTurn([within(100 * DAY)]),
+  last(10 * DAY, 350 * DAY, 100 * DAY),
+  // From the 300th day over the end of the year to the next 50th are 115 days, and not twice 50.
+  { ...fifties, apart: 57.5 * DAY_SECONDS },
+  tens[0],
+  last(DAY, 360 * DAY, 20 * DAY),
+  tens[1],
+  ...ones.slice(0, 2),
+  last(12 * HOUR, 364.5 * DAY, 2 * DAY),
+  ...ones.slice(2),
+  last(6 * HOUR, 364.75 * DAY, DAY),
+  ...inTurn([within(12 * HOUR), within(6 * HOUR)]),
+  ...bySix(within(HOUR)),
+  ...bySixty([30, 15, 5, 1].map((minutes) => within(minutes * MIN))),
+  ...bySixty([30, 15, 5, 1].map((seconds) => within(seconds * SEC))),
   ...[100, 10, 1].flatMap((ms) => byTens(within(ms))),
 ];
 
@@ -147,10 +167,10 @@ const countYears = (years: number) => `${numberOf(years)} year${years === 1 ? ""
 /**
  * "3 minutes" where that is the whole distance from the Big Bang. Further on, "day 12" or "hour 6",
  * the part of it this tick counts, as a clock's tick says "3 pm" and not the date. From a million years
- * on it is the number alone, and the caption says of what. `every` is how many ticks there are to a label.
+ * on it is the number alone, and the caption says of what.
  */
-export function sinceLabel(tier: SinceTier, { index, year }: SinceMark, every: number): LabelText {
-  return { text: tier.kind === "years" ? yearsSince(year, tier.years * every) : withinYear(tier, index, year) };
+export function sinceLabel(tier: SinceTier, { index, year }: SinceMark): LabelText {
+  return { text: tier.kind === "years" ? yearsSince(year, tier.years) : withinYear(tier, index, year) };
 }
 
 const yearsSince = (year: number, step: number) => (year < MILLION ? countYears(year) : yearsOnTick(year, step));

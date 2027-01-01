@@ -29,15 +29,15 @@ const inYears = (count: number) => `in ${bigNumber(count)} years`;
 /**
  * Labels the tick `index` steps of `step` years from year 0, which is `year`. From a million years on
  * it is only the number, because two have to fit: "66 million", "65,999,900". Only the widest view has
- * the room to say "10 billion years ago". `every` is how many ticks there are to a label of its kind.
+ * the room to say "10 billion years ago".
  */
-export function yearTickLabel(index: number, step: number, year: number, every: number): string {
+export function yearTickLabel(index: number, step: number, year: number): string {
   const deep = step >= MILLION;
   const count = deep ? Math.abs(index) * step : year > 0 ? year : 1 - year;
   if (count < MILLION) return yearLabel(year);
   const ahead = deep ? index > 0 : year > 0;
   if (step === 1e10) return ahead ? inYears(count) : yearsAgo(count);
-  const number = yearsOnTick(count, step * every);
+  const number = yearsOnTick(count, step);
   return ahead ? `in ${number}` : number;
 }
 

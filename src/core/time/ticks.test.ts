@@ -5,7 +5,7 @@ import { caption, labelWidth } from "./labels";
 import { add, compare, diffSeconds, fromUnixMs, moment, type Moment } from "./moment";
 import { BIG_BANG, secondsSince, sinceWeight } from "./since";
 import type { RulerLabel } from "./label-row";
-import { READABLE } from "./label-size";
+import { LABEL_PX, READABLE } from "./label-size";
 import { finenessOf, tickReach, ticks, ticksPassed, type Tick } from "./ticks";
 import { toLocal, UTC, type Zone } from "./zone";
 
@@ -37,11 +37,11 @@ describe("deep time", () => {
   test("milliseconds still tick at 285 million years and at the Big Bang", () => {
     const deep = moment(daysFromCivil(-285_000_000, 7, 1), 43_200.5);
     for (const center of [NOW, deep, moment(BIG_BANG.day, 43_200.5)]) {
-      const row = named(center, 0.001 / 40);
+      const row = named(center, 0.001 / 60);
       expect(row.length).toBeGreaterThan(2);
-      for (let i = 1; i < row.length; i++) expect(row[i].x - row[i - 1].x).toBeCloseTo(80, 3);
+      for (let i = 1; i < row.length; i++) expect(row[i].x - row[i - 1].x).toBeCloseTo(120, 3);
     }
-    expect(words(named(deep, 0.001 / 40))).toEqual(["2.496s", "2.498s", "2.5s", "2.502s", "2.504s"]);
+    expect(words(named(deep, 0.001 / 60))).toEqual(["2.498s", "2.5s", "2.502s"]);
   });
 
   test("no tick comes before the Big Bang, at any zoom", () => {
@@ -52,7 +52,7 @@ describe("deep time", () => {
 
   test("a 10-billion-year label at full zoom-out on a phone", () => {
     const middle = moment(Math.round(BIG_BANG.day / 2), 0);
-    expect(words(read(named(middle, (13.787e9 * YEAR) / 390)))).toEqual(["10 billion years ago", "4 billion", "now"]);
+    expect(words(read(named(middle, (13.787e9 * YEAR) / 390)))).toEqual(["10 billion years ago", "5 billion", "now"]);
     // And with the present in the middle, all of time to its left.
     expect(words(named(NOW, (13.787e9 * YEAR) / 167))).toContain("10 billion years ago");
   });
@@ -61,8 +61,8 @@ describe("deep time", () => {
     const row = (spp: number, y: number) => words(named(year(y), spp * YEAR));
     expect(row(60, -20_000)).toEqual(expect.arrayContaining(["30,000 BC", "20,000 BC", "10,000 BC"]));
     expect(row(1000, -200_000)).toContain("200,000 BC");
-    expect(row(4000, -4_000_000)).toEqual(expect.arrayContaining(["4.4 million", "4 million", "3.4 million"]));
-    expect(row(4e6, -4_000_000_000)).toEqual(expect.arrayContaining(["4.4 billion", "4 billion", "3.4 billion"]));
+    expect(row(4000, -4_000_000)).toEqual(expect.arrayContaining(["4.5 million", "4 million", "3.5 million"]));
+    expect(row(4e6, -4_000_000_000)).toEqual(expect.arrayContaining(["4.5 billion", "4 billion", "3.5 billion"]));
     expect(row(7, -66_000_000)).toEqual(expect.arrayContaining(["66.001 million", "66 million", "65.999 million"]));
     expect(row(0.7, -66_000_000)).toEqual(expect.arrayContaining(["66,000,100", "66 million", "65,999,900"]));
     // In the billions, a fourth decimal, and then the last six digits.
@@ -75,7 +75,11 @@ describe("deep time", () => {
     }
     expect(row(0.02, 2011)).toEqual(["2008", "2010", "2012", "2014"]);
     // A year has its number at every zoom, and its months stand between.
-    expect(row(0.003, 2012)).toEqual(["Jul", "Oct", "2012", "Apr", "Jul"]);
+    expect(row(0.0016, 2012)).toEqual(["Oct", "2012", "Apr"]);
+    // Closer, every second month in place of the quarters, also before 1 BC.
+    expect(row(0.001, 2012)).toEqual(["Nov", "2012", "Mar"]);
+    expect(row(0.001, -9000)).toEqual(["Nov", "9001 BC", "Mar"]);
+    expect(row(0.0016, -9000)).toEqual(["Oct", "9001 BC", "Apr"]);
   });
 
   test("the tick nearest the present reads 1 BC while years count, then now, within 2 px of the dot", () => {
@@ -85,7 +89,7 @@ describe("deep time", () => {
       const starts = row.filter(({ text }) => text === "now" || text === "1 BC");
       expect(starts.length).toBeLessThanOrEqual(1);
       if (starts[0]?.text === "now") expect(Math.abs(starts[0].x - 195)).toBeLessThan(2);
-      if (starts.length > 0) expect(starts[0].text === "now").toBe(spp > 4000);
+      if (starts.length > 0) expect(starts[0].text === "now").toBe(spp > 4383);
       // While one goes and the other comes, there are still two to read.
       expect(read(row).length).toBeGreaterThanOrEqual(2);
     }
@@ -102,28 +106,97 @@ describe("deep time", () => {
     }
   });
 
-  // 390 px wide. Narrower, a few zooms in a thousand have one at the worst place, among numbers long ago.
-  test("two labels can be read at every zoom and place, and one beside the light", () => {
+  test("two labels can be read at every zoom, place, and width, and one beside the light", () => {
     const places = [
       NOW, year(1000), year(1), year(-9_000), year(-150_000), year(-66_000_000), year(-4_567_890_123), year(-11_145_179_248),
       year(3_000_000), year(2_100_000_000), BIG_BANG, ...[1, 380_000, 6e7, 4e8].map((years) => add(BIG_BANG, years * YEAR)),
     ];
-    for (const [width, step] of [[390, 1.5], [874, 4]]) {
+    for (const [width, step] of [[320, 1.9], [360, 2.3], [390, 1.5], [568, 2.3], [667, 2.9], [874, 4]]) {
       for (const [i, place] of places.entries()) {
         for (let spp = 0.000025 * (1 + i / 100); spp < 8.2e7 * YEAR; spp *= step) {
-          for (let px = 0; px < 390; px += 78) {
+          for (let px = 0; px < width; px += width / 5) {
             const center = add(place, px * spp);
             const since = sinceWeight(center, spp);
-            // Where one way of counting fades into the other, neither shows for a moment.
-            if ((since > 0 && since < 1) || diffSeconds(center, NOW) > 13.7e9 * YEAR) continue;
+            // Where one way of counting fades into the other, neither shows for a moment. And far ahead "in 10 billion years"
+            // leaves only one on the narrowest screens.
+            if ((since > 0 && since < 1) || diffSeconds(center, NOW) > (width < 390 ? 1e9 : 13.7e9) * YEAR) continue;
             const light = width / 2 - secondsSince(center) / spp;
             const row = named(center, spp, LA, width);
-            if (read(row, width).length < (light < 0 ? 2 : 1)) throw new Error(`${words(row)} at ${spp} s/px, ${px} px after ${JSON.stringify(place)}`);
+            if (read(row, width).length < (light < 0 ? 2 : 1)) throw new Error(`${words(row)} at ${spp} s/px, ${px} px after ${JSON.stringify(place)}, ${width} wide`);
           }
         }
       }
     }
   }, 20_000);
+
+  /** Every way a place can lie on the screen, over a stretch of zooms in small steps. */
+  const fewest = (place: Moment, [from, to]: readonly [number, number], width: number) => {
+    let least = Infinity;
+    for (let spp = from; spp < to; spp *= 1.02) {
+      for (let px = 0; px <= width; px += width / 12) least = Math.min(least, read(named(add(place, (px - width / 2) * spp), spp, LA, width), width).length);
+    }
+    return least;
+  };
+  test.each([320, 360, 390, 568, 667, 874])("nor is there a narrow place with one where a count turns over, %d px wide", (width) => {
+    // "1 BC" gives way to "now".
+    expect(fewest(NOW, [2400 * YEAR, 6000 * YEAR], width)).toBeGreaterThanOrEqual(2);
+    // A year counted from the Big Bang ends in half a stretch of days, and its own name is long.
+    for (const years of [380_000, 6e7]) expect(fewest(add(BIG_BANG, years * YEAR), [300, 40_000], width)).toBeGreaterThanOrEqual(2);
+    // The middle of a month, the turn of it, and the middle of the next.
+    for (const month of ["03", "12"]) expect(fewest(at(`2026-${month}-01T08:00Z`), [2500, 12_000], width)).toBeGreaterThanOrEqual(2);
+  }, 20_000);
+
+  test("an upright phone has about three words, and never more than six but for a moment", () => {
+    let views = 0;
+    let all = 0;
+    let crowded = 0;
+    for (let spp = 0.0001; spp < 1e6 * YEAR; spp *= 1.05) {
+      for (const px of [0, 90, 210]) {
+        const count = named(add(NOW, px * spp), spp).filter(({ x, opacity }) => x > 0 && x < 390 && opacity >= 0.3).length;
+        views++;
+        all += count;
+        if (count > 6) crowded++;
+        expect(count).toBeLessThanOrEqual(7);
+      }
+    }
+    expect(all / views).toBeLessThan(3.15);
+    expect(crowded / views).toBeLessThan(0.005);
+  });
+
+  test("those that can be read stand in even steps, but while some make way for others", () => {
+    for (const [from, to] of [[1 / 400, 1 / 7], [1 / 7, 9], [9, 220], [0.01 * YEAR, YEAR]]) {
+      let views = 0;
+      let uneven = 0;
+      for (let spp = from; spp < to; spp *= 1.01) {
+        // The middle of an hour, and far from the years around 1 BC.
+        const row = read(named(at("2020-06-15T22:30:20Z"), spp, UTC)).filter(({ x }) => x > 0 && x < 390);
+        const steps = row.slice(1).map((l, i) => l.x - row[i].x);
+        views++;
+        if (Math.max(...steps) > 1.1 * Math.min(...steps)) uneven++;
+      }
+      expect(uneven / views).toBeLessThan(0.08);
+    }
+  });
+
+  test("what can be read is no speck, and nothing stays long that cannot", () => {
+    let views = 0;
+    let faint = 0;
+    for (let spp = 0.0001; spp < 1e6 * YEAR; spp *= 1.02) {
+      const row = named(NOW, spp).filter(({ x }) => x > 20 && x < 370);
+      for (const { opacity, size } of row) if (opacity >= 0.3) expect(size * LABEL_PX).toBeGreaterThan(7.7);
+      views++;
+      if (row.some(({ size, opacity }) => size * LABEL_PX < 10 && opacity > 0.05 && opacity < 0.45)) faint++;
+    }
+    expect(faint / views).toBeLessThan(0.1);
+  });
+
+  test("only tiers with labels are worked out past the edges", () => {
+    let asked = 0;
+    const counting: Zone = { offsetAt: (moment) => (asked++, LA.offsetAt(moment)) };
+    // Days 20 px apart without labels, under weeks with them. As far out as those it was 386.
+    ticks({ center: NOW, secPerPx: 86_400 / 20, width: 390 }, counting, "en-US");
+    expect(asked).toBeLessThan(330);
+  });
 
   test("no two labels on the screen say the same number of years", () => {
     for (const place of [year(-66_000_000), year(-4_567_890_123), year(-11_145_179_248), year(2_100_000_000), add(BIG_BANG, 4e8 * YEAR), add(BIG_BANG, 1.05e9 * YEAR)]) {
@@ -152,7 +225,10 @@ describe("deep time", () => {
     }
   });
 
-  test("a label grows all the way in, and is the same coming and going", () => {
+  /** The ones in the middle of ten, and the quarters of an hour, a minute, and a half day or year. */
+  const makesWay = (text: string) => /5[0,.]*\D*$|^(hour )?(3|9)( [ap]m)?$|^hour (15|21)$|^(Apr|Oct)$/.test(clean(text));
+
+  test("a label grows all the way in, but for those that make way, and is the same coming and going", () => {
     const wrong: string[] = [];
     for (const place of [NOW, year(-66_000_000), add(BIG_BANG, 380_000 * YEAR)]) {
       let last = new Map<string, RulerLabel>();
@@ -165,8 +241,10 @@ describe("deep time", () => {
             const closer = last.get(key);
             // "1 BC" gives way to "now", in the same place.
             if (!closer || l.text === "now" || l.text === "1 BC") continue;
-            const good = l.text === closer.text && l.size <= closer.size + 1e-9 && closer.size / l.size < 1.15
-              && l.opacity <= closer.opacity + 1e-9 && closer.opacity - l.opacity < 0.15;
+            const grows = l.size <= closer.size + 1e-9 && l.opacity <= closer.opacity + 1e-9;
+            const seen = Math.max(l.opacity, closer.opacity) > 0.03;
+            const good = l.text === closer.text && (grows || makesWay(l.text)) && (!seen || Math.abs(Math.log(closer.size / l.size)) < Math.log(1.15))
+              && Math.abs(closer.opacity - l.opacity) < 0.15;
             if (!good) wrong.push(`${closer.text} ${closer.size} ${closer.opacity} to ${l.text} ${l.size} ${l.opacity} at ${spp}`);
           }
           // What comes or goes does so faint and small.
@@ -225,7 +303,7 @@ describe("local clocks", () => {
   const hour = (t: Tick, zone: Zone) => toLocal(t.at, zone).sec / 3600;
 
   test("hour ticks are real hours through a spring change: 2 am never comes", () => {
-    expect(words(named(at("2026-03-08T10:00Z"), 36))).toEqual([intl("2026-03-08", { weekday: "short", day: "numeric" }), "1 am", "3 am", "4 am", "5 am"]);
+    expect(words(named(at("2026-03-08T10:00Z"), 36))).toEqual([intl("2026-03-08", { weekday: "short", day: "numeric" }), "1 am", "3 am", "4 am"]);
   });
 
   test("and through a fall change: 1 am comes twice, an hour apart", () => {

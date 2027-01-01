@@ -6,7 +6,7 @@
 // where that leaves no room beside an earlier kind, it is smaller or not there yet. Room is time over zoom, so none of
 // this changes as one travels.
 
-import { arrival, sizeOf, strengthOf, swelling } from "./label-size";
+import { arrival, fitting, roomy, sizeOf, staying, strengthOf, swelling } from "./label-size";
 import type { LabelKind, LabelMark } from "./label-kinds";
 import { labelWidth } from "./labels";
 import type { Moment } from "./moment";
@@ -46,38 +46,57 @@ export interface LabelText {
 
 interface Row<T, M> {
   /** From the longest apart to the shortest. */
-  readonly kinds: readonly LabelKind<T, LabelMark>[];
+  readonly present: readonly Present<T>[];
   /** The tier's ticks as far out as LABELS_REACH_PX. */
   marks(tier: T): { readonly mark: M; readonly x: number }[];
-  label(tier: T, mark: M, every: number): LabelText;
+  label(tier: T, mark: M): LabelText;
   /** How strong a label of full size is. */
   readonly strength: number;
 }
 
-export function labelRow<T, M extends LabelMark>({ kinds, marks, label, strength: full }: Row<T, M>, secPerPx: number, width: number): RulerLabel[] {
+interface Present<T> {
+  readonly kind: LabelKind<T, LabelMark>;
+  /** Their size and strength where nothing is beside them. */
+  readonly size: number;
+  readonly strength: number;
+}
+
+/** The kinds there are at a zoom. Only their tiers need ticks as far out as LABELS_REACH_PX. */
+export function kindsAt<T>(kinds: readonly LabelKind<T, LabelMark>[], secPerPx: number, width: number): Present<T>[] {
+  const present: Present<T>[] = [];
+  let before = Infinity;
+  for (const kind of kinds) {
+    const arrived = arrival(before / secPerPx, width);
+    if (arrived === 0) break;
+    before = kind.apart;
+    const left = kind.leaves ? staying(kind.apart / secPerPx, width) : { size: 1, strength: 1 };
+    if (left.size > 0) present.push({ kind, size: fitting(width) * sizeOf(kind.apart / secPerPx) * swelling(arrived) * left.size, strength: arrived * left.strength });
+  }
+  return present;
+}
+
+export function labelRow<T, M extends LabelMark>({ present, marks, label, strength: full }: Row<T, M>, secPerPx: number, width: number): RulerLabel[] {
   const row: RulerLabel[] = [];
   const taken: { x: number; half: number }[] = [];
   const said = new Set<string>();
-  for (const kind of kinds) {
-    const arrived = arrival(kind.before / secPerPx, width);
-    if (arrived === 0) break;
-    const most = sizeOf(kind.apart / secPerPx) * swelling(arrived);
-    const clear = (kind.alone ?? kind.apart) / secPerPx - GAP_PX;
+  for (const { kind, size: alone, strength: there } of present) {
+    const clear = kind.apart / secPerPx - GAP_PX;
     const here: typeof taken = [];
     for (const { mark, x } of marks(kind.tier)) {
       if (kind.has && !kind.has(mark)) continue;
       const key = `${mark.at.day} ${mark.at.sec}`;
       if (said.has(key)) continue;
       said.add(key);
-      const { text, share = 1 } = label(kind.tier, mark, kind.every);
+      const { text, share = 1 } = label(kind.tier, mark);
       const wide = roomFor(text);
       // Beside its own kind, and beside each that was there before.
-      let size = Math.min(most, clear / wide);
+      const most = Math.min(alone, clear / wide);
+      let size = most;
       for (const other of taken) size = Math.min(size, (2 * (Math.abs(x - other.x) - GAP_PX - other.half)) / wide);
       if (size <= 0) continue;
       // Also while it is still too small to be seen, or those beside it would jump when it comes.
       here.push({ x, half: (wide * size) / 2 });
-      const strength = strengthOf(size) * arrived;
+      const strength = strengthOf(size) * there * roomy(size / most);
       if (strength <= 0) continue;
       const opacity = strength * full * share * onScreen(x, width, wide * size);
       if (x > -EDGE_PX && x < width + EDGE_PX) row.push({ at: mark.at, x, text, size, opacity });

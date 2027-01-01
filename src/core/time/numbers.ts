@@ -19,7 +19,7 @@ export function bigNumber(count: number): string {
 export const bigNumberStep = (count: number) => (count >= BILLION ? BILLION : MILLION) / 1000;
 
 /**
- * How a tick says a count of years, the same way all along labels of one kind, which stand `step` years apart: in words
+ * How a tick says a count of years, the same way all along a tier, whose ticks stand `step` years apart: in words
  * as far as three decimals go, then in digits. In the billions digits are too long for two to fit on a phone. There it
  * takes a fourth decimal, "4.5405 billion", and closer in gives only the last six digits, "…890,400", which come again
  * a million years on. That is off the screen.

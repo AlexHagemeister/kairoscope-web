@@ -23,9 +23,9 @@ const opening = (span: number): [Moment, number] => [add(BIG_BANG, span / 2), sp
 
 describe("the ruler near the Big Bang", () => {
   test("counts forward from it, at every zoom", () => {
-    expect(labels(...opening(1e9 * YEAR))).toEqual(["200 million", "400 million", "600 million", "800 million", "1 billion"]);
-    expect(labels(...opening(1e8 * YEAR))).toEqual(["20 million", "40 million", "60 million", "80 million", "100 million"]);
-    expect(labels(...opening(1e6 * YEAR))).toEqual(["200,000 years", "400,000 years", "600,000 years", "800,000 years", "1 million"]);
+    expect(labels(...opening(0.8e9 * YEAR))).toEqual(["200 million", "400 million", "600 million", "800 million"]);
+    expect(labels(...opening(0.8e8 * YEAR))).toEqual(["20 million", "40 million", "60 million", "80 million"]);
+    expect(labels(...opening(0.8e6 * YEAR))).toEqual(["200,000 years", "400,000 years", "600,000 years", "800,000 years"]);
     expect(labels(...opening(YEAR))).toContain("200 days");
     expect(labels(...opening(86_400))).toContain("12 hours");
     expect(labels(...opening(1))).toContain("0.4s");
@@ -73,8 +73,8 @@ describe("the ruler near the Big Bang", () => {
   });
 
   test("ticks stay exact at the closest zoom, 380,000 years on", () => {
-    const row = named(after(380_000, 0.5), 0.001 / 40);
-    expect(row.length).toBeGreaterThan(1);
+    const row = named(after(380_000, 0.5), 0.001 / 60);
+    expect(row.length).toBeGreaterThan(2);
     for (let i = 1; i < row.length; i++) expect(row[i].x - row[i - 1].x).toBeCloseTo(row[1].x - row[0].x, 3);
   });
 });

@@ -48,7 +48,7 @@ describe("two things with the same loose date", () => {
   const seen = (items: readonly Item[], room: Room, justAdded?: string) => {
     const prepared = prepare(items, { zones, now: NOW, room, measure, photos: [{ id: "p", entryId: pictured.id, place: 0, ratio: 1 }], justAdded });
     const { anchor } = prepared.own.find(({ item }) => item.id === bread.id)!;
-    return layout(prepared, { center: anchor, secPerPx: (30 * 86400) / 100, width: 390 }, NOW).hangs.sort((a, b) => a.depth - b.depth).map(({ text, opacity }) => [text, opacity]);
+    return layout(prepared, { center: anchor, secPerPx: (30 * 86400) / 100, width: 390 }, NOW).hangs.toSorted((a, b) => a.depth - b.depth).map(({ text, opacity }) => [text, opacity]);
   };
   test("have a name each where there are two depths, and the third is the first to be counted", () => {
     expect(seen([bread, book, pictured], ROOMS[844])).toEqual([["Made bread", 1], ["Read a book", 1]]);
@@ -61,6 +61,28 @@ describe("two things with the same loose date", () => {
       expect(seen([...items, walk], ROOMS[844], book.id)[0]).toEqual(["Read a book", 1]);
     }
   });
+});
+
+test("where names hang close over the pictures, none stands over one that is not its own, as if it were its title", () => {
+  for (const [room, width, atLeast] of [[ROOMS[402], 874, 2], [ROOMS[375], 667, 1.5], [ROOMS[568], 320, 1.5]] as const) {
+    const prepared = make(life, room, photos);
+    const { placed } = prepared.pictures!;
+    const { y, size } = prepared.rows.pictures!;
+    let [names, over, screens] = [0, 0, 0];
+    for (let zoom = (20 * YEAR) / width; zoom > YEAR / 4 / width; zoom /= 1.3) for (let back = width * 0.3; back * zoom < 15 * YEAR && back < 6 * width; back += width / 3) {
+      const { hangs, stacks } = layout(prepared, viewAt(zoom, back, width), NOW);
+      screens++;
+      for (const { item, opacity, left, width: wide, y: baseline } of hangs) {
+        if (opacity < 0.5 || left < 0 || left + wide > width) continue;
+        names++;
+        if (y - size / 2 - baseline > 30) continue;
+        over += Number(stacks.some(({ x, passing, ranges, sheets: [top] }) => !passing && top.opacity > 0.5 && Math.abs(left + wide / 2 - x) < top.width / 2
+          && !ranges.some(([first, end]) => placed.slice(first, end).some(({ picture }) => picture.entryId === item.id))));
+      }
+    }
+    // One with no room beside them at any zoom is there all the same. Without the rule it is every fourth.
+    expect([room.height, over / names < 0.02, names / screens > atLeast]).toEqual([room.height, true, true]);
+  }
 });
 
 /** Entries of which that share is dated to a year, a month, or about a day. */

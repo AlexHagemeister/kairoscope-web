@@ -8,6 +8,7 @@ import {
   type GivenDate, type Moment, type View, type Zones,
 } from "../time";
 import { buildTree, type Node, type Range, type Tree } from "./groups";
+import type { Near, Window } from "./lanes";
 import type { Entry, Rows } from "./prepare";
 import { fittedAt, slowestFor, swelling, UNDER_PICTURES } from "./size";
 import {
@@ -135,6 +136,41 @@ export function placePictures(photos: readonly Picture[], own: readonly Entry[],
     compare(a, b) || byText(p.entryId, q.entryId) || p.place - q.place || byText(p.id, q.id));
   return placed;
 }
+
+/** With its middle this near to that of a picture, a name is over it. */
+export const overPicture = (size: number) => (WIDEST_PICTURE * size) / 2;
+
+/**
+ * What the middle of a name that hangs close over the pictures at `anchor` has to keep clear of, or it would read as a title: every
+ * stack that holds none of `entryId`, at the zooms at which it is there, and on its way into the next.
+ */
+export function stacksBeside({ placed, tree }: Pictures, size: number, anchor: Moment, entryId: string, closest: number): Near[] {
+  const near: Near[] = [];
+  const pad = overPicture(size);
+  const away = (at: Moment) => diffSeconds(at, anchor);
+  const todo = tree ? [{ node: tree as Node, until: Infinity, into: null as Node | null }] : [];
+  while (todo.length > 0) {
+    const { node, until, into } = todo.pop()!;
+    // None of its photos comes near while it is there, and so no part of it does.
+    const outside = Math.max(away(placed[node.first].anchor), -away(placed[node.end - 1].anchor));
+    if (until <= closest || outside > until * pad) continue;
+    for (const part of node.parts ?? []) todo.push({ node: part, until: node.joins, into: node });
+    if (holds(placed, node, entryId)) continue;
+    const from = Math.max(node.joins, node.parts ? 0 : placed[node.first].closest);
+    const keepClear = (gap: number, during: Window) => {
+      if (during.closest < during.widest) near.push({ during, needs: [{ gap, pad, first: 0, second: 0 }], isFirst: true, other: () => 0 });
+    };
+    keepClear(Math.abs(away(node.center)), { closest: from, widest: until });
+    if (!into || holds(placed, into, entryId)) continue;
+    const [a, b] = [away(node.center), away(into.center)];
+    keepClear(a * b <= 0 ? 0 : Math.min(Math.abs(a), Math.abs(b)), { closest: Math.max(from, until / FADE_ZOOM), widest: until });
+  }
+  return near;
+}
+const holds = (placed: readonly PlacedPicture[], { first, end }: Node, entryId: string) => {
+  for (let i = first; i < end; i++) if (placed[i].picture.entryId === entryId) return true;
+  return false;
+};
 
 /** How they gather, at the size they are drawn at. */
 export const gatherPictures = (placed: readonly PlacedPicture[], size: number): Pictures => inOrder(placed, buildTree(placed, spacingFor(size)));

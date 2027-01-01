@@ -4,9 +4,9 @@
 import { diffSeconds, earliest, type Moment, type View } from "../time";
 import { namesClearOf } from "./clear";
 import type { Window } from "./lanes";
-import { stacksAt, type Stack } from "./pictures";
+import { overPicture, stacksAt, type Stack } from "./pictures";
 import { riseAt, specksAt, type Speck } from "./points";
-import { countsFor, isOnlyNow, lasting, MORE_DIGITS, type Entry, type Item, type Prepared } from "./prepare";
+import { countsFor, isOnlyNow, isTitle, lasting, MORE_DIGITS, type Entry, type Item, type Prepared } from "./prepare";
 import { SEEN, type Profile } from "./profile";
 import { passesFrom, ramp, sizeAt, sizesOf, stays } from "./size";
 import { ARRIVES_EARLY, DOT_PX, FADE_ZOOM, FROM_DOT_PX, GAP_PX, HAIR_PAD_PX, HANG_GAP_PX, LANE_PX, MIN_SHAPE_PX, MORE_FADE_PX, MORE_GAP_PX, NAME_INSET_PX, NAME_TALL_PX, OPEN_PX, OVER_YIELDS_SCREENS, PHONE_PX, SPAN_YIELDS_SCREENS, TOUCHABLE, UNKNOWN_FADE_PX } from "./tuning";
@@ -230,12 +230,12 @@ const besideNames = (x: number, names: readonly Pick<Hang, "left" | "width" | "o
   names.reduce((free, { left, width, opacity }) => Math.min(free, 1 - Math.min(1, 2 * opacity) * clamp(1 - (Math.max(left - x, x - left - width) - HAIR_PAD_PX) / HAIR_PAD_PX, 0, 1)), 1);
 
 /** The names of moments that hang from their points. One whose picture gets its name under it gives it up first, so that it can never be read twice. */
-function hangsAt({ own, rows }: Prepared, { center, secPerPx: zoom, width: screen }: View, now: Moment, stacks: readonly Stack[]): Hang[] {
+function hangsAt({ own, rows, pictures }: Prepared, { center, secPerPx: zoom, width: screen }: View, now: Moment, stacks: readonly Stack[]): Hang[] {
   const named = new Map<string, number>();
   for (const { naming, sheets: [{ picture }] } of stacks) if (naming > 0) named.set(picture.entryId, Math.max(naming, named.get(picture.entryId) ?? 0));
   const xOf = (at: Moment) => screen / 2 + diffSeconds(at, center) / zoom;
   const dotX = xOf(now);
-  const hangs: (Hang & { /** Px from its own place. */ moved: number })[] = [];
+  const hangs: (Hang & { home: number })[] = [];
   for (let i = 0; i < own.length; i++) {
     const entry = own[i];
     const { item, also, place, anchor, text, nameWidth, from, to, pictured } = entry;
@@ -255,17 +255,25 @@ function hangsAt({ own, rows }: Prepared, { center, secPerPx: zoom, width: scree
     const opacity = strength(place.name, zoom, pictured !== null) * (1 - (named.get(item.id) ?? 0)) * seen;
     if (opacity < FAINT) continue;
     const open = clamp((end - begin - MIN_SHAPE_PX) / (OPEN_PX - MIN_SHAPE_PX), 0, 1);
-    hangs.push({ item, also, depth: place.lane, x, text, left, width, y: rows.names[place.lane], size, opacity, hair: pictured === null ? 1 - open : 1, moved: Math.abs(left - home) });
+    hangs.push({ item, also, depth: place.lane, x, text, left, width, y: rows.names[place.lane], size, opacity, hair: pictured === null ? 1 - open : 1, home });
   }
   // Only names in their own places are sure to be clear of each other. Of two, the one that has moved further gives way.
-  return hangs.map(({ moved, ...hang }) => {
+  const movedBy = ({ left, home }: (typeof hangs)[number]) => Math.abs(left - home);
+  return hangs.map(({ home, ...hang }) => {
+    const moved = Math.abs(hang.left - home);
     if (moved === 0) return hang;
-    const free = hangs.reduce((least, other) => {
+    const beside = hangs.reduce((least, other) => {
       if (other.item === hang.item) return least;
       const clear = (from: number, to: number, pad: number) => 1 - other.opacity * clamp(1 - Math.max(from - hang.left - hang.width, hang.left - to) / pad, 0, 1);
-      if (other.depth === hang.depth) return other.moved > moved ? least : Math.min(least, clear(other.left, other.left + other.width, HANG_GAP_PX));
+      if (other.depth === hang.depth) return movedBy(other) > moved ? least : Math.min(least, clear(other.left, other.left + other.width, HANG_GAP_PX));
       return other.depth > hang.depth && other.hair > 0 ? Math.min(least, clear(other.x, other.x, HAIR_PAD_PX)) : least;
     }, 1);
+    // Nor does it come to stand over a picture that is not its own.
+    const free = !rows.pictures || !isTitle(rows, hang.y) ? beside : stacks.reduce((least, { x, ranges, sheets: [top] }) => {
+      const clearAt = (left: number) => clamp((Math.abs(left + hang.width / 2 - x) - overPicture(rows.pictures!.size)) / NAME_INSET_PX + 1, 0, 1);
+      const over = top.opacity * (clearAt(home) - clearAt(hang.left));
+      return over <= 0 || ranges.some(([first, end]) => pictures!.placed.slice(first, end).some(({ picture }) => picture.entryId === hang.item.id)) ? least : Math.min(least, 1 - over);
+    }, beside);
     return { ...hang, opacity: hang.opacity * free };
   }).filter(({ opacity }) => opacity >= FAINT);
 }

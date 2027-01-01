@@ -137,7 +137,7 @@ function apartFrom(all: readonly Need[], first: Size, second: Size, during: Wind
 }
 
 /** Something in a lane that a name there has to keep clear of. */
-interface Near {
+export interface Near {
   readonly during: Window;
   readonly needs: readonly Need[];
   /** The name is the first of the two. */
@@ -317,17 +317,18 @@ export class Hooks {
     this.lanes = Array.from({ length: depths }, () => new Lane(dot));
   }
 
-  /** Where there is most room for it beside those that hang already, or null. */
-  hang(request: Request): Placed | null {
+  /** Where there is most room for it beside those that hang already, and what else is near at each depth, or null. */
+  hang(request: Request, near: (lane: number) => readonly Near[] = () => []): Placed | null {
     const thread = { ...request, nameWidth: 0 };
     const { hair: until = 0 } = request;
     let best: (Placed & { shape: Window }) | null = null;
     this.lanes.forEach((at, lane) => {
       const blocks = at.blocks(request);
+      const beside = [...blocks.name, ...near(lane)];
       const passes = this.lanes.slice(0, lane).flatMap((over) => over.blocks(thread).shape)
         .flatMap(({ closest, widest }) => (widest > until ? [{ closest: Math.max(closest, until), widest }] : []));
       for (const free of gaps(within(request.scale, request.limits), [...blocks.shape, ...passes])) {
-        const name = largest(nameGaps(free, blocks.name, request.sizes));
+        const name = largest(nameGaps(free, beside, request.sizes));
         if (name && (!best || size(name) > size(best.shape) + 1e-9)) best = { request, lane, shape: { ...name }, name: { ...name } };
       }
     });

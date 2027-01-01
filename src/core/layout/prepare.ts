@@ -2,14 +2,14 @@
 
 import { add, BIG_BANG, compare, diffSeconds, earliest, isSinceDate, labelBaseline, latest, tickReach, YEAR_SECONDS, type LineTiming, type Moment, type Zones } from "../time";
 import { assignLanes, Hooks, stayWhenClose, stayWhenFar, within, type Lane, type Place, type Placed, type Request, type Window } from "./lanes";
-import { gatherPictures, placePictures, type Picture, type Pictures } from "./pictures";
+import { gatherPictures, placePictures, stacksBeside, type Picture, type Pictures } from "./pictures";
 import { heldBy, pointsOf, type Point } from "./points";
 import { profileOf, SEEN, type Profile } from "./profile";
 import { passesFrom, sizesOf, stays } from "./size";
 import {
   CLOSEST_LATE, DEPTH_PX, EARLIEST_SEC_PER_PX, EVENT_LEAVES_SCREENS, FADE_ZOOM, FROM_DOT_PX, FURTHEST_SEC_PER_PX, HISTORY_FROM_BIG_BANG_PX, HANDS_OVER, HISTORY_GAP_PX, INSIDE_SCREENS, LANE_PX,
   LEAST_AGE_SECONDS, LEAST_LIFE_YEARS, LEAST_PICTURE_PX, LIFE_PX, LOOSE_SECONDS, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MAX_PICTURE_NAME_PX, MAX_SHARED_NAME_PX, MIN_SHAPE_PX, MORE_ROW_PX, MOST_HISTORY_GAP_PX, MOST_PICTURE_PX, NAME_INSET_PX, NAME_RISE_PX,
-  NAME_TALL_PX, NAMES_PX, OPEN_PX, OVER_PICTURE_PX, OVER_YIELDS_SCREENS, PASSED_SCREENS, PHONE_PX, PICTURE_NAME_PX, SIDEWAYS_HISTORY_GAP_PX, SIDEWAYS_NAMES_PX, SIDEWAYS_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS, STAYS_LONGER, UNKNOWN_FADE_PX,
+  NAME_TALL_PX, NAMES_PX, OPEN_PX, OVER_PICTURE_PX, OVER_YIELDS_SCREENS, PASSED_SCREENS, PHONE_PX, PICTURE_NAME_PX, SIDEWAYS_HISTORY_GAP_PX, SIDEWAYS_NAMES_PX, SIDEWAYS_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS, STAYS_LONGER, TITLE_PX, UNKNOWN_FADE_PX,
 } from "./tuning";
 
 export interface Item {
@@ -127,6 +127,9 @@ function rowsFor({ height, top, bottom, side = 0 }: Room, hasPhotos: boolean): R
     moreFromRight: Math.max(NAME_INSET_PX, side),
   };
 }
+
+/** Whether a name with that baseline would read as the title of a picture under it. */
+export const isTitle = ({ pictures }: Rows, y: number) => pictures !== null && pictures.y - pictures.size / 2 - y < TITLE_PX;
 
 /** The words for how many more there are are about this many digits wide. */
 export const MORE_DIGITS = 11;
@@ -373,6 +376,15 @@ export function prepare(
       scale: { closest, widest: from !== undefined && d.item.unnamed ? from * FADE_ZOOM : widest }, limits,
     };
   };
+  const isOverPictures = rows.names.map((y) => isTitle(rows, y));
+  const hangOn = (hooks: Hooks, all: readonly Draft[]) => {
+    const [d] = all;
+    const request = hangAs(all);
+    if (!pictures || !rows.pictures || !isOverPictures.includes(true)) return hooks.hang(request);
+    const beside = stacksBeside(pictures, rows.pictures.size, at(d), d.item.id, request.limits.closest);
+    // One that finds no room at all beside the pictures, though it went first, hangs over them rather than nowhere.
+    return hooks.hang(request, (lane) => (isOverPictures[lane] ? beside : [])) ?? (urgent.has(d) ? hooks.hang(request) : null);
+  };
   /** A name, and all that it speaks for, by the one whose name it is. */
   let hangs = new Map<Draft, { all: readonly Draft[]; place: Placed | null; nth: number }>();
   /** One name can only speak for what may have been at its own time. */
@@ -397,7 +409,7 @@ export function prepare(
       hooks.take(host.place!);
       const leads = isJustAdded(d) && host.all.every((one) => canShare(one, d));
       const all = leads ? [d, ...host.all] : [...host.all, d];
-      const place = hooks.hang(hangAs(all));
+      const place = hangOn(hooks, all);
       if (place) {
         hangs.delete(host.all[0]);
         hangs.set(all[0], { all, place, nth: host.nth });
@@ -413,7 +425,7 @@ export function prepare(
     hangs = new Map();
     const lost: Draft[] = [];
     for (const d of moments.toSorted(byRank)) {
-      const place = hooks.hang(hangAs([d]));
+      const place = hangOn(hooks, [d]);
       // One that is its picture can be found by that.
       if (place || isPictured(d) || limitsOf(d).widest <= limitsOf(d).closest) hangs.set(d, { all: [d], place, nth: hangs.size });
       else if (!join(d, hooks)) lost.push(d);

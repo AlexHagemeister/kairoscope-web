@@ -39,6 +39,9 @@ export const MORE_ROW_PX = 22;
 /** From the deepest names to a picture, at least. */
 export const OVER_PICTURE_PX = 12;
 
+/** Names whose baseline is nearer to the pictures than this read as their titles, and hang over no picture that is not of their moment. Larger, and upright screens of ordinary height have fewer names. */
+export const TITLE_PX = 30;
+
 /** A person's photos stand in a row of their own, at the foot of the screen. They grow up to MOST. Where they would be under LEAST there is no such row. */
 export const LEAST_PICTURE_PX = 36;
 export const MOST_PICTURE_PX = 87;

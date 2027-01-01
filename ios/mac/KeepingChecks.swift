@@ -35,7 +35,7 @@ private final class FakeShelf: Shelf, @unchecked Sendable {
     }
     private func forever() async throws { try await Task.sleep(for: .seconds(3600)) }
     func file(_ asset: String) async -> Data? { has[asset] }
-    func cloudNames(_ assets: [String]) async -> [String: String] { clouds.filter { assets.contains($0.key) } }
+    func libraryIds(_ assets: [String]) async -> [String: String] { clouds.filter { assets.contains($0.key) } }
 }
 
 private final class Place {
@@ -120,8 +120,9 @@ private func store() throws {
     expect(again.id == both && again.turn > turn && store.unsent().count == 4, "a change waits with a turn of its own")
     expect(store.photos(of: both).count == 2 && store.photo(photos[0].id)?.asset == "in the library", "and leaves the photos alone")
 
-    try store.put(cloud: [photos[0].id: "cloud", "nobody": "x"])
-    expect(store.photo(photos[0].id)?.cloud == "cloud" && store.photo(photos[0].id)?.asset == "in the library" && store.withoutCloud().map(\.id) == [photos[1].id], "its name in iCloud stands beside its name here")
+    try store.put(libraryIds: [photos[0].id: "cloud", "nobody": "x"])
+    expect(store.photo(photos[0].id)?.libraryId == "cloud" && store.photo(photos[0].id)?.asset == "in the library" && store.withoutLibraryId().map(\.id) == [photos[1].id], "its name on other devices stands beside its name here")
+    expect(store.photo(photos[0].id)?.fullKept == false, "a photo from this phone is a link")
 
     try store.remove(entry: both)
     expect(store.entry(both) == nil && store.photos().isEmpty && contents(place.folder, "Copies").isEmpty, "deleting an entry takes its photos and their copies along")
@@ -181,7 +182,7 @@ private func shots() async throws {
     expect(store.unread().isEmpty, "and what its file says is known")
     shelf.clouds = [store.photo(photo)!.asset!: "cloud"]
     await keeper.lookUp()
-    expect(store.photo(photo)?.cloud == "cloud", "its name in iCloud is found out later")
+    expect(store.photo(photo)?.libraryId == "cloud", "its name in iCloud is found out later")
 
     (store, keeper, shelf, photo, _) = try await shoot("", steps: 1)
     expect(keeper.findLost() == 1 && store.entries().isEmpty && store.photos().isEmpty && store.waiting().isEmpty, "gone before the camera gave it: it is said to be lost, and is not on the line")

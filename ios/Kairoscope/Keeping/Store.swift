@@ -25,8 +25,11 @@ struct Photo: Equatable {
     var ratio: Double
     /// What the library on this phone calls it. Nil until it is in there.
     var asset: String?
-    /// What iCloud calls it, which another phone can find it by. Nil until that is known.
-    var cloud: String?
+    /// What the library calls it on every device of the person (PHCloudIdentifier). Nil until that is known.
+    var libraryId: String?
+    /// Whether the server keeps the full photo, as it does for one added on the web. One from this phone is a link: it stays in
+    /// the library, and the server only ever gets the small copy.
+    var fullKept = false
 }
 
 /// A photo as it came from the camera: the file, untouched, and what the phone has to do with it.
@@ -81,12 +84,13 @@ final class Store: Sendable {
         CREATE TABLE photos (
           id TEXT PRIMARY KEY NOT NULL, entry_id TEXT NOT NULL REFERENCES entries(id), place REAL NOT NULL, taken TEXT, ratio REAL NOT NULL,
           type TEXT, bytes INTEGER, width INTEGER, height INTEGER,   -- of the full photo, once its file was read here
+          full_kept INTEGER NOT NULL,                 -- 0 for a link, whose full photo only the library has
           hash TEXT, print TEXT,                      -- what IDs are made from (PhotoID)
           small INTEGER NOT NULL DEFAULT 0,           -- the longest side of the small copy, in px, or 0 for none
           version INTEGER, changed_at TEXT
         );
         CREATE INDEX photos_of_entry ON photos(entry_id);
-        CREATE TABLE links (photo_id TEXT PRIMARY KEY NOT NULL REFERENCES photos(id) ON DELETE CASCADE, asset TEXT, cloud TEXT);
+        CREATE TABLE links (photo_id TEXT PRIMARY KEY NOT NULL REFERENCES photos(id) ON DELETE CASCADE, asset TEXT, library_id TEXT);
         -- All that is left of what was deleted.
         CREATE TABLE gone (kind TEXT NOT NULL, id TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (kind, id));
         -- What the server has not heard of: an entry or a photo that is new, changed, or gone. A change takes a new turn, so an
@@ -110,9 +114,9 @@ final class Store: Sendable {
 
     // MARK: what there is
 
-    private static let photo = "SELECT p.id, p.entry_id, p.place, p.taken, p.ratio, l.asset, l.cloud FROM photos p LEFT JOIN links l ON l.photo_id = p.id"
+    private static let photo = "SELECT p.id, p.entry_id, p.place, p.taken, p.ratio, l.asset, l.library_id, p.full_kept FROM photos p LEFT JOIN links l ON l.photo_id = p.id"
     private static func photo(_ row: Database.Row) -> Photo {
-        Photo(id: row.text(0)!, entry: row.text(1)!, place: row.number(2), taken: row.text(3), ratio: row.number(4), asset: row.text(5), cloud: row.text(6))
+        Photo(id: row.text(0)!, entry: row.text(1)!, place: row.number(2), taken: row.text(3), ratio: row.number(4), asset: row.text(5), libraryId: row.text(6), fullKept: row.whole(7) == 1)
     }
     private static func entry(_ row: Database.Row) -> Entry { Entry(id: row.text(0)!, name: row.text(1)!, words: row.text(2), timing: row.text(3)!) }
 
@@ -142,9 +146,9 @@ final class Store: Sendable {
     }
     func put(_ photo: Photo) throws {
         try database.change {
-            try database.run("INSERT INTO photos (id, entry_id, place, taken, ratio) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET place = excluded.place, taken = excluded.taken, ratio = excluded.ratio",
-                             .text(photo.id), .text(photo.entry), .number(photo.place), .init(photo.taken), .number(photo.ratio))
-            if photo.asset != nil || photo.cloud != nil { try link(photo.id, asset: photo.asset, cloud: photo.cloud) }
+            try database.run("INSERT INTO photos (id, entry_id, place, taken, ratio, full_kept) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET place = excluded.place, taken = excluded.taken, ratio = excluded.ratio, full_kept = excluded.full_kept",
+                             .text(photo.id), .text(photo.entry), .number(photo.place), .init(photo.taken), .number(photo.ratio), .whole(photo.fullKept ? 1 : 0))
+            if photo.asset != nil || photo.libraryId != nil { try link(photo.id, asset: photo.asset, libraryId: photo.libraryId) }
             try unsent("photo", photo.id)
         }
     }
@@ -154,9 +158,9 @@ final class Store: Sendable {
             if let photo { try put(photo) }
         }
     }
-    private func link(_ photo: String, asset: String?, cloud: String?) throws {
-        try database.run("INSERT INTO links (photo_id, asset, cloud) VALUES (?, ?, ?) ON CONFLICT (photo_id) DO UPDATE SET asset = coalesce(excluded.asset, asset), cloud = coalesce(excluded.cloud, cloud)",
-                         .text(photo), .init(asset), .init(cloud))
+    private func link(_ photo: String, asset: String?, libraryId: String?) throws {
+        try database.run("INSERT INTO links (photo_id, asset, library_id) VALUES (?, ?, ?) ON CONFLICT (photo_id) DO UPDATE SET asset = coalesce(excluded.asset, asset), library_id = coalesce(excluded.library_id, library_id)",
+                         .text(photo), .init(asset), .init(libraryId))
     }
     private func unsent(_ kind: String, _ id: String) throws { try database.run("INSERT OR REPLACE INTO unsent (kind, id) VALUES (?, ?)", .text(kind), .text(id)) }
 
@@ -194,7 +198,9 @@ final class Store: Sendable {
         let turn: Int
         let isGone: Bool
     }
-    /// In the order it happened. A photo that is still among the shots cannot be sent yet.
+    /// In the order it happened. A photo that is still among the shots cannot be sent yet. For the syncing to come: when the server
+    /// answers `full_expected`, another device is sending the whole photo. Then it keeps its turn here and the same PUT goes out
+    /// again later. An upload that another device began is never ended from here.
     func unsent() -> [Unsent] {
         said {
             try database.rows("SELECT u.kind, u.id, u.turn, g.id FROM unsent u LEFT JOIN gone g ON g.kind = u.kind AND g.id = u.id ORDER BY u.turn") {
@@ -237,7 +243,7 @@ final class Store: Sendable {
     func kept(_ id: String, as asset: String) throws {
         try database.change {
             if photo(id) != nil {
-                try link(id, asset: asset, cloud: nil)
+                try link(id, asset: asset, libraryId: nil)
                 try unsent("photo", id)
             }
             try database.run("DELETE FROM shots WHERE photo_id = ?", .text(id))
@@ -294,12 +300,12 @@ final class Store: Sendable {
     }
     /// Photos the library has whose file was never read here, or not yet as it will stay.
     func unread() -> [Photo] { said { try database.rows(Store.photo + " WHERE p.bytes IS NULL AND l.asset IS NOT NULL ORDER BY p.id", each: Store.photo) } ?? [] }
-    /// Photos the library has that are not known by their name in iCloud.
-    func withoutCloud() -> [Photo] { said { try database.rows(Store.photo + " WHERE l.asset IS NOT NULL AND l.cloud IS NULL ORDER BY p.id", each: Store.photo) } ?? [] }
-    func put(cloud names: [String: String]) throws {
+    /// Photos the library has whose name on the person's other devices is not known.
+    func withoutLibraryId() -> [Photo] { said { try database.rows(Store.photo + " WHERE l.asset IS NOT NULL AND l.library_id IS NULL ORDER BY p.id", each: Store.photo) } ?? [] }
+    func put(libraryIds names: [String: String]) throws {
         try database.change {
-            for (photo, cloud) in names where self.photo(photo) != nil {
-                try link(photo, asset: nil, cloud: cloud)
+            for (photo, name) in names where self.photo(photo) != nil {
+                try link(photo, asset: nil, libraryId: name)
                 try unsent("photo", photo)
             }
         }

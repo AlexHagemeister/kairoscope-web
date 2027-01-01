@@ -50,7 +50,7 @@ struct Library: Shelf {
         }
     }
 
-    func cloudNames(_ ids: [String]) async -> [String: String] {
+    func libraryIds(_ ids: [String]) async -> [String: String] {
         await Task.detached(priority: .utility) {
             PHPhotoLibrary.shared().cloudIdentifierMappings(forLocalIdentifiers: ids).compactMapValues { try? $0.get().archivalStringValue }
         }.value

@@ -13,8 +13,8 @@ protocol Shelf: Sendable {
     func keep(_ shot: Shot, named: @escaping @Sendable (String) -> Void) async throws -> String
     /// The file as it is there now. Nil while the phone is still working on it, or when it is not on this phone.
     func file(_ asset: String) async -> Data?
-    /// What iCloud calls them, for those where it is known.
-    func cloudNames(_ assets: [String]) async -> [String: String]
+    /// What they are called on every device of the person, for those where it is known.
+    func libraryIds(_ assets: [String]) async -> [String: String]
 }
 enum ShelfProblem: Error { case notAllowed, failed }
 
@@ -181,13 +181,13 @@ final class Keeper {
         for photo in store.unread() where !working.contains(photo.id) {
             if let asset = photo.asset, let data = await shelf.file(asset) { await read(data, of: photo.id, asItStays: true) }
         }
-        let photos = store.withoutCloud()
+        let photos = store.withoutLibraryId()
         // Looking many up is slow (PHCloudIdentifier.h), so a few at a time, and each only until it is known.
         for from in stride(from: 0, to: photos.count, by: 100) {
             let some = photos[from..<min(from + 100, photos.count)]
-            let names = await shelf.cloudNames(some.compactMap(\.asset))
+            let names = await shelf.libraryIds(some.compactMap(\.asset))
             let known = Dictionary(some.compactMap { photo in photo.asset.flatMap { names[$0] }.map { (photo.id, $0) } }) { first, _ in first }
-            if !known.isEmpty { try? store.put(cloud: known) }
+            if !known.isEmpty { try? store.put(libraryIds: known) }
         }
     }
 }

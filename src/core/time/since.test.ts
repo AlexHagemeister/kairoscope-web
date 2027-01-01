@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { caption, labelWidth } from "./labels";
 import { add, compare, diffSeconds, fromUnixMs, moment, type Moment } from "./moment";
 import { BIG_BANG, sinceWeight } from "./since";
-import { ticks, type Tick } from "./ticks";
+import { ticks } from "./ticks";
 import { UTC } from "./zone";
 
 const YEAR = 31_557_600;
@@ -13,16 +13,19 @@ const after = (years: number, seconds = 0): Moment => {
   return add(moment(BIG_BANG.day + Math.floor(days), (days % 1) * 86_400), seconds);
 };
 const rule = (center: Moment, secPerPx: number, width = W) => ticks({ center, secPerPx, width }, UTC, "en-US").ticks;
-const labels = (center: Moment, secPerPx: number) => rule(center, secPerPx).flatMap((t) => t.label ?? []);
+/** Those that anyone can see. */
+const named = (center: Moment, secPerPx: number, width = W) =>
+  ticks({ center, secPerPx, width }, UTC, "en-US").labels.filter(({ opacity }) => opacity > 0.03);
+const labels = (center: Moment, secPerPx: number) => named(center, secPerPx).map(({ text }) => text);
 const say = (center: Moment, secPerPx: number) => caption(center, secPerPx, UTC, "en-US");
 /** The whole screen covers `span` seconds, with the Big Bang at its left edge. */
 const opening = (span: number): [Moment, number] => [add(BIG_BANG, span / 2), span / W];
 
 describe("the ruler near the Big Bang", () => {
   test("counts forward from it, at every zoom", () => {
-    expect(labels(...opening(1e9 * YEAR))).toEqual(["400 million years", "800 million years", "1.2 billion years"]);
-    expect(labels(...opening(1e8 * YEAR))).toEqual(["40 million years", "80 million years", "120 million years"]);
-    expect(labels(...opening(1e6 * YEAR))).toEqual(["400,000 years", "800,000 years", "1.2 million years"]);
+    expect(labels(...opening(1e9 * YEAR))).toEqual(["200 million", "400 million", "600 million", "800 million", "1 billion"]);
+    expect(labels(...opening(1e8 * YEAR))).toEqual(["20 million", "40 million", "60 million", "80 million", "100 million"]);
+    expect(labels(...opening(1e6 * YEAR))).toEqual(["200,000 years", "400,000 years", "600,000 years", "800,000 years", "1 million"]);
     expect(labels(...opening(YEAR))).toContain("200 days");
     expect(labels(...opening(86_400))).toContain("12 hours");
     expect(labels(...opening(1))).toContain("0.4s");
@@ -40,12 +43,11 @@ describe("the ruler near the Big Bang", () => {
         for (const from of [0, 120, 300]) {
           const center = add(after(years), (from + W / 2) * spp);
           if (sinceWeight(center, spp) < 1) continue;
-          const row = rule(center, spp).filter((t) => t.label !== null);
-          expect(row.some((t) => t.labelOpacity > 0.5)).toBe(true);
-          row.sort((a, b) => a.x - b.x);
-          const half = (t: Tick) => labelWidth(t.label!) / 2;
+          const row = named(center, spp);
+          expect(row.some(({ opacity }) => opacity > 0.3)).toBe(true);
           for (let i = 1; i < row.length; i++) {
-            expect(row[i].x - row[i - 1].x).toBeGreaterThan(half(row[i]) + half(row[i - 1]));
+            const half = (labelWidth(row[i].text) * row[i].size + labelWidth(row[i - 1].text) * row[i - 1].size) / 2;
+            expect(row[i].x - row[i - 1].x).toBeGreaterThan(half);
           }
         }
       }
@@ -56,7 +58,7 @@ describe("the ruler near the Big Bang", () => {
     for (const width of [375, 390, 430]) {
       for (let spp = 3e6 * YEAR; spp < 9e6 * YEAR; spp *= 1.01) {
         for (let years = 0; years < 1e9; years += 2e7) {
-          const shown = rule(after(years), spp, width).filter((t) => t.label !== null && t.labelOpacity > 0.5);
+          const shown = named(after(years), spp, width).filter(({ opacity }) => opacity > 0.3);
           expect(shown.length).toBeGreaterThan(0);
         }
       }
@@ -71,7 +73,7 @@ describe("the ruler near the Big Bang", () => {
   });
 
   test("ticks stay exact at the closest zoom, 380,000 years on", () => {
-    const row = rule(after(380_000, 0.5), 0.001 / 40).filter((t) => t.label !== null);
+    const row = named(after(380_000, 0.5), 0.001 / 40);
     expect(row.length).toBeGreaterThan(1);
     for (let i = 1; i < row.length; i++) expect(row[i].x - row[i - 1].x).toBeCloseTo(row[1].x - row[0].x, 3);
   });

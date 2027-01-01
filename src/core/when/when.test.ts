@@ -683,7 +683,7 @@ describe("pointing", () => {
     for (let years = 1.15e9; years < 1.35e9; years += 1e6) {
       for (const yearsPerPx of [1e-3, 1, 1000, 1e5, 1e6, 5e6]) {
         const view = viewOn(add(BIG_BANG, years * SINCE_YEAR), yearsPerPx * SINCE_YEAR);
-        const labels = ticks(view, UTC, "en-US").ticks.flatMap(({ at, label }) => (label === null ? [] : [{ at, label }]));
+        const { labels } = ticks(view, UTC, "en-US");
         const counts = countsFromBigBang(view.center, view.secPerPx);
         for (const x of [0, 60, 195, 330, 390]) {
           const date = pointedAt(add(view.center, (x - 195) * view.secPerPx), view, { ...context, zones: { ...zones, viewer: UTC } });

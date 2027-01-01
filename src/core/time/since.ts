@@ -5,7 +5,9 @@
 // there has something true to read. Years here are 365.25 days, with no months and no time of day.
 
 import { daysFromCivil } from "./civil";
-import { bigNumber, bigNumberStep, grouped, MILLION, YEAR_SECONDS, yearsOnTick, type Form } from "./numbers";
+import { bigNumber, bigNumberStep, grouped, MILLION, YEAR_SECONDS, yearsOnTick } from "./numbers";
+import { byTens, bySixty, inTurn, type LabelKind, type LabelMark } from "./label-kinds";
+import type { LabelText } from "./label-row";
 import { add, DAY_SECONDS, diffSeconds, moment, type Moment } from "./moment";
 
 /**
@@ -42,17 +44,12 @@ export const isNearBigBang = (at: Moment) => nearness(at) > 0.5;
 // --- the ruler ---
 
 /** What every tier of a ruler has, on this ladder and the calendar's (ticks.ts). */
-export interface Labeled {
+export interface Spaced {
   /** The nominal length in seconds. It sets the spacing. */
   readonly interval: number;
-  /** Labels may stand on every tick, or on every so many. All of them are round. */
-  readonly steps: readonly number[];
 }
 
-/** A clock's steps stay on what a clock goes by: 2 and 4 seconds, 20 minutes, 4 hours. */
-export const clockSteps = (ms: number) => (ms % (15 * SEC) === 0 && ![MIN, 5 * MIN, HOUR].includes(ms) && ms < DAY ? [1] : [1, 2, 4]);
-
-export type SinceTier = Labeled & (
+export type SinceTier = Spaced & (
   | { readonly kind: "within"; readonly ms: number }
   | { readonly kind: "years"; readonly years: number }
 );
@@ -71,10 +68,25 @@ export const SINCE_LADDER: readonly SinceTier[] = [
     MIN, 5 * MIN, 15 * MIN, 30 * MIN,
     HOUR, 3 * HOUR, 6 * HOUR, 12 * HOUR,
     DAY, 5 * DAY, 10 * DAY, 50 * DAY, 100 * DAY,
-  ].map((ms) => ({ kind: "within", ms, interval: ms / 1000, steps: clockSteps(ms) }) as const),
+  ].map((ms) => ({ kind: "within", ms, interval: ms / 1000 }) as const),
   ...Array.from({ length: 19 }, (_, i) => (i % 2 ? 5 : 1) * 10 ** Math.floor(i / 2)).map(
-    (years) => ({ kind: "years", years, interval: years * YEAR_SECONDS, steps: [1, 2, 4] }) as const,
+    (years) => ({ kind: "years", years, interval: years * YEAR_SECONDS }) as const,
   ),
+];
+
+const within = (ms: number) => SINCE_LADDER.find((tier) => tier.kind === "within" && tier.ms === ms)!;
+const TENS_OF_YEARS = SINCE_LADDER.filter((tier) => tier.kind === "years" && Number.isInteger(Math.log10(tier.years))).toReversed();
+
+/** Which of them are named, each kind between those of the one before it. */
+export const SINCE_KINDS: readonly LabelKind<SinceTier, LabelMark>[] = [
+  ...inTurn(TENS_OF_YEARS.slice(0, 1), Infinity),
+  ...TENS_OF_YEARS.slice(1).flatMap(byTens),
+  ...inTurn([within(100 * DAY)], YEAR_SECONDS),
+  ...[10, 1].flatMap((days) => byTens(within(days * DAY))),
+  ...inTurn([12, 6, 3, 1].map((hours) => within(hours * HOUR)), DAY_SECONDS),
+  ...bySixty(within(30 * MIN), within(5 * MIN), within(MIN)),
+  ...bySixty(within(30 * SEC), within(5 * SEC), within(SEC)),
+  ...[100, 10, 1].flatMap((ms) => byTens(within(ms))),
 ];
 
 export interface SinceMark {
@@ -132,23 +144,20 @@ const numberOf = (years: number) =>
 /** "380,000 years", "1.2 million years". */
 const countYears = (years: number) => `${numberOf(years)} year${years === 1 ? "" : "s"}`;
 
-/** Closer than this, two labels like "500 million years" have no room side by side. */
-const ROOM_FOR_YEARS_PX = 140;
-
 /**
  * "3 minutes" where that is the whole distance from the Big Bang. Further on, "day 12" or "hour 6",
- * the part of it this tick counts, as a clock's tick says "3 pm" and not the date. Without a `form`
- * it is the tuned one. `every` is how many ticks there are to a label.
+ * the part of it this tick counts, as a clock's tick says "3 pm" and not the date. From a million years
+ * on it is the number alone, and the caption says of what. `every` is how many ticks there are to a label.
  */
-export function sinceLabel(tier: SinceTier, { index, year }: SinceMark, spacing: number, form?: Form, every = 1): string {
-  if (tier.kind === "years") {
-    if (form) return `${yearsOnTick(year, tier.years * every, form)}${form === "full" ? (year === 1 ? " year" : " years") : ""}`;
-    // Then "500 million", and the caption says of what. Thinning them out instead would often leave
-    // none on the screen, since the Big Bang has labels on one side only.
-    return tier.years >= MILLION && spacing < ROOM_FOR_YEARS_PX ? bigNumber(year) : countYears(year);
-  }
+export function sinceLabel(tier: SinceTier, { index, year }: SinceMark, every: number): LabelText {
+  return { text: tier.kind === "years" ? yearsSince(year, tier.years * every) : withinYear(tier, index, year) };
+}
+
+const yearsSince = (year: number, step: number) => (year < MILLION ? countYears(year) : yearsOnTick(year, step));
+
+function withinYear(tier: Extract<SinceTier, { kind: "within" }>, index: number, year: number): string {
   const ms = index * tier.ms;
-  if (ms === 0) return form && form !== "full" ? yearsOnTick(year, 1, form) : countYears(year);
+  if (ms === 0) return yearsSince(year, 1);
   if (ms % SEC !== 0) return `${((ms % MIN) / 1000).toFixed(tier.ms < 10 ? 3 : tier.ms < 100 ? 2 : 1)}s`;
   const at = UNITS.findIndex((unit) => ms % unit.ms === 0);
   const { name, ms: size } = UNITS[at];

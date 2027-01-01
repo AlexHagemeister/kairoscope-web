@@ -1,7 +1,7 @@
 // Draws one frame of the ruler and the dot. The numbers are the prototype's, tuned by Alex
 // (DESIGN.md). What is on the line is drawn over it by things.ts.
 
-import { labelBaseline, tickReach, ticks, type Moment, type View, type Zone } from "@/core/time";
+import { LABEL_PX, labelBaseline, tickReach, ticks, type Moment, type View, type Zone } from "@/core/time";
 import { xOf } from "@/core/view";
 import { beginningOf, drawBeginning, type Beginning, type Shape } from "./beginning";
 
@@ -61,33 +61,44 @@ export function draw(ctx: CanvasRenderingContext2D, { view, now, height, zone, l
   const ruler = ticks(view, zone, locale);
   const labelY = cy + labelBaseline(ruler.topRank, height);
   ctx.lineCap = "round";
+  for (const { x, rank, opacity, labelTier } of ruler.ticks) {
+    if (opacity <= 0) continue;
+    // Near the Big Bang there is not much room yet, and no tick is taller than what has opened.
+    const reach = Math.min(tickReach(rank, height), beginning.openAt(x) * 0.8);
+    ctx.globalAlpha = opacity;
+    ctx.strokeStyle = litFrom(labelTier ? GOLD_BRIGHT : GOLD, beginning.litAt(x));
+    ctx.lineWidth = rank > 0.7 ? 1.8 : 1.15;
+    ctx.beginPath();
+    ctx.moveTo(x, cy - reach);
+    ctx.lineTo(x, cy + reach);
+    ctx.stroke();
+  }
   ctx.textAlign = "center";
-  ctx.font = `300 15px ${fontFamily}`;
-  for (const { x, rank, opacity, drawn, labelTier, label, rowOpacity, labelOpacity } of ruler.ticks) {
-    const alpha = opacity;
-    if (alpha <= 0) continue;
+  ctx.font = `300 ${LABEL_PX}px ${fontFamily}`;
+  for (const { x, text, size, opacity } of ruler.labels) {
+    if (opacity <= 0) continue;
     const lit = beginning.litAt(x);
-    if (drawn) {
-      // Near the Big Bang there is not much room yet, and no tick is taller than what has opened.
-      const reach = Math.min(tickReach(rank, height), beginning.openAt(x) * 0.8);
-      ctx.globalAlpha = alpha;
-      ctx.strokeStyle = litFrom(labelTier ? GOLD_BRIGHT : GOLD, lit);
-      ctx.lineWidth = rank > 0.7 ? 1.8 : 1.15;
-      ctx.beginPath();
-      ctx.moveTo(x, cy - reach);
-      ctx.lineTo(x, cy + reach);
-      ctx.stroke();
-    }
-    if (label !== null) {
-      ctx.globalAlpha = rowOpacity ** (1 - lit / 2) * labelOpacity * 0.95 * words;
-      ctx.fillStyle = litFrom(LABEL, lit);
-      ctx.fillText(label, x, labelY);
-    }
+    ctx.globalAlpha = opacity ** (1 - lit / 2) * words;
+    ctx.fillStyle = litFrom(LABEL, lit);
+    write(ctx, text, x, labelY, size);
   }
 
   ctx.globalAlpha = 1;
   if (nowX > -80 && nowX < width + 80) drawDot(ctx, nowX, cy, height, now);
   return beginning;
+}
+
+/** Safari puts the foot of level letters on a whole pixel, and in a slow zoom they would hop from one to the next. Turned by a hundredth of a px over a name, they do not. */
+const NOT_QUITE_LEVEL = 1e-4;
+
+/** Letters at a share of their size. They are drawn as shapes at that size, and so stay sharp, and are exactly that much wider. */
+export function write(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, size: number) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(size, size);
+  ctx.rotate(NOT_QUITE_LEVEL);
+  ctx.fillText(text, 0, 0);
+  ctx.restore();
 }
 
 /** The line is lost in the fog, and strong where light can cross. The fog is the veil. */

@@ -21,6 +21,8 @@ const SINCE_SECONDS = 12 * YEAR_SECONDS;
 /** Something that just happened stands this far from the dot, so that it is seen beside it. */
 const FROM_DOT_PX = 120;
 const JUST_SECONDS = 600;
+/** At least this long a time lies between the two, however new it is: closer in, one is inside of its minute, and a photo from it is gone. */
+const LEAST_JUST_SECONDS = 20;
 const MINUTE_SECONDS = 60;
 
 /**
@@ -33,8 +35,8 @@ export function lookAtPlaced(timing: EntryTiming, view: View, zones: Zones, now:
     const { from, softFrom } = extent(start, zones, now);
     if (diffSeconds(now, from) < JUST_SECONDS) {
       // All of a loose one. Closer in one is inside it, and it is faint.
-      const reach = diffSeconds(now, softFrom);
-      return reach / view.secPerPx > FROM_DOT_PX ? { ...HOME, secPerPx: reach / FROM_DOT_PX } : null;
+      const secPerPx = Math.max(LEAST_JUST_SECONDS, diffSeconds(now, softFrom)) / FROM_DOT_PX;
+      return secPerPx > view.secPerPx ? { ...HOME, secPerPx } : null;
     }
   }
   return lookAtShown(timing, view, zones, now);

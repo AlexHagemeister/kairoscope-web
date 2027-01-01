@@ -297,6 +297,18 @@ describe("where to look", () => {
     expect(put("12 minutes ago", 10, [{ ...now, day: now.day - 1 }])).toBeNull();
     expect(put("12 minutes ago", 10, [])).toBeNull();
   });
+  test("draws back far enough to show a photo that was just taken, also as its minute begins", () => {
+    const room = { height: 844, top: 149.83, bottom: 91.19 };
+    for (const [taken, after] of [[0, 1], [2, 2], [6, 2], [15, 5], [59, 2]]) {
+      const start = justNow({ ...context, now: { ...now, sec: now.sec + taken } });
+      const put = { ...now, sec: now.sec + taken + after };
+      const timing = { start, end: null };
+      const gaze = lookAtPlaced(timing, { ...home, center: put }, zones, put)!;
+      const photos = [{ id: "p", entryId: "a", taken: start, ratio: 0.75, place: 1 }];
+      const prepared = prepare([{ id: "a", kind: "own", name: "", timing }], { zones, now: put, room, photos, measure: (text) => text.length * 6 });
+      expect([taken, layout(prepared, viewOf(gaze, put, 390), put).stacks[0]?.sheets[0].opacity]).toEqual([taken, 1]);
+    }
+  });
   test("draws back further for what was around now, so that one is not inside of it", () => {
     const at = { year: 2026, month: 12, day: 27, hour: 12, offsetMin: -480 };
     for (const from of [{ ...at, minute: 0 }, at]) {

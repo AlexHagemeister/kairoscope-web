@@ -4,8 +4,9 @@
  *
  * Only EXIF's DateTimeOriginal counts as when a photo was taken. The other dates in a file say when
  * it was scanned, edited, or saved. Most cameras write local time and no zone, and it stays that way.
+ * A photo taken from the page itself has no date, and `justTaken` is for that.
  */
-import { MAX_OFFSET_MIN, parseGivenDate, type GivenDate } from "../time";
+import { fromUnixMs, givenAt, MAX_OFFSET_MIN, parseGivenDate, type GivenDate, type Zone } from "../time";
 import type { PhotoType } from "./index";
 
 /** The file's bytes from `start` up to `end`, or fewer when the file ends first. */
@@ -33,6 +34,17 @@ export async function readPhotoFile(read: ReadBytes): Promise<PhotoFileInfo> {
   const taken = exif && await undamaged(async () => takenIn(exif));
   const size = await undamaged(async () => FIND_SIZE[type]?.(read, exif ?? null));
   return { type, ...(taken && { taken }), ...(size && size.width > 0 && size.height > 0 && { size }) };
+}
+/**
+ * When a photo was taken that comes straight from the camera, or undefined when it does not. On an iPhone
+ * "Take Photo" on a page gives one new JPEG without a date, always called "image.jpg" (WebKit's WKFileUploadPanel),
+ * and its file is made once the person says to use it. So it is younger than the tap that opened the picker, at `opened`.
+ * A JPEG from elsewhere with that very name is one too if the phone makes a new copy of it. Nothing tells them apart.
+ */
+export function justTaken(picked: readonly { name: string; lastModified: number }[], opened: number, zone: Zone): GivenDate | undefined {
+  const [{ name, lastModified }, ...others] = picked;
+  // A file's time can be cut to the second.
+  return others.length === 0 && name === "image.jpg" && lastModified >= opened - 1000 ? givenAt(fromUnixMs(lastModified), "minute", zone) : undefined;
 }
 /** A damaged file can still be a photo. It just does not say everything. */
 async function undamaged<T>(look: () => Promise<T>): Promise<T | undefined> {

@@ -5,8 +5,10 @@ import {
   MAX_PHOTO_BYTES, PHOTO_PROBLEMS,
   type DeletedPhoto, type Photo, type PhotoCopy, type PhotoFacts,
 } from "@/core/photo";
-import { readPhotoFile, type PhotoFileInfo } from "@/core/photo/file";
+import { justTaken, readPhotoFile, type PhotoFileInfo } from "@/core/photo/file";
 import { aloneIdOf, hashOf, photoIdOf, printOf, type Sha256 } from "@/core/photo/identity";
+import type { GivenDate } from "@/core/time";
+import { intlZones } from "@/core/time/intl-zones";
 import { createAsk, refusal, unavailable, unreachable, type Answer, type Send } from "./api-client";
 import { shrink, type Shrunk } from "./small-copy";
 
@@ -80,6 +82,14 @@ export interface Look {
   small: Blob;
 }
 
+/** When the photos were taken that came straight from the camera. Their files do not say. */
+const fromCamera = new WeakMap<Blob, GivenDate>();
+/** Tell it what was picked before looking at any of it. `opened` is when the picker was. */
+export function notePicked(files: readonly File[], opened: number) {
+  const taken = justTaken(files, opened, intlZones.viewer);
+  if (taken) fromCamera.set(files[0], taken);
+}
+
 export type PhotosClient = ReturnType<typeof createPhotosClient>;
 
 export function createPhotosClient({
@@ -109,7 +119,8 @@ export function createPhotosClient({
     try {
       const { type, isVideo, ...said } = await readPhotoFile(bytesOf(file));
       if (!type) return isVideo ? refusal("video", "No videos yet.") : refusal("photo_type_unknown", PHOTO_PROBLEMS.photo_type_unknown);
-      return { ok: true, ...said, type, print: await printOf(bytesOf(file), file.size, sha256) };
+      const taken = said.taken ?? (type === "image/jpeg" ? fromCamera.get(file) : undefined);
+      return { ok: true, ...said, ...(taken && { taken }), type, print: await printOf(bytesOf(file), file.size, sha256) };
     } catch {
       return unreadable();
     }

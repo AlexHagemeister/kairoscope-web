@@ -7,7 +7,7 @@ import {
   handleAddPhoto, handleDeleteIfUnfinished, handleDeletePhoto, handleMovePhoto, handlePhotoChanges, handlePhotoLinks,
 } from "@/server/photos/handler";
 import { testBucket } from "@/server/photos/test-files";
-import { createPhotosClient, type SendFile } from "./photos-client";
+import { createPhotosClient, notePicked, type SendFile } from "./photos-client";
 
 const ENTRY = "0b8f4c1e-5a53-4d0c-9d3e-2f6f3a8f1c11";
 /** Enough of a PNG to be one. */
@@ -232,6 +232,21 @@ test("a glance says when and what shape, and opens nothing", async () => {
   expect(shrunk).toBe(0);
   const video = new Blob([Uint8Array.from("\0\0\0\x14ftypqt  \0\0\0\0qt  ", (char) => char.charCodeAt(0))]);
   expect(lost(await client().glance(video)).error).toBe("video");
+});
+
+test("a photo just taken has its time for everyone who looks, and one saved earlier has none", async () => {
+  const jpeg = Uint8Array.of(0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xd9);
+  const opened = Date.UTC(2026, 11, 31, 12);
+  const file = (lastModified: number) => new File([jpeg], "image.jpg", { lastModified });
+  const [snapped, saved] = [file(opened + 5000), file(opened - 60_000)];
+  notePicked([snapped], opened);
+  notePicked([saved], opened);
+  for (const one of [client(), client()]) expect(must(await one.glance(snapped)).taken?.from).toMatchObject({ year: 2026, month: 12, day: 31, minute: 0 });
+  expect(must(await client().glance(saved)).taken).toBeUndefined();
+  // The camera makes only JPEGs, whatever a file is called.
+  const png = new File([picture()], "image.jpg", { lastModified: opened + 5000 });
+  notePicked([png], opened);
+  expect(must(await client().glance(png)).taken).toBeUndefined();
 });
 
 test("stopping ends what is on its way, and it goes on from there", async () => {

@@ -7,6 +7,7 @@ import { intlZones } from "@/core/time/intl-zones";
 import { given, holds, notice, place, say, takeName, told, type Giving, type Noticed } from "@/core/when";
 import type { EntriesClient, SaveAnswer, Unsaved } from "../../entries-client";
 import { useErasing } from "../erasing";
+import { notePicked } from "../../photos-client";
 import { readNow, takeIn, useAlbum, type Mine } from "../person";
 import { goSignIn } from "../sign-in";
 import { forgetIntent, forgetNote, keepNote, rememberIntent, type Typed } from "../typed-early";
@@ -189,6 +190,8 @@ export function Composer({ ref, start, waitsToType, mine, note, early, out, entr
   const nameField = useRef<HTMLTextAreaElement>(null);
   const wordsField = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
+  /** When it was opened last: a photo taken from it is younger. */
+  const opened = useRef(Infinity);
   const page = useRef<HTMLDivElement>(null);
   const foot = useRef<HTMLElement>(null);
   const whenRow = useRef<HTMLDivElement>(null);
@@ -600,6 +603,7 @@ export function Composer({ ref, start, waitsToType, mine, note, early, out, entr
     if (!mine && out) return setPhotosAsked(true);
     // The phone may drop this page while its photo library is open.
     latest.current();
+    opened.current = Date.now();
     picker.current?.click();
   }
   function pick(chosen: FileList | null) {
@@ -607,6 +611,7 @@ export function Composer({ ref, start, waitsToType, mine, note, early, out, entr
     setGone(0);
     // One can have been taken since this opened.
     setNow(Date.now());
+    notePicked([...chosen], opened.current);
     const added = [...chosen].map((file) => ({ key: crypto.randomUUID(), file }));
     setFiles((files) => [...files, ...added]);
     if (mine) lookAt(mine, added);

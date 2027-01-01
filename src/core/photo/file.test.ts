@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { PartialDate } from "../time";
-import { readPhotoFile, takenAt } from "./file";
+import { fixedZone, type PartialDate } from "../time";
+import { justTaken, readPhotoFile, takenAt } from "./file";
 
 // A plain 16 by 12 square from libvips, and as HEIC from macOS's own encoder.
 // Each says it was taken 2009:06:14 15:32:10, .123, +12:00.
@@ -119,4 +119,15 @@ describe("EXIF's words for when", () => {
   test("a camera whose clock is ahead is believed", () => {
     expect(takenAt("2099:01:01 00:00:00")?.from.year).toBe(2099);
   });
+});
+
+test("a photo straight from the camera is from when it was taken, and no other goes by its file", () => {
+  const opened = Date.UTC(2027, 0, 1, 5, 39, 0);
+  const zone = fixedZone(-8 * 3600);
+  const camera = { name: "image.jpg", lastModified: opened + 20_000 };
+  expect(justTaken([camera], opened, zone)?.from).toEqual({ year: 2026, month: 12, day: 31, hour: 21, minute: 39, offsetMin: -480 });
+  // From the library, saved before the picker was opened, or several at once.
+  expect(justTaken([{ ...camera, name: "IMG_0412.jpg" }], opened, zone)).toBeUndefined();
+  expect(justTaken([{ ...camera, lastModified: opened - 60_000 }], opened, zone)).toBeUndefined();
+  expect(justTaken([camera, camera], opened, zone)).toBeUndefined();
 });

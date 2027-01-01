@@ -132,7 +132,7 @@ Only `place` can change.
 
 Read both from the original, before anything converts it. `src/core/photo` has the exact rules, with tests.
 
-- **`taken`** is EXIF's `DateTimeOriginal`, with `SubSecTimeOriginal` as `ms` and `OffsetTimeOriginal` as `offsetMin` when the file has them. In Swift: `CGImageSourceCopyPropertiesAtIndex`, then `kCGImagePropertyExifDictionary`. Split the text into its parts yourself. A `Date` or `PHAsset.creationDate` would need a time zone the file did not give. Never add a zone, and never use the time of the upload or the file's own date. If the file has no `DateTimeOriginal`, leave `taken` out.
+- **`taken`** is EXIF's `DateTimeOriginal`, with `SubSecTimeOriginal` as `ms` and `OffsetTimeOriginal` as `offsetMin` when the file has them. In Swift: `CGImageSourceCopyPropertiesAtIndex`, then `kCGImagePropertyExifDictionary`. Split the text into its parts yourself. A `Date` or `PHAsset.creationDate` would need a time zone the file did not give. Never add a zone, and never use the time of the upload or the file's own date. If the file has no `DateTimeOriginal`, leave `taken` out. The one exception is a photo your app knows was taken this moment: then it is that time, with `offsetMin`. The web app needs it, because Safari hands over a photo from its camera without a date (`justTaken` in `src/core/photo/file.ts`).
 - **`type`** goes by the bytes of the file, not its name. One of `image/jpeg`, `image/heic`, `image/heif`, `image/png`, `image/webp`, `image/avif`, `image/gif`. At most 100,000,000 bytes.
 
 ### The ID of a photo

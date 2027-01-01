@@ -25,6 +25,8 @@ private final class FakeServer: Server, @unchecked Sendable {
     /// Something happens just before the photos are read.
     var beforePhotos: () -> Void = {}
     var small = jpeg(480, 640)
+    /// Photos whose small copy is no picture.
+    var damaged: Set<String> = []
     /// Photos whose file does not come.
     var broken: [String: ServerProblem] = [:]
 
@@ -62,7 +64,7 @@ private final class FakeServer: Server, @unchecked Sendable {
         guard let member = sessions[token] else { throw ServerProblem.signedOut }
         return Dictionary(uniqueKeysWithValues: ids.filter { lives[member.id]?.photos[$0].map { !full || $0.fullKept } == true }.map { ($0, URL(string: "https://files.test/\($0)")!) })
     }
-    func file(_ link: URL) async throws -> Data { try answer("file \(link.lastPathComponent)"); if let problem = broken[link.lastPathComponent] { throw problem }; return small }
+    func file(_ link: URL) async throws -> Data { try answer("file \(link.lastPathComponent)"); if let problem = broken[link.lastPathComponent] { throw problem }; return damaged.contains(link.lastPathComponent) ? Data("no picture".utf8) : small }
     func largeFile(_ link: URL) async throws -> URL {
         try answer("large file")
         let file = files.temporaryDirectory.appending(path: UUID().uuidString)
@@ -617,6 +619,14 @@ private func fetchingInTrouble() async throws {
     try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: place)
     let came = crammed.server.asked.filter { $0.hasPrefix("file") }.count
     expect((1...6).contains(came), "and where nothing can be written, nothing more comes ahead of time: \(came)")
+
+    let damaged = try Try(20, waits: [0.02])
+    try await signIn(damaged.account, "a")
+    damaged.server.damaged = [damaged.photos[2]]
+    damaged.fetching.isFree = true
+    damaged.fetching.fetchAhead()
+    try await wait { damaged.got.count == 19 }
+    expect(damaged.got.count == 19 && damaged.count(2) == 1, "a damaged one stops no other, and is asked for once")
 
     let ahead = try Try(30, waits: [0.02], most: jpeg(480, 640).count * 20)
     try await signIn(ahead.account, "a")

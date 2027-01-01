@@ -172,9 +172,8 @@ final class Fetching {
             guard turn == account.turn else { return nil }
             if let left {
                 held[id] = left
-                // There is no place for more, so nothing comes that nobody looks at.
-                quiet = []
-                isFull = true
+                // It is a picture, so there is no place for it or for more, and nothing comes that nobody looks at. A damaged one stops no other.
+                if image != nil { (quiet, isFull) = ([], true) }
             }
             room -= bytes
             if let image { onCopy(id, image) } else if left != nil { onGiveUp([id]) }

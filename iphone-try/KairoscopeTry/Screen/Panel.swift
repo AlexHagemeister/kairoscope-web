@@ -65,7 +65,7 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
         libraryBox.layer.cornerRadius = 12
         libraryBox.layer.cornerCurve = .continuous
         discBox.addSubview(disc)
-        coming.attributedText = Look.words("it is on its way", Look.cormorant(19, 500, italic: true), Look.label)
+        coming.attributedText = Look.words("it is on its way", Look.cormorant(21, 500, italic: true), Look.bright)
         coming.alpha = 0
         for view in [box, libraryBox, coming, discBox, message, shutter, flip, other, check, now, when, close] { addSubview(view) }
         now.say(Look.words("just now", Look.jost(13), Look.label, spacing: 0.06, underlined: true))
@@ -168,7 +168,7 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
     private func showComing() {
         let shows = isBringing && shows == .library
         coming.fade(to: shows ? 1 : 0, shows ? 0.35 : 0.15, after: shows ? 0.4 : 0)
-        picker?.view.fade(to: shows ? 0.25 : 1, shows ? 0.35 : 0.15, after: shows ? 0.4 : 0)
+        picker?.view.fade(to: shows ? 0.15 : 1, shows ? 0.35 : 0.15, after: shows ? 0.4 : 0)
     }
 
     private func addPicker() {

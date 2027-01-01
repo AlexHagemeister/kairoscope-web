@@ -98,6 +98,7 @@ final class Store {
             guard FileManager.default.fileExists(atPath: shot(id, "photo").path) else {
                 lost += 1
                 erase(id)
+                try? FileManager.default.removeItem(at: copy(id))
                 continue
             }
             // With an asset it was in the library already, and only this was left to erase.

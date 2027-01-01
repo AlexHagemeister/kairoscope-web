@@ -5,8 +5,9 @@ import {
   MAX_PHOTO_BYTES, PHOTO_PROBLEMS,
   type DeletedPhoto, type Photo, type PhotoCopy, type PhotoFacts,
 } from "@/core/photo";
-import { readPhotoFile, type PhotoFileInfo } from "@/core/photo/file";
+import { justTaken, readPhotoFile, type PhotoFileInfo } from "@/core/photo/file";
 import { aloneIdOf, hashOf, photoIdOf, printOf, type Sha256 } from "@/core/photo/identity";
+import { intlZones } from "@/core/time/intl-zones";
 import { createAsk, refusal, unavailable, unreachable, type Answer, type Send } from "./api-client";
 import { shrink, type Shrunk } from "./small-copy";
 
@@ -109,7 +110,9 @@ export function createPhotosClient({
     try {
       const { type, isVideo, ...said } = await readPhotoFile(bytesOf(file));
       if (!type) return isVideo ? refusal("video", "No videos yet.") : refusal("photo_type_unknown", PHOTO_PROBLEMS.photo_type_unknown);
-      return { ok: true, ...said, type, print: await printOf(bytesOf(file), file.size, sha256) };
+      const { name, lastModified } = file as Partial<File>;
+      const taken = said.taken ?? justTaken({ type, name, lastModified }, Date.now(), intlZones.viewer);
+      return { ok: true, ...said, ...(taken && { taken }), type, print: await printOf(bytesOf(file), file.size, sha256) };
     } catch {
       return unreadable();
     }

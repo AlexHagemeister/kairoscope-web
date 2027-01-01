@@ -3,9 +3,9 @@
  * of the file it needs, so a large one never has to be in memory.
  *
  * Only EXIF's DateTimeOriginal counts as when a photo was taken. The other dates in a file say when
- * it was scanned, edited, or saved. Most cameras write local time and no zone, and it stays that way.
+ * it was scanned, edited, or saved, but for a photo just taken from the page (`justTaken`). Most cameras write local time and no zone, and it stays that way.
  */
-import { MAX_OFFSET_MIN, parseGivenDate, type GivenDate } from "../time";
+import { fromUnixMs, givenAt, MAX_OFFSET_MIN, parseGivenDate, type GivenDate, type Zone } from "../time";
 import type { PhotoType } from "./index";
 
 /** The file's bytes from `start` up to `end`, or fewer when the file ends first. */
@@ -33,6 +33,18 @@ export async function readPhotoFile(read: ReadBytes): Promise<PhotoFileInfo> {
   const taken = exif && await undamaged(async () => takenIn(exif));
   const size = await undamaged(async () => FIND_SIZE[type]?.(read, exif ?? null));
   return { type, ...(taken && { taken }), ...(size && size.width > 0 && size.height > 0 && { size }) };
+}
+/** How long a photo may take from the camera to here, such as while someone signs in. */
+const JUST_NOW_MS = 10 * 60_000;
+/**
+ * When a photo with no date was taken, if it comes straight from the camera. On an iPhone "Take Photo" on a
+ * page gives a new JPEG without a date, always called "image.jpg" (WebKit's WKFileUploadPanel), and its file is
+ * from that moment. Photos from the library keep their own names, and say nothing here: their file's date can be that of a copy.
+ */
+export function justTaken({ type, name, lastModified }: { type: PhotoType; name?: string; lastModified?: number }, now: number, zone: Zone): GivenDate | undefined {
+  if (type !== "image/jpeg" || name !== "image.jpg" || lastModified === undefined) return;
+  const age = now - lastModified;
+  return age >= 0 && age <= JUST_NOW_MS ? givenAt(fromUnixMs(lastModified), "second", zone) : undefined;
 }
 /** A damaged file can still be a photo. It just does not say everything. */
 async function undamaged<T>(look: () => Promise<T>): Promise<T | undefined> {

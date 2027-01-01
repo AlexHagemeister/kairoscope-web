@@ -173,7 +173,6 @@ extension Store {
         case deletePhoto(String, turn: Int)
         var id: String { switch self { case .save(let id, _, _, _), .name(let id, _, _, _), .deleteEntry(let id, _, _), .deletePhoto(let id, _): id; case .add(let photo, _): photo.id } }
         var turn: Int { switch self { case .save(_, _, _, let turn), .add(_, let turn), .name(_, _, _, let turn), .deleteEntry(_, _, let turn), .deletePhoto(_, let turn): turn } }
-        var isDeletion: Bool { switch self { case .deleteEntry, .deletePhoto: true; default: false } }
     }
     /// The next thing that can go for this person, and nil when there is nothing. First what was taken off, and then each entry before its
     /// photos. But one that would say nothing any more waits for the photo it got, since the account refuses an entry with neither.

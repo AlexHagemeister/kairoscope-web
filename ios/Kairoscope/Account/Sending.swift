@@ -74,8 +74,9 @@ final class Sending {
             var (last, times) = ("", 0)
             do {
                 while let work = try next(for: person) {
-                    // Never beside a reading. And what was taken off may have got something since, which only a reading tells.
-                    guard await account.catchUp(within: work.isDeletion ? 60 : 3600), turn == account.turn else {
+                    // Never beside a reading. What was taken off may have got something since, and what was changed may have been changed
+                    // there too, which a reading tells for less than a refusal.
+                    guard await account.catchUp(), turn == account.turn else {
                         // It reads again by itself, and whoever hears of that wakes this.
                         return
                     }

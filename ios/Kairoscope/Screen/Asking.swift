@@ -7,6 +7,8 @@ final class Asking: UIView {
     static let question = "Keep what you catch here in your account too?"
     /// True as it stands: what goes is what Keeping/Ours.swift sends.
     static let what = "Your words and dates go to Kairoscope, with a small copy of each photo. The photos themselves stay in your library."
+    /// The same, while nothing goes.
+    static let would = "Sent, it is your words and dates that go to Kairoscope, with a small copy of each photo. The photos themselves stay in your library."
     private let words = UILabel(), more = UILabel()
     private var chips: [Chip] = []
     /// The second of a double-tap is no answer (DESIGN.md).

@@ -87,7 +87,7 @@ final class Wheel: UIView {
         turn.say(Look.words(goesThere ? "stop" : "send it", Look.jost(15), account.isBusy ? Look.label : Look.gold, spacing: 0.02))
         turn.accessibilityLabel = goesThere ? "stop sending what you catch here" : "send what you catch here to your account"
         for one in [caught, goes, turn, ruleUnder] { one.isHidden = member == nil }
-        let about = goesThere && isStuck() ? "Something here could not go to your account. It is still on this phone." : Asking.what
+        let about = goesThere && isStuck() ? "Something here could not go to your account. It is still on this phone." : goesThere ? Asking.what : Asking.would
         stays.attributedText = member == nil ? nil : Wheel.left(about, Look.cormorant(17, 500, italic: true), Look.label, lineHeight: 22)
         let text = account.says?.rawValue
         said.attributedText = text.map { Wheel.left($0, Look.cormorant(19, 500), Look.label, lineHeight: 26) }

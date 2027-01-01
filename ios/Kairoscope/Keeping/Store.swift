@@ -55,7 +55,8 @@ struct Shot: Sendable {
 ///
 /// Sending is built on this. Two things to know then. What was caught here has random IDs until it is sent, so that it never meets
 /// one of the server's (PhotoID has the ones to send it under): copy the files to their new names, then change the rows in one
-/// change that begins with PRAGMA defer_foreign_keys = ON, and only then sweep. And when the server answers `full_expected`, see unsent().
+/// change that begins with PRAGMA defer_foreign_keys = ON, and only then sweep. A photo that gets its `version` has its small copy
+/// marked then (mark(copyOf:)). And when the server answers `full_expected`, see unsent().
 final class Store: Sendable {
     let database: Database
     private let folder: URL
@@ -407,6 +408,7 @@ final class Store: Sendable {
         try data.write(to: copy(id), options: .atomic)
         try database.run("UPDATE photos SET small = ? WHERE id = ?", .whole(max(image.width, image.height)), .text(id))
         if try read(photo: id) == nil { erase(copyOf: id) }
+        mark(copyOf: id)
     }
     func erase(copyOf id: String) { try? FileManager.default.removeItem(at: copy(id)) }
     /// Throws when that cannot be told.

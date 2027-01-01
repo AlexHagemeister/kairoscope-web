@@ -305,7 +305,7 @@ extension Store {
             try between("while one becomes the account's")
             return true
         }
-        if !isThere { erase(copyOf: theirs) }
+        if isThere { mark(copyOf: theirs) } else { erase(copyOf: theirs) }
         try between("before the copy under its old name is erased")
         if isThere { erase(copyOf: photo) }
         return isThere
@@ -319,6 +319,7 @@ extension Store {
         try data.write(to: copy(id), options: .atomic)
         try database.run("UPDATE photos SET small = ? WHERE id = ?", .whole(max(image.width, image.height)), .text(id))
         if try read(photo: id) == nil { erase(copyOf: id) }
+        mark(copyOf: id)
     }
     /// Photos of the account whose small copy was never here. One that made room for others is fetched again only when it is looked at.
     func neverHere() throws -> Set<String> { Set(try database.rows("SELECT id FROM photos WHERE version IS NOT NULL AND small = 0") { $0.text(0)! }) }
@@ -329,8 +330,10 @@ extension Store {
     /// It was looked at, so it is the last to go.
     func touch(copyOf id: String) { try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: copy(id).path) }
     /// Erases the ones that were looked at longest ago, until there are no more than `most` bytes. Only what the server can give
-    /// again: of a photo from here, this may be the only copy.
+    /// again: of a photo from here, this may be the only copy. Each start comes by here, beside the main thread, so the marks are
+    /// put right here too.
     func thinCopies(to most: Int) throws {
+        markCopies()
         let theirs = Set(try database.rows("SELECT id FROM photos WHERE version IS NOT NULL") { $0.text(0)! })
         var all = Store.files(in: copy("").deletingLastPathComponent()).compactMap { file -> (id: String, at: Date, bytes: Int)? in
             let id = file.deletingPathExtension().lastPathComponent

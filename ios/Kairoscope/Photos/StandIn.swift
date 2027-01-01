@@ -33,6 +33,8 @@ final class StandIn: Eye {
     }
     /// As if a later iOS did not take a mark off: KEEPS_MARK=1.
     static let keepsMark = ProcessInfo.processInfo.environment["KEEPS_MARK"] != nil
+    /// For how long the mark is to be seen: MARK_SECONDS=8.
+    static let marks = Double(ProcessInfo.processInfo.environment["MARK_SECONDS"] ?? "") ?? 0.7
     static func slowLibrary() async throws {
         if fails > 0 {
             fails -= 1

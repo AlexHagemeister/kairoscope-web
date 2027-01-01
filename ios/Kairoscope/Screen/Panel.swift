@@ -329,7 +329,11 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
             guard let self, picker === self.picker else { return }
             isUnseen = false
             reveal()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in self?.unmark(in: picker) }
+            var seconds = 0.7
+            #if targetEnvironment(simulator)
+            seconds = StandIn.marks
+            #endif
+            DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in self?.unmark(in: picker) }
         }
     }
     /// Until it answers (didFinishPicking).

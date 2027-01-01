@@ -151,8 +151,9 @@ final class Catching {
         state = .joining(entry)
         corner.isAway = true
         line.isUserInteractionEnabled = false
-        panel.open(inThePast: core.call("isLately", entry)?.toBool() != true, for: .joining)
+        // First, since the library opens at its date.
         core.call("edit", entry)
+        panel.open(inThePast: core.call("isLately", entry)?.toBool() != true, for: .joining)
         panel.reach = .all
         line.raise(true)
     }
@@ -248,7 +249,11 @@ final class Catching {
             guard core.said("photos") != nil, let when = core.when("wrote") else { return }
             core.call("close")
             wentHome()
-            do { try bringing.answer(when.timing) } catch { onProblem(Catching.noRoom, false) }
+            do {
+                let said = try bringing.answer(when.timing)
+                // One alone gets that as it lands, and something can be said of it then.
+                if said.reduce(0, { $0 + $1.left.count }) > 1 { offersAll(said) }
+            } catch { onProblem(Catching.noRoom, false) }
         default:
             var draft = panel.writing.draft
             guard let title = core.said(draft.title) else { return }
@@ -613,7 +618,7 @@ final class Catching {
     /// Those that go on the moment that is waiting behind the library, until the first of them is there.
     private var onward: String?
     /// What can be taken back with the sign at the foot, all of it in one go.
-    private var mayGoBack: String?
+    private var mayGoBack: [String] = []
     /// Written down before anything is read, with what was said so far, and then the line has the screen again.
     private func several(_ assets: [String]) {
         guard let said = core.chosen() else { return }
@@ -635,7 +640,7 @@ final class Catching {
             core.call("close")
             feel.land()
             wentHome()
-            offersAll(batch)
+            offersAll([batch])
         }
         Task {
             _ = await shelf.ask()
@@ -644,24 +649,29 @@ final class Catching {
             bringing.start(batch)
         }
     }
-    private func offersAll(_ batch: Batch) {
+    private func offersAll(_ batches: [Batch]) {
         if isFromDot { line.learned(.now) }
-        let draft = Writing.Draft(title: batch.name, more: batch.words ?? "")
-        offer.show(for: nil, asking: false, waits: true, undo: { [weak self] in self?.takeAllBack(batch.id, draft) }, ends: { [weak self] in self?.mayGoBack = nil })
-        mayGoBack = batch.id
+        let draft = Writing.Draft(title: batches[0].name, more: batches[0].words ?? "")
+        let ids = batches.map(\.id)
+        offer.show(for: nil, asking: false, waits: true, undo: { [weak self] in self?.takeAllBack(ids, draft) }, ends: { [weak self] in self?.mayGoBack = [] })
+        (mayGoBack, gone) = (ids, [:])
         line.isFootTaken = true
     }
     /// As if none had been chosen, and nothing more comes. What was written is in the field again, and the library keeps its photos.
-    private func takeAllBack(_ id: String, _ draft: Writing.Draft) {
-        mayGoBack = nil
-        let how = bringing.stop(id) ?? gone.removeValue(forKey: id)
-        do {
-            try store.takeBack(id, how?.entries ?? [], into: draft.isNothing ? nil : String(data: JSONEncoder().encode(draft), encoding: .utf8).map { (Catching.draft, $0) })
-            core.call("removeAll", how?.entries ?? [])
-            line.copies.forget(how?.photos ?? [])
-        } catch {
-            line.show(without: inTheAir)
-            onProblem(Opening.stillThere, false)
+    private func takeAllBack(_ ids: [String], _ draft: Writing.Draft) {
+        mayGoBack = []
+        var note = draft.isNothing ? nil : (try? JSONEncoder().encode(draft)).flatMap { String(data: $0, encoding: .utf8) }.map { (Catching.draft, $0) }
+        for id in ids {
+            let how = bringing.stop(id) ?? gone.removeValue(forKey: id)
+            do {
+                try store.takeBack(id, how?.entries ?? [], into: note)
+                note = nil
+                core.call("removeAll", how?.entries ?? [])
+                line.copies.forget(how?.photos ?? [])
+            } catch {
+                line.show(without: inTheAir)
+                onProblem(Opening.stillThere, false)
+            }
         }
         showCorner()
     }
@@ -695,11 +705,9 @@ final class Catching {
             comesNot()
             if let known = how.known.first { go(to: known) }
         }
-        if mayGoBack == id {
-            if how.photos.isEmpty { offer.leave() } else {
-                gone = [id: how]
-                offer.hasCome()
-            }
+        if mayGoBack.contains(id) {
+            gone[id] = how
+            if mayGoBack.allSatisfy({ gone[$0] != nil }) { if gone.values.allSatisfy(\.photos.isEmpty) { offer.leave() } else { offer.hasCome() } }
         }
         // What was left from before is there, or is not, and only what never will be is said.
         if how.isFull { onProblem(Catching.noRoom, false) }
@@ -751,8 +759,9 @@ final class Catching {
         offer.isHidden = true
         corner.isAway = true
         let (words, images) = asking()
-        panel.open(inThePast: true, for: .dating, asks: words, of: images)
+        // First, since the disc needs something to turn.
         core.call("ask")
+        panel.open(inThePast: true, for: .dating, asks: words, of: images)
         panel.reach = .all
         line.raise(true)
     }

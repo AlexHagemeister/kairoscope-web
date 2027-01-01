@@ -148,13 +148,18 @@ final class Bringing {
         do { for batch in try keeper.store.batches() where undated[batch.id] == nil { start(batch, isResumed: true) } } catch { NSLog("What was chosen and is not on the line yet could not be read: \(error)") }
     }
     /// They said when those were that have no date, all of them.
-    func answer(_ timing: String) throws {
+    @discardableResult
+    func answer(_ timing: String) throws -> [Batch] {
+        var all: [Batch] = []
         for (id, some) in undated {
             let said = try keeper.store.answer(some.map(\.one), of: id, timing: timing)
             undated[id] = nil
-            if let said { start(said) }
+            guard let said else { continue }
+            all.append(said)
+            start(said)
         }
         onChange()
+        return all
     }
     /// They are not wanted without one.
     func leaveUndated() {

@@ -3,7 +3,7 @@
 import { parseEntryId } from "@/core/entry";
 import { isLibraryId, isPlace, parseNewPhoto, SMALL_TYPE, type PhotoCopy, type PhotoType } from "@/core/photo";
 import { answer, answerFor, isVersion, LIVE, readBody, readSince, refuse, writeNext } from "@/server/api";
-import { abandonOldUploads, eraseFiles } from "./erase";
+import { abandonOldUploads, clearLeftLinks, eraseFiles } from "./erase";
 import { changePhoto, deleteIfUnfinished, deletePhoto, keepPhoto, photosSince, photosToShow, placePhoto, type PhotoChange } from "./store";
 
 /** GET /api/v1/photos?since= */
@@ -121,6 +121,7 @@ export async function handleDailyErase(request: Request, secret = process.env.CR
   try {
     const abandoned = await abandonOldUploads(backend.db());
     const erased = await eraseFiles(backend.db(), backend.files, null, DAILY_MS);
+    await clearLeftLinks(backend.db());
     // An error status is what shows up in Vercel's logs.
     return answer({ abandoned, ...erased }, erased.failed > 0 ? 500 : 200);
   } catch (error) {

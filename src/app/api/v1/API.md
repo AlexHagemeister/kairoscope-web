@@ -196,7 +196,7 @@ The entry must be saved first. For a photo that stands by itself, save an entry 
 - The url is the key to the file. Do not log it, and do not send your session or token with it.
 - `deleted` comes with the `id` of what is deleted: the photo, or the entry it was for.
 - The same ID for a different photo is refused with `photo_differs`. A different `place`, `smallBytes` or `libraryId` is fine, and once the photo exists its `place` and `libraryId` change only with `PATCH`.
-- **The same photo can come from two devices, and only one may send the full-size file.** Once it exists, the answer is the photo as it is, whatever `fullKept` you sent, so read `fullKept` in it. Before that, a request that sends the full-size file turns a link into a whole photo. The other way round is refused with `full_expected`, since that file may be on its way: try again later, or give up on that upload, as below, and use the next ID.
+- **The same photo can come from two devices, and only one may send the full-size file.** Once it exists, the answer is the photo as it is, whatever `fullKept` you sent, so read `fullKept` in it. Before that, a request that sends the full-size file turns a link into a whole photo. The other way round is refused with `full_expected`, since that file may be on its way. Then wait, and send the same `PUT` again later. It answers with the photo once it exists. If that upload was never finished it is cleaned up, as below, and your request then goes on as if it were the first. Never end an upload that another device began.
 - An upload nobody finishes is erased between one and two days after its last url ran out. The ID can then be used again.
 
 ## Showing photos: `POST /photos/links`
@@ -237,7 +237,7 @@ The storage company marks a deleted file as deleted and stops serving it. It doe
 
 ## Giving up on an upload: `DELETE /photos/{id}/if-unfinished`
 
-For a photo that never arrived and is not wanted any more. An ID is worked out from the file, so the photo may be on the line already, from another device or from a try whose last answer was lost. The server looks at that itself, and a photo that is kept is never deleted here.
+For a photo that never arrived and is not wanted any more. An ID is worked out from the file, so the photo may be on the line already, from another device or from a try whose last answer was lost. The server looks at that itself, and a photo that is kept is never deleted here. It cannot see who began an upload, so give up only on your own, and never because of `full_expected`.
 
 - **It was not finished:** `{ "deleted": { "id": "…", "deletedAt": "…" } }`, as when deleting a photo, and what had arrived is erased. An ID the server never had answers the same, and a request that arrives late is then refused.
 - **It is kept:** `{ "deleted": null, "photo": { … } }`. Nothing has changed, and it is on the line.
@@ -259,7 +259,7 @@ Every error is `{ "error": code, "message": sentence }`. The sentence can be sho
 | 404 | `no_photo` | |
 | 409 | `changed_elsewhere` | Comes with `entry`, or with `photo`. |
 | 409 | `photo_differs` | This ID is already a different photo. A bug in the app. |
-| 409 | `full_expected` | You sent `"fullKept": false`, and another request is sending the full-size file under this ID. |
+| 409 | `full_expected` | You sent `"fullKept": false`, and another request began to send the full-size file under this ID. Send yours again later. |
 | 410 | `deleted` | For a photo it comes with the `id` of what is deleted: the photo or its entry. |
 | 422 | `name_missing` | `name` was not sent, or the save would leave an entry with no name, no words, and no photo. |
 | 422 | `name_too_long` | |

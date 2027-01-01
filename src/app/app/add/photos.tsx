@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { earlier, smallSize, toMinute, type Photo } from "@/core/photo";
+import { earlier, isLinked, smallSize, toMinute, type Photo } from "@/core/photo";
 import { formatTiming, type GivenDate } from "@/core/time";
 import { intlZones } from "@/core/time/intl-zones";
 import { erasing, useErasing } from "../erasing";
 import type { AlbumStore, Sending } from "../album";
 import type { PhotosClient } from "../../photos-client";
 import { Deliberate, DOUBLE_TAP_MS, isRepeat } from "./deliberate";
+import { erasesWords, isNotLoaded } from "./photo-words";
 import styles from "./photos.module.css";
 
 const COPY = {
@@ -17,7 +18,6 @@ const COPY = {
   erase: "erase",
   erasing: "erasing",
   keep: "keep it",
-  erases: "This erases the photo for good. Nobody can open it any more.",
 };
 const locale = () => new Intl.DateTimeFormat().resolvedOptions().locale;
 const takenWords = (taken: GivenDate) => `taken ${formatTiming({ start: toMinute(taken), end: null }, locale(), intlZones)}`;
@@ -60,7 +60,13 @@ export function Picked({ file, photos, alt }: { file: Blob; photos: PhotosClient
   return url ? <img src={url} alt={alt} /> : <span className={styles.blank} />;
 }
 
-export function Small({ photo, album, alt }: { photo: Photo; album: AlbumStore; alt: string }) {
+export function Small({ photo, album, alt, onLost }: {
+  photo: Photo;
+  album: AlbumStore;
+  alt: string;
+  /** Told whether the last try to load it failed. */
+  onLost?(isLost: boolean): void;
+}) {
   const [tries, setTries] = useState(0);
   useEffect(() => album.show(photo.id), [album, photo.id]);
   const url = useAddress(() => album.small(photo.id), `${photo.id} ${tries}`);
@@ -69,8 +75,12 @@ export function Small({ photo, album, alt }: { photo: Photo; album: AlbumStore; 
     const timer = setTimeout(() => setTries(tries + 1), 4000 * 2 ** tries);
     return () => clearTimeout(timer);
   }, [url, tries]);
+  useEffect(() => {
+    // While another try is on its way, what the last one said stays.
+    if (url !== undefined) onLost?.(url === null);
+  }, [url, onLost]);
   // eslint-disable-next-line @next/next/no-img-element
-  return url ? <img src={url} alt={alt} /> : <span className={styles.blank} />;
+  return url ? <img src={url} alt={alt} onError={() => onLost?.(true)} /> : <span className={styles.blank} />;
 }
 
 /** How far past the edges of a row or a page its photos are loaded. */
@@ -300,8 +310,8 @@ export function Viewer({ photos, start, album, client, onClose }: {
         {photos.length > 1 && <p aria-hidden="true">{index + 1} of {photos.length}</p>}
       </div>
       <div className={styles.bottom}>
-        <p role="status">{erase.problem ?? problem ?? (asking || isGoing ? COPY.erases : photo.taken ? takenWords(photo.taken) : "")}</p>
-        {!photo.fullKept && !asking && !isGoing && <p>{COPY.elsewhere}</p>}
+        <p role="status">{erase.problem ?? problem ?? (asking || isGoing ? erasesWords([photo], true) : photo.taken ? takenWords(photo.taken) : "")}</p>
+        {isLinked(photo) && !asking && !isGoing && <p>{COPY.elsewhere}</p>}
         {asking || isGoing ? (
           // "Keep it" is as wide as the row it stands in for, so that it is what "delete photo" turns into.
           // It goes once the photo is being erased, which cannot be stopped.
@@ -336,8 +346,10 @@ const LINGER_MS = 350;
 function Full({ photo, album, isShown, alt }: { photo: Photo; album: AlbumStore; isShown: boolean; alt: string }) {
   const [url, setUrl] = useState<string | null>(null);
   const [state, setState] = useState<"loading" | "here" | "failed">("loading");
+  const [isSmallLost, setSmallLost] = useState(false);
+  const linked = isLinked(photo);
   useEffect(() => {
-    if (!isShown || url || !photo.fullKept) return;
+    if (!isShown || url || linked) return;
     const left = new AbortController();
     const timer = setTimeout(async () => {
       const found = await album.full(photo.id, left.signal);
@@ -349,14 +361,14 @@ function Full({ photo, album, isShown, alt }: { photo: Photo; album: AlbumStore;
       left.abort();
       clearTimeout(timer);
     };
-  }, [isShown, url, photo.id, photo.fullKept, album]);
-  const most = photo.fullKept ? undefined : smallSize(photo);
+  }, [isShown, url, photo.id, linked, album]);
+  const most = linked ? smallSize(photo) : undefined;
   return (
     <>
-      <span className={styles.small} style={{ aspectRatio: photo.width / photo.height, maxWidth: most?.width, maxHeight: most?.height }}><Small photo={photo} album={album} alt={state === "here" ? "" : alt} /></span>
+      <span className={styles.small} style={{ aspectRatio: photo.width / photo.height, maxWidth: most?.width, maxHeight: most?.height }}><Small photo={photo} album={album} alt={state === "here" ? "" : alt} onLost={setSmallLost} /></span>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       {url && <img src={url} alt={alt} className={state === "here" ? styles.here : ""} onLoad={() => setState("here")} onError={() => setState("failed")} />}
-      {state === "failed" && isShown && <figcaption>{COPY.notLoaded}</figcaption>}
+      {isNotLoaded(photo, isSmallLost, state === "failed") && isShown && <figcaption>{COPY.notLoaded}</figcaption>}
     </>
   );
 }

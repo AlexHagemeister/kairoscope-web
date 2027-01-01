@@ -3,7 +3,7 @@
 // leave. Nothing of a photo stays on the phone after that.
 
 import { isBare, learn, NOTHING_KNOWN, sameTiming, without, type Entry, type Known } from "@/core/entry";
-import { placeAfter, type Photo } from "@/core/photo";
+import { isLinked, placeAfter, type Photo } from "@/core/photo";
 import { isWorkedOut, looksLike } from "@/core/photo/identity";
 import {
   arrived, begun as begunIn, cameBack, emptyBook, failed, goingOn, goneOn, left, missed, nextUp, queued, stopped as stoppedIn,
@@ -907,7 +907,7 @@ export function createAlbum({
      * that they have gone on to something else, and what has not arrived by then is not waited for.
      */
     async full(id: string, left?: AbortSignal): Promise<string | null> {
-      if (known.items.get(id)?.fullKept === false) return null;
+      if (isLinked(known.items.get(id) ?? {})) return null;
       let one = opened.get(id);
       if (!one) {
         const stop = new AbortController();

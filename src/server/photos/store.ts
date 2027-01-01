@@ -36,7 +36,7 @@ const toDeleted = (row: Row): DeletedPhoto => ({ id: row.id, deletedAt: row.chan
 
 const isPhoto = (ownerId: string, id: string) => and(eq(photos.ownerId, ownerId), eq(photos.id, id));
 const linksUntil = sql<Date>`clock_timestamp() + ${UPLOAD_LINK_SECONDS} * interval '1 second'`;
-/** What a photo's row loses when it is deleted or abandoned. `fullKept` stays, since it says which files to erase. */
+/** What a photo's row loses when it is deleted or abandoned. `fullKept` stays, since it says which files have to be erased. */
 export const EMPTY = {
   entryId: null, place: null, taken: null, type: null, bytes: null, width: null, height: null, createdAt: null,
   libraryId: null,

@@ -179,12 +179,13 @@ export const photos = pgTable(
     linksUntil: instant("links_until"),
     /** The to-do list for erasing. Only an erase that worked, after no more files can arrive, clears it. */
     filesToErase: boolean("files_to_erase").notNull().default(false),
-    /**
-     * Whether the full-size file is kept here. False for a photo that stays in the person's own library:
-     * then no link to send a full file was ever given out, and there is only the small copy to erase.
-     */
+    /** Whether the full-size file is kept here. False for a photo that stays in the person's own library. */
     fullKept: boolean("full_kept").notNull().default(true),
-    /** What the person's photo library calls it, from a native app. As private as the rest. */
+    /**
+     * What the person's photo library calls it, from a native app. As private as the rest. Every deletion
+     * clears it. No check says so, because code from before this column deletes photos without clearing it,
+     * and a check would stop that and the whole daily run. That run clears what such code left.
+     */
     libraryId: text("library_id"),
   },
   (t) => [
@@ -205,7 +206,5 @@ export const photos = pgTable(
           and (${t.version} is not null) = (${t.stage} = 'deleted')
         else false end`,
     ),
-    // Apart from the check above, which the first photos were added under.
-    check("photos_gone_has_no_link", sql`${t.libraryId} is null or ${t.stage} in ('uploading', 'kept')`),
   ],
 );

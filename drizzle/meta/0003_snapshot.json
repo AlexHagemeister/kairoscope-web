@@ -456,10 +456,6 @@
         "photos_stage_fits": {
           "name": "photos_stage_fits",
           "value": "case\n        when \"photos\".\"stage\" in ('uploading', 'kept') then\n          \"photos\".\"entry_id\" is not null and \"photos\".\"place\" is not null and \"photos\".\"type\" is not null and \"photos\".\"bytes\" is not null\n          and \"photos\".\"width\" is not null and \"photos\".\"height\" is not null and \"photos\".\"created_at\" is not null\n          and \"photos\".\"links_until\" is not null and not \"photos\".\"files_to_erase\" and (\"photos\".\"version\" is not null) = (\"photos\".\"stage\" = 'kept')\n        when \"photos\".\"stage\" in ('deleted', 'abandoned') then\n          \"photos\".\"entry_id\" is null and \"photos\".\"place\" is null and \"photos\".\"taken\" is null and \"photos\".\"type\" is null and \"photos\".\"bytes\" is null\n          and \"photos\".\"width\" is null and \"photos\".\"height\" is null and \"photos\".\"created_at\" is null\n          and (\"photos\".\"version\" is not null) = (\"photos\".\"stage\" = 'deleted')\n        else false end"
-        },
-        "photos_gone_has_no_link": {
-          "name": "photos_gone_has_no_link",
-          "value": "\"photos\".\"library_id\" is null or \"photos\".\"stage\" in ('uploading', 'kept')"
         }
       },
       "isRLSEnabled": false

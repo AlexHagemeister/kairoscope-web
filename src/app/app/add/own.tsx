@@ -4,16 +4,13 @@ import { erasing, useErasing } from "../erasing";
 import { takeIn, useAlbum, usePerson } from "../person";
 import { Deliberate, isRepeat } from "./deliberate";
 import styles from "./own.module.css";
+import { erasesWords } from "./photo-words";
 import { Strip } from "./photos";
 
 const COPY = {
   change: "change",
   say: "add words",
   delete: "delete",
-  erases: "This erases it for good. Nobody can open it any more.",
-  erasesPhotos: "This erases it and its photos for good. Nobody can open them any more.",
-  erasesPhoto: "This erases the photo for good. Nobody can open it any more.",
-  erasesOnlyPhotos: "This erases the photos for good. Nobody can open them any more.",
   erase: "erase",
   erasing: "erasing",
   keep: "keep it",
@@ -46,8 +43,7 @@ export function OwnActions({ entry, onChange }: { entry: Entry; onChange(): void
   const { busy, problem } = useErasing()(entry.id);
   // A photo by itself is on the line before its entry is saved.
   if (!mine || entry.version === 0) return null;
-  const count = album.photos.get(entry.id)?.length ?? 0;
-  const erases = isBare(entry) ? (count > 1 ? COPY.erasesOnlyPhotos : COPY.erasesPhoto) : count > 0 ? COPY.erasesPhotos : COPY.erases;
+  const erases = erasesWords(album.photos.get(entry.id) ?? [], isBare(entry));
 
   function erase() {
     if (!mine) return;

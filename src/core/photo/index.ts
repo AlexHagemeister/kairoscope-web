@@ -30,6 +30,9 @@ export interface PhotoHome {
   libraryId?: string;
 }
 
+/** Whether only a small copy is here. A photo that does not say is kept whole. */
+export const isLinked = ({ fullKept }: Partial<PhotoHome>) => fullKept === false;
+
 export interface Photo extends PhotoFacts, PhotoHome {
   /** A UUID, made on the device and written in lowercase. */
   id: string;

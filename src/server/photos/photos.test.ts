@@ -397,9 +397,18 @@ describe("a photo that stays in the person's library", () => {
     expect((await rowOf(ID)).libraryId).toBeNull();
   });
 
-  test("the database refuses a deleted photo that still holds a link", async () => {
+  test("a full-size file that is there all the same goes too, and nothing waits for it", async () => {
+    await link(ID);
+    // Code from before there were links asked for both files.
+    bucket.stored.set(`ada/${ID}/full`, facts.bytes);
     await remove("ada", ID);
-    await expect((async () => db.update(photos).set({ libraryId: LIBRARY_ID }))()).rejects.toThrow();
+    expect(bucket.stored.size).toBe(0);
+    await link(OTHER_ID);
+    const { erase } = bucket.files;
+    bucket.files.erase = (file) => (file.copy === "full" ? new Promise(() => {}) : erase(file));
+    expect((await remove("ada", OTHER_ID)).status).toBe(200);
+    await later(2);
+    expect(await daily()).toMatchObject({ status: 200, done: 2, failed: 0 });
   });
 
   describe("that another device keeps whole", () => {
@@ -424,13 +433,29 @@ describe("a photo that stays in the person's library", () => {
       expect(bucket.stored.size).toBe(0);
     });
 
-    test("is given up on first when that one never finished, and then goes under the next ID", async () => {
-      const [full] = (await ask("ada", ID)).uploads!;
-      bucket.put(full, facts.bytes);
+    test("is waited for: the same request again finds it whole, and ends nothing", async () => {
+      const whole = await ask("ada", ID);
+      bucket.put(whole.uploads![0], facts.bytes);
+      const before = await rowOf(ID);
       expect(await ask("ada", ID, linked)).toMatchObject({ status: 409, error: "full_expected" });
-      expect(await giveUp("ada", ID)).toMatchObject({ deleted: { id: ID } });
+      expect(await rowOf(ID)).toEqual(before);
+      // The other device goes on from where it was.
+      const rest = await ask("ada", ID);
+      expect(copiesOf(rest)).toEqual(["small"]);
+      send(rest);
+      const { photo } = await ask("ada", ID);
+      expect(photo).toMatchObject({ fullKept: true });
+      expect(await ask("ada", ID, linked)).toMatchObject({ status: 200, photo, uploads: [] });
+    });
+
+    test("is free again once that upload was cleaned up, however often it was asked for meanwhile", async () => {
+      send(await ask("ada", ID));
+      await later(2);
+      // Asking does not keep the dead upload alive.
+      expect(await ask("ada", ID, linked)).toMatchObject({ status: 409, error: "full_expected" });
+      expect(await daily()).toMatchObject({ status: 200, abandoned: 1, done: 1 });
       expect(bucket.stored.size).toBe(0);
-      expect((await link(OTHER_ID)).fullKept).toBe(false);
+      expect(await link(ID)).toMatchObject({ id: ID, ...linked });
     });
 
     test("is never kept as whole by a request that did not look for the full-size file", async () => {

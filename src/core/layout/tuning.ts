@@ -26,7 +26,7 @@ export const DEPTH_PX = 24;
 /** Names of moments longer than this go on to a second line, between two words, and none of their lines is wider than the next. Smaller, and short names are broken that need not be. Larger, and fewer stand side by side. */
 export const WRAPS_PX = 110;
 export const MAX_LINE_PX = 140;
-/** Three is a paragraph, and no room has it at both depths. */
+/** Three is a paragraph, and no screen has the height for it at both depths. More than two needs room in `Rows` and in what is packed. */
 export const MAX_LINES = 2;
 /** A break that leaves more than this of the width is not worth a second line. */
 export const LEAST_NARROWER = 0.75;

@@ -329,6 +329,24 @@ describe("the core of the iPhone app", () => {
       const { start, end } = JSON.parse(core.wrote()).timing;
       expect([start.from.year, end.from.year, beside(last("beside")).whole]).toEqual([2003, 2008, "2003 to 2008"]);
     });
+    test("an end before its beginning is said, and is not done with until it is right", () => {
+      const { core, last } = phone();
+      core.addNow();
+      core.startTyping();
+      type(core, "2003 to 2007");
+      core.stopTyping();
+      core.startTyping();
+      type(core, "around 2012");
+      core.stopTyping();
+      expect(beside(last("beside"))).toMatchObject({ note: "That ends before it starts.", waits: true });
+      expect(core.said("")).toBe("");
+      core.turnSide("end");
+      core.startTyping();
+      type(core, "2014");
+      core.stopTyping();
+      expect(beside(last("beside"))).toMatchObject({ waits: false });
+      expect(JSON.parse(core.said(""))).toEqual({ title: "" });
+    });
     test("words with no place are kept and asked about, and nothing is done with them until they have one", () => {
       const { core, run, last } = phone();
       core.addNow();

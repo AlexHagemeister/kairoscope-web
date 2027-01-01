@@ -16,7 +16,7 @@ import { ENTRY_PROBLEMS, isBare, parseText, spokenName } from "@/core/entry";
 import type { Box, Item, Picture, Room } from "@/core/layout";
 import { ownTime, toMinute } from "@/core/photo";
 import { takenAt } from "@/core/photo/file";
-import { add, compare, diffSeconds, extent, formatGiven, formatTiming, fromUnixMs, givenAt, isSpan, parseTiming, type EntryTiming, type GivenDate, type Moment } from "@/core/time";
+import { add, checkNewEntry, compare, diffSeconds, extent, formatGiven, formatTiming, fromUnixMs, givenAt, isSpan, parseTiming, type EntryTiming, type GivenDate, type Moment } from "@/core/time";
 import { deviceZone, intlZones } from "@/core/time/intl-zones";
 import { HOME, momentAt, viewOf, xOf } from "@/core/view";
 import {
@@ -89,14 +89,17 @@ function wordsOf({ giving, asks }: Adding): string {
   const date = giving.chosen ? current(giving) : null;
   return date ? formatGiven(date, locale) : asks ? "when?" : "just now";
 }
+/** What one end is called may not go with the other one. The account would not take that. */
+const isBackwards = ({ timing, unplaced }: Giving) => !unplaced && checkNewEntry(timing, intlZones, present()) === "ends-before-start";
 /** What stands beside it: both ends of a stretch, and one quiet line. */
 function besideOf({ giving, context }: Adding) {
   const { timing, side, unread, unplaced, chosen } = giving;
   const date = current(giving);
   const isUnsaid = isSpan(timing) ? timing.start === "unknown" && timing.end === "unknown" : !chosen;
-  const note = unplaced ? unread && UNPLACED[unread] : date && chosen ? toldOf(date, context) : isUnsaid && !typing?.typed ? orType(isStretch(giving)) : null;
+  const isWrong = isBackwards(giving);
+  const note = isWrong ? ENTRY_PROBLEMS.ends_before_start : unplaced ? unread && UNPLACED[unread] : date && chosen ? toldOf(date, context) : isUnsaid && !typing?.typed ? orType(isStretch(giving)) : null;
   const ends = isStretch(giving) ? (["start", "end"] as const).map((end) => (unplaced && side === end ? giving.words.trim() : endWords(timing, end, locale))) : null;
-  return { note: note ?? "", ends, side, whole: isSpan(timing) ? formatTiming(timing, locale, intlZones) : null, isSaid: chosen && !unplaced, waits: unplaced };
+  return { note: note ?? "", ends, side, whole: isSpan(timing) ? formatTiming(timing, locale, intlZones) : null, isSaid: chosen && !unplaced, waits: unplaced || isWrong };
 }
 function tellAs(now: Adding) {
   native.tell("when", wordsOf(now));
@@ -501,7 +504,7 @@ const calls = {
    */
   said(title: string): string {
     typing = null;
-    if (!adding || adding.giving.unplaced || (adding.asks && !adding.giving.chosen)) return "";
+    if (!adding || adding.giving.unplaced || isBackwards(adding.giving) || (adding.asks && !adding.giving.chosen)) return "";
     const now = told(adding.giving, title);
     adding = { ...adding, giving: now.giving };
     return JSON.stringify({ title: now.title });

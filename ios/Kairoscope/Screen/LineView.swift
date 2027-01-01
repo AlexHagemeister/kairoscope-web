@@ -13,6 +13,8 @@ final class LineView: UIView {
     private let caption = UILabel()
     private let back = UILabel()
     private let times = Times()
+    private let hint = UILabel()
+    private let dot = Dot()
 
     /// What the core says that is not only about the line: what happened, and about what.
     var onTell: (_ what: String, _ about: String) -> Void = { _, _ in }
@@ -53,7 +55,7 @@ final class LineView: UIView {
         super.init(frame: .zero)
         core.sizeOf = { copies.size($0) }
         core.onTell = { [weak self] what, about in MainActor.assumeIsolated { self?.hear(what, about) } }
-        for one in [canvas, header, back, times] { addSubview(one) }
+        for one in [canvas, header, back, hint, times, dot] { addSubview(one) }
         canvas.onTouch = { [weak self] in self?.touch($0, $1, $2, $3, $4) }
         wordmark.attributedText = Look.words("Kairoscope", Look.cormorant(28, 500), Look.bright, spacing: 0.32, lineHeight: 34)
         wordmark.isUserInteractionEnabled = true
@@ -62,6 +64,11 @@ final class LineView: UIView {
         back.numberOfLines = 2
         back.attributedText = Look.words("DOUBLE-TAP TO RETURN\nTO THE PRESENT MOMENT", Look.jost(11), Look.label, spacing: 0.24, lineHeight: 16)
         back.alpha = 0
+        hint.alpha = 0
+        // Until it can be read what they know, nothing is taught.
+        known = (try? Set(Hint.allCases.filter { try store.note($0.rawValue) != nil })) ?? Set(Hint.allCases)
+        showBack()
+        dot.onPress = { [weak self] in self?.core.call("addNow") }
         NotificationCenter.default.addObserver(self, selector: #selector(isShort), name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(calm), name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
         calm()
@@ -110,6 +117,8 @@ final class LineView: UIView {
         wordmark.frame = CGRect(x: 4.5, y: 0, width: size.width, height: 34)
         caption.frame = CGRect(x: 0.7, y: 48.4, width: size.width, height: 18)
         back.frame = CGRect(x: 0, y: size.height - foot - 38, width: size.width, height: 36)
+        hint.frame = CGRect(x: 0, y: size.height - foot - 18, width: size.width, height: 16)
+        dot.frame = CGRect(x: size.width / 2 - 22, y: size.height / 2 - 22, width: 44, height: 44)
         times.frame = CGRect(x: 20, y: top + 76, width: size.width - 40, height: 74)
         // From under the name of the time in view to over the row at the bottom, as on the web.
         core.call("resize", size.width, size.height, top + 116, foot + 49, [])
@@ -130,6 +139,39 @@ final class LineView: UIView {
         let shows = isAway && !isRaised && !isFootTaken
         back.fade(to: shows ? 1 : 0)
         UIView.animate(withDuration: 0.35) { self.back.transform = shows ? .identity : CGAffineTransform(translationX: 0, y: 8) }
+        // Away from now it is nowhere near the middle.
+        dot.isAccessibilityElement = !isAway && !isRaised
+        showHint()
+    }
+
+    // MARK: what there is to know (hints.ts)
+
+    /// One at a time, and the next one only once this was done.
+    enum Hint: String, CaseIterable {
+        case now = "knows the dot", see = "knows the pinch"
+        var words: String { self == .now ? "tap the dot to add now" : "Pinch to see all of time" }
+    }
+    private var known: Set<Hint> = []
+    private var taught: Hint?
+    /// They did it, so it is never said again.
+    func learned(_ hint: Hint) {
+        guard known.insert(hint).inserted else { return }
+        do { try store.note(hint.rawValue, "yes") } catch { NSLog("What they know could not be written down: \(error)") }
+        showHint()
+    }
+    private func showHint() {
+        let next = Hint.allCases.first { !known.contains($0) }
+        let shows = taught != nil && taught == next && !isAway && !isRaised && !isFootTaken
+        hint.fade(to: shows ? 1 : 0, 1.2)
+        guard taught != next else { return }
+        // The one before has to be gone.
+        DispatchQueue.main.asyncAfter(deadline: .now() + (taught == nil ? 0 : 1.2)) { [weak self] in
+            guard let self, taught != next, next == Hint.allCases.first(where: { !self.known.contains($0) }) else { return }
+            taught = next
+            hint.attributedText = next.map { Look.words($0.words.uppercased(), Look.jost(10), Look.label, spacing: 0.24) }
+            hint.accessibilityLabel = next?.words
+            showHint()
+        }
     }
 
     // MARK: each frame
@@ -222,6 +264,22 @@ final class LineView: UIView {
         guard let lies = core.call("lies", photo)?.toDictionary(), let x = lies["x"] as? Double, let y = lies["y"] as? Double, let size = lies["size"] as? Double else { return nil }
         let width = size * min(1.2, max(0.78, store.photo(photo)?.ratio ?? 1))
         return CGRect(x: x - width / 2, y: y - size / 2, width: width, height: size)
+    }
+}
+
+/// The dot, for someone who cannot see it. A finger that is not VoiceOver's goes to the line.
+private final class Dot: UIView {
+    var onPress: () -> Void = {}
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        accessibilityTraits = .button
+        accessibilityLabel = "add now"
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func accessibilityActivate() -> Bool {
+        onPress()
+        return true
     }
 }
 

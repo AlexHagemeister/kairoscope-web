@@ -56,6 +56,26 @@ const LIVES: [string, Item[], Picture[]][] = [
   ["many", inventedLife(200, 3), album(inventedLife(200, 3), 1500, 9)],
 ];
 
+test("a photo that goes on top lies on top of whatever stack it is in, and the stacks are the same", () => {
+  const here = (stacks: readonly Stack[], id: string) => stacks.filter(({ passing, sheets }) => !passing && sheets.some(({ picture }) => picture.id === id));
+  let stacked = 0;
+  for (const fresh of [photos[3], photos[150], photos[299]]) {
+    const [plain, topped] = [photos, photos.map((one) => (one === fresh ? { ...one, onTop: true as const } : one))].map((all) => prepareAt(ROOM, life, all));
+    const { anchor } = plain.pictures!.placed.find(({ picture }) => picture.id === fresh.id)!;
+    for (const secPerPx of zooms(1.7, 1)) {
+      const view: View = { center: anchor, secPerPx, width: WIDTH };
+      const [was, is] = [plain, topped].map((one) => layout(one, view, NOW).stacks);
+      for (const { sheets, count } of here(is, fresh.id)) {
+        expect(topOf({ sheets } as Stack)).toBe(fresh.id);
+        if (count > 1) stacked++;
+      }
+      const counts = (stacks: readonly Stack[]) => stacks.filter(({ passing }) => !passing).map(({ count }) => count).sort();
+      expect(counts(is)).toEqual(counts(was));
+    }
+  }
+  expect(stacked).toBeGreaterThan(5);
+});
+
 const edges = ({ x, sheets: [{ width }] }: Stack) => [x - width / 2, x + width / 2] as const;
 const topOf = ({ sheets }: Stack) => sheets[0].picture.id;
 

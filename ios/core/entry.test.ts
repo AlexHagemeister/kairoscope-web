@@ -132,6 +132,35 @@ describe("the core of the iPhone app", () => {
     expect(logged).toEqual([]);
   });
 
+  test("a photo that was just added lies on top of its stack until that is over", () => {
+    const { core, run, copies, drag } = phone();
+    const seconds = (second: number) => ({ v: 1, from: { year: 2026, month: 3, day: 4, hour: 12, minute: 5, second }, about: false });
+    for (const id of ["p1", "p2", "p3"]) copies.add(id);
+    core.have(JSON.stringify({
+      entries: ["1", "2", "3"].map((n) => ({ id: `e${n}`, name: "", timing: at(day(2026, 3, 4)) })),
+      photos: ["1", "2", "3"].map((n) => ({ id: `p${n}`, entryId: `e${n}`, place: 1, ratio: 1, taken: seconds(Number(n)) })),
+    }));
+    const top = () => ["p1", "p2", "p3"].filter((id) => core.lies(id));
+    for (let i = 0; i < 12 && top().length !== 1; i++) drag(600, 300);
+    const was = top();
+    expect(was).toHaveLength(1);
+    for (const id of ["p3", "p2"]) {
+      core.top(id);
+      run(1000);
+      expect(top()).toEqual([id]);
+    }
+    core.top("");
+    run(1000);
+    expect(top()).toEqual(was);
+  });
+
+  test("the dot can be pressed by someone who does not see it", () => {
+    const { core, last } = phone();
+    core.have('{"entries":[],"photos":[]}');
+    core.addNow();
+    expect([last("began"), last("when"), last("settled")]).toEqual(["now", "just now", ""]);
+  });
+
   test("another photo stays on its moment, whatever its own date, and each goes by itself", () => {
     const { core, run, last, tap, drag } = phone();
     const then = at(day(2019, 6, 3));

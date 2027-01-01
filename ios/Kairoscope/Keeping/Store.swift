@@ -216,13 +216,15 @@ final class Store: Sendable {
     private func unsent(_ kind: String, _ id: String) throws { try database.run("INSERT OR REPLACE INTO unsent (kind, id) VALUES (?, ?)", .text(kind), .text(id)) }
 
     /// Off the line, for good. Only the IDs and the time stay. A shot the library does not have yet stays too, until it does.
-    func remove(entry id: String) throws {
+    /// `note` is where its words go back to, if they do.
+    func remove(entry id: String, into note: (name: String, text: String)? = nil) throws {
         let photos = try photos(of: id).map(\.id)
         try database.change {
             for photo in photos { try forget("photo", photo) }
             // The server deletes an entry's photos with it, so nothing has to be said of them.
             for photo in photos { try database.run("DELETE FROM unsent WHERE kind = 'photo' AND id = ?", .text(photo)) }
             try forget("entry", id)
+            if let note { try self.note(note.name, note.text) }
         }
         photos.forEach(erase(copyOf:))
         erased()

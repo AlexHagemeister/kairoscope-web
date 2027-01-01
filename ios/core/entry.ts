@@ -58,6 +58,8 @@ const photos = new Map<string, Photo>();
 let space: Room & { boxes: Box[] } = { height: 0, top: 0, bottom: 0, boxes: [] };
 let isBusy = false;
 let visited: string | undefined;
+/** The photo that was just put there. */
+let onTop = "";
 
 // --- what is being added, or given another date ---
 
@@ -158,7 +160,7 @@ const instrument = startInstrument(canvas as unknown as HTMLCanvasElement, retur
   onCaption: (text) => native.tell("caption", text),
   onAge() {},
   onAway: (isAway) => native.tell("away", isAway ? "yes" : ""),
-  onMoved() {},
+  onMoved: (how) => native.tell("moved", how),
   scrolls: () => false,
 })!;
 
@@ -177,7 +179,7 @@ function lay() {
   // One that says nothing and has no photo is not shown (API.md).
   const items = [...entries.values()].filter((entry) => !isBare(entry) || counts.has(entry.id)).map((entry): Item =>
     ({ id: entry.id, kind: "own", name: spokenName(entry, counts.get(entry.id)), ...(isBare(entry) && { unnamed: true as const }), timing: entry.timing }));
-  const pictures = [...photos.values()].filter(({ entryId }) => entries.has(entryId)).map((photo): Picture => ({ ...photo }));
+  const pictures = [...photos.values()].filter(({ entryId }) => entries.has(entryId)).map((photo): Picture => ({ ...photo, ...(photo.id === onTop && { onTop: true }) }));
   things.setOwn("me", items, pictures, false, null);
 }
 /** Where the point for what is being added is, in px from the left. */
@@ -296,6 +298,13 @@ const calls = {
     const view = viewOf(instrument.heading(), present(), canvas.clientWidth);
     return isOnTheDot(momentAt(x, view), view, present());
   },
+  /** As a tap on the dot does, for someone who cannot see where it is. */
+  addNow() {
+    native.tell("touched", "");
+    if (!addAt(null)) return;
+    native.tell("alone", "");
+    native.tell("settled", "");
+  },
   returnToNow: () => instrument.returnToNow(),
 
   openDisc,
@@ -359,6 +368,12 @@ const calls = {
     things.place(entry.id, entry.timing);
     lay();
     end();
+  },
+  /** This photo lies on top of its stack, until another one does or none. */
+  top(id: string) {
+    if (id === onTop) return;
+    onTop = id;
+    lay();
   },
   /** The photo itself has come, and may be another shape than what the camera showed. */
   put(one: string) {

@@ -4,7 +4,7 @@ import UIKit
 /// A moment that was tapped on the line: its photo, the real one out of the library, and what was said about it. A moment may
 /// have several photos, or none and only its words. Those of a stack lie side by side.
 @MainActor
-final class Viewer: UIView, UIScrollViewDelegate, UITextFieldDelegate, UIGestureRecognizerDelegate {
+final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
     var onClose: () -> Void = {}
     /// False when it could not be kept.
     var onSay: (_ entry: String, _ title: String, _ more: String) -> Bool = { _, _, _ in true }
@@ -22,7 +22,7 @@ final class Viewer: UIView, UIScrollViewDelegate, UITextFieldDelegate, UIGesture
     /// By photo.
     private var made: [String: Page] = [:]
     private var page: Page? { photo.flatMap { made[$0] } }
-    private let name = UITextField()
+    private let name = Title(24, asking: "say something", returns: .next)
     private let more = More()
     private let when = Chip(saying: "when") {}
     private let says = UILabel()
@@ -36,6 +36,8 @@ final class Viewer: UIView, UIScrollViewDelegate, UITextFieldDelegate, UIGesture
     private lazy var remove = Chip(saying: "take it off the line") { [weak self] in self?.removes() }
     private lazy var close = Chip(sign: .close, saying: "close") { [weak self] in self?.leave() }
     private let words = UIView()
+    /// Which one of how many.
+    private let which = UILabel()
     /// What was said when it was first tapped.
     private var said: String?
     /// How much of the screen the keyboard has.
@@ -51,14 +53,15 @@ final class Viewer: UIView, UIScrollViewDelegate, UITextFieldDelegate, UIGesture
         pages.showsHorizontalScrollIndicator = false
         pages.contentInsetAdjustmentBehavior = .never
         pages.delegate = self
-        name.delegate = self
-        name.font = Look.cormorant(24, 600)
-        name.textColor = Look.bright
-        name.tintColor = Look.gold
-        name.textAlignment = .center
-        name.returnKeyType = .done
-        name.keyboardAppearance = .dark
-        name.attributedPlaceholder = Look.words("say something", Look.cormorant(22, 500, italic: true), Look.label)
+        accessibilityViewIsModal = true
+        name.onChange = { [weak self] in self?.setNeedsLayout() }
+        name.onBegin = { [weak self] in self?.setNeedsLayout() }
+        name.onEnd = { [weak self] in
+            self?.keep()
+            self?.setNeedsLayout()
+        }
+        // Once the keyboard is done with the key (Writing).
+        name.onReturn = { [weak self] in DispatchQueue.main.async { _ = self?.more.becomeFirstResponder() } }
         more.onChange = { [weak self] in self?.setNeedsLayout() }
         more.onEnd = { [weak self] in self?.keep() }
         says.numberOfLines = 0
@@ -66,7 +69,7 @@ final class Viewer: UIView, UIScrollViewDelegate, UITextFieldDelegate, UIGesture
         when.addAction(UIAction { [weak self] _ in if let self, rests() { onWhen(self.entry) } }, for: .touchUpInside)
         words.backgroundColor = Look.ground
         for view in [name, when, more, add, says, settings, remove] { words.addSubview(view) }
-        for view in [pages, words, close] { addSubview(view) }
+        for view in [pages, words, which, close] { addSubview(view) }
         let pull = UIPanGestureRecognizer(target: self, action: #selector(pulled))
         pull.delegate = self
         addGestureRecognizer(pull)
@@ -81,12 +84,13 @@ final class Viewer: UIView, UIScrollViewDelegate, UITextFieldDelegate, UIGesture
         said = nil
         let kept = store.entry(entry)
         let words = unkept[entry] ?? (kept?.name ?? "", kept?.words ?? "")
-        name.text = words.name
+        name.say(words.name)
         more.say(words.more)
         // Nothing is written over words that could not be read.
-        (name.isEnabled, more.isEditable) = (kept != nil, kept != nil)
+        (name.isEditable, more.isEditable) = (kept != nil, kept != nil)
         when.say(Look.words(whenOf(self.entry), Look.jost(13), Look.label, spacing: 0.08, underlined: true))
         remove.say(Look.words("take it off the line", Look.jost(13), Look.label, spacing: 0.02, underlined: true))
+        which.attributedText = all.count > 1 ? Look.words("\(at + 1) of \(all.count)", Look.jost(13), Look.label, spacing: 0.08) : nil
         says.attributedText = nil
         settings.isHidden = true
         page?.tellAgain()
@@ -99,7 +103,7 @@ final class Viewer: UIView, UIScrollViewDelegate, UITextFieldDelegate, UIGesture
         case .gone: "It is no longer in your photos. This small copy is what the line kept."
         case .waiting: "It is not in your photos yet. This is the small copy."
         case .onlyCopy: "Only this small copy of it was kept."
-        case .hidden: "Kairoscope may not see this one in your photos. This is the small copy."
+        case .hidden: "Kairoscope cannot see this one in your photos. This is the small copy."
         case .unreached: "It is in iCloud, and did not come just now. This is the small copy."
         }
         says.attributedText = text.map { Look.words($0, Look.cormorant(17, 500, italic: true), Look.label, lineHeight: 22) }
@@ -120,14 +124,21 @@ final class Viewer: UIView, UIScrollViewDelegate, UITextFieldDelegate, UIGesture
         let photos = all.filter { only == nil || $0.id == only }
         // What they took out of their library since is only here.
         let stays = !photos.isEmpty && page?.isGone != true && photos.allSatisfy { $0.asset != nil || store.waiting($0.id)?.asset != nil || keeper.working.contains($0.id) }
-        let asks = !stays ? "it is nowhere else. erase it?" : only != nil || more.text.isEmpty ? "it stays in your photos. take it off?" : "the photo stays, your words go. take it off?"
+        let asks = !stays ? "it is nowhere else. erase it?" : only != nil || (name.text + more.text).isEmpty ? "it stays in your photos. take it off?" : "the photo stays, your words go. take it off?"
         guard said == asks else {
             said = asks
             remove.say(Look.words(asks, Look.jost(13), Look.gold, spacing: 0.02, underlined: true))
+            // The second of a double-tap is no answer (DESIGN.md).
+            answersFrom = CACurrentMediaTime() + Viewer.waits
+            remove.alpha = 0.2
+            remove.fade(to: 1, Viewer.waits)
             return setNeedsLayout()
         }
+        guard CACurrentMediaTime() >= answersFrom else { return }
         onRemove(entry, only, stays)
     }
+    private var answersFrom = 0.0
+    private static let waits = 0.6
     private func leave() {
         if rests() { onClose() } else { settle() }
     }
@@ -222,17 +233,19 @@ final class Viewer: UIView, UIScrollViewDelegate, UITextFieldDelegate, UIGesture
         let under = max(12, safe.bottom)
         let isAlone = photo == nil
         // More is asked for once something is said, and not of a photo that says nothing.
-        let hasMore = isAlone || !more.text.isEmpty || more.isFirstResponder || name.isFirstResponder || !(name.text ?? "").isEmpty
+        let hasMore = isAlone || !more.text.isEmpty || more.isFirstResponder || name.isFirstResponder || !name.text.isEmpty
         more.isHidden = !hasMore
+        /// What a longer title takes.
+        let long = name.height(for: w - 56) - Title.low
         // What is said, the way to Settings, and the way off the line have room of their own, and a thumb never takes one for another.
         let high = says.attributedText == nil ? 0 : says.sizeThatFits(CGSize(width: w - 72, height: .infinity)).height
         let notes = 44 + high + (settings.isHidden ? 0 : 52)
         let wanted = more.height(for: w - 64)
         let room = bounds.height - top
         // Over a keyboard there is only what is being written. With a photo the rest of the screen is the photo's, and a few lines are in sight.
-        let most = typed > 0 ? room - typed - 94 : isAlone ? room - 86 - notes - 60 - under - room * 0.16 : 117
+        let most = typed > 0 ? room - typed - 94 - long : isAlone ? room - 86 - notes - 60 - under - room * 0.16 - long : 117
         let words = hasMore ? max(35, min(wanted, most)) : 0
-        let foot = isAlone ? room : max(176, 82 + words + notes + 50) + under
+        let foot = isAlone ? room : max(176, 82 + words + notes + 50) + long + under
         pages.bounds.size = CGSize(width: w, height: isAlone ? room : bounds.height - foot - top)
         if pages.transform.isIdentity { pages.center = CGPoint(x: w / 2, y: top + pages.bounds.height / 2) }
         pages.contentSize = CGSize(width: w * CGFloat(all.count), height: pages.bounds.height)
@@ -242,16 +255,17 @@ final class Viewer: UIView, UIScrollViewDelegate, UITextFieldDelegate, UIGesture
         }
         fill()
         close.frame = CGRect(x: w - 54, y: top - 44, width: 44, height: 44)
+        which.frame = CGRect(x: 60, y: top - 44, width: w - 120, height: 44)
         // The words have to be seen over a keyboard, and not what stands at their foot.
-        let lifted = typed > 0 ? max(0, typed - (foot - 86 - words - 8)) : 0
+        let lifted = typed > 0 ? max(0, typed - (foot - 86 - long - words - 8)) : 0
         self.words.frame = CGRect(x: 0, y: bounds.height - foot - lifted, width: w, height: foot + lifted)
         let y: CGFloat = isAlone && typed == 0 ? room * 0.16 : 10
-        name.frame = CGRect(x: 28, y: y, width: w - 56, height: 40)
+        name.frame = CGRect(x: 28, y: y, width: w - 56, height: Title.low + long)
         when.sizeToFit()
-        when.frame = CGRect(x: (w - when.frame.width) / 2, y: y + 40, width: when.frame.width, height: 30)
-        more.frame = CGRect(x: 32, y: y + 74, width: w - 64, height: words)
+        when.frame = CGRect(x: (w - when.frame.width) / 2, y: y + 40 + long, width: when.frame.width, height: 30)
+        more.frame = CGRect(x: 32, y: y + 74 + long, width: w - 64, height: words)
         // Right under the words, where they write.
-        add.frame = CGRect(x: w / 2 - 32, y: y + 74 + words, width: 64, height: 44)
+        add.frame = CGRect(x: w / 2 - 32, y: y + 74 + long + words, width: 64, height: 44)
         // It would show through the keyboard.
         add.alpha = typed > 0 ? 0 : 1
         says.frame = CGRect(x: 36, y: add.frame.maxY, width: w - 72, height: high)
@@ -298,19 +312,10 @@ final class Viewer: UIView, UIScrollViewDelegate, UITextFieldDelegate, UIGesture
             self.layoutIfNeeded()
         }
     }
-    func textFieldShouldReturn(_ field: UITextField) -> Bool {
-        field.resignFirstResponder()
-        return false
-    }
-    func textFieldDidBeginEditing(_ field: UITextField) { setNeedsLayout() }
-    func textFieldDidEndEditing(_ field: UITextField) {
-        keep()
-        setNeedsLayout()
-    }
     /// What could not be kept, by entry. It stays on the screen.
     private var unkept: [String: (name: String, more: String)] = [:]
     func keep() {
-        guard name.isEnabled else { return }
+        guard name.isEditable else { return }
         let words = (name: name.text ?? "", more: more.text ?? "")
         unkept[entry] = onSay(entry, words.name, words.more) ? nil : words
     }

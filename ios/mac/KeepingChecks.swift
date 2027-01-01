@@ -251,6 +251,11 @@ private func racing() async throws {
     try store.remove(entry: entry.id)
     expect((try? store.put(entry)) == nil && store.entry(entry.id) == nil, "and a moment neither")
 
+    let taken = Entry(id: newID(), name: "z", timing: timing)
+    try store.put(taken)
+    try store.remove(entry: taken.id, into: ("draft", "z"))
+    expect(try store.entry(taken.id) == nil && store.note("draft") == "z", "words that are taken back are in the draft again")
+
     let other = Entry(id: newID(), name: "y", timing: timing)
     try store.put(other)
     let data = jpeg(64, 48)

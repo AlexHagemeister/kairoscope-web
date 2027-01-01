@@ -22,8 +22,6 @@ final class Catching {
     private let feel: Feel
     let panel: Panel
     let offer = Offer()
-    /// Takes something off the line.
-    var onUndo: (_ entry: String) -> Void = { _ in }
     var onSay: (_ entry: String, _ title: String) -> Bool = { _, _ in true }
     /// It is over with the moment that was to get another photo. It may have got one, which is there now, in the hand.
     struct Got {
@@ -69,8 +67,10 @@ final class Catching {
         eye.onSees = { [weak self] in self?.panel.sees($0) }
         eye.onCannot = { [weak self] in self?.panel.cannot($0, inSettings: $1) }
         offer.onName = { [weak self] in self?.onSay($0, $1) ?? true }
-        offer.onUndo = { [weak self] in self?.onUndo($0) }
-        offer.onLeave = { [weak self] in self?.line.isFootTaken = false }
+        offer.onLeave = { [weak self] in
+            self?.line.isFootTaken = false
+            self?.core.call("top", "")
+        }
         // So that the first tap finds it ready. It looks at nothing until then.
         eye.prepare()
         feel.prepare()
@@ -94,12 +94,15 @@ final class Catching {
         case "alone": if state == .adding && panel.reach == .nothing { panel.reach = .signs }
         case "settled": if state == .adding { panel.reach = .all }
         case "taken back": wentHome()
+        case "moved": if about != "travel" { line.learned(.see) }
         default: break
         }
     }
+    private var isFromDot = false
     private func begin(inThePast: Bool) {
         offer.leave()
         state = .adding
+        isFromDot = !inThePast
         feel.ready()
         // What was written and not put up is still there.
         panel.writing.draft = readDraft()
@@ -176,7 +179,7 @@ final class Catching {
         if shelf.wasAsked && !shelf.isAllowed {
             // A finger on the dot may have opened it, and a picture would take the words away.
             eye.close()
-            return panel.cannot("Kairoscope may not put photos into your library, so it could not keep any.", inSettings: true)
+            return panel.cannot("Kairoscope cannot put photos into your library, so it takes no new ones.", inSettings: true)
         }
         // It opens without a zoom.
         panel.resetZoom()
@@ -216,11 +219,11 @@ final class Catching {
         guard isDraftRead || !draft.isNothing else { return }
         try? store.note(Catching.draft, draft.isNothing ? nil : (try? JSONEncoder().encode(draft)).flatMap { String(data: $0, encoding: .utf8) })
     }
-    /// What was written this time goes with the photo. A photo never waits for it: what is too long for a title is more.
+    /// What is written goes with the next photo, also from another time: that is what the lit pen says. A photo never waits for it: what is too long for a title is more.
     /// They leave the field and the draft only once they are written down with it (wereTaken).
     private func wordsToTake() -> (name: String, words: String?, from: String?) {
         let draft = panel.writing.draft
-        guard panel.hasWritten, !draft.isNothing else { return ("", nil, nil) }
+        guard !draft.isNothing else { return ("", nil, nil) }
         var reads = core.reads(draft.title, draft.more)
         if reads.problem != nil { reads = core.reads("", draft.title + "\n" + draft.more) }
         // Then it is still there, to be written shorter.
@@ -244,6 +247,33 @@ final class Catching {
         feel.land()
         core.land(entry, nil)
         wentHome()
+        offers(entry, nil)
+    }
+
+    // MARK: taking it back
+
+    /// It has landed. For a while it can be taken back, and something can be said of it if nothing is yet.
+    private func offers(_ entry: Entry, _ photo: String?) {
+        if isFromDot { line.learned(.now) }
+        line.isFootTaken = true
+        offer.show(for: entry.id, asking: entry.isBare, undo: { [weak self] in self?.takeBack(entry.id) })
+        if let photo { core.call("top", photo) }
+    }
+    /// The same for something that was taken off. `over` erases it.
+    func offersBack(_ undo: @escaping () -> Void, _ over: @escaping () -> Void) {
+        offer.show(for: nil, asking: false, undo: undo, ends: over)
+        line.isFootTaken = true
+    }
+    /// As if it had not been put there. What was written is in the field again. The photo stays in the library.
+    private func takeBack(_ id: String) {
+        do {
+            guard let entry = try store.read(entry: id) else { return }
+            let photos = try store.photos(of: id).map(\.id)
+            let draft = Writing.Draft(title: entry.name, more: entry.words ?? "")
+            try store.remove(entry: id, into: draft.isNothing ? nil : String(data: JSONEncoder().encode(draft), encoding: .utf8).map { (Catching.draft, $0) })
+            core.call("remove", id)
+            line.copies.forget(photos)
+        } catch { onProblem(Opening.stillThere, false) }
     }
 
     // MARK: a photo from the camera
@@ -313,7 +343,7 @@ final class Catching {
             case .later where !isAllowed: leaveWaiting(id, small, over: seen)
             case .later(let isForbidden):
                 onNews(id)
-                onProblem(isForbidden ? "That photo is not in your library yet. Kairoscope may not put photos there." : "That photo is not in your library yet. Kairoscope tries again when you come back to it.", isForbidden)
+                onProblem(isForbidden ? "That photo is not in your library yet. Kairoscope cannot put photos there." : "That photo is not in your library yet. Kairoscope tries again when you come back to it.", isForbidden)
             case .lost(let hasCopy):
                 if hasCopy { onNews(id) } else if let entry { lost(entry.id, photo: id) }
                 onProblem(hasCopy ? "Only a small copy of that photo was kept. Something went wrong as it was taken." : "That photo was not kept. Something went wrong as it was taken.", false)
@@ -350,7 +380,8 @@ final class Catching {
         guard state == .adding else { return }
         panel.reach = .all
         eye.close()
-        panel.cannot("This photo is not in your library yet. Kairoscope may not put photos there.", inSettings: true, over: seen)
+        if isFromDot { line.learned(.now) }
+        panel.cannot("It is on the line, but not in your library yet. Kairoscope cannot put photos there.", inSettings: true, over: seen)
     }
     /// What the camera showed is its copy until the photo itself has come.
     private func keep(_ small: CGImage?, for id: String) {
@@ -381,10 +412,7 @@ final class Catching {
         feel.land()
         core.land(entry, photo)
         wentHome()
-        // Something is said already.
-        guard entry.isBare else { return }
-        offer.show(for: entry.id)
-        line.isFootTaken = true
+        offers(entry, id)
     }
 
     private func hold(_ image: UIImage) -> UIView {
@@ -506,7 +534,7 @@ final class Catching {
                 line.show(without: inTheAir)
                 tellLost(brought.lost)
             }
-            if brought.isRefused { onProblem("That photo is not in your library yet. Kairoscope may not put photos there.", true) }
+            if brought.isRefused { onProblem("That photo is not in your library yet. Kairoscope cannot put photos there.", true) }
             if brought.later > 0 { onProblem("That photo is not in your library yet. Kairoscope tries again when you come back to it.", false) }
             await keeper.lookUp()
         }

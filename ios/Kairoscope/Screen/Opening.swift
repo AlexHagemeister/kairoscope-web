@@ -13,10 +13,12 @@ final class Opening {
     var onWhen: (_ entry: String) -> Void = { _ in }
     /// They want another photo on it.
     var onAdd: (_ entry: String) -> Void = { _ in }
+    /// Something is off the line, and can be had back until that is over.
+    var onTakenOff: (_ undo: @escaping () -> Void, _ over: @escaping () -> Void) -> Void = { _, _ in }
     var onProblem: (String) -> Void = { _ in }
 
     /// Also to erase something takes a little room.
-    private static let stillThere = "That could not be taken off. It is still on the line. This phone may have no room left."
+    static let stillThere = "That could not be taken off. It is still on the line. This phone may have no room left."
 
     init(line: LineView, keeper: Keeper) { (self.line, self.keeper) = (line, keeper) }
 
@@ -111,35 +113,23 @@ final class Opening {
         return true
     }
 
-    /// Off the line. What is nowhere else goes altogether, if that is what they were told.
+    /// Off the line: the moment, or one photo of it while there are others. It is erased only once that cannot be taken back any more
+    /// (Offer). Until then all of it is where it was, and the line does not show it, so whenever the app is gone it is whole, or gone.
     private func remove(_ id: String, only photo: String?, staying: Bool) {
-        if let photo { return remove(photo: photo, staying: staying) }
         close(toTheLine: false)
-        let photos = (try? store.photos(of: id)) ?? []
-        guard takeOff(id) else { return }
-        if !staying { for photo in photos where photo.asset == nil { _ = keeper.erase(photo.id) } }
+        if let photo { line.core.call("part", photo) } else { line.core.call("remove", id) }
+        onTakenOff({ [line] in line.show() }, { [weak self] in self?.erase(id, only: photo, staying: staying) })
     }
-    /// One of several. The moment stays, with the others and its words.
-    private func remove(photo id: String, staying: Bool) {
-        let isHere = store.photo(id)?.asset == nil
-        do { try store.remove(photo: id) } catch { return onProblem(Opening.stillThere) }
-        line.core.call("part", id)
-        line.copies.forget([id])
-        if !staying && isHere { _ = keeper.erase(id) }
-        if viewer?.drop(id) == false { close(toTheLine: false) }
-    }
-    @discardableResult
-    func takeOff(_ id: String) -> Bool {
-        let photos: [String]
+    /// What is nowhere else goes altogether, if that is what they were told.
+    private func erase(_ id: String, only photo: String?, staying: Bool) {
         do {
-            photos = try store.photos(of: id).map(\.id)
-            try store.remove(entry: id)
+            let photos = try store.photos(of: id).filter { photo == nil || $0.id == photo }
+            if let photo { try store.remove(photo: photo) } else { try store.remove(entry: id) }
+            line.copies.forget(photos.map(\.id))
+            if !staying { for photo in photos where photo.asset == nil { _ = keeper.erase(photo.id) } }
         } catch {
+            line.show()
             onProblem(Opening.stillThere)
-            return false
         }
-        line.core.call("remove", id)
-        line.copies.forget(photos)
-        return true
     }
 }

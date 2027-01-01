@@ -24,7 +24,7 @@ protocol Eye: AnyObject {
 }
 
 /// They said no to the camera.
-let eyeIsForbidden = "Kairoscope may not use the camera."
+let eyeIsForbidden = "Kairoscope cannot use the camera."
 
 @MainActor
 func makeEye() -> Eye {

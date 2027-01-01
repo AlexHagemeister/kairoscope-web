@@ -1,5 +1,63 @@
 import UIKit
 
+/// A few words in one piece, which wrap when they are long. Three lines are in sight, and what is longer scrolls.
+final class Title: UITextView, UITextViewDelegate {
+    var onChange: () -> Void = {}
+    var onBegin: () -> Void = {}
+    var onEnd: () -> Void = {}
+    var onReturn: () -> Void = {}
+    private let asks = UILabel()
+    /// How tall one line of it stands.
+    static let low: CGFloat = 40
+
+    init(_ size: CGFloat, asking: String, returns: UIReturnKeyType) {
+        super.init(frame: .zero, textContainer: nil)
+        let face = Look.cormorant(size, 600)
+        font = face
+        textColor = Look.bright
+        tintColor = Look.gold
+        textAlignment = .center
+        returnKeyType = returns
+        keyboardAppearance = .dark
+        backgroundColor = .clear
+        let over = (Title.low - face.lineHeight) / 2
+        textContainerInset = UIEdgeInsets(top: over, left: 0, bottom: over, right: 0)
+        textContainer.lineFragmentPadding = 0
+        showsVerticalScrollIndicator = false
+        contentInsetAdjustmentBehavior = .never
+        accessibilityLabel = asking
+        asks.attributedText = Look.words(asking, Look.cormorant(size - 2, 500, italic: true), Look.label)
+        addSubview(asks)
+        delegate = self
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    func say(_ words: String) {
+        text = words
+        asks.isHidden = !words.isEmpty
+    }
+    func height(for width: CGFloat) -> CGFloat {
+        min(Title.low + 2 * (font?.lineHeight ?? 0), max(Title.low, ceil(sizeThatFits(CGSize(width: width, height: .infinity)).height)))
+    }
+
+    func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText new: String) -> Bool {
+        guard new.contains(where: \.isNewline) else { return true }
+        if new == "\n" { onReturn() } else { insertText(new.split(whereSeparator: \.isNewline).joined(separator: " ")) }
+        return false
+    }
+    func textViewDidChange(_ view: UITextView) {
+        asks.isHidden = !text.isEmpty
+        onChange()
+    }
+    func textViewDidBeginEditing(_ view: UITextView) { onBegin() }
+    func textViewDidEndEditing(_ view: UITextView) { onEnd() }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        asks.frame = CGRect(x: 0, y: 0, width: bounds.width, height: Title.low)
+        // It scrolled as a line was added, and has grown since.
+        if contentOffset.y != 0, contentSize.height <= bounds.height + 1 { contentOffset.y = 0 }
+    }
+}
+
 /// Words that may go on over several lines, in the light face. Where there are none yet, it says what it is for.
 final class More: UITextView {
     var onChange: () -> Void = {}
@@ -61,26 +119,18 @@ final class More: UITextView {
 /// A few words under the line, and more of them, with no photo or before one: in the voice of an opened moment. One sign puts
 /// them up, right under what was written.
 @MainActor
-final class Writing: UIView, UITextFieldDelegate {
+final class Writing: UIView {
     var onPutUp: () -> Void = {}
     var onChange: () -> Void = {}
-    private let title = UITextField()
+    private let title = Title(24, asking: "A few words", returns: .next)
     private let more = More()
     private let wrong = UILabel()
     private lazy var up = Chip(sign: .up, color: Look.bright, saying: "put it up") { [weak self] in self?.onPutUp() }
 
     init() {
         super.init(frame: .zero)
-        title.delegate = self
-        title.font = Look.cormorant(24, 600)
-        title.textColor = Look.bright
-        title.tintColor = Look.gold
-        title.textAlignment = .center
-        title.returnKeyType = .next
-        title.keyboardAppearance = .dark
-        title.accessibilityLabel = "A few words"
-        title.attributedPlaceholder = Look.words("A few words", Look.cormorant(22, 500, italic: true), Look.label)
-        title.addAction(UIAction { [weak self] _ in self?.changed() }, for: .editingChanged)
+        title.onChange = { [weak self] in self?.changed() }
+        title.onReturn = { [weak self] in self?.goOn() }
         more.onChange = { [weak self] in self?.changed() }
         wrong.numberOfLines = 2
         up.alpha = 0
@@ -95,9 +145,9 @@ final class Writing: UIView, UITextFieldDelegate {
         var isNothing: Bool { (title + more).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
     var draft: Draft {
-        get { Draft(title: title.text ?? "", more: more.text) }
+        get { Draft(title: title.text, more: more.text) }
         set {
-            title.text = newValue.title
+            title.say(newValue.title)
             more.say(newValue.more)
             changed()
         }
@@ -114,7 +164,7 @@ final class Writing: UIView, UITextFieldDelegate {
         wrong.attributedText = nil
         // What outgrows a title was never one, and goes on below in one piece (few-words.ts, which also sees to it at the end).
         if let text = title.text, text.utf16.count > 200, more.text.isEmpty, title.markedTextRange == nil {
-            title.text = ""
+            title.say("")
             more.say(text)
             goOn()
         }
@@ -125,21 +175,18 @@ final class Writing: UIView, UITextFieldDelegate {
     /// To what there is more to say, once the keyboard is done with the key. In the middle of one it goes on correcting the title, and
     /// letters were lost.
     private func goOn() { DispatchQueue.main.async { self.more.becomeFirstResponder() } }
-    func textFieldShouldReturn(_ field: UITextField) -> Bool {
-        goOn()
-        return false
-    }
     @objc private func tapped(_ tap: UITapGestureRecognizer) { _ = tap.location(in: self).y < title.frame.maxY ? title.becomeFirstResponder() : more.becomeFirstResponder() }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         let w = bounds.width
         guard w > 64 else { return }
-        title.frame = CGRect(x: 28, y: 4, width: w - 56, height: 40)
+        title.frame = CGRect(x: 28, y: 4, width: w - 56, height: title.height(for: w - 56))
+        let y = title.frame.maxY + 4
         let high = more.height(for: w - 64)
         let said: CGFloat = wrong.attributedText == nil ? 0 : 26
         // The sign stays in sight, and what is longer scrolls.
-        more.frame = CGRect(x: 32, y: 48, width: w - 64, height: max(35, min(high, bounds.height - 48 - 52 - said)))
+        more.frame = CGRect(x: 32, y: y, width: w - 64, height: max(35, min(high, bounds.height - y - 52 - said)))
         wrong.frame = CGRect(x: 28, y: more.frame.maxY + 2, width: w - 56, height: said)
         up.frame = CGRect(x: w / 2 - 32, y: more.frame.maxY + 4 + said, width: 64, height: 46)
     }

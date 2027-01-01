@@ -11,7 +11,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>To take a photo right from the line.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Photos you take here go into your own library. The line only remembers which ones they are, so it can open them again.</string>
+	<string>Photos you take here go into your own library. The line keeps a small copy and opens the real one from there.</string>
 	<key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

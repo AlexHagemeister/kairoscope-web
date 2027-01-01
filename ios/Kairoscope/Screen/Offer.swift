@@ -1,20 +1,24 @@
 import UIKit
 
-/// Right after a photo has landed: a place to say something about it, and a way to take it back. It goes by itself.
+/// Right after something was put on the line, or taken off it: a way to take that back, and a place to say something about a photo
+/// that says nothing yet. It goes by itself.
 @MainActor
-final class Offer: UIView, UITextFieldDelegate {
+final class Offer: UIView {
     /// False when it could not be kept.
     var onName: (_ id: String, _ name: String) -> Bool = { _, _ in true }
-    var onUndo: (_ id: String) -> Void = { _ in }
     var onLeave: () -> Void = {}
-    /// The entry it is about.
+    /// The entry that was put there. Nil when something was taken off.
     private(set) var id: String?
-    private let field = UITextField()
+    private var isThere = false
+    private var undoes: () -> Void = {}
+    private var ends: () -> Void = {}
+    private let field = Title(21, asking: "say something", returns: .done)
     private let line = UIView()
+    private let back = UIView()
     private lazy var undo = Chip(sign: .back, saying: "undo") { [weak self] in
-        guard let self, let id else { return }
-        leave(keeping: false)
-        onUndo(id)
+        guard let self, isThere else { return }
+        go()
+        undoes()
     }
     private var leaves: DispatchWorkItem?
     /// Long enough to be noticed and reached, and then the line is as it was.
@@ -23,27 +27,26 @@ final class Offer: UIView, UITextFieldDelegate {
     override init(frame: CGRect) {
         super.init(frame: frame)
         alpha = 0
-        field.delegate = self
-        field.font = Look.cormorant(21, 600)
-        field.textColor = Look.bright
-        field.tintColor = Look.gold
-        field.textAlignment = .center
-        field.returnKeyType = .done
-        field.keyboardAppearance = .dark
-        field.attributedPlaceholder = Look.words("say something", Look.cormorant(19, 500, italic: true), Look.label)
+        field.onChange = { [weak self] in self?.setNeedsLayout() }
+        field.onBegin = { [weak self] in self?.leaves?.cancel() }
+        field.onEnd = { [weak self] in self?.leave() }
+        field.onReturn = { [weak self] in self?.leave() }
         line.backgroundColor = Look.dim
-        for view in [line, field, undo] { addSubview(view) }
+        back.backgroundColor = Look.ground
+        back.isUserInteractionEnabled = false
+        for view in [back, line, field, undo] { addSubview(view) }
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    func show(for id: String) {
-        if self.id != nil { leave() }
-        self.id = id
-        field.text = ""
+    /// `ends` is called when it was not taken back, and never will be.
+    func show(for id: String?, asking: Bool, undo: @escaping () -> Void, ends: @escaping () -> Void = {}) {
+        leave()
+        // What could not be kept of the last one was said to be so, and there is one place for it.
+        if isThere { go() }
+        (self.id, isThere, undoes, self.ends) = (id, true, undo, ends)
+        field.say("")
+        for view in [field, line] { view.isHidden = !asking }
         fade(to: 1, 0.45, after: 0.25)
-        wait()
-    }
-    private func wait() {
         leaves?.cancel()
         let leaves = DispatchWorkItem { [weak self] in self?.leave() }
         self.leaves = leaves
@@ -51,24 +54,26 @@ final class Offer: UIView, UITextFieldDelegate {
     }
     /// What was written is kept, whatever made it go.
     func leave(keeping: Bool = true) {
+        guard isThere else { return }
         leaves?.cancel()
-        guard let id else { return }
-        self.id = nil
-        let text = (field.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = field.text.trimmingCharacters(in: .whitespacesAndNewlines)
         // They were told, and what they wrote is nowhere else. It stays until it can be kept, or is taken back.
-        guard !keeping || text.isEmpty || onName(id, text) else { return self.id = id }
+        if keeping, let id, !text.isEmpty, !onName(id, text) { return }
+        go()
+        ends()
+    }
+    private func go() {
+        leaves?.cancel()
+        (id, isThere) = (nil, false)
         field.resignFirstResponder()
         fade(to: 0)
         onLeave()
     }
     var isTyping: Bool { field.isFirstResponder }
+    /// It stands over the keyboard, and what is on the line there would show around the words.
+    var isOver = false { didSet { back.alpha = isOver ? 1 : 0 } }
 
-    func textFieldDidBeginEditing(_ field: UITextField) { leaves?.cancel() }
-    func textFieldDidEndEditing(_ field: UITextField) { leave() }
-    func textFieldShouldReturn(_ field: UITextField) -> Bool {
-        leave()
-        return false
-    }
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { super.point(inside: point, with: event) || (!field.isHidden && field.frame.contains(point)) }
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         let found = super.hitTest(point, with: event)
         return found === self ? nil : found
@@ -76,7 +81,10 @@ final class Offer: UIView, UITextFieldDelegate {
     override func layoutSubviews() {
         super.layoutSubviews()
         undo.frame = CGRect(x: bounds.width - 64, y: 0, width: 44, height: 44)
-        field.frame = CGRect(x: 64, y: 0, width: bounds.width - 128, height: 44)
+        // It grows upward.
+        let high = field.height(for: bounds.width - 128)
+        field.frame = CGRect(x: 64, y: 42 - high, width: bounds.width - 128, height: high)
         line.frame = CGRect(x: bounds.midX - 60, y: 41, width: 120, height: 1)
+        back.frame = CGRect(x: 0, y: field.frame.minY, width: bounds.width, height: high + 80)
     }
 }

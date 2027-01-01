@@ -32,9 +32,9 @@ final class Screen: UIViewController {
             catching.offer.leave()
         }
         catching.onSay = { [weak self] in self?.opening.say($0, $1, "") ?? true }
-        catching.onUndo = { [weak self] in self?.opening.takeOff($0) }
         catching.onProblem = { [weak self] in self?.tell($0, inSettings: $1) }
         opening.onProblem = { [weak self] in self?.tell($0) }
+        opening.onTakenOff = { [weak self] in self?.catching.offersBack($0, $1) }
         opening.onWhen = { [weak self] in self?.catching.change($0) }
         opening.onAdd = { [weak self] in self?.catching.add(to: $0) }
         catching.onBack = { [weak self] in self?.opening.comeBack(with: $0, known: $1) }
@@ -104,8 +104,7 @@ final class Screen: UIViewController {
         let isOver = over > line.foot && offer.isTyping
         UIView.animate(withDuration: note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25) {
             offer.transform = isOver ? CGAffineTransform(translationX: 0, y: -(over + 8 - (self.view.bounds.height - offer.center.y - 22))) : .identity
-            // The names and pictures are under it, and would show through the words.
-            offer.backgroundColor = isOver ? Look.ground.withAlphaComponent(0.9) : .clear
+            offer.isOver = isOver
             panel.typed = over
             panel.layoutIfNeeded()
         }

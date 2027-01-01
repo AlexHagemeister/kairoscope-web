@@ -28,8 +28,6 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
     let eye: Eye
     let disc: Canvas
     let writing = Writing()
-    /// They looked at what is written, so it goes with the photo that comes next. What was left from another time does not.
-    private(set) var hasWritten = false
     /// Where the camera's picture is.
     let box = UIView()
     private let when = Chip(saying: "when") {}
@@ -54,8 +52,6 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
     }
     private lazy var check = Chip(sign: .check, color: Look.bright, saying: "done") { [weak self] in self?.onSaid() }
     private lazy var now = Chip(saying: "just now") { [weak self] in self?.onUnsay() }
-    /// It began in the past, so the library is there too.
-    private var isPast = false
     private var purpose = Purpose.adding
     private var factor: CGFloat = 1
     private var isSeen = false
@@ -100,10 +96,11 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
     // MARK: what it shows
 
     func open(inThePast: Bool, for purpose: Purpose) {
-        (isPast, self.purpose) = (inThePast, purpose)
+        self.purpose = purpose
         // Another photo does not change when it was.
         when.isUserInteractionEnabled = purpose != .joining
-        hasWritten = false
+        // It may have been the date of something that another photo was for.
+        say(when: date)
         reach = .nothing
         message.isHidden = true
         factor = 1
@@ -128,7 +125,6 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
         if next != .disc { under = next }
         shows = next
         if next == .camera || next == .library { source = next }
-        if next == .words { hasWritten = true }
         if next == .library && picker == nil { addPicker() }
         let seconds = isFirst ? 0 : 0.25
         box.fade(to: next == .camera ? 1 : 0, seconds)
@@ -141,7 +137,7 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
         for view in [discBox, check] { view.fade(to: next == .disc ? 1 : 0, seconds) }
         now.fade(to: next == .disc && purpose != .changing ? 1 : 0, seconds)
         for view in [shutter, flip] { view.fade(to: next == .camera && message.isHidden ? 1 : 0, seconds) }
-        other.fade(to: (isPast || purpose == .joining) && (next == .camera || next == .library) ? 1 : 0, seconds)
+        other.fade(to: next == .camera || next == .library ? 1 : 0, seconds)
         if next == .camera || next == .library {
             let isLibrary = next == .library
             other.setImage(Look.sign(isLibrary ? .camera : .photos, 26, Look.bright), for: .normal)
@@ -152,7 +148,7 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
         setNeedsLayout()
         onShows(next)
     }
-    /// The pen is lit while something is written, so that it is not forgotten there.
+    /// The pen is lit while something is written, which goes with the next photo.
     private func showPen() {
         if shows == .words {
             pen.setImage(Look.sign(source == .library ? .photos : .camera), for: .normal)
@@ -168,7 +164,9 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
     /// Back from the disc to what was there.
     func showUnder() { show(under) }
 
+    private var date = ""
     func say(when text: String) {
+        date = text
         let size: CGFloat = text.count > 34 ? 13 : 15
         when.say(Look.words(text, Look.jost(size), purpose == .joining ? Look.label : Look.gold, spacing: 0.06, underlined: purpose != .joining))
         setNeedsLayout()

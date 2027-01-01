@@ -230,8 +230,8 @@ const besideNames = (x: number, names: readonly Pick<Hang, "left" | "width" | "o
   names.reduce((free, { left, width, opacity }) => Math.min(free, 1 - Math.min(1, 2 * opacity) * clamp(1 - (Math.max(left - x, x - left - width) - HAIR_PAD_PX) / HAIR_PAD_PX, 0, 1)), 1);
 
 const MINUTE = 60;
-/** No name that hangs is wider, also held sideways. */
-const WIDEST_NAME_PX = 300;
+/** No name that hangs is wider, also held sideways and swollen. */
+const WIDEST_NAME_PX = 350;
 
 /** The names of moments that hang from their points. One whose picture gets its name under it gives it up first, so that it can never be read twice. */
 function hangsAt({ own, rows }: Prepared, { center, secPerPx: zoom, width: screen }: View, now: Moment, stacks: readonly Stack[]): Hang[] {

@@ -20,6 +20,8 @@ private final class FakeServer: Server, @unchecked Sendable {
     var whoProblem: ServerProblem?
     var hasLostPlace = false
     private(set) var asked: [String] = []
+    /// Files come several at once.
+    private let lock = NSLock()
     /// Something happens just before the photos are read.
     var beforePhotos: () -> Void = {}
     var small = jpeg(480, 640)
@@ -27,10 +29,10 @@ private final class FakeServer: Server, @unchecked Sendable {
     var broken: [String: ServerProblem] = [:]
 
     private func answer(_ what: String) throws {
-        asked.append(what)
+        lock.withLock { asked.append(what) }
         if let problem { throw problem }
     }
-    func count(_ what: String) -> Int { asked.filter { $0 == what }.count }
+    func count(_ what: String) -> Int { lock.withLock { asked }.filter { $0 == what }.count }
     func trade(code: String, verifier: String) async throws -> (token: String, member: Member) {
         try answer("trade")
         guard let member = sessions[code] else { throw ServerProblem.refused("invalid_code") }

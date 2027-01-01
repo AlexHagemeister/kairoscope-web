@@ -80,6 +80,8 @@ needs SystemBootTime "_mach_absolute_time|systemUptime"
 needs DiskSpace "_NSFileSystem(Free)?Size|_NSURLVolume(Available|Total)Capacity.*Key|_f?statv?fs|_f?getattrlist(at)?"
 needs ActiveKeyboards "activeInputModes"
 needs UserDefaults '_OBJC_CLASS_\$_NSUserDefaults'
+# Apple wants nothing hidden in it (2.5.19). The drawing times are for Debug builds.
+! grep -q "frames a second" <<<"$uses" || no "The screen with the drawing times is in the app."
 [ "$(says CFBundleVersion)" = "$build" ] || no "The build number did not get into the app."
 [ "$(says ITSAppUsesNonExemptEncryption)" = false ] || no "Info.plist does not answer the question about encryption."
 [ "$(says CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName)" = AppIcon ] || no "The app has no icon."

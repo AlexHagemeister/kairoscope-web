@@ -2,6 +2,7 @@
 // (Kairoscope/Line/Light.swift). Until then, and where it never can, the line is plain there: it would be dim in a fog that nobody sees.
 
 import * as web from "@/app/app/line/beginning";
+import { roomFor } from "@/app/app/line/first-stars";
 import { BIG_BANG, type View } from "@/core/time";
 import { xOf } from "@/core/view";
 
@@ -22,11 +23,13 @@ export function beginningOf(view: View, height: number, shape: web.Shape): web.B
   isLit = isReady;
   if (isLit) return web.beginningOf(view, height, shape);
   const x = xOf(BIG_BANG, view);
-  if (!isAsked && x > -SOON * view.width) {
+  const plain = { x, shape, fogAt: () => 0, litAt: () => 0, openAt: () => Infinity };
+  // Or the stars are, which are long after it.
+  if (!isAsked && (x > -SOON * view.width || roomFor(view, plain) !== null)) {
     isAsked = true;
     native.tell("light", "");
   }
-  return { x, shape, fogAt: () => 0, litAt: () => 0, openAt: () => Infinity };
+  return plain;
 }
 
 export const drawBeginning: typeof web.drawBeginning = (...all) => {

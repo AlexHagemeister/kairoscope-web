@@ -4,7 +4,7 @@
 
 import { hide, motion, resize, screen, tick } from "./shim";
 import { setLights } from "./beginning";
-import { light } from "./light-cells";
+import { light, lightChanged } from "./light-cells";
 import { createHistory, HISTORY_ITEMS } from "./history";
 import { Drawing, letGo, strings } from "./recorder";
 import { forget, unseen } from "./no-pictures";
@@ -292,7 +292,7 @@ const calls = {
     tick(time);
     drawDisc(time);
     const has = (one: Drawing | undefined) => one?.recorder.isNew ?? false;
-    return (has(canvas) ? 1 : 0) + (has(disc?.canvas) ? 2 : 0) + (light.isNew ? 4 : 0);
+    return (has(canvas) ? 1 : 0) + (has(disc?.canvas) ? 2 : 0) + (lightChanged() ? 4 : 0);
   },
   /** What to draw: numbers, how many of them, and how strongly. Taken only to be drawn, since an image is sent once. */
   drawn(which: number) {

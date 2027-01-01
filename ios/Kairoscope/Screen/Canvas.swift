@@ -110,7 +110,7 @@ final class Canvas: UIView {
 
     /// The light at the beginning, as the core says it. Before `draw`, in the same transaction, so both are on the screen at once.
     func lit(_ numbers: UnsafeBufferPointer<Float>, with kit: Light.Kit) {
-        guard numbers[0] > 0 else {
+        guard Light.shows(numbers) else {
             // Its memory goes with it. The ground is a part of what is drawn again.
             light?.layer.removeFromSuperlayer()
             (light, isStale) = (nil, true)
@@ -132,8 +132,9 @@ final class Canvas: UIView {
         light.take(numbers)
         // On whole px, as far as it reaches.
         let scale = traitCollection.displayScale
-        let top = ((bounds.midY - light.reach) * scale).rounded(.down) / scale
-        let size = CGSize(width: (bounds.width * scale).rounded(), height: ((2 * light.reach + 1) * scale).rounded(.up))
+        let reach = Light.reach(bounds.height)
+        let top = ((bounds.midY - reach) * scale).rounded(.down) / scale
+        let size = CGSize(width: (bounds.width * scale).rounded(), height: ((2 * reach + 1) * scale).rounded(.up))
         if under.drawableSize != size { under.drawableSize = size }
         under.frame = CGRect(x: 0, y: top, width: bounds.width, height: size.height / scale)
         under.contentsScale = scale

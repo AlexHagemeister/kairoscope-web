@@ -575,7 +575,7 @@ describe("the core of the iPhone app", () => {
       const one = atTheLight();
       expect(drawn(one)).toBeGreaterThan(50);
       one.core.calm(true);
-      // The one frame in which it comes to rest.
+      one.run(1500);
       expect(drawn(one)).toBeLessThan(2);
       const wide = phone();
       wide.core.have(empty);
@@ -591,11 +591,14 @@ describe("the core of the iPhone app", () => {
       one.core.returnToNow();
       one.run(8000);
       expect(one.core.light()[0]).toBe(0);
+      expect(one.core.light()[32]).toBe(0);
       expect(drawn(one)).toBe(0);
     });
 
-    test("what it is drawn from is beside the core: clouds, how it thins out, and grain", () => {
-      expect(statSync(path.join(folder, "light.bin")).size).toBe(4 * (256 * 256 + 261 + 1024));
+    test("what it is drawn from is beside the core: clouds, how it thins out, its grain, and 12 numbers for each grain of a star", () => {
+      const stars = statSync(path.join(folder, "light.bin")).size / 4 - (256 * 256 + 261 + 1024);
+      expect(stars).toBeGreaterThan(12 * 230);
+      expect(stars % 12).toBe(0);
     });
   });
 

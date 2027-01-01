@@ -5,6 +5,8 @@ import { FOG_CLEARS_FROM, GLOW_IS_GONE, LIGHT_IS_FREE } from "@/core/beginning";
 import { BIG_BANG, YEAR_SECONDS, type View } from "@/core/time";
 import type { Beginning } from "./beginning";
 
+export const SEARING = "255,241,214";
+
 /** The opening stops here, as a share of the screen's height, leaving room above and below. */
 export const OPEN_MOST = 0.25;
 

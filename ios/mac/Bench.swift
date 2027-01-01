@@ -68,7 +68,7 @@ final class Bench {
         guard let kit else { return }
         let began = Core.clock()
         core.light { numbers in
-            guard numbers[0] > 0 else { return light = nil }
+            guard Light.shows(numbers) else { return light = nil }
             if light == nil { light = Light(kit) }
             light!.take(numbers)
             let commands = kit.queue.makeCommandBuffer()!
@@ -193,13 +193,13 @@ final class Bench {
 
     /// Two fingers around the light in the widest view, over and over. It holds on to them, until the first second is there.
     func zoomIntoTheLight() {
-        for _ in 0..<12 {
+        for _ in 0..<20 {
             let put = { (kind: Int, apart: Double) in
                 for (id, side) in [(1, -1.0), (2, 1.0)] { self.touch(kind, 76 + side * apart, self.size.height * 0.6, id: id, first: id == 1) }
             }
-            put(0, 14)
+            put(0, 10)
             let began = Core.clock()
-            run(0.45) { put(1, 14 * pow(5, min(1, (Core.clock() - began) / 450))) }
+            run(0.45) { put(1, 10 * pow(7, min(1, (Core.clock() - began) / 450))) }
             put(2, 70)
             run(0.1)
         }

@@ -2,33 +2,44 @@ import Foundation
 import Metal
 
 /// The light at the beginning of time, drawn by the graphics chip: first the web's squares of 4 pt, each worked out as
-/// src/app/app/line/light-cells.ts does it, and then all of them smoothed up to the screen, as a canvas does it. Every number it is
-/// drawn from comes from there (core/light-cells.ts, core/build.mjs), and mac/LightChecks.swift holds the two side by side.
+/// src/app/app/line/light-cells.ts does it, then all of them smoothed up to the screen, as a canvas does it, and over them the first
+/// stars (first-stars.ts there). Every number it is drawn from comes from there (core/light-cells.ts, core/build.mjs), and
+/// mac/LightChecks.swift holds the two side by side.
 final class Light {
     /// What does not change, and is there as long as the app is once the light has been near.
     final class Kit: @unchecked Sendable {
         let device: MTLDevice
         let queue: MTLCommandQueue
-        fileprivate let cells, smooth: MTLRenderPipelineState
-        /// The clouds, how the light thins out, and its grain.
+        fileprivate let cells, smooth, stars: MTLRenderPipelineState
+        /// The clouds, how the light thins out, its grain, and the stars.
         fileprivate let tables: MTLBuffer
 
         /// Takes a while the first time on a phone, so never on the main thread. Nil where there is no Metal, or something is wrong.
         init?(tables file: URL) {
-            guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue(), let data = try? Data(contentsOf: file), data.count == 4 * Light.tableCount,
+            guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue(), let data = try? Data(contentsOf: file), data.count > 4 * Light.starsFrom,
                   let tables = data.withUnsafeBytes({ device.makeBuffer(bytes: $0.baseAddress!, length: data.count, options: .storageModeShared) }) else { return nil }
             do {
                 // From its source, since a build that compiles it needs Xcode's Metal toolchain, which is a download of its own.
                 // With a Light.metal in its place this is device.makeDefaultLibrary().
-                let library = try device.makeLibrary(source: Light.shader, options: nil)
-                let pipeline = { (part: String, format: MTLPixelFormat) in
+                let options = MTLCompileOptions()
+                // In the order that is written, or years as two floats would be no more exact than as one.
+                options.mathMode = .safe
+                let library = try device.makeLibrary(source: Light.shader, options: options)
+                let pipeline = { (place: String, part: String, format: MTLPixelFormat) in
                     let about = MTLRenderPipelineDescriptor()
-                    about.vertexFunction = library.makeFunction(name: "stretch")
+                    about.vertexFunction = library.makeFunction(name: place)
                     about.fragmentFunction = library.makeFunction(name: part)
                     about.colorAttachments[0].pixelFormat = format
+                    if part == "star" {
+                        about.colorAttachments[0].isBlendingEnabled = true
+                        about.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha
+                        about.colorAttachments[0].destinationAlphaBlendFactor = .oneMinusSourceAlpha
+                    }
                     return try device.makeRenderPipelineState(descriptor: about)
                 }
-                (cells, smooth) = try (pipeline("cells", Light.cellFormat), pipeline("smooth", Light.format))
+                cells = try pipeline("stretch", "cells", Light.cellFormat)
+                smooth = try pipeline("stretch", "smooth", Light.format)
+                stars = try pipeline("grain", "star", Light.format)
             } catch {
                 NSLog("The light cannot be drawn: \(error)")
                 return nil
@@ -39,7 +50,7 @@ final class Light {
 
     static let format = MTLPixelFormat.bgra8Unorm
     private static let cellFormat = MTLPixelFormat.rgba8Unorm
-    private static let tableCount = 256 * 256 + 261 + 1024
+    private static let starsFrom = 256 * 256 + 261 + 1024
 
     private let kit: Kit
     /// The squares, as they were worked out last.
@@ -55,52 +66,64 @@ final class Light {
         numbers = Array(from)
         isNew = isNew || numbers[6] == 1
     }
-    /// How far it reaches up and down from the line, in points.
-    var reach: CGFloat { CGFloat(numbers[4]) }
+    /// Whether the core has any of it in view: the light itself, or stars.
+    static func shows(_ numbers: UnsafeBufferPointer<Float>) -> Bool { numbers[0] > 0 || numbers[32] > 0 }
+    /// More than it reaches up and down from the line, on a screen this tall (OPEN_MOST and createLight in light.ts).
+    static func reach(_ height: CGFloat) -> CGFloat { (height * 0.25 * 1.55 / 4).rounded(.up) * 4 }
 
     /// Into `target`, whose left edge is that of the screen, over the ground. `line` is how far down in it the line is, and `scale`
     /// is px for a point.
     func draw(into target: MTLTexture, line: CGFloat, scale: CGFloat, ground: UInt32, with commands: MTLCommandBuffer) {
-        let (columns, rows) = (Int(numbers[2]), Int(numbers[3]))
-        if cells?.width != columns || cells?.height != rows {
-            let about = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Light.cellFormat, width: columns, height: rows, mipmapped: false)
-            about.usage = [.renderTarget, .shaderRead]
-            about.storageMode = .private
-            cells = kit.device.makeTexture(descriptor: about)
-            isNew = true
-        }
-        guard let cells else { return }
-        let pass = { (into: MTLTexture, clear: MTLClearColor, state: MTLRenderPipelineState, from: Float, to: Float, more: (MTLRenderCommandEncoder) -> Void) in
+        let pass = { (into: MTLTexture, clear: MTLClearColor, state: MTLRenderPipelineState?, from: Float, to: Float, more: (MTLRenderCommandEncoder) -> Void, over: (MTLRenderCommandEncoder) -> Void) in
             let about = MTLRenderPassDescriptor()
             about.colorAttachments[0].texture = into
             about.colorAttachments[0].loadAction = .clear
             about.colorAttachments[0].storeAction = .store
             about.colorAttachments[0].clearColor = clear
             guard let encoder = commands.makeRenderCommandEncoder(descriptor: about) else { return }
-            encoder.setRenderPipelineState(state)
-            // Across, from 0 to 1. Nothing is worked out beside it.
-            encoder.setVertexBytes([from, to], length: 8, index: 0)
-            more(encoder)
-            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+            if let state {
+                encoder.setRenderPipelineState(state)
+                // Across, from 0 to 1. Nothing is worked out beside it.
+                encoder.setVertexBytes([from, to], length: 8, index: 0)
+                more(encoder)
+                encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+            }
+            over(encoder)
             encoder.endEncoding()
         }
-        if isNew {
-            isNew = false
-            pass(cells, MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0), kit.cells, numbers[7] / Float(columns), numbers[8] / Float(columns)) {
-                // Over 4 KB, so not as bytes.
-                $0.setFragmentBuffer(kit.device.makeBuffer(bytes: numbers, length: 4 * numbers.count, options: .storageModeShared), offset: 0, index: 0)
-                $0.setFragmentBuffer(kit.tables, offset: 0, index: 1)
+        if numbers[0] > 0 {
+            let (columns, rows) = (Int(numbers[2]), Int(numbers[3]))
+            if cells?.width != columns || cells?.height != rows {
+                let about = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Light.cellFormat, width: columns, height: rows, mipmapped: false)
+                about.usage = [.renderTarget, .shaderRead]
+                about.storageMode = .private
+                cells = kit.device.makeTexture(descriptor: about)
+                isNew = true
             }
-        }
+            if isNew, let cells {
+                isNew = false
+                pass(cells, MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0), kit.cells, numbers[7] / Float(columns), numbers[8] / Float(columns), {
+                    // Over 4 KB, so not as bytes.
+                    $0.setFragmentBuffer(kit.device.makeBuffer(bytes: numbers, length: 4 * numbers.count, options: .storageModeShared), offset: 0, index: 0)
+                    $0.setFragmentBuffer(kit.tables, offset: 0, index: 1)
+                }, { _ in })
+            }
+        } else { cells = nil }
         let part = { (shift: UInt32) in Float((ground >> shift) & 255) / 255 }
         let (red, green, blue) = (part(16), part(8), part(0))
         let from = Float(Int(CGFloat(numbers[1]) * scale)) / Float(target.width)
-        pass(target, MTLClearColor(red: Double(red), green: Double(green), blue: Double(blue), alpha: 1), kit.smooth, from, 1) {
+        pass(target, MTLClearColor(red: Double(red), green: Double(green), blue: Double(blue), alpha: 1), cells == nil ? nil : kit.smooth, from, 1, {
             // The rest of `ground` is how far down the squares begin.
-            let values: [Float] = [red, green, blue, Float(line - reach) * Float(scale), numbers[0], numbers[1] * Float(scale), numbers[5] * Float(scale), 0]
+            let values: [Float] = [red, green, blue, Float(line - CGFloat(numbers[4])) * Float(scale), numbers[0], numbers[1] * Float(scale), numbers[5] * Float(scale), 0]
             $0.setFragmentBytes(values, length: 4 * values.count, index: 0)
             $0.setFragmentTexture(cells, index: 0)
-        }
+        }, {
+            guard numbers[32] > 0 else { return }
+            $0.setRenderPipelineState(kit.stars)
+            $0.setVertexBytes(Array(numbers[32..<48]) + [Float(target.width), Float(target.height), Float(line), Float(scale)], length: 80, index: 0)
+            $0.setVertexBuffer(kit.tables, offset: 4 * Light.starsFrom, index: 1)
+            $0.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: (kit.tables.length / 4 - Light.starsFrom) / 12)
+        })
     }
 
     /// `of` is core/light-cells.ts's head and columns, and the names are those of light.ts.
@@ -137,7 +160,7 @@ final class Light {
 
     fragment float4 cells(float4 place [[position]], constant float *of [[buffer(0)]], constant float *tables [[buffer(1)]]) {
         int column = int(place.x), row = int(place.y);
-        constant float *all = of + 32 + 12 * column;
+        constant float *all = of + 48 + 12 * column;
         float age = all[3], foggy = all[4], fogLight = all[5], free = all[6], light = all[7], glow = all[8], clouds = all[9], open = all[11];
         bool torn = all[10] > 0;
         float TORN = of[12], CLOUDS = of[13], BRIGHT = of[14], OUTLINE = of[15], WALL_LIGHT = of[16];
@@ -171,6 +194,32 @@ final class Light {
         float strength = at.y < 0 || at.y > size.y ? 0 : of[4] * saturate(place.x + 0.5 - of[5]);
         float4 light = cells.sample(linear, at / size) * strength;
         return float4(light.rgb + float3(of[0], of[1], of[2]) * (1 - light.a), 1);
+    }
+
+    struct Grain { float4 place [[position]]; float2 from; float radius; float4 color; };
+
+    // `of` is the stars' part of the head (drawFirstStars), and then how large the target is, where the line is, and the scale.
+    vertex Grain grain(uint i [[vertex_id]], uint which [[instance_id]], constant float *of [[buffer(0)]], constant float *grains [[buffer(1)]]) {
+        constant float *one = grains + 12 * which;
+        float room = of[4], most = of[6], scale = of[19];
+        float x = ((one[0] - of[1]) + (one[1] - of[2])) * of[3] + of[10] / 2;
+        float open = most * tanh(min(20.0, (of[7] * sqrt(max(0.0, x - of[5])) + 2) / most));
+        float strength = ease(one[3] - of[8], one[3], room) * one[4];
+        float2 middle = float2(x + one[5] * room, of[18] + one[2] * open * of[9] + one[6] * room) * scale;
+        float radius = one[7] * (0.5 + room / 2) * scale;
+        float2 corner = (float2(i & 1, i >> 1) * 2 - 1) * (radius + 1);
+        Grain out;
+        float2 at = (middle + corner) / float2(of[16], of[17]);
+        // Those that do not show are nowhere, and cost nothing.
+        bool isOut = strength <= 0 || x < -8 || x > of[10] + 8;
+        out.place = isOut ? float4(-2, -2, 0, 1) : float4(at.x * 2 - 1, 1 - at.y * 2, 0, 1);
+        out.from = corner;
+        out.radius = radius;
+        out.color = float4(float3(one[8], one[9], one[10]), 1) * strength;
+        return out;
+    }
+    fragment float4 star(Grain in [[stage_in]]) {
+        return in.color * saturate(in.radius - length(in.from) + 0.5);
     }
     """
 }

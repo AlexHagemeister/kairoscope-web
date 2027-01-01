@@ -1,13 +1,16 @@
-// Takes the place of src/app/app/line/light-cells.ts (build.mjs): writes the light at the beginning down as numbers, and a shader
-// draws it (Kairoscope/Line/Light.swift, which reads exactly what is written here). They are apart from those of the line, so
-// fog that stirs does not draw the line anew.
+// Takes the place of src/app/app/line/light-cells.ts and first-stars.ts (build.mjs): writes the light at the beginning and its stars
+// down as numbers, and a shader draws them (Kairoscope/Line/Light.swift, which reads exactly what is written here). They are apart
+// from those of the line, so fog that stirs does not draw the line anew.
 
-import type { Beginning } from "@/app/app/line/beginning";
-import { BRIGHT, CELL_PX, CLEARING, cloudLayers, CLOUDS, columnAt, createLight, DRIFT, OUTLINE, TILE, TORN, WALL_LIGHT } from "@/app/app/line/light";
-import type { View } from "@/core/time";
+import { OPENS, type Beginning } from "@/app/app/line/beginning";
+import { COMES_ON, roomFor, WITHIN } from "@/app/app/line/first-stars";
+import { BRIGHT, CELL_PX, CLEARING, cloudLayers, CLOUDS, columnAt, createLight, DRIFT, OPEN_MOST, OUTLINE, TILE, TORN, WALL_LIGHT } from "@/app/app/line/light";
+import { BIG_BANG, YEAR_SECONDS, type View } from "@/core/time";
 
 /** How many numbers there are before those of the columns, and for each column. The same in Light.swift. */
-const HEAD = 32;
+const HEAD = 48;
+/** Where those of the stars begin. */
+const STARS = 32;
 const EACH = 12;
 
 export const light = {
@@ -18,13 +21,18 @@ export const light = {
   taken: false,
 };
 let next = createLight();
+/** Those of the stars in this frame. None are in view while it is empty. */
+let stars: number[] = [];
+let isDrawn = false;
 
 export function drawLight(_: unknown, view: View, height: number, beginning: Beginning, ms: number, calm: boolean, clouds: number) {
+  isDrawn = true;
+  stars = [];
   const shown = next(view, height, beginning, ms, calm);
   if (!shown) {
     light.isNew ||= light.out[0] > 0;
     light.out[0] = 0;
-    // Swift lets go of everything then, so the next one begins anew.
+    // Swift may let go of the squares, so the next light begins anew.
     next = createLight();
     return;
   }
@@ -69,4 +77,28 @@ export function drawLight(_: unknown, view: View, height: number, beginning: Beg
     light.isNew = false;
     out[6] = 0;
   }
+}
+
+/** The same for the stars. Where each of them is, and how strong, is for the shader to say: there are hundreds. */
+export function drawFirstStars(_: unknown, view: View, height: number, beginning: Beginning) {
+  const room = roomFor(view, beginning);
+  if (room === null) return;
+  // As two floats: zoomed in, one is off by thousands of px.
+  const years = (view.center.day - BIG_BANG.day) * (86_400 / YEAR_SECONDS) + (view.center.sec - BIG_BANG.sec) / YEAR_SECONDS;
+  const most = Math.fround(years);
+  stars = [1, most, years - most, YEAR_SECONDS / view.secPerPx, room, beginning.x, height * OPEN_MOST, OPENS, COMES_ON, WITHIN, view.width];
+}
+
+/** After each frame: whether there is something new to draw. */
+export function lightChanged(): boolean {
+  if (isDrawn) {
+    isDrawn = false;
+    const { out } = light;
+    if (stars.length === 0) stars = [0];
+    if (stars.some((value, i) => out[STARS + i] !== Math.fround(value))) {
+      out.set(stars, STARS);
+      light.isNew = true;
+    }
+  }
+  return light.isNew;
 }

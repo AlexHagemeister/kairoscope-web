@@ -45,4 +45,20 @@ func lightChecks(_ out: URL) {
     }
     print("       \(differ) of \(all) numbers in the light differ, by \(most) of 255 at most")
     expect(all > 100_000 && most <= 1 && differ < all / 100, "the light at the beginning is the web's")
+
+    for zoom in [year, 1e6 * year] {
+        let star = context.objectForKeyedSubscript("star").call(withArguments: [zoom, 393, 852])!
+        let count = JSObjectGetTypedArrayLength(context.jsGlobalContextRef, star.atIndex(0).jsValueRef, nil)
+        light.take(UnsafeBufferPointer(start: JSObjectGetTypedArrayBytesPtr(context.jsGlobalContextRef, star.atIndex(0).jsValueRef, nil)!.assumingMemoryBound(to: Float.self), count: count))
+        let about = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Light.format, width: 1179, height: 2556, mipmapped: false)
+        about.usage = .renderTarget
+        about.storageMode = .shared
+        let (picture, commands) = (kit.device.makeTexture(descriptor: about)!, kit.queue.makeCommandBuffer()!)
+        light.draw(into: picture, line: 426, scale: 3, ground: 0xFF050403, with: commands)
+        commands.commit()
+        commands.waitUntilCompleted()
+        var px = [UInt8](repeating: 0, count: 4)
+        picture.getBytes(&px, bytesPerRow: 4, from: MTLRegionMake2D(589, Int((426 + star.atIndex(1).toDouble()) * 3), 1, 1), mipmapLevel: 0)
+        expect(px[2] > 200, "a star is where the web has it, at \(zoom == year ? "a year" : "a million years") to a point")
+    }
 }

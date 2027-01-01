@@ -50,6 +50,7 @@ final class Screen: UIViewController {
     private var hasAppeared = false
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        if presentedViewController == nil { tellNext() }
         guard !hasAppeared else { return }
         hasAppeared = true
         if store.hasBegunAnew { tell("What was on your line could not be read. It was put aside on this phone, and the line begins anew.") { [store] in store.wasTold() } }
@@ -77,7 +78,11 @@ final class Screen: UIViewController {
 
     /// One after another, since UIKit shows none over one that has another over it already.
     private var tellings: [UIAlertController] = []
-    private func tellNext() { if let next = tellings.first { (presentedViewController ?? self).present(next, animated: true) } }
+    private func tellNext() {
+        // Before there is a window UIKit shows nothing, and it waits until there is one (viewDidAppear).
+        guard viewIfLoaded?.window != nil, let next = tellings.first else { return }
+        (presentedViewController ?? self).present(next, animated: true)
+    }
     /// Something that has to be said, wherever they are by now.
     private func tell(_ words: String, inSettings: Bool = false, then: @escaping () -> Void = {}) {
         let alert = UIAlertController(title: nil, message: words, preferredStyle: .alert)

@@ -142,7 +142,8 @@ final class Reading: UIView, UIScrollViewDelegate {
         onCover(min(1, max(0, page.contentOffset.y / (page.bounds.height * Reading.covers))))
     }
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        guard isUserInteractionEnabled else { return nil }
+        // What is further down than the page shows is not there for a finger.
+        guard isUserInteractionEnabled, bounds.contains(point) else { return nil }
         let at = convert(point, to: page)
         if !source.isHidden, source.frame.contains(at) { return source }
         // Beside them and between them is the line's.

@@ -269,9 +269,10 @@ interface Pile {
 }
 
 /**
- * The stacks on the screen. As two near each other both slide, to the middle of all their photos, and
+ * The stacks on the screen and around it. As two near each other both slide, to the middle of all their photos, and
  * the smaller one's go under the larger one's. A stack stands at the middle of the photos that show, at
  * every zoom: beside the dot it reaches past it, since half a picture is wider than the time since it was taken.
+ * Those a little off the screen are there too, since a name that is under its picture there hangs nowhere else.
  */
 export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { center, secPerPx: zoom, width }: View, { y, size, name: nameY }: NonNullable<Rows["pictures"]>): Stack[] {
   if (!tree) return [];
@@ -438,7 +439,7 @@ export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { cent
     const { text, widths } = named[i];
     const { left, right, size: nameSize } = names[i];
     const { opacity } = names[i];
-    if (sheets.length === 0 || Math.max(x + size, right) < 0 || Math.min(x - size, left) > width) return [];
+    if (sheets.length === 0) return [];
     return [{
       count, passing: count === 0, x, y, size, sheets, cover, ranges,
       hair: hairOf(x, range!, sheets[0].picture) * (1 - slid * coverOf(into)) * sheets[0].opacity, naming: text ? Math.min(named[i].strength / LETS_GO, lets[i]) : 0,

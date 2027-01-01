@@ -304,6 +304,45 @@ test("at the edge of the screen a name goes off with its point, as strong and as
   }
 });
 
+test("a name that is under its picture does not come back on its hair as the picture leaves the screen", () => {
+  const [dinner, walk] = [event("Dinner with everyone by the sea", on(2020, 5, 4, 9, 15)), event("The very long walk over the hills", on(2020, 5, 20, 9, 15))];
+  const theirs = [dinner, walk].map((item, i): Picture => ({ id: `p${i}`, entryId: item.id, place: i, ratio: 0.75 }));
+  for (const [room, width] of [[ROOMS[844], 390], [ROOMS[402], 874], [ROOMS[568], 320]] as const) {
+    const prepared = make([dinner, walk], room, theirs);
+    let under = 0;
+    for (let zoom = 3e5; zoom > 60; zoom /= 1.2) for (const { item, anchor } of prepared.own) {
+      const hung = new Set<number>();
+      for (let x = -160; x < width + 160; x += 4) {
+        const { hangs, stacks } = layout(prepared, { center: add(anchor, (width / 2 - x) * zoom), secPerPx: zoom, width }, NOW);
+        under += stacks.filter(({ name }) => name).length;
+        const hang = hangs.find((one) => one.item.id === item.id);
+        if (x > 0 && x < width) hung.add(Math.round(20 * (hang?.opacity ?? 0)));
+        else if (hang && hang.left + hang.width > 0 && hang.left < width) hung.add(Math.round(20 * hang.opacity));
+      }
+      expect([item.name, zoom, hung.size]).toEqual([item.name, zoom, 1]);
+    }
+    expect(under).toBeGreaterThan(50);
+  }
+});
+
+test("inside of the very minute it was, a name is in view at every zoom", () => {
+  const item = event("Saw a heron", on(2026, 12, 27, 18, 30));
+  for (const [room, width] of [[ROOMS[844], 390], [ROOMS[402], 874], [ROOMS[568], 320]] as const) {
+    const prepared = make([item], room, []);
+    const { from } = prepared.own[0];
+    for (const second of [3, 20, 40, 55]) {
+      const now = add(from, second);
+      let before: number | null = null;
+      for (let zoom = 2; zoom > 0.01; zoom /= 1.01) {
+        const [hang] = layout(prepared, { center: now, secPerPx: zoom, width }, now).hangs;
+        expect([second, zoom, hang !== undefined && hang.left + hang.width > 20 && hang.left < width - 20 && hang.opacity > 0.9]).toEqual([second, zoom, true]);
+        if (before !== null) expect(Math.abs(hang.left - before)).toBeLessThan(12);
+        before = hang.left;
+      }
+    }
+  }
+});
+
 /** Lives in which most is dated to a year, a month, or about a day, and so are its photos. */
 const looseLife = (seed: number, count = 60) => {
   const next = random(seed);

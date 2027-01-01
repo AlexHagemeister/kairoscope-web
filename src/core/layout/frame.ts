@@ -10,7 +10,7 @@ import { countsFor, isOnlyNow, lasting, MORE_DIGITS, type Entry, type Item, type
 import { SEEN, type Profile } from "./profile";
 import { alignTo, type Written } from "./words";
 import { passesFrom, ramp, sizeAt, sizesOf, stays } from "./size";
-import { ARRIVES_EARLY, DOT_PX, EVENT_LEAVES_SCREENS, FADE_ZOOM, FROM_DOT_PX, GAP_PX, HAIR_PAD_PX, HAND_ZOOM, LANE_PX, MIN_SHAPE_PX, MORE_FADE_PX, MORE_GAP_PX, NAME_INSET_PX, NAME_TALL_PX, OPEN_PX, OVER_YIELDS_SCREENS, PHONE_PX, SPAN_YIELDS_SCREENS, TOUCHABLE, UNKNOWN_FADE_PX } from "./tuning";
+import { ARRIVES_EARLY, DOT_PX, FADE_ZOOM, FROM_DOT_PX, GAP_PX, HAIR_PAD_PX, HAND_ZOOM, LANE_PX, MIN_SHAPE_PX, MORE_FADE_PX, MORE_GAP_PX, NAME_INSET_PX, NAME_TALL_PX, OPEN_PX, OVER_YIELDS_SCREENS, PHONE_PX, SPAN_YIELDS_SCREENS, TOUCHABLE, UNKNOWN_FADE_PX } from "./tuning";
 
 export interface ShapeStop {
   readonly x: number;
@@ -218,7 +218,7 @@ export function layout(prepared: Prepared, view: View, now: Moment, rise = 0): L
     marks: marks.filter(({ opacity }) => opacity >= FAINT),
     life: lifeAt(prepared, xOf, dotX, width, 1 - apart),
     hangs,
-    stacks: stacks.map((stack) => (stack.hair === 0 ? stack : { ...stack, hair: stack.hair * besideNames(stack.x, hangs) })),
+    stacks: stacks.filter(({ x, size, name }) => Math.max(x + size, name ? name.left + name.width : x) >= 0 && Math.min(x - size, name ? name.left : x) <= width).map((stack) => (stack.hair === 0 ? stack : { ...stack, hair: stack.hair * besideNames(stack.x, hangs) })),
     specks: specksAt(prepared.points, view, now),
     more,
     rise: lift,
@@ -248,9 +248,10 @@ function hangsAt({ own, rows }: Prepared, { center, secPerPx: zoom, width: scree
     const [begin, end] = [Math.min(dotX, xOf(from)), Math.min(dotX, xOf(to))];
     // It stays under its point and goes off the screen with it, as pictures do. Only near now it stands further left.
     const home = Math.min(x - width / 2, dotX + DOT_PX - width);
-    // So close that one is inside of the minute it was, its name stays in view for as long as that minute is. What is looser has left by then.
+    // So close that one is inside of the minute it was, its name stays in view for as long as that minute is. It can move from half a screen on,
+    // where it is narrower than its minute and so meets no other, and as far as the minute reaches once that fills the screen.
     const seconds = diffSeconds(to, from);
-    const reach = seconds > MINUTE ? 0 : Math.max(0, seconds / zoom - EVENT_LEAVES_SCREENS * screen);
+    const reach = seconds > MINUTE ? 0 : Math.max(0, 2 * seconds / zoom - screen);
     const left = reach === 0 ? home : clamp(clamp(home, NAME_INSET_PX, screen - NAME_INSET_PX - width), Math.max(home - reach, Math.min(home, begin)), Math.min(home + reach, Math.max(home, end + DOT_PX - width)));
     // The pad is for the hairs beside it.
     if (left + width < -2 * HAIR_PAD_PX || left > screen + 2 * HAIR_PAD_PX) continue;

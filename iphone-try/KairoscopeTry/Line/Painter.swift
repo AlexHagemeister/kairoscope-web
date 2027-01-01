@@ -39,6 +39,10 @@ final class Painter {
         return old
     }
 
+    func forget(_ ids: Set<Int>) {
+        for id in ids { images[id] = nil }
+    }
+
     private func run(until end: UnsafePointer<Double>, in context: CGContext) {
         let base = context.ctm
         while at < end {
@@ -174,7 +178,11 @@ final class Painter {
         let alpha = next()
         guard let (image, _) = images[id] else { return }
         images[id]!.seen = frame
+        // The metal of the disc lies there as it is, px on px, and then there is nothing to work out between them.
+        let isLevel = context.ctm.b == 0 && context.ctm.c == 0 && context.convertToDeviceSpace(box).width == CGFloat(image.width)
+        if isLevel { context.interpolationQuality = .none }
         put(image, in: box, alpha, context)
+        if isLevel { context.interpolationQuality = .medium }
     }
 
     private func photo(in context: CGContext) {

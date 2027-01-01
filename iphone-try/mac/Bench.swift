@@ -6,12 +6,15 @@ import ImageIO
 final class Bench {
     let core: Core
     let typefaces: Typefaces
-    let painter: Painter
+    private let crew: Crew
+    private let discCrew: Crew
+    private let held = Held()
     let size: CGSize
     let scale: CGFloat
     var told: [(String, String)] = []
     var clicks: [Int] = []
-    var photos: [String: CGImage] = [:]
+    var photos: [String: CGImage] { get { held.photos } set { held.photos = newValue } }
+    private final class Held: @unchecked Sendable { var photos: [String: CGImage] = [:] }
     private(set) var coreMs: [Double] = []
     private(set) var drawMs: [Double] = []
     let context: CGContext
@@ -20,11 +23,11 @@ final class Bench {
     init(script: URL, fonts: URL, size: CGSize = CGSize(width: 393, height: 852), scale: CGFloat = 3) throws {
         typefaces = Typefaces(folder: fonts)
         core = try Core(script: script, typefaces: typefaces)
-        painter = Painter(typefaces: typefaces)
+        let held = held
+        crew = Crew(3, typefaces: typefaces) { held.photos[$0] }
+        discCrew = Crew(4, typefaces: typefaces) { held.photos[$0] }
         (self.size, self.scale) = (size, scale)
         context = Painter.context(Int(size.width * scale), Int(size.height * scale), CGColorSpace(name: CGColorSpace.sRGB)!)!
-        context.scaleBy(x: scale, y: scale)
-        painter.photo = { [unowned self] in photos[$0] }
         core.sizeOf = { [unowned self] in photos[$0].map { ($0.width, $0.height) } ?? (0, 0) }
         core.onTell = { [unowned self] in told.append(($0, $1)) }
         core.onClick = { [unowned self] ring, _, _ in clicks.append(ring) }
@@ -38,13 +41,13 @@ final class Bench {
             let began = Core.clock()
             let has = core.frame(at: began)
             core.readStrings()
-            painter.strings = core.strings
+            crew.strings = core.strings
+            discCrew.strings = core.strings
             let asked = Core.clock()
             coreMs.append(asked - began)
             if has & 1 != 0 {
                 core.drawn(1) { numbers, length, _ in
-                    context.clear(CGRect(origin: .zero, size: size))
-                    painter.draw(numbers, length, in: context)
+                    crew.draw(numbers, length, into: context.data!, width: context.width, height: context.height, bytesPerRow: context.bytesPerRow, scale: scale, ground: 0xFF050403)
                 }
                 drawMs.append(Core.clock() - asked)
             }
@@ -64,8 +67,7 @@ final class Bench {
         guard let discContext else { return }
         let began = Core.clock()
         core.drawn(2) { numbers, length, _ in
-            discContext.clear(CGRect(x: 0, y: 0, width: discContext.width, height: discContext.height))
-            painter.draw(numbers, length, in: discContext)
+            discCrew.draw(numbers, length, into: discContext.data!, width: discContext.width, height: discContext.height, bytesPerRow: discContext.bytesPerRow, scale: 1, ground: 0)
         }
         discMs.append(Core.clock() - began)
     }

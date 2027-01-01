@@ -4,6 +4,9 @@ import { Picture } from "./recorder";
 
 const known = new Map<string, Picture>();
 
+/** It is another one now, or none. */
+export const forget = (id: string) => void known.delete(id);
+
 export const createPictures = () => ({
   hurry() {},
   want() {},

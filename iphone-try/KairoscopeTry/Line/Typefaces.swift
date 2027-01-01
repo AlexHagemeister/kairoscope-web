@@ -5,6 +5,8 @@ import Foundation
 final class Typefaces {
     private var faces: [String: CTFontDescriptor] = [:]
     private var made: [String: CTFont] = [:]
+    /// Painters ask from several threads.
+    private let lock = NSLock()
 
     init(folder: URL) {
         for (name, file) in [("Jost", "Jost-Light"), ("Cormorant", "CormorantGaramond"), ("Cormorant italic", "CormorantGaramond-Italic")] {
@@ -17,6 +19,8 @@ final class Typefaces {
     /// Jost is there in its light weight only, which is the only one the line uses but for the count on a stack.
     func font(_ family: String, _ size: CGFloat, weight: Int = 300, italic: Bool = false, evenDigits: Bool = false) -> CTFont {
         let key = "\(family) \(size) \(weight) \(italic) \(evenDigits)"
+        lock.lock()
+        defer { lock.unlock() }
         if let font = made[key] { return font }
         let isJost = family.hasPrefix("Jost")
         guard var face = faces[isJost ? "Jost" : italic ? "Cormorant italic" : "Cormorant"] else {

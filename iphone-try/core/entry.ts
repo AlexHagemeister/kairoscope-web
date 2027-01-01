@@ -4,19 +4,21 @@
 
 import { hide, motion, resize, screen, tick } from "./shim";
 import { Drawing, letGo, strings } from "./recorder";
+import { forget } from "./no-pictures";
 import { createFaces } from "@/app/app/add/disc/faces";
 import { createWheel, type Wheel } from "@/app/app/add/disc/wheel";
 import { startInstrument } from "@/app/app/line/instrument";
 import { createThings } from "@/app/app/line/things";
+import { jewel } from "@/app/app/jewel";
 import { isBare, spokenName } from "@/core/entry";
 import type { Box, Item, Picture, Room } from "@/core/layout";
 import { toMinute } from "@/core/photo";
 import { takenAt } from "@/core/photo/file";
 import { add, diffSeconds, extent, formatGiven, fromUnixMs, givenAt, type EntryTiming, type GivenDate, type Moment } from "@/core/time";
 import { deviceZone, intlZones } from "@/core/time/intl-zones";
-import { viewOf, xOf } from "@/core/view";
+import { momentAt, viewOf, xOf } from "@/core/view";
 import {
-  current, dateAt, discAt, given, isBlank, justNow, limitsOf, place, saidNothing, standing, turnedTo,
+  current, dateAt, discAt, given, isBlank, isOnTheDot, justNow, limitsOf, place, saidNothing, standing, turnedTo, unsaid,
   type Disc, type Giving, type Grain, type WhenContext,
 } from "@/core/when";
 
@@ -256,6 +258,12 @@ const calls = {
     if (kind === 0 && isFirst) isMeant = false;
     (onReturn ? returnText : canvas).dispatch(`pointer${KINDS[kind]}`, { pointerId: id, clientX: x, clientY: y, timeStamp: time, isPrimary: isFirst, button: 0, pointerType: "touch" });
   },
+  /** Whether a finger there is on the dot, so that what it will begin can get ready. */
+  onDot(x: number): boolean {
+    if (adding || isBusy) return false;
+    const view = viewOf(instrument.heading(), present(), canvas.clientWidth);
+    return isOnTheDot(momentAt(x, view), view, present());
+  },
   returnToNow: () => instrument.returnToNow(),
 
   openDisc,
@@ -305,6 +313,21 @@ const calls = {
     lay();
     end();
   },
+  /** The photo itself has come, and may be another shape than what the camera showed. */
+  put(one: string) {
+    const entry = JSON.parse(one) as Entry;
+    const was = entries.get(entry.id);
+    if (!was) return;
+    forget(entry.id);
+    entries.set(entry.id, { ...was, ratio: entry.ratio });
+    lay();
+  },
+  /** Nobody says when any more. */
+  unsay() {
+    if (!adding || adding.changes) return;
+    say(unsaid(adding.giving, adding.context));
+    turnToAnswer();
+  },
   /** Gives something that is there another date. */
   edit(id: string) {
     const entry = entries.get(id);
@@ -330,6 +353,7 @@ const calls = {
     lay();
   },
   remove(id: string) {
+    forget(id);
     if (entries.delete(id)) lay();
   },
   when(id: string): string {
@@ -338,6 +362,8 @@ const calls = {
   },
   /** Where the stack with this photo on top lies, or nothing. */
   lies: (id: string) => things.lies(id),
+  /** The click, at 48,000 samples a second. */
+  jewel: (ring: number) => [...jewel(2 * ring - 4)],
 };
 export type Calls = typeof calls;
 Object.assign(globalThis, { kairoscope: calls });

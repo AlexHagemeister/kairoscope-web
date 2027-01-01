@@ -1,0 +1,149 @@
+// Alex, 2026-12-31, of long names under the line: "they might be better wrapped rather than left long and cut off like they are".
+import { describe, expect, test } from "bun:test";
+import { add, type View } from "../time";
+import { footOf, hits, layout, linesOf, pack, prepare, unpack, widthsOf, type Item, type Picture, type Room } from "./index";
+import { event, measure, NOW, on, random, ROOMS, zones } from "./invented-life.fixture";
+import { fit, wrap, wrapShared } from "./words";
+import { LARGEST, MAX_LINE_PX, WRAPS_PX } from "./tuning";
+
+const YEAR = 31_556_952;
+const lines = (name: string) => wrap(name, measure).text.split("\n");
+
+describe("a name", () => {
+  test("that is short stays on one line, and a longer one breaks between words into two about even ones", () => {
+    expect(lines("Coffee with Ana")).toEqual(["Coffee with Ana"]);
+    expect(lines("Lost my keys in the river")).toEqual(["Lost my keys", "in the river"]);
+    const next = random(3);
+    for (let i = 0; i < 400; i++) {
+      const words = Array.from({ length: 3 + Math.floor(next() * 6) }, () => "abcdefghij".slice(0, 1 + Math.floor(next() * 9)));
+      const name = words.join(" ");
+      const { text, widths, nameWidth } = wrap(name, measure);
+      if (text.includes("…")) continue;
+      // None of the person's words is lost or changed.
+      expect(text.replace("\n", " ")).toBe(name);
+      expect(widths).toEqual(text.split("\n").map(measure));
+      expect(nameWidth).toBeLessThanOrEqual(MAX_LINE_PX);
+      if (widths.length === 1) continue;
+      // No other break makes it narrower, but for the px that are not looked for.
+      const best = Math.min(...words.slice(1).map((_, k) => Math.max(measure(words.slice(0, k + 1).join(" ")), measure(words.slice(k + 1).join(" ")))));
+      expect(nameWidth).toBeLessThanOrEqual(best + 1);
+    }
+  });
+  test("is cut only where two lines do not hold it, or one word is too long for a line", () => {
+    const [first, second] = lines("We went back to the lake house and sat on the dock for hours talking about the old days");
+    expect([first, second.endsWith("…")]).toEqual(["We went back to the", true]);
+    expect(measure(second)).toBeLessThanOrEqual(MAX_LINE_PX);
+    expect(lines("Donaudampfschifffahrtsgesellschaft").map((line) => line.endsWith("…"))).toEqual([true]);
+  });
+  test("keeps the two lines it was given, and is never broken where it says it must not be", () => {
+    expect(lines("Home\nagain")).toEqual(["Home", "again"]);
+    expect(lines("One\ntwo\nthree")).toEqual(["One two three"]);
+    expect(lines("Dinner with Theo and\u00a0Lee")).toEqual(["Dinner with", "Theo and\u00a0Lee"]);
+  });
+  test("in a script without spaces breaks between its words, not before a comma, and an emoji stays whole", () => {
+    const [first, second] = lines("夜中に友達と海まで、歩いて花火を見た日のこと");
+    expect(first + second).toBe("夜中に友達と海まで、歩いて花火を見た日のこと");
+    expect(/^[、。」]/.test(second)).toBe(false);
+    const family = "👩‍👩‍👧‍👦";
+    expect(fit(family.repeat(9), measure, 200).text.replaceAll(family, "")).toBe("…");
+  });
+  test("that speaks for others always says for how many, on the second line if it is not short", () => {
+    expect(wrapShared("Snow", 2, measure, null).text).toBe("Snow and 2 more");
+    expect(wrapShared("Made bread", 12, measure, null)).toEqual({ text: "Made bread\nand 12 more", widths: [63, 11 * 6.3], nameWidth: 11 * 6.3 });
+    expect(wrapShared("Watched the eclipse from the roof", 2, measure, null).text).toMatch(/^Watched the .*…\nand 2 more$/);
+    expect(wrapShared("Watched the eclipse from the roof", 2, measure, 100).text).toMatch(/… and 2 more$/);
+  });
+});
+
+const TITLES = ["Drove up the coast with Ana and the dog", "Watched the eclipse from the roof with everyone", "Lost my keys in the river", "Snow", "Told Lee about the job", "夜中に友達と海まで歩いて花火を見た", "We sat on the dock for hours talking about the old days and the boat", "Museum", "Fixed the bike", "Donaudampfschifffahrtsgesellschaft"];
+const next = random(11);
+const life = Array.from({ length: 160 }, (_, i): Item => {
+  const [year, month, day] = [2026 - Math.floor(14 * next() ** 1.8), 1 + Math.floor(12 * next()), 1 + Math.floor(26 * next())];
+  return event(TITLES[i % TITLES.length], i % 9 === 0 ? on(year, month) : i % 2 ? on(year, month, day) : on(year, month, day, 9 + (i % 9)));
+});
+const same = ["Ran into Theo outside the library", "Bought a lamp", "Coffee with Ana on the corner"].map((name) => event(name, on(2024, 3, 9, 9, 15)));
+const items = [...life, ...same];
+const photos = Array.from({ length: 50 }, (_, i): Picture => ({ id: `p${i}`, entryId: items[(i * 3) % items.length].id, place: i, ratio: 1 }));
+const SCREENS = [[844, 390], [664, 390], [568, 320], [402, 874], [375, 667]] as const;
+const views = function* (width: number) {
+  for (let secPerPx = (20 * YEAR) / width; secPerPx > 40; secPerPx /= 1.15) for (const back of [60, 260, YEAR / secPerPx, (2.8 * YEAR) / secPerPx]) yield { center: add(NOW, -back * secPerPx), secPerPx, width } satisfies View;
+};
+
+describe.each(SCREENS)("%d px tall", (height, width) => {
+  const room: Room = ROOMS[height];
+  for (const theirs of [photos, []]) describe(theirs.length > 0 ? "with photos" : "without", () => {
+    const prepared = prepare(items, { zones, now: NOW, room, measure, photos: theirs });
+    const { rows } = prepared;
+
+    test("every name is one box: none touches another, a hair runs through none, and none is in the pictures' place or the guidance's", () => {
+      let wrapped = 0;
+      for (const view of views(width)) {
+        const { hangs, stacks } = layout(prepared, view, NOW);
+        const boxes = [...hangs, ...stacks.flatMap(({ name }) => (name ? [name] : []))].map((name) => ({ ...name, top: name.y - 11 * name.size, foot: footOf(name) }));
+        for (const a of boxes) {
+          wrapped += Number(a.widths.length > 1);
+          for (const { left, text, y } of linesOf(a)) if (left < a.left - 1e-6 || left + measure(text) * a.size > a.left + a.width + 1e-6 || y > a.foot + 1e-6) throw new Error(`${text} is out of its box`);
+          for (const b of boxes) if (a !== b && a.opacity + b.opacity > 1.01 && a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.foot && b.top < a.foot) throw new Error(`${a.text} on ${b.text} at ${view.secPerPx}`);
+        }
+        for (const a of hangs) {
+          // The last letters that reach under their line reach 4 px.
+          expect(footOf(a) + 4 * a.size).toBeLessThan(rows.pictures ? rows.pictures.y - rows.pictures.size / 2 : height / 2 - room.bottom);
+          const [first] = linesOf(a);
+          if (a.hair > 0 && a.x >= 24 && a.x <= width - 24 && (a.x < first.left - 1 || a.x > first.left + measure(first.text) * a.size + 1)) throw new Error(`the hair of ${a.text} ends beside it`);
+          for (const b of hangs) if (b.y > a.y && b.hair > 0 && b.x > a.left && b.x < a.left + a.width && a.opacity + b.opacity > 1.01) throw new Error(`a hair through ${a.text}`);
+          for (const { x, hair } of stacks) if (hair > 0 && a.opacity > 0.5 && x > a.left && x < a.left + a.width) throw new Error(`a photo's hair through ${a.text}`);
+        }
+        for (const { name } of stacks) if (name) expect(footOf(name) + 4).toBeLessThanOrEqual(height / 2 - room.bottom + 1e-6);
+      }
+      expect(wrapped > 100).toBe(rows.lines === 2);
+    });
+
+    test("it breaks in one place, at every zoom and wherever one looks from", () => {
+      const said = new Map<string, string>();
+      for (const view of views(width)) {
+        const { hangs, stacks } = layout(prepared, view, NOW);
+        for (const [id, text] of [...hangs.map(({ item, text }) => [item.id, text]), ...stacks.flatMap(({ name, sheets: [top] }) => (name ? [[top.picture.entryId, name.text]] : []))]) {
+          if ((said.get(id) ?? text) !== text) throw new Error(`${said.get(id)} became ${text}`);
+          said.set(id, text);
+        }
+      }
+      expect(said.size).toBeGreaterThan(20);
+    });
+
+    test("a finger on its last line opens it", () => {
+      let found = 0;
+      for (const view of views(width)) {
+        const l = layout(prepared, view, NOW);
+        for (const hang of l.hangs) if (hang.opacity > 0.9) {
+          const { left, text, y } = linesOf(hang).at(-1)!;
+          expect(hits(l, left + (measure(text) * hang.size) / 2, y - 3)).toEqual([{ hang }]);
+          found++;
+        }
+        for (const stack of l.stacks) if (!stack.passing && stack.name && stack.name.opacity > 0.9) expect(hits(l, stack.name.left + stack.name.width / 2, footOf(stack.name) - 1)).toEqual([{ stack }]);
+      }
+      expect(found).toBeGreaterThan(50);
+    });
+
+    test("on another thread it is the same, with only the widths that were measured for it", () => {
+      const widths = widthsOf(items.map(({ name }) => name), measure);
+      const known = (text: string) => {
+        const width = widths.get(text);
+        if (width === undefined) throw new Error(`nobody measured "${text}"`);
+        return width;
+      };
+      const there = prepare(items, { zones, now: NOW, room, measure: known, photos: theirs });
+      expect(there.own.map(({ text, place }) => [text, place])).toEqual(prepared.own.map(({ text, place }) => [text, place]));
+      const back = unpack(structuredClone(pack(there, items, theirs)), items, zones, theirs);
+      for (const view of views(width)) expect(layout(back, view, NOW)).toEqual(layout(prepared, view, NOW));
+    });
+  });
+});
+
+test("where two lines fit, and sideways on one long one, a name of ordinary length is whole", () => {
+  for (const [height] of SCREENS) for (const theirs of [photos, []]) {
+    if (height === 568 && theirs.length > 0) continue;
+    const { own } = prepare(items, { zones, now: NOW, room: ROOMS[height], measure: (text) => text.length * 5.7, photos: theirs });
+    expect(own.filter(({ text, also, item }) => also.length === 0 && item.name.length < 42 && item.name.includes(" ") && text.includes("…")).map(({ text }) => text)).toEqual([]);
+  }
+  expect(WRAPS_PX * LARGEST).toBeLessThan(390 / 2);
+});

@@ -7,7 +7,7 @@ const mark = (id: string, y: number, center = 100): Mark => ({
   span: false, lane: 0, y, left: center - 3, right: center + 3, stops: [], dot: 1, center, size: 1, opacity: 1,
   name: { text: id, left: center, width: 40, opacity: 1, size: 1 },
 });
-const hang = (id: string, x: number): Hang => ({ item: mark(id, 0).item, also: [], depth: 0, x, text: id, left: x - 20, width: 40, y: 90, size: 1, opacity: 1, hair: 1 });
+const hang = (id: string, x: number): Hang => ({ item: mark(id, 0).item, also: [], depth: 0, x, text: id, widths: [40], align: 0.5, left: x - 20, width: 40, y: 90, size: 1, opacity: 1, hair: 1 });
 const of = (marks: Mark[], hangs: Hang[] = []): Layout => ({ ...NO_LAYOUT, marks, hangs });
 const seen = (l: Layout) => Object.fromEntries(l.marks.map((m) => [m.item.id, [m.y, m.opacity]]));
 
@@ -37,7 +37,7 @@ test("a moment that was just placed with its photo sinks from the line, name and
   const picture = { id: "p", entryId: "lunch", place: 1, ratio: 1 };
   const stack: Stack = {
     count: 1, passing: false, x: 100, y: 130, size: 80, sheets: [{ picture, width: 80, depth: 0, opacity: 1 }], cover: 80, counted: 0, hair: 1, naming: 1, ranges: [[0, 1]],
-    name: { text: "lunch", left: 80, width: 40, y: 190, opacity: 1, size: 1 },
+    name: { text: "lunch", widths: [40], align: 0.5, left: 80, width: 40, y: 190, opacity: 1, size: 1 },
   };
   const { stacks: [half] } = between(NO_LAYOUT, { ...NO_LAYOUT, stacks: [stack] }, 0.5, "lunch");
   expect([half.y, half.sheets[0].opacity, half.name!.opacity]).toEqual([65, 0.5, 0]);
@@ -48,7 +48,7 @@ test("photos slide down for a first lane over them, picture, name, and size toge
   const picture = { id: "p", entryId: "lunch", place: 1, ratio: 1 };
   const at = (y: number, size: number): Layout => ({ ...NO_LAYOUT, stacks: [{
     count: 1, passing: false, x: 100, y, size, sheets: [{ picture, width: size, depth: 0, opacity: 1 }], cover: size, counted: 0, hair: 1, naming: 1, ranges: [[0, 1]],
-    name: { text: "lunch", left: 80, width: 40, y: y + size / 2 + 17, opacity: 1, size: 1 },
+    name: { text: "lunch", widths: [40], align: 0.5, left: 80, width: 40, y: y + size / 2 + 17, opacity: 1, size: 1 },
   }] });
   const { stacks: [half] } = between(at(130, 80), at(160, 70), 0.5);
   expect([half.y, half.size, half.sheets[0].width, half.cover, half.name!.y]).toEqual([145, 75, 75, 75, 145 + 37.5 + 17]);

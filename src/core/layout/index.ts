@@ -96,11 +96,12 @@
  * A layout stays right as `now` moves on, for as long as the app is open. Prepare again if the clock
  * jumps back. `tuning.ts` holds every number that is a matter of taste.
  */
-export { isOnlyNow, prepare, widthsOf, type Entry, type Item, type Measure, type Prepared, type Room, type Rows } from "./prepare";
+export { isOnlyNow, prepare, type Entry, type Item, type Prepared, type Room, type Rows } from "./prepare";
 export { layout, moreItems, trace, type Hang, type Layout, type Mark, type ShapeStop } from "./frame";
 export { clearOf, namesClearOf, type Box } from "./clear";
 export { hits, isClear, type Hit } from "./hit";
 export { buffersOf, pack, unpack, type Packed } from "./pack";
 export { riseAt, type Speck } from "./points";
 export { picturesIn, widthOf, type Picture, type Sheet, type Stack } from "./pictures";
+export { footOf, linesOf, widthsOf, type Measure, type Words, type Written } from "./words";
 export { LARGEST, MOST_PICTURE_PX, NAME_TALL_PX, nameRise, SHEETS, SIDEWAYS_PX, SPECK_PX } from "./tuning";

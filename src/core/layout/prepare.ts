@@ -6,10 +6,11 @@ import { gatherPictures, placePictures, stacksBeside, type Picture, type Picture
 import { heldBy, pointsOf, type Point } from "./points";
 import { profileOf, SEEN, type Profile } from "./profile";
 import { passesFrom, sizesOf, stays } from "./size";
+import { fit, wrap, wrapShared, type Measure, type Words } from "./words";
 import {
-  CLOSEST_LATE, DEPTH_PX, EARLIEST_SEC_PER_PX, EVENT_LEAVES_SCREENS, FADE_ZOOM, FROM_DOT_PX, FURTHEST_SEC_PER_PX, HISTORY_FROM_BIG_BANG_PX, HANDS_OVER, HISTORY_GAP_PX, INSIDE_SCREENS, LANE_PX,
-  LEAST_AGE_SECONDS, LEAST_LIFE_YEARS, LEAST_PICTURE_PX, LIFE_PX, LOOSE_SECONDS, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MAX_PICTURE_NAME_PX, MAX_SHARED_NAME_PX, MIN_SHAPE_PX, MORE_ROW_PX, MOST_HISTORY_GAP_PX, MOST_PICTURE_PX, NAME_INSET_PX, NAME_RISE_PX,
-  NAME_TALL_PX, NAMES_PX, OPEN_PX, OVER_PICTURE_PX, OVER_YIELDS_SCREENS, PASSED_SCREENS, PHONE_PX, PICTURE_NAME_PX, SIDEWAYS_HISTORY_GAP_PX, SIDEWAYS_NAMES_PX, SIDEWAYS_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS, STAYS_LONGER, TITLE_PX, UNKNOWN_FADE_PX,
+  CLOSEST_LATE, DEPTH_PX, EARLIEST_SEC_PER_PX, EVENT_LEAVES_SCREENS, FADE_ZOOM, FROM_DOT_PX, FURTHEST_SEC_PER_PX, HISTORY_FROM_BIG_BANG_PX, HANDS_OVER, HISTORY_GAP_PX, INSIDE_SCREENS, LANE_PX, LARGEST, LARGEST_PICTURE_NAME,
+  LEAST_AGE_SECONDS, LEAST_LIFE_YEARS, LEAST_PICTURE_PX, LIFE_PX, LINE_PX, LOOSE_SECONDS, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MAX_PICTURE_NAME_PX, MAX_SHARED_NAME_PX, MIN_SHAPE_PX, MORE_ROW_PX, MOST_HISTORY_GAP_PX, MOST_PICTURE_PX, NAME_INSET_PX, NAME_RISE_PX,
+  NAME_TALL_PX, NAMES_PX, OPEN_PX, OVER_PICTURE_PX, OVER_YIELDS_SCREENS, PASSED_SCREENS, PHONE_PX, PICTURE_NAME_PX, SIDEWAYS_HISTORY_GAP_PX, SIDEWAYS_NAME_PX, SIDEWAYS_NAMES_PX, SIDEWAYS_SHARED_NAME_PX, SIDEWAYS_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS, STAYS_LONGER, TITLE_PX, UNKNOWN_FADE_PX, WORTH_A_LINE_PX,
 } from "./tuning";
 
 export interface Item {
@@ -33,16 +34,9 @@ export interface Room {
   readonly side?: number;
 }
 
-/** The width in px of a text as names are drawn. */
-export type Measure = (text: string) => number;
-
-export interface Entry {
+export interface Entry extends Words {
   readonly item: Item;
   readonly profile: Profile;
-  /** The name as drawn, cut short if it is long. */
-  readonly text: string;
-  /** At a size of 1. */
-  readonly nameWidth: number;
   readonly place: Place | null;
   /** What begins after now stands at the dot, and so does a span still going since nobody knows when. */
   readonly from: Moment;
@@ -92,8 +86,11 @@ export interface Rows {
   readonly highest: number;
   /** For all spans as one: between the dates and the first lane. */
   readonly life: number;
-  /** The baselines of the names that hang from the line, the nearer first. */
+  /** The baselines of the names that hang from the line, the nearer first: of the first line of each. */
   readonly names: readonly number[];
+  /** How many lines a moment's name can have, wherever it stands, and how many of those depths one with two of them takes. */
+  readonly lines: 1 | 2;
+  readonly takes: 1 | 2;
   /** The middle of the photos' row, how tall a picture is, and the baseline of the names under them. Null when there is no such row. */
   readonly pictures: { readonly y: number; readonly size: number; readonly name: number } | null;
   /** For the words that say how many more spans there are: a baseline, level with the names in the last lane, or at the foot of the lowest screens, and how far in from the right. */
@@ -114,11 +111,9 @@ function rowsFor({ height, top, bottom, side = 0 }: Room, hasPhotos: boolean): R
   const own = lanes(Math.max(1, Math.min(further, MAX_OWN_LANES)));
   // Downward: the ticks, the names of moments at one depth or two, then photos at the foot, with their names.
   const first = tickReach(1, height) + (isSideways ? SIDEWAYS_NAMES_PX : NAMES_PX);
-  const names = isSideways && hasPhotos ? [first] : [first, first + DEPTH_PX];
-  const foot = height / 2 - bottom - MORE_ROW_PX;
-  const size = Math.min(MOST_PICTURE_PX, Math.floor(foot - names[names.length - 1] - OVER_PICTURE_PX));
+  const { names, lines, takes, foot, size } = under(first, height / 2 - bottom, isSideways, hasPhotos);
   return {
-    own, history: lanes(history), names,
+    own, history: lanes(history), names, lines, takes,
     highest: from + (history - 1) * LANE_PX,
     life: (label - NAME_TALL_PX - from) / 2,
     pictures: hasPhotos && size >= LEAST_PICTURE_PX ? { y: foot - size / 2, size, name: foot + PICTURE_NAME_PX } : null,
@@ -128,50 +123,29 @@ function rowsFor({ height, top, bottom, side = 0 }: Room, hasPhotos: boolean): R
   };
 }
 
+/**
+ * What is under the line, from the first baseline down to where the guidance begins. Names have two lines where there is room for that, and
+ * it goes by the room alone: a long name that is added moves nothing. At best each depth has room for both lines. Where that is too much, one of two lines
+ * takes both depths. Held sideways over photos there is one depth, and one line.
+ */
+function under(first: number, end: number, isSideways: boolean, hasPhotos: boolean): Pick<Rows, "names" | "lines" | "takes"> & { foot: number; size: number } {
+  const second = LINE_PX * LARGEST;
+  const near = [first, first + DEPTH_PX];
+  const far = [first, first + DEPTH_PX + second];
+  if (!hasPhotos) return { names: far[1] + second <= end - MORE_ROW_PX ? far : near, takes: far[1] + second <= end - MORE_ROW_PX ? 1 : 2, lines: 2, foot: end - MORE_ROW_PX, size: 0 };
+  const foot = end - MORE_ROW_PX - LINE_PX * LARGEST_PICTURE_NAME;
+  const roomOver = (last: number) => Math.min(MOST_PICTURE_PX, Math.floor(foot - last - TITLE_PX));
+  if (!isSideways && roomOver(far[1] + second) === MOST_PICTURE_PX) return { names: far, lines: 2, takes: 1, foot, size: MOST_PICTURE_PX };
+  if (!isSideways && roomOver(near[1]) >= WORTH_A_LINE_PX) return { names: near, lines: 2, takes: 2, foot, size: roomOver(near[1]) };
+  const names = isSideways ? [first] : near;
+  return { names, lines: 1, takes: 1, foot: end - MORE_ROW_PX, size: Math.min(MOST_PICTURE_PX, Math.floor(end - MORE_ROW_PX - names[names.length - 1] - OVER_PICTURE_PX)) };
+}
+
 /** Whether a name with that baseline would read as the title of a picture under it. */
 export const isTitle = ({ pictures }: Rows, y: number) => pictures !== null && pictures.y - pictures.size / 2 - y < TITLE_PX;
 
 /** The words for how many more there are are about this many digits wide. */
 export const MORE_DIGITS = 11;
-
-/** Around the number of others a name speaks for. */
-const AND_MORE = " and  more";
-
-/** Cuts a long name to fit, with "…". */
-function fit(name: string, measure: Measure, most: number): { text: string; nameWidth: number } {
-  const whole = measure(name);
-  if (whole <= most) return { text: name, nameWidth: whole };
-  // Letters as a person sees them: an emoji made of several parts stays whole.
-  const letters = Array.from(new Intl.Segmenter().segment(name), ({ segment }) => segment);
-  const cut = (length: number) => `${letters.slice(0, length).join("").trimEnd()}…`;
-  let low = 0;
-  let high = letters.length;
-  while (high - low > 1) {
-    const middle = (low + high) >> 1;
-    if (measure(cut(middle)) <= most) low = middle;
-    else high = middle;
-  }
-  return { text: cut(low), nameWidth: measure(cut(low)) };
-}
-
-/**
- * Every width `prepare` will ask `measure` for. With these it can run where there is no screen to
- * measure on.
- */
-export function widthsOf(names: Iterable<string>, measure: Measure): Map<string, number> {
-  const widths = new Map(["0", AND_MORE].map((text) => [text, measure(text)]));
-  const record: Measure = (text) => {
-    const width = widths.get(text) ?? measure(text);
-    widths.set(text, width);
-    return width;
-  };
-  for (const name of names) {
-    fit(name, record, MAX_NAME_PX);
-    fit(name, record, MAX_PICTURE_NAME_PX);
-    fit(name, record, MAX_SHARED_NAME_PX);
-  }
-  return widths;
-}
 
 /**
  * The widest zoom at which something dated from the Big Bang can be told apart from it, by its seconds
@@ -195,6 +169,11 @@ export function prepare(
   const rows = rowsFor(room, theirs.length > 0);
 
   const underPictures = new Set(rows.pictures ? theirs.map(({ entryId }) => entryId) : []);
+  const isSideways = room.height <= SIDEWAYS_PX;
+  const longest = (id: string) => (isSideways ? SIDEWAYS_NAME_PX : underPictures.has(id) ? MAX_PICTURE_NAME_PX : MAX_NAME_PX);
+  /** Spans and history have one line each, over the line. */
+  const wordsFor = ({ id, kind, name }: Item, { span }: Profile): Words =>
+    (span || kind === "history" ? fit(name, measure, MAX_NAME_PX) : rows.lines > 1 ? wrap(name, measure) : fit(name, measure, longest(id)));
   const draft = (item: Item) => {
     const profile = profileOf(item.timing, zones);
     const begins = profile.stops[0].at;
@@ -203,7 +182,7 @@ export function prepare(
     const to = latest(from, profile.stops[profile.stops.length - 1].at);
     const length = diffSeconds(earliest(now, to), from);
     return {
-      item, profile, ...fit(item.name, measure, !profile.span && underPictures.has(item.id) ? MAX_PICTURE_NAME_PX : MAX_NAME_PX), begins, from, to, length,
+      item, profile, ...wordsFor(item, profile), begins, from, to, length,
       seen: earliest(now, profile.stops.find((s) => s.alpha >= SEEN)!.at),
       anchor: add(from, length / 2),
       ongoing: item.timing.end === "ongoing",
@@ -217,7 +196,7 @@ export function prepare(
   const own = items.filter(({ kind }) => kind === "own").map(draft).sort((a, b) => compare(a.anchor, b.anchor) || byId(a, b));
   const history = items.filter(({ kind }) => kind === "history").map(draft);
   const entry = (d: Draft, place: Place | null): Entry => ({
-    item: d.item, profile: d.profile, text: d.text, nameWidth: d.nameWidth, place, also: [],
+    item: d.item, profile: d.profile, text: d.text, widths: d.widths, nameWidth: d.nameWidth, place, also: [],
     from: d.begins, to: d.to, length: d.length, anchor: d.anchor, pictured: picturedFrom.get(d.item.id) ?? null,
   });
   const placed = rows.pictures && placePictures(theirs, own.map((d) => entry(d, null)), zones, now);
@@ -360,11 +339,7 @@ export function prepare(
   const urgent = new Set<Draft>();
   const byRank = (a: Draft, b: Draft) => Number(urgent.has(b)) - Number(urgent.has(a)) || Number(isUnnamed(a)) - Number(isUnnamed(b)) || looseness(b) - looseness(a)
     || (alone.get(a) === alone.get(b) ? 0 : alone.get(b)! - alone.get(a)!) || Number(isJustAdded(b)) - Number(isJustAdded(a)) || byName(a, b) || byId(a, b);
-  const textOf = ([d, ...rest]: readonly Draft[]) => {
-    if (rest.length === 0) return d;
-    const { text, nameWidth } = fit(d.item.name, measure, MAX_SHARED_NAME_PX);
-    return { text: `${text} and ${rest.length} more`, nameWidth: nameWidth + measure(AND_MORE) + String(rest.length).length * measure("0") };
-  };
+  const textOf = ([d, ...rest]: readonly Draft[]): Words => (rest.length === 0 ? d : wrapShared(d.item.name, rest.length, measure, rows.lines > 1 ? null : isSideways ? SIDEWAYS_SHARED_NAME_PX : MAX_SHARED_NAME_PX));
   const hangAs = (all: readonly Draft[]): Request => {
     const [d] = all;
     const from = picturedFrom.get(d.item.id);
@@ -372,8 +347,9 @@ export function prepare(
     const limits = { ...limitsOf(d), closest: looseness(d) > 0 ? d.length / (EVENT_LEAVES_SCREENS * PHONE_PX) : Math.min(...all.map((one) => limitsOf(one).closest)) };
     // Under its picture the name has its place soon after that stands alone, unless the picture fades closer in.
     const closest = from !== undefined && apart && from < limits.closest ? apart / UNDER_PICTURE_ZOOM : 0;
+    const { nameWidth, widths } = textOf(all);
     return {
-      from: at(d), to: at(d), before: 0, after: 0, nameWidth: textOf(all).nameWidth, nameFrom: at(d), sizes: sizesOf(d.item), comesBy: 0, lanes: rows.names.length,
+      from: at(d), to: at(d), before: 0, after: 0, nameWidth, takes: widths.length > 1 ? rows.takes : 1, nameFrom: at(d), sizes: sizesOf(d.item), comesBy: 0, lanes: rows.names.length,
       hair: from === undefined ? d.length / OPEN_PX : 0,
       scale: { closest, widest: from !== undefined && d.item.unnamed ? from * FADE_ZOOM : widest }, limits,
     };
@@ -385,7 +361,7 @@ export function prepare(
     if (!pictures || !rows.pictures || !isOverPictures.includes(true)) return hooks.hang(request);
     const beside = stacksBeside(pictures, rows.pictures.size, at(d), d.item.id, request.limits.closest);
     // One that finds no room at all beside the pictures, though it went first, hangs over them rather than nowhere.
-    return hooks.hang(request, (lane) => (isOverPictures[lane] ? beside : [])) ?? (urgent.has(d) ? hooks.hang(request) : null);
+    return hooks.hang(request, (lane) => (isOverPictures[lane + (request.takes ?? 1) - 1] ? beside : [])) ?? (urgent.has(d) ? hooks.hang(request) : null);
   };
   /** A name, and all that it speaks for, by the one whose name it is. */
   let hangs = new Map<Draft, { all: readonly Draft[]; place: Placed | null; nth: number }>();
@@ -449,8 +425,8 @@ export function prepare(
   const used = Math.max(1, ...Array.from(ownPlaces.values(), ({ lane }) => lane + 1));
   const entries = own.map((d): Entry => {
     const hanging = hangs.get(d);
-    const { text, nameWidth } = hanging ? textOf(hanging.all) : d;
-    return { ...entry(d, hanging?.place ?? ownPlaces.get(d) ?? null), text, nameWidth, also: hanging?.all.slice(1).map(({ item }) => item) ?? [], anchor: d.profile.span ? d.anchor : at(d) };
+    const { text, widths, nameWidth } = hanging ? textOf(hanging.all) : d;
+    return { ...entry(d, hanging?.place ?? ownPlaces.get(d) ?? null), text, widths, nameWidth, also: hanging?.all.slice(1).map(({ item }) => item) ?? [], anchor: d.profile.span ? d.anchor : at(d) };
   }).sort((a, b) => compare(a.anchor, b.anchor) || (a.item.id < b.item.id ? -1 : 1));
   return {
     own: entries,

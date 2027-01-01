@@ -10,6 +10,7 @@ import {
 import { buildTree, type Node, type Range, type Tree } from "./groups";
 import type { Near, Window } from "./lanes";
 import type { Entry, Rows } from "./prepare";
+import { alignTo, type Words, type Written } from "./words";
 import { fittedAt, slowestFor, swelling, UNDER_PICTURES } from "./size";
 import {
   EVENT_LEAVES_SCREENS, FADE_ZOOM, LEAST_LIFE_YEARS, LIFE_GATHERS, LOOSE_SECONDS, MIN_SHAPE_PX, NAME_INSET_PX, NAME_TO_PICTURE_PX, NAMED_AGAIN_PX, NARROWEST_PICTURE, PHONE_PX, PICTURE_GAP_PX, PICTURE_LEAVES_SCREENS,
@@ -40,10 +41,7 @@ export interface PlacedPicture {
   readonly moment: Caption | null;
 }
 
-export interface Caption {
-  readonly text: string;
-  /** At a size of 1. */
-  readonly nameWidth: number;
+export interface Caption extends Words {
   /** Shows only at zooms past this, whatever its photos know: they are from one minute, and it is from sometime in there. */
   readonly closest: number;
 }
@@ -89,7 +87,7 @@ export interface Stack {
   /** 0 to 1: how far the name of its moment has let go of the line, to come in under it, wherever on the screen it is. */
   readonly naming: number;
   /** Under it, when all it shows is of one moment. Its middle is the picture's, but at the edge of the screen. */
-  readonly name: { readonly text: string; readonly left: number; readonly width: number; readonly y: number; readonly opacity: number; readonly size: number } | null;
+  readonly name: (Written & { readonly opacity: number }) | null;
   /** For `picturesIn`: ranges of `Pictures.placed`. Empty when passing. */
   readonly ranges: readonly Range[];
 }
@@ -176,8 +174,10 @@ const holds = (placed: readonly PlacedPicture[], { first, end }: Node, entryId: 
 export const gatherPictures = (placed: readonly PlacedPicture[], size: number): Pictures => inOrder(placed, buildTree(placed, spacingFor(size)));
 
 /** What a photo's entry is called under its picture. The name leaves where the entry without photos would have left its lane. */
-export const momentOf = ({ item, profile, text, nameWidth, length }: Entry): Caption | null =>
-  (profile.span ? null : { text: item.unnamed ? "" : text, nameWidth: item.unnamed ? 0 : nameWidth, closest: length > LOOSE_SECONDS ? length / (EVENT_LEAVES_SCREENS * PHONE_PX) : 0 });
+export const momentOf = ({ item, profile, text, widths, nameWidth, length }: Entry): Caption | null =>
+  (profile.span ? null : { ...(item.unnamed ? NO_WORDS : { text, widths, nameWidth }), closest: length > LOOSE_SECONDS ? length / (EVENT_LEAVES_SCREENS * PHONE_PX) : 0 });
+
+const NO_WORDS: Words = { text: "", widths: [0], nameWidth: 0 };
 
 const sizeOf = ({ first, end }: Node) => end - first;
 
@@ -369,11 +369,11 @@ export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { cent
     const { picture } = sheets[0] ?? placed[order[start]];
     const wide = widthOf(picture, size);
     const { moment, strength } = onlyMoment(placed, shown, range!, picture.entryId);
-    const { text, nameWidth: whole, closest } = moment ?? { text: "", nameWidth: 0, closest: 0 };
+    const { text, widths, nameWidth: whole, closest } = moment ?? { ...NO_WORDS, closest: 0 };
     // One whose photos never lie with others is smallest where a life is one number.
     const nameSize = fittedAt(zoom, Math.min(LIFE_GATHERS, apart.get(picture.entryId) ?? 0), UNDER_PICTURES, slowestFor(UNDER_PICTURES));
     return {
-      x, wide, entryId: picture.entryId, rank: ranks.get(picture.entryId)!, text, size: nameSize, width: whole * nameSize, strength: strength * strengthAt(zoom, { closest }),
+      x, wide, entryId: picture.entryId, rank: ranks.get(picture.entryId)!, text, widths, size: nameSize, width: whole * nameSize, strength: strength * strengthAt(zoom, { closest }),
       picture: { left: x - wide / 2, right: x + wide / 2, opacity: Math.min(1, weights[range![1]] - weights[range![0]]) },
     };
   });
@@ -444,14 +444,14 @@ export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { cent
   const coverOf = (into: Pile | null) => (into?.range ? Math.min(1, weights[into.range[1]] - weights[into.range[0]]) : 0);
   // Turned around, so that the ones that lie under others come first.
   return standing.flatMap(({ x, sheets, cover, range, ranges, count, sure, slid, into }, i): Stack[] => {
-    const { text } = named[i];
+    const { text, widths } = named[i];
     const { left, right, size: nameSize } = names[i];
     const { opacity } = names[i];
     if (sheets.length === 0 || Math.max(x + size, right) < 0 || Math.min(x - size, left) > width) return [];
     return [{
       count, passing: count === 0, x, y, size, sheets, cover, ranges,
       hair: hairOf(x, range!, sheets[0].picture) * (1 - slid * coverOf(into)) * sheets[0].opacity, naming: text ? Math.min(named[i].strength / LETS_GO, lets[i]) : 0,
-      name: opacity < FAINT ? null : { text, left, width: right - left, y: nameY + NAME_TALL_PX * (Math.min(nameSize, RISES_TO) - 1), opacity, size: nameSize },
+      name: opacity < FAINT ? null : { text, widths, left, width: right - left, align: alignTo(x, left, right - left), y: nameY + NAME_TALL_PX * (Math.min(nameSize, RISES_TO) - 1), opacity, size: nameSize },
       // Gone before the larger one is over it.
       counted: clamp(sure - 1, 0, 1) * clamp(1 - 4 * slid, 0, 1),
     }];

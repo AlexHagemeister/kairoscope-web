@@ -27,7 +27,7 @@ export interface Written {
   readonly y: number;
   /** Of its letters, as a share of what they are elsewhere. */
   readonly size: number;
-  /** How its lines stand in the box: 0.5 is centered. It goes to 0 or 1 as the name moves in from the edge of the screen, so that what it belongs to is always over the first line. */
+  /** How its lines stand in the box: 0.5 is centered. Close to now a name stands further left, and it goes to 1, so that the hair is always over the first line. */
   readonly align: number;
 }
 

@@ -22,30 +22,39 @@ func backupChecks() throws {
         _ = try store.takeIn(News(items: [one], next: "1"), of: "ada")
         return photo
     }
-    func set(_ isLeftOut: Bool, _ photo: String) throws {
+    func set(_ isOut: Bool, _ photo: String) throws {
         var (file, values) = (store.copy(photo), URLResourceValues())
-        values.isExcludedFromBackup = isLeftOut
+        values.isExcludedFromBackup = isOut
         try file.setResourceValues(values)
+        _ = try isLeftOut(photo, isOut)
+    }
+    /// A Mac sets the mark beside what goes on here, so it gets a moment, and after that up to 3 seconds more to be as it should.
+    func isLeftOut(_ photo: String, _ should: Bool) throws -> Bool {
+        for _ in 0..<30 {
+            usleep(100_000)
+            if try store.isLeftOut(copyOf: photo) == should { return true }
+        }
+        return false
     }
 
     let (own, other) = (try mine("Cold.").photo, try theirs())
     try store.put(small: sent, of: other)
-    expect(try !store.isLeftOut(copyOf: own) && store.isLeftOut(copyOf: other), "a small copy from here goes into the backup, and one the server has does not")
+    expect(try isLeftOut(own, false) && isLeftOut(other, true), "a small copy from here goes into the backup, and one the server has does not")
     try store.put(small: sent, of: other)
     store.touch(copyOf: other)
-    expect(try store.isLeftOut(copyOf: other), "nor does it when it is written again, or looked at")
+    expect(try isLeftOut(other, true), "nor does it when it is written again, or looked at")
     try set(true, own)
     try store.put(copy: small, of: own)
-    expect(try !store.isLeftOut(copyOf: own), "and one from here does when it is written again, whatever it was marked before")
+    expect(try isLeftOut(own, false), "and one from here does when it is written again, whatever it was marked before")
     try store.put(copy: small, of: other)
-    expect(try store.isLeftOut(copyOf: other), "and one of the account's does not, also when the phone made it")
+    expect(try isLeftOut(other, true), "and one of the account's does not, also when the phone made it")
 
     // As from before there were marks, and as one that was marked wrong.
     try set(false, other)
     try set(true, own)
     store = try place.open()
     try store.thinCopies(to: 1_000_000)
-    expect(try !store.isLeftOut(copyOf: own) && store.isLeftOut(copyOf: other), "each start puts the marks right, in both directions")
+    expect(try isLeftOut(own, false) && isLeftOut(other, true), "each start puts the marks right, in both directions")
 
     // The same photo on both. One without words becomes the account's, and one with words stays from here.
     for words in [nil, "So cold."] as [String?] {
@@ -57,9 +66,9 @@ func backupChecks() throws {
         let there = try theirs(PhotoID.photo(of: "ada", on: entry, hash: file.hash, nth: 0), entry: entry)
         _ = try store.joinTwins()
         if words == nil {
-            expect(try store.read(photo: here.photo) == nil && store.hasCopy(of: there) && store.isLeftOut(copyOf: there), "one that becomes the account's leaves the backup")
+            expect(try store.read(photo: here.photo) == nil && store.hasCopy(of: there) && isLeftOut(there, true), "one that becomes the account's leaves the backup")
         } else {
-            expect(try store.read(photo: here.photo) != nil && store.hasCopy(of: here.photo) && !store.isLeftOut(copyOf: here.photo), "one that is on both and says more here stays in it")
+            expect(try store.read(photo: here.photo) != nil && store.hasCopy(of: here.photo) && isLeftOut(here.photo, false), "one that is on both and says more here stays in it")
         }
     }
 

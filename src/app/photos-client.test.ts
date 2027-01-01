@@ -4,7 +4,7 @@ import { users } from "@/server/db/schema";
 import { emptyDatabase } from "@/server/db/test-database";
 import { handleSave } from "@/server/entries/handler";
 import {
-  handleAddPhoto, handleDeleteIfUnfinished, handleDeletePhoto, handleMovePhoto, handlePhotoChanges, handlePhotoLinks,
+  handleAddPhoto, handleDeleteIfUnfinished, handleDeletePhoto, handleChangePhoto, handlePhotoChanges, handlePhotoLinks,
 } from "@/server/photos/handler";
 import { testBucket } from "@/server/photos/test-files";
 import { createPhotosClient, notePicked, type SendFile } from "./photos-client";
@@ -45,7 +45,7 @@ async function send(path: string, init: RequestInit): Promise<Response> {
     init.method === "GET" ? handlePhotoChanges(request, backend())
     : init.method === "POST" ? handlePhotoLinks(request, backend())
     : init.method === "PUT" ? handleAddPhoto(request, id, backend())
-    : init.method === "PATCH" ? handleMovePhoto(request, id, backend())
+    : init.method === "PATCH" ? handleChangePhoto(request, id, backend())
     : path.endsWith("/if-unfinished") ? handleDeleteIfUnfinished(request, id, backend())
     : handleDeletePhoto(request, id, backend()));
   if (fate === "answer lost") throw new TypeError("Load failed");

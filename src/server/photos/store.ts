@@ -7,7 +7,7 @@
 
 import { and, asc, eq, exists, gt, inArray, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import type { DeletedPhoto, Photo, PhotoFacts } from "@/core/photo";
+import type { DeletedPhoto, Photo, PhotoCopy, PhotoFacts, PhotoHome } from "@/core/photo";
 import type { Db } from "@/server/db/client";
 import { lastNumber, numberTaken, serverTime, takeNumber } from "@/server/db/counter";
 import { withoutValues } from "@/server/db/errors";
@@ -26,6 +26,8 @@ function toPhoto(row: Row): Photo {
     bytes: row.bytes!,
     width: row.width!,
     height: row.height!,
+    fullKept: row.fullKept,
+    ...(row.libraryId !== null && { libraryId: row.libraryId }),
     version: row.version!,
     changedAt: row.changedAt.toISOString(),
   };
@@ -34,9 +36,10 @@ const toDeleted = (row: Row): DeletedPhoto => ({ id: row.id, deletedAt: row.chan
 
 const isPhoto = (ownerId: string, id: string) => and(eq(photos.ownerId, ownerId), eq(photos.id, id));
 const linksUntil = sql<Date>`clock_timestamp() + ${UPLOAD_LINK_SECONDS} * interval '1 second'`;
-/** What a photo's row loses when it is deleted or abandoned. */
+/** What a photo's row loses when it is deleted or abandoned. `fullKept` stays, since it says which files have to be erased. */
 export const EMPTY = {
   entryId: null, place: null, taken: null, type: null, bytes: null, width: null, height: null, createdAt: null,
+  libraryId: null,
 };
 
 export type Placed =
@@ -45,14 +48,22 @@ export type Placed =
   | { kind: "kept"; photo: Photo }
   /** The ID is in use for a photo that is not this one. */
   | { kind: "photo_differs" | "no_entry" }
+  /** Another request is sending the full-size file under this ID, and this one would not. */
+  | { kind: "full_expected" }
   /** `id` is what was deleted: this photo, or the entry it was for. */
   | { kind: "deleted"; id: string }
   /** Files from an upload nobody finished are being erased under this ID. */
   | { kind: "busy" };
 
-/** Makes room for a photo on an entry, or finds what is already there. The same call twice changes nothing. */
-export async function placePhoto(db: Db, ownerId: string, id: string, facts: PhotoFacts): Promise<Placed> {
-  const { entryId, place, type, bytes, width, height } = facts;
+/**
+ * Makes room for a photo on an entry, or finds what is already there. The same call twice changes nothing.
+ *
+ * Two devices can have the same photo under the same ID, and only one of them may mean to keep the full-size
+ * file. One that is kept is the answer to both. While it is not, `fullKept` goes from false to true and never
+ * back: a full file may have been sent by then, and the row has to go on saying so until that is erased.
+ */
+export async function placePhoto(db: Db, ownerId: string, id: string, facts: PhotoFacts & PhotoHome): Promise<Placed> {
+  const { entryId, place, type, bytes, width, height, fullKept, libraryId = null } = facts;
   const taken = sql<Row["taken"]>`${facts.taken ? JSON.stringify(facts.taken) : null}::jsonb`;
   const same = sql<boolean>`(${photos.entryId} = ${entryId}::uuid and ${photos.type} = ${type}
     and ${photos.taken} is not distinct from ${taken} and ${photos.bytes} = ${bytes}::int
@@ -80,14 +91,16 @@ export async function placePhoto(db: Db, ownerId: string, id: string, facts: Pho
               createdAt: serverTime.as("created_at"),
               linksUntil: linksUntil.as("links_until"),
               filesToErase: sql<boolean>`false`.as("files_to_erase"),
+              fullKept: sql<boolean>`${fullKept}::boolean`.as("full_kept"),
+              libraryId: sql<string | null>`${libraryId}::text`.as("library_id"),
             })
             .from(entries)
             .where(and(eq(entries.ownerId, ownerId), eq(entries.id, entryId), eq(entries.deleted, false))),
         )
         .onConflictDoUpdate({
           target: [photos.ownerId, photos.id],
-          set: { place, linksUntil },
-          setWhere: sql`${photos.stage} = 'uploading' and ${same}`,
+          set: { place, linksUntil, fullKept, ...(libraryId !== null && { libraryId }) },
+          setWhere: sql`${photos.stage} = 'uploading' and ${same} and (${fullKept}::boolean or not ${photos.fullKept})`,
         }),
       db.select({ photo: photos, same }).from(photos).where(isPhoto(ownerId, id)),
       db.select({ deleted: entries.deleted }).from(entries).where(and(eq(entries.ownerId, ownerId), eq(entries.id, entryId))),
@@ -101,49 +114,56 @@ export async function placePhoto(db: Db, ownerId: string, id: string, facts: Pho
   if (photo.stage === "deleted") return { kind: "deleted", id };
   if (photo.stage === "abandoned") return { kind: "busy" };
   if (!row.same) return { kind: "photo_differs" };
-  return photo.stage === "kept" ? { kind: "kept", photo: toPhoto(photo) } : { kind: "uploading" };
+  if (photo.stage === "kept") return { kind: "kept", photo: toPhoto(photo) };
+  return { kind: photo.fullKept === fullKept ? "uploading" : "full_expected" };
 }
 
 /**
- * Lets a photo be seen, once both files are known to be here. Call it right
- * after `placePhoto`: that keeps the upload from counting as abandoned. Null
- * when the photo was deleted meanwhile.
+ * Lets a photo be seen, once its files are known to be here: both, or only the
+ * small copy when `fullKept` is false. Call it right after `placePhoto`: that
+ * keeps the upload from counting as abandoned. "gone" when the photo was deleted
+ * meanwhile, and "busy" when another request began to send its full-size file.
  */
-export async function keepPhoto(db: Db, ownerId: string, id: string): Promise<Photo | null> {
+export async function keepPhoto(db: Db, ownerId: string, id: string, fullKept: boolean): Promise<Photo | "gone" | "busy"> {
   const [, , [row]] = await withoutValues(async () =>
     db.batch([
       takeNumber(db, ownerId),
       db
         .update(photos)
         .set({ stage: "kept", version: numberTaken(db, ownerId), changedAt: serverTime })
-        .where(and(isPhoto(ownerId, id), eq(photos.stage, "uploading"))),
-      // Another request may have done it first, which is just as good.
-      db.select().from(photos).where(and(isPhoto(ownerId, id), eq(photos.stage, "kept"))),
+        .where(and(isPhoto(ownerId, id), eq(photos.stage, "uploading"), eq(photos.fullKept, fullKept))),
+      db.select().from(photos).where(isPhoto(ownerId, id)),
     ]),
   );
-  return row ? toPhoto(row) : null;
+  // Another request may have kept it first, which is just as good.
+  if (row?.stage === "kept") return toPhoto(row);
+  return row?.stage === "uploading" ? "busy" : "gone";
 }
 
-export type Moved =
+export type Changed =
   | { kind: "saved" | "changed_elsewhere"; photo: Photo }
   | { kind: "no_photo" | "deleted" };
 
-/** Moves a photo among its entry's photos. `version` is the one the person was looking at. */
-export async function movePhoto(db: Db, ownerId: string, id: string, place: number, version: number): Promise<Moved> {
+/** What can change about a photo that is kept: where it goes among its entry's photos, and what the library calls it. */
+export type PhotoChange = Partial<Pick<Photo, "place" | "libraryId">>;
+
+/** Changes what it is given and nothing else. `version` is the one the person was looking at. */
+export async function changePhoto(db: Db, ownerId: string, id: string, change: PhotoChange, version: number): Promise<Changed> {
   const [, , [row]] = await withoutValues(async () =>
     db.batch([
       takeNumber(db, ownerId),
       db
         .update(photos)
-        .set({ place, version: numberTaken(db, ownerId), changedAt: serverTime })
+        .set({ ...change, version: numberTaken(db, ownerId), changedAt: serverTime })
         .where(and(isPhoto(ownerId, id), eq(photos.stage, "kept"), eq(photos.version, version))),
       db.select().from(photos).where(isPhoto(ownerId, id)),
     ]),
   );
   if (row?.stage === "deleted") return { kind: "deleted" };
   if (row?.stage !== "kept") return { kind: "no_photo" };
-  // The place it was to go to: moved just now, or by the same request before.
-  return { kind: row.place === place ? "saved" : "changed_elsewhere", photo: toPhoto(row) };
+  // As it was to be: changed just now, or by the same request before.
+  const isSaved = (change.place ?? row.place) === row.place && (change.libraryId ?? row.libraryId) === row.libraryId;
+  return { kind: isSaved ? "saved" : "changed_elsewhere", photo: toPhoto(row) };
 }
 
 /** An entry's row that holds no words of anybody's. */
@@ -209,18 +229,18 @@ export const markPhotosDeleted = (db: Db, ownerId: string, entryId: string) =>
     )
     update photos set stage = 'deleted', files_to_erase = true, version = numbers.before + doomed.nth,
       changed_at = clock_timestamp(), entry_id = null, place = null, taken = null, type = null, bytes = null,
-      width = null, height = null, created_at = null
+      width = null, height = null, created_at = null, library_id = null
     from doomed, numbers where photos.owner_id = ${ownerId} and photos.id = doomed.id
     returning photos.id`);
 
-/** Which of these photos this person has. */
-export async function photosToShow(db: Db, ownerId: string, ids: string[]): Promise<string[]> {
+/** Which of these photos this person has, with this copy of them here. */
+export async function photosToShow(db: Db, ownerId: string, ids: string[], copy: PhotoCopy): Promise<string[]> {
   if (ids.length === 0) return [];
   const rows = await withoutValues(async () =>
     db
       .select({ id: photos.id })
       .from(photos)
-      .where(and(eq(photos.ownerId, ownerId), inArray(photos.id, ids), eq(photos.stage, "kept"))),
+      .where(and(eq(photos.ownerId, ownerId), inArray(photos.id, ids), eq(photos.stage, "kept"), copy === "full" ? photos.fullKept : undefined)),
   );
   return rows.map((row) => row.id);
 }
@@ -234,7 +254,7 @@ export interface PhotoChanges {
   more: boolean;
 }
 
-/** A photo takes under 1 KB, so a full page is far below what Vercel will send. */
+/** A photo takes under 3 KB, so a full page is far below what Vercel will send. */
 export const PAGE_ROWS = 1000;
 
 /** What changed after number `since`, oldest change first. Null when this person's changes have not reached it. */

@@ -19,6 +19,7 @@ export const API_ERRORS = {
   no_photo: [404, "That photo is not here."],
   changed_elsewhere: [409, "This was changed somewhere else."],
   photo_differs: [409, "That did not work."],
+  full_expected: [409, "This photo is being added from somewhere else."],
   deleted: [410, "This was deleted."],
   unavailable: [503, "Kairoscope is not working right now. You can try again."],
 } as const;

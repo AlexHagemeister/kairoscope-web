@@ -3,7 +3,7 @@
 // leave. Nothing of a photo stays on the phone after that.
 
 import { isBare, learn, NOTHING_KNOWN, sameTiming, without, type Entry, type Known } from "@/core/entry";
-import { placeAfter, type Photo } from "@/core/photo";
+import { isLinked, placeAfter, type Photo } from "@/core/photo";
 import { isWorkedOut, looksLike } from "@/core/photo/identity";
 import {
   arrived, begun as begunIn, cameBack, emptyBook, failed, goingOn, goneOn, left, missed, nextUp, queued, stopped as stoppedIn,
@@ -901,11 +901,13 @@ export function createAlbum({
       return loading;
     },
     /**
-     * An address on this page for the full-size file, or null when it cannot be loaded. Only for a
+     * An address on this page for the full-size file, or null when it cannot be loaded, or is not here to
+     * ask for: a linked photo is in the person's own library. Only for a
      * photo someone opened: sending it is what costs, so opening it again does not send it again. `left` says
      * that they have gone on to something else, and what has not arrived by then is not waited for.
      */
     async full(id: string, left?: AbortSignal): Promise<string | null> {
+      if (isLinked(known.items.get(id) ?? {})) return null;
       let one = opened.get(id);
       if (!one) {
         const stop = new AbortController();

@@ -14,12 +14,14 @@ import { migrate } from "drizzle-orm/pglite/migrator";
 import type { Db } from "./client";
 import * as schema from "./schema";
 
-const migrationsFolder = fileURLToPath(new URL("../../../drizzle", import.meta.url));
+export const migrationsFolder = fileURLToPath(new URL("../../../drizzle", import.meta.url));
 
-async function start() {
-  const pg = await PGlite.create();
-  await migrate(drizzlePglite({ client: pg }), { migrationsFolder });
+/** Applies every migration in a folder that this database does not have yet, as scripts/migrate.ts does. */
+export const migrateTest = (pg: PGlite, folder = migrationsFolder) =>
+  migrate(drizzlePglite({ client: pg }), { migrationsFolder: folder });
 
+/** The app's way to this database. */
+export async function connectTest(pg: PGlite): Promise<Db> {
   // The app's own Drizzle driver and Neon's own reading of each column type, so
   // a row looks as it does in production. Only the trip to the server is swapped.
   const oids = (await pg.query<{ oid: number }>("select oid::int as oid from pg_type")).rows;
@@ -43,7 +45,13 @@ async function start() {
         return results;
       }),
   };
-  const db: Db = drizzle({ client: client as unknown as NeonQueryFunction<false, false>, schema });
+  return drizzle({ client: client as unknown as NeonQueryFunction<false, false>, schema });
+}
+
+async function start() {
+  const pg = await PGlite.create();
+  await migrateTest(pg);
+  const db = await connectTest(pg);
 
   const tables = await pg.query<{ name: string }>(
     "select quote_ident(tablename) as name from pg_tables where schemaname = 'public'",

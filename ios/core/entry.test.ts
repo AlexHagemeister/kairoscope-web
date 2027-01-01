@@ -371,6 +371,35 @@ describe("the core of the iPhone app", () => {
       expect(last("caption")?.split(" at ")[0]).toBe(caption!.split(" at ")[0]);
     });
 
+    test("no further than where most of them stand apart, however long ago another one was", () => {
+      const { core, run, last } = phone();
+      core.have(life(9, 3, 90_000, 6, 30_000));
+      run(200);
+      core.easeOut();
+      run(4000);
+      // The third of three that stand one finger from each other.
+      const left = WIDTH / 2 - (core.lies("p0")?.x ?? NaN);
+      expect(left).toBeGreaterThan(100);
+      expect(left).toBeLessThan(WIDTH / 2);
+      expect(last("away")).not.toBe("yes");
+    });
+
+    test("what hangs under the line makes way for a question there, and comes back", () => {
+      const { core, run } = phone();
+      core.have(life(3, 6, 9));
+      run(200);
+      core.easeOut();
+      run(4000);
+      const drawn = () => (core.drawn(1) as [Float64Array, number, number])[1];
+      const before = drawn();
+      core.asks(true);
+      run(2000);
+      expect(drawn()).toBeLessThan(before);
+      core.asks(false);
+      run(2000);
+      expect(drawn()).toBe(before);
+    });
+
     test("a touch stops it, and adds nothing", () => {
       const { core, run, told, last, tap } = phone();
       core.have(life(90_000, 80_000, 70_000, 60_000, 50_000));

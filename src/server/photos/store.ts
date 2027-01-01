@@ -176,6 +176,16 @@ export const hasPhotos = (db: Db) => {
 };
 
 /**
+ * Whether a photo is on its way to an entry and may still arrive, which is as long as a link for its files works.
+ * Each request for it makes that an hour again, so one that somebody gave up on stops counting by itself.
+ */
+export const expectsPhoto = (db: Db) => {
+  const its = alias(photos, "its");
+  return exists(db.select({ id: its.id }).from(its)
+    .where(and(eq(its.ownerId, entries.ownerId), eq(its.entryId, entries.id), eq(its.stage, "uploading"), gt(its.linksUntil, serverTime))));
+};
+
+/**
  * Leaves the mark that a photo was deleted, and its files on the list to erase.
  * An ID that was never used gets the mark too: its first request may still be
  * on the way.
@@ -215,14 +225,16 @@ async function markDeleted(db: Db, ownerId: string, id: string, onlyIf: SQL): Pr
 
 /**
  * The same for every photo of an entry, as a statement for the batch that
- * deletes the entry, after the one that takes the turn. Each photo gets a number
- * of its own, because a reader pages through them by number.
+ * deletes the entry, after the one that takes the turn and the one that marks the
+ * entry. Where that one changed nothing (an old version), they stay. Each photo
+ * gets a number of its own, because a reader pages through them by number.
  */
 export const markPhotosDeleted = (db: Db, ownerId: string, entryId: string) =>
   db.execute<{ id: string }>(sql`
     with doomed as (
       select id, row_number() over (order by id) as nth from photos
       where owner_id = ${ownerId} and entry_id = ${entryId}::uuid
+        and exists (select 1 from entries where entries.owner_id = ${ownerId} and entries.id = ${entryId}::uuid and entries.deleted)
     ), numbers as (
       update ${changeCounters} set last = last + (select count(*) from doomed)
       where owner_id = ${ownerId} returning last - (select count(*) from doomed) as before

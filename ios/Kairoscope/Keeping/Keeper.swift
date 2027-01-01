@@ -11,12 +11,14 @@ protocol Shelf: Sendable {
     func has(_ asset: String) -> Bool
     /// Gives what it is called there. `named` hears that before the library has it.
     func keep(_ shot: Shot, named: @escaping @Sendable (String) -> Void) async throws -> String
-    /// Nil while the phone is still working on it, or when it is not on this phone.
-    func file(_ asset: String) async -> InLibrary?
+    /// Nil while the phone is still working on it, or when it is not on this phone. Then it comes from iCloud, if `mayFetch`.
+    func file(_ asset: String, mayFetch: Bool) async -> InLibrary?
+    /// Kairoscope sees all there is, so what it does not find is not there.
+    var seesAll: Bool { get }
     /// What they are called on every device of the person, for those where it is known.
     func libraryIds(_ assets: [String]) async -> [String: String]
-    /// What this phone calls one that is known by that name. Nil when it is not there.
-    func asset(of libraryId: String) async -> String?
+    /// What this phone calls one that is known by that name. Nil only when it is not there. Throws when that cannot be told.
+    func asset(of libraryId: String) async throws -> String?
 }
 /// A photo in the library: the file as it was taken, which is what it is known by, and as it looks now if it was edited since.
 struct InLibrary: Sendable {
@@ -109,6 +111,24 @@ final class Keeper {
         return hasCopy
     }
 
+    /// Where the photo itself is, as far as this phone can tell just now. They are told this before it goes, so it has to be true.
+    enum Whereabouts { case library, nowhereElse, notKnown }
+    func whereabouts(of photo: Photo) -> Whereabouts {
+        // It is being put there, which cannot be stopped.
+        if working.contains(photo.id) { return .library }
+        let waiting = store.waiting(photo.id)
+        guard let asset = waiting == nil ? photo.asset : waiting?.asset else {
+            // What only the account knows of may be in a library that this phone does not see, or not yet.
+            return waiting == nil && (photo.isFromAccount || photo.libraryId != nil) ? .notKnown : .nowhereElse
+        }
+        guard shelf.isAllowed else { return .notKnown }
+        if shelf.has(asset) { return .library }
+        // By its name in iCloud it may be there still, and with only some photos allowed it is not said what the others are.
+        return waiting != nil || shelf.seesAll && photo.libraryId == nil ? .nowhereElse : .notKnown
+    }
+    /// A shot is on its way into the library, or something is being looked up there. Waiting for iCloud is not work of this phone.
+    var isAtWork: Bool { !working.isEmpty || isLooking }
+
     /// They want it nowhere. False while it is on its way into the library, which cannot be stopped.
     func erase(_ id: String) -> Bool {
         guard !working.contains(id) else { return false }
@@ -187,13 +207,24 @@ final class Keeper {
     func find(_ photo: Photo) async -> String? {
         // One from the account may be in this library too. Whether they let Kairoscope look is asked when they open it.
         if photo.asset == nil, let name = photo.libraryId {
-            guard await shelf.ask(), let asset = await shelf.asset(of: name) else { return nil }
+            guard await shelf.ask(), let asset = try? await shelf.asset(of: name) else { return nil }
             do { try store.put(asset: asset, of: photo.id) } catch { NSLog("What the library calls a photo could not be written down: \(error)") }
             return asset
         }
-        guard let asset = photo.asset, shelf.isAllowed, !shelf.has(asset), let name = photo.libraryId, let new = await shelf.asset(of: name) else { return photo.asset }
+        guard let asset = photo.asset, shelf.isAllowed, !shelf.has(asset), let name = photo.libraryId, let new = try? await shelf.asset(of: name) else { return photo.asset }
         do { try store.put(asset: new, of: photo.id) } catch { NSLog("What the library calls a photo now could not be written down: \(error)") }
         return new
+    }
+
+    /// It is under no name in the library, which was asked and answered. What only could not be reached is not gone.
+    private func isGone(_ photo: Photo) async -> Bool {
+        guard let name = photo.libraryId else { return true }
+        do {
+            guard let new = try await shelf.asset(of: name) else { return true }
+            // On this phone it is called that, and it is read the next time.
+            try store.put(asset: new, of: photo.id)
+        } catch { NSLog("Whether a photo is still in the library could not be told: \(type(of: error))") }
+        return false
     }
 
     /// Makes the small copy, and writes down what the photo's ID is made from while the file is at hand. What the phone is still
@@ -213,14 +244,34 @@ final class Keeper {
         if let copy, store.photo(id) != nil { onCopy(id, copy) }
     }
 
-    private var isLooking = false
-    /// Quietly, beside everything else: what is not known yet of photos that the library has.
-    func lookUp() async {
+    /// The connection costs nothing by how much is sent, so an original may come from iCloud to be read.
+    var isFree = false
+    private var isLooking = false, isFetching = false
+    /// Quietly, beside everything else: what is not known yet of photos that the library has. First of all that are on this phone, and
+    /// only then of those that iCloud has, which may take any time. Without `mayWait` those are left for later.
+    func lookUp(mayWait: Bool = true) async {
         guard shelf.isAllowed, !isLooking else { return }
+        let away = await lookUpHere()
+        guard mayWait, isFree, !isFetching else { return }
+        isFetching = true
+        defer { isFetching = false }
+        for photo in away where isFree && store.unread().contains(where: { $0.id == photo.id }) {
+            guard let asset = photo.asset, let file = await shelf.file(asset, mayFetch: true) else { continue }
+            await read(file.original, of: photo.id, asItStays: true, edited: file.edited)
+        }
+    }
+    /// Gives those that are not on this phone.
+    private func lookUpHere() async -> [Photo] {
         isLooking = true
         defer { isLooking = false }
+        var away: [Photo] = []
         for photo in store.unread() where !working.contains(photo.id) {
-            if let asset = photo.asset, let file = await shelf.file(asset) { await read(file.original, of: photo.id, asItStays: true, edited: file.edited) }
+            guard let asset = photo.asset else { continue }
+            if let file = await shelf.file(asset, mayFetch: false) { await read(file.original, of: photo.id, asItStays: true, edited: file.edited) }
+            // They deleted it before it was ever read.
+            else if shelf.seesAll, !shelf.has(asset), await isGone(photo) {
+                do { try store.isOnlyCopy(photo.id) } catch { NSLog("What is left of a photo could not be written down: \(error)") }
+            } else { away.append(photo) }
         }
         let photos = store.withoutLibraryId()
         // Looking many up is slow (PHCloudIdentifier.h), so a few at a time, and each only until it is known.
@@ -231,5 +282,6 @@ final class Keeper {
             if !known.isEmpty { try? store.put(libraryIds: known) }
             try? store.asked(some.map(\.id).filter { known[$0] == nil })
         }
+        return away
     }
 }

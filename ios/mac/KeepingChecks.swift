@@ -9,8 +9,12 @@ struct Killed: Error {}
 let files = FileManager.default
 
 /// A library that is made up: what it has, and what goes wrong in it.
-private final class FakeShelf: Shelf, @unchecked Sendable {
+final class FakeShelf: Shelf, @unchecked Sendable {
     var isAllowed = true
+    var isLimited = false, isDumb = false
+    var seesAll: Bool { isAllowed && !isLimited }
+    /// Their originals are not on this phone.
+    var inCloud: Set<String> = []
     var wasAsked = true
     var has: [String: Data] = [:]
     var clouds: [String: String] = [:]
@@ -25,6 +29,7 @@ private final class FakeShelf: Shelf, @unchecked Sendable {
             fails -= 1
             throw ShelfProblem.failed
         }
+        if takes > 0 { try await Task.sleep(for: .seconds(takes)) }
         count += 1
         let asset = "asset-\(count)"
         named(asset)
@@ -33,10 +38,23 @@ private final class FakeShelf: Shelf, @unchecked Sendable {
         if diesAfterKeeping { try await forever() }
         return asset
     }
+    /// How long it takes to keep one, in seconds.
+    var takes = 0.0
     private func forever() async throws { try await Task.sleep(for: .seconds(3600)) }
     var edited: [String: Data] = [:]
-    func file(_ asset: String) async -> InLibrary? { has[asset].map { InLibrary(original: $0, edited: edited[asset]) } }
-    func asset(of libraryId: String) async -> String? { clouds.first { $0.value == libraryId && has[$0.key] != nil }?.key }
+    /// How long one takes to come from iCloud, in seconds.
+    var fetches = 0.0
+    func file(_ asset: String, mayFetch: Bool) async -> InLibrary? {
+        if inCloud.contains(asset) {
+            guard mayFetch else { return nil }
+            if fetches > 0 { try? await Task.sleep(for: .seconds(fetches)) }
+        }
+        return has[asset].map { InLibrary(original: $0, edited: edited[asset]) }
+    }
+    func asset(of libraryId: String) async throws -> String? {
+        if isDumb { throw ShelfProblem.failed }
+        return clouds.first { $0.value == libraryId && has[$0.key] != nil }?.key
+    }
     func libraryIds(_ assets: [String]) async -> [String: String] { clouds.filter { assets.contains($0.key) } }
 }
 
@@ -131,7 +149,7 @@ private func store() throws {
 
     try store.remove(entry: both)
     expect(try store.entry(both) == nil && store.photos().isEmpty && contents(place.folder, "Copies").isEmpty, "deleting an entry takes its photos and their copies along")
-    expect(store.unsent().filter(\.isGone).map(\.id) == [both] && store.unsent().count == 2, "only that it is gone is left to send")
+    expect(!store.unsent().contains { $0.isGone } && store.unsent().count == 1, "the account never had it, so there is nothing to tell")
     let bytes = ["line.sqlite", "line.sqlite-wal"].compactMap { try? Data(contentsOf: place.folder.appending(path: $0)) }.reduce(Data(), +)
     expect(bytes.range(of: Data("By the river".utf8)) == nil && bytes.range(of: Data("So cold".utf8)) == nil && bytes.range(of: Data("It rained.".utf8)) != nil, "and nothing it said is left in the file")
 
@@ -223,6 +241,19 @@ private func notRead() async throws {
     try other.script("ALTER TABLE away RENAME TO links")
     let known = try await keeper.known("in the library")
     expect(isTold && known?.id == id, "whether a photo is on the line already is never guessed")
+
+    // The app has it twice for a moment, and both write.
+    try other.script("BEGIN IMMEDIATE; INSERT INTO notes (name, text) VALUES ('from the other', '')")
+    let over = Task.detached {
+        try await Task.sleep(for: .milliseconds(300))
+        try other.script("COMMIT")
+    }
+    let writing = Task.detached { [store] in try store.note("from this one", "") }
+    let wrote = await writing.result
+    try await over.value
+    let hasBoth = try store.note("from the other") == "" && store.note("from this one") == ""
+    if case .failure(let problem) = wrote { print("      ", problem) }
+    expect(hasBoth, "two that write at once wait for each other")
 }
 
 private func puttingAside() throws {
@@ -282,7 +313,7 @@ private func racing() async throws {
     try store.put(entry, Photo(id: photo, entry: entry.id, ratio: 1, asset: "A"))
     let before = store.photo(photo)!
     try store.remove(photo: photo)
-    expect((try? store.put(before)) == nil && store.photo(photo) == nil && store.unsent().last?.isGone == true, "a photo that was taken off is not put back by what was read before")
+    expect((try? store.put(before)) == nil && store.photo(photo) == nil && store.unsent().map(\.id) == [entry.id], "a photo that was taken off is not put back by what was read before")
     try store.put(ratio: 2, of: photo)
     expect(store.photo(photo) == nil, "nor by what its file says")
     try store.remove(entry: entry.id)

@@ -9,6 +9,8 @@ final class Catching {
     private enum State: Equatable { case idle, adding, changing(String), joining(String) }
     private var state = State.idle
     var isIdle: Bool { state == .idle }
+    /// It goes by the ID of a moment that is on the line.
+    var hasMoment: Bool { switch state { case .idle, .adding: false; case .changing, .joining: true } }
     /// The moment that gets another photo.
     private var joined: String? { if case .joining(let id) = state { id } else { nil } }
     private var isTaking: Bool { state == .adding || joined != nil }
@@ -576,7 +578,7 @@ final class Catching {
 
 /// More time from iOS after they leave. It is given back when it is done with, or when iOS wants it, and only once.
 @MainActor
-private final class MoreTime {
+final class MoreTime {
     private var task = UIBackgroundTaskIdentifier.invalid
     init() {
         // What is not done by then has its file, and is done on the next start.

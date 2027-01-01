@@ -233,6 +233,40 @@ describe("deleting", () => {
     expect((await save("ada", ID, rain)).status).toBe(410);
   });
 
+  describe("with a version", () => {
+    const removeAt = async (version: string | number, id = ID) =>
+      reply<Reply>(await handleDelete(request("DELETE", `/${id}?version=${version}`), id, as("ada")));
+
+    test("deletes the one that has it", async () => {
+      const { entry } = await save("ada", ID, rain);
+      expect(await removeAt(entry!.version)).toMatchObject({ status: 200, deleted: { id: ID } });
+      expect((await read("ada")).entries).toEqual([]);
+    });
+    test("changes nothing when it was changed since, and says what it is now", async () => {
+      const { entry: old } = await save("ada", ID, rain);
+      const { entry: now } = await save("ada", ID, { ...rain, words: "Written just now.", version: old!.version });
+      for (const version of [old!.version, now!.version + 1, 0]) {
+        expect(await removeAt(version)).toMatchObject({ status: 409, error: "changed_elsewhere", entry: now });
+      }
+      expect((await read("ada")).entries).toEqual([now!]);
+      expect((await removeAt(now!.version)).status).toBe(200);
+    });
+    test("answers the same when it is deleted already, or was never there", async () => {
+      const { entry } = await save("ada", ID, rain);
+      const { deleted } = await removeAt(entry!.version);
+      expect(await removeAt(entry!.version)).toMatchObject({ status: 200, deleted });
+      expect((await removeAt(0, OTHER_ID)).status).toBe(200);
+      expect((await save("ada", OTHER_ID, rain)).status).toBe(410);
+    });
+    test("one that cannot be read deletes nothing", async () => {
+      await save("ada", ID, rain);
+      for (const version of ["", "-1", "1.5", "latest", "9".repeat(16)]) {
+        expect(await removeAt(version)).toMatchObject({ status: 400, error: "invalid_request" });
+      }
+      expect((await read("ada")).entries).toHaveLength(1);
+    });
+  });
+
   test("the database refuses a deleted entry that still holds something", async () => {
     await save("ada", ID, rain);
     await expect((async () => db.update(entries).set({ deleted: true }))()).rejects.toThrow();

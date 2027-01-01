@@ -12,6 +12,8 @@ final class Screen: UIViewController {
     private let store: Store
     private let account: Account
     private let fetching: Fetching
+    private let sending: Sending
+    private let keeper: Keeper
     private let wheel: Wheel
     private let network = NWPathMonitor()
 
@@ -24,6 +26,8 @@ final class Screen: UIViewController {
         let keys = Keychain()
         account = Account(store: store, server: Kairoscope.here, keys: keys)
         fetching = Fetching(account: account, keys: keys)
+        sending = Sending(account: account, keys: keys)
+        self.keeper = keeper
         wheel = Wheel(account: account)
         opening = Opening(line: line, keeper: keeper, fetching: fetching)
         super.init(nibName: nil, bundle: nil)
@@ -38,8 +42,9 @@ final class Screen: UIViewController {
         catching.panel.host = self
         line.onTell = { [weak self] what, about in self?.hear(what, about) }
         line.onTouch = { [weak self] in
-            guard let self, catching.offer.isTyping else { return }
-            catching.offer.leave()
+            guard let self else { return }
+            putAwayAsking()
+            if catching.offer.isTyping { catching.offer.leave() }
         }
         catching.onSay = { [weak self] in self?.opening.say($0, $1, "") ?? true }
         catching.onProblem = { [weak self] in self?.tell($0, inSettings: $1) }
@@ -75,6 +80,17 @@ final class Screen: UIViewController {
             self?.catching.putAway()
             self?.opening.putAway()
         }
+        account.onBeforeOut = { [sending] in await sending.finish(within: 6) }
+        opening.onSettings = { [wheel] in wheel.open() }
+        // Whatever is new or changed here goes from here, wherever it was done.
+        store.onUnsent = { [weak self] in Task { @MainActor in self?.tidy() } }
+        sending.onLine = account.onLine
+        sending.onChange = { [weak self] in self?.wheel.show() }
+        opening.onLine = account.onLine
+        wheel.sends = { [store, account] in account.member.flatMap { try? store.mayGo(for: $0.id) } }
+        wheel.isStuck = { [sending] in sending.isStuck }
+        wheel.onStuck = { [weak self] in self?.openStuck() }
+        wheel.onSends = { [weak self] in self?.agree($0) }
         account.onPerson = { [weak self] in self?.isSomeoneElse() }
         account.onRead = { [weak self] in
             guard let self else { return }
@@ -93,6 +109,7 @@ final class Screen: UIViewController {
         line.onRaise = { [weak self] in self?.wheel.isAway = $0 }
         line.onCover = { [weak self] in self?.wheel.isCovered = $0 }
         wheel.onTouch = { [weak self] in
+            self?.putAwayAsking()
             self?.catching.offer.leave()
             self?.catching.hear("touched", "")
         }
@@ -105,11 +122,20 @@ final class Screen: UIViewController {
                 guard let self else { return }
                 let wasFree = self.fetching.isFree
                 self.fetching.isFree = isFree
+                self.keeper.isFree = isFree
                 if isThere && !self.isConnected {
                     self.account.refresh()
                     self.fetching.wakeAnew()
+                    self.sending.wakeAnew()
                 }
-                if isFree && !wasFree { self.fetching.fetchAhead() }
+                if isFree && !wasFree {
+                    self.fetching.fetchAhead()
+                    // Originals that are only in iCloud may be read now.
+                    Task {
+                        await self.keeper.lookUp()
+                        self.tidy()
+                    }
+                }
                 self.isConnected = isThere
             }
         }
@@ -120,6 +146,8 @@ final class Screen: UIViewController {
     /// What was another's is gone at once, before anything else is read. Also where it cannot be read.
     private func isSomeoneElse() {
         fetching.forget()
+        sending.forget()
+        putAwayAsking()
         line.clear()
         isStale = !line.show()
         line.thin(to: 0)
@@ -146,16 +174,45 @@ final class Screen: UIViewController {
     /// The line shows something that is not so any more.
     private var isStale = false
     private var tidying: Task<Void, Never>?
-    /// Shows what is new, and what is there twice once. It waits while something is added or looked at, or can still be taken back:
-    /// those go by the IDs of moments, and nothing moves under a finger.
+    /// Nothing but what is opened goes by the ID of a moment, and that hears of a new one (Opening.rename).
+    private var mayRename: Bool { !catching.hasMoment && catching.inTheAir.isEmpty && !catching.offer.isThere && !opening.isChoosing }
+    /// What is here gets the IDs that the account knows it by, or will. True when there is more of that to do.
+    private func getReady() -> Bool {
+        func rename(_ ids: [String: String]) {
+            guard !ids.isEmpty else { return }
+            line.copies.rename(ids)
+            opening.rename(ids)
+            isStale = true
+        }
+        do {
+            let (isNew, renamed) = try store.joinTwins()
+            if isNew { isStale = true }
+            rename(renamed)
+        } catch { NSLog("What is there twice could not be told: \(type(of: error))") }
+        do {
+            let (renamed, hasMore) = try store.getReady()
+            rename(renamed)
+            return hasMore
+        } catch {
+            // It may have got as far as the rows.
+            isStale = true
+            NSLog("What is to be sent could not be got ready: \(type(of: error))")
+            return false
+        }
+    }
+    /// Shows what is new, and what is there twice once, and lets it go. It waits while something is added, or can still be taken back:
+    /// those go by the IDs of moments, and nothing moves under a finger. Under a moment that is open it does not wait.
     private func tidy() {
         guard tidying == nil else { return }
         tidying = Task { [weak self] in
-            while let self, !isResting { try? await Task.sleep(for: .seconds(0.5)) }
+            while let self, !catching.isIdle || !mayRename || !opening.isOpen && !line.isUntouched(since: CACurrentMediaTime() - 0.5) { try? await Task.sleep(for: .seconds(0.5)) }
             guard let self else { return }
             tidying = nil
-            do { if try store.joinTwins() { isStale = true } } catch { NSLog("What is there twice could not be told: \(type(of: error))") }
-            if isStale { isStale = !line.show() }
+            let hasMore = getReady()
+            if isStale {
+                isStale = !line.show()
+                opening.hasNews()
+            }
             if isStale {
                 // Left as it was, and tried again.
                 try? await Task.sleep(for: .seconds(5))
@@ -163,11 +220,76 @@ final class Screen: UIViewController {
             }
             if isToEaseOut == .now {
                 isToEaseOut = .no
-                line.wasTouched()
-                line.core.call("easeOut")
+                if isResting {
+                    line.wasTouched()
+                    line.core.call("easeOut")
+                }
             }
             fetching.fetchAhead()
+            sending.wake()
+            if hasMore { return self.tidy() }
+            askSoon()
         }
+    }
+
+    // MARK: whether anything goes from here
+
+    /// It opens, or the list of names where there are several.
+    private func openStuck() {
+        // An end that the account refused has nothing to open.
+        let all = Set(sending.stuck.compactMap { store.entry($0)?.id ?? store.photo($0)?.entry }).sorted()
+        guard !all.isEmpty, catching.isIdle, !opening.isOpen else { return }
+        wheel.close()
+        line.core.call("pickOf", all)
+    }
+
+    private var asking: Asking?
+    private var asksSoon: Task<Void, Never>?
+    /// They went on with something else, and are asked the next time.
+    private var wasPutAway = false
+    /// Once they are signed in, have seen their life on the line, and do nothing.
+    private func askSoon() {
+        guard asking == nil, asksSoon == nil, !wasPutAway, mayAsk else { return }
+        asksSoon = Task { [weak self] in
+            defer { self?.asksSoon = nil }
+            try? await Task.sleep(for: .seconds(4))
+            while let self, mayAsk, !wasPutAway {
+                if isResting, !wheel.isOpen, line.isUntouched(since: CACurrentMediaTime() - 3), presentedViewController == nil, account.says == nil { return ask() }
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+    private var mayAsk: Bool {
+        guard let member = account.member else { return false }
+        // What cannot be read is no reason to ask again.
+        do { return try store.mayGo(for: member.id) == nil && store.hasRead() } catch { return false }
+    }
+    private func ask() {
+        let asking = Asking { [weak self] in
+            self?.agree($0)
+            self?.putAwayAsking()
+        }
+        self.asking = asking
+        line.core.call("asks", true)
+        view.insertSubview(asking, belowSubview: wheel)
+        view.setNeedsLayout()
+        asking.fade(to: 1, 0.45)
+        UIAccessibility.post(notification: .layoutChanged, argument: asking)
+    }
+    private func putAwayAsking() {
+        guard let asking else { return }
+        (self.asking, wasPutAway) = (nil, true)
+        line.core.call("asks", false)
+        asking.isUserInteractionEnabled = false
+        asking.fade(to: 0, 0.3)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { asking.removeFromSuperview() }
+    }
+    private func agree(_ mayGo: Bool) {
+        guard let member = account.member else { return }
+        do { try store.agree(member.id, mayGo) } catch { return tell(Catching.noRoom) }
+        if !mayGo { sending.forget() }
+        wheel.show()
+        tidy()
     }
     private var hasAppeared = false
     override func viewDidAppear(_ animated: Bool) {
@@ -184,6 +306,7 @@ final class Screen: UIViewController {
             guard catching.isIdle else { return }
             catching.offer.leave()
             opening.open(about, in: view)
+            account.lookAgain()
         } else if what == "choose" {
             guard catching.isIdle else { return }
             catching.offer.leave()
@@ -201,6 +324,7 @@ final class Screen: UIViewController {
         catching.offer.center = CGPoint(x: size.width / 2, y: size.height - line.foot - 20)
         catching.panel.frame = CGRect(x: 0, y: line.underRaised, width: size.width, height: size.height - line.underRaised)
         opening.layout(view.bounds)
+        asking?.frame = CGRect(x: 0, y: line.underHome, width: size.width, height: size.height - line.underHome)
     }
 
     /// One after another, since UIKit shows none over one that has another over it already.
@@ -237,14 +361,37 @@ final class Screen: UIViewController {
     }
 
     @objc private func left() {
+        // Before anything else, since iOS stops the app as soon as this is over and nobody asked for more.
+        let time = MoreTime()
         opening.left()
         catching.left()
         line.rest(true)
+        // What was just caught goes now. What does not get there goes the next time.
+        Task {
+            defer { time.end() }
+            guard account.member != nil, (try? store.sends()) == true else { return }
+            await sending.finishAll(within: 25, isAtWork: { self.keeper.isAtWork }, getReady: { await self.getReadyAway() }, fetch: { await self.keeper.lookUp() })
+        }
+    }
+    /// False while something is still in the air.
+    private func getReadyAway() async -> Bool {
+        // They are back, and it goes on as always (tidy).
+        guard UIApplication.shared.applicationState == .background else { return true }
+        // What landed after they left cannot be taken back any more.
+        catching.offer.leave()
+        guard !catching.hasMoment else { return true }
+        guard mayRename else { return false }
+        await keeper.lookUp(mayWait: false)
+        while getReady() {}
+        if isStale { isStale = !line.show() }
+        return true
     }
     @objc private func cameBack() {
         catching.bringIn()
         account.refresh()
         fetching.wakeAnew()
+        sending.wakeAnew()
+        wasPutAway = false
         line.rest(false)
         catching.cameBack()
     }

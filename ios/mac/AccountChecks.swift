@@ -3,12 +3,12 @@ import Foundation
 // What comes from a person's account: page by page, killed in between, of two people, deleted, and here already. The server is made up,
 // and keeps to what API.md says of it.
 
-private struct Life {
+struct Life {
     var entries: [String: TheirEntry] = [:]
     var photos: [String: TheirPhoto] = [:]
     var gone: [(kind: Store.Kind, id: String, version: Int)] = []
 }
-private final class FakeServer: Server, @unchecked Sendable {
+final class FakeServer: Server, @unchecked Sendable {
     var lives: [String: Life] = [:]
     /// By token.
     var sessions: [String: Member] = [:]
@@ -72,6 +72,104 @@ private final class FakeServer: Server, @unchecked Sendable {
         return file
     }
 
+    // What comes from the phone, held to API.md as the real one is (src/server).
+
+    /// Uploads that are not finished: the photo, and whether it is to be whole.
+    var uploading: [String: (photo: TheirPhoto, isWhole: Bool, hasSmall: Bool)] = [:]
+    /// In seconds. As long after it was last asked for, a photo is not expected any more, and its entry may go (an hour there: expectsPhoto).
+    var expects = 3600.0
+    private var askedFor: [String: ContinuousClock.Instant] = [:]
+    private func isExpected(_ photo: String) -> Bool { askedFor[photo].map { $0 + .seconds(expects) > .now } ?? true }
+    /// Every change that was asked for, and by whom, and what was uploaded.
+    private(set) var changes: [String] = []
+    private(set) var uploads: [String: Data] = [:]
+    /// What goes wrong with the next ones, by what is asked: before the server did it, or only the answer is lost.
+    var fails: [(what: String, isDone: Bool, problem: ServerProblem)] = []
+    /// Called just before a change is done, such as for what someone else does at that moment.
+    var beforeChange: (_ what: String) -> Void = { _ in }
+    private func change<T>(_ what: String, _ who: Sender?, _ does: () throws -> T) throws -> T {
+        beforeChange(what)
+        lock.withLock { changes.append(what) }
+        try answer("change")
+        if let who {
+            guard let member = sessions[who.token] else { throw ServerProblem.signedOut }
+            guard member.id == who.person else { throw ServerProblem.refused("another_person") }
+        }
+        let i = fails.firstIndex { what.hasPrefix($0.what) }, fail = i.map { fails.remove(at: $0) }
+        if let fail, !fail.isDone { throw fail.problem }
+        let result = try does()
+        if let fail { throw fail.problem }
+        return result
+    }
+    private func isGone(_ person: String, _ kind: Store.Kind, _ id: String) -> Bool { lives[person]?.gone.contains { $0.kind == kind && $0.id == id } == true }
+    private func hasPhotos(_ person: String, _ entry: String) -> Bool { lives[person]?.photos.values.contains { $0.entry == entry } == true || uploading.values.contains { $0.photo.entry == entry } }
+    /// A date comes back with its parts in another order.
+    private func turned(_ text: String) -> String {
+        let all = try! JSONSerialization.jsonObject(with: Data(text.utf8)) as! [String: Any]
+        return "{" + all.keys.sorted(by: >).map { key in "\"\(key)\": " + String(data: try! JSONSerialization.data(withJSONObject: all[key]!, options: [.fragmentsAllowed, .sortedKeys]), encoding: .utf8)! }.joined(separator: ", ") + "}"
+    }
+    func save(_ id: String, _ content: Content, version: Int?, _ who: Sender) async throws -> Saved {
+        try change("save \(id)", who) {
+            if isGone(who.person, .entry, id) { return .deleted }
+            if content.name.contains("refuse") { throw ServerProblem.refused("date_in_future") }
+            if let old = lives[who.person]?.entries[id] {
+                if old.version != version { return Content(old) == content ? .saved(old) : .elsewhere(old) }
+                if content.isBare, !Content(old).isBare, !hasPhotos(who.person, id) { throw ServerProblem.refused("name_missing") }
+            }
+            _ = put(who.person, id, name: content.name, words: content.words, timing: turned(content.timing))
+            return .saved(lives[who.person]!.entries[id]!)
+        }
+    }
+    func delete(entry: String, version: Int, _ who: Sender) async throws -> Ended {
+        try change("delete entry \(entry)", who) {
+            if isGone(who.person, .entry, entry) { return .deleted }
+            if let one = lives[who.person]?.entries[entry], one.version != version { return .elsewhere(one) }
+            if uploading.contains(where: { $0.value.photo.entry == entry && isExpected($0.key) }) { return .awaitsPhoto }
+            delete(who.person, .entry, entry)
+            return .deleted
+        }
+    }
+    func delete(photo: String, _ who: Sender) async throws { try change("delete photo \(photo)", who) { if !isGone(who.person, .photo, photo) { delete(who.person, .photo, photo) } } }
+    func deleteIfEmpty(entry: String, _ who: Sender) async throws -> TheirEntry? {
+        try change("if-empty \(entry)", who) {
+            if let one = lives[who.person]?.entries[entry], !Content(one).isBare || hasPhotos(who.person, entry) { return one }
+            if !isGone(who.person, .entry, entry) { delete(who.person, .entry, entry) }
+            return nil
+        }
+    }
+    func add(_ photo: PhotoToSend, smallBytes: Int, _ who: Sender) async throws -> Placed {
+        try change("add \(photo.id)", who) {
+            if let one = lives[who.person]?.photos[photo.id] { return .kept(one) }
+            if isGone(who.person, .photo, photo.id) { return .deleted(photo.id) }
+            if isGone(who.person, .entry, photo.entry) { return .deleted(photo.entry) }
+            guard lives[who.person]?.entries[photo.entry] != nil else { throw ServerProblem.refused("no_entry") }
+            if uploading[photo.id]?.isWhole == true { return .awaitsWhole }
+            let new = TheirPhoto(id: photo.id, entry: photo.entry, place: photo.place, taken: photo.taken, type: photo.type, bytes: photo.bytes, width: photo.width, height: photo.height, fullKept: false, libraryId: photo.libraryId, version: 0)
+            askedFor[photo.id] = .now
+            guard uploading[photo.id]?.hasSmall == true else {
+                uploading[photo.id] = (new, false, false)
+                return .waits(Upload(url: URL(string: "https://files.test/\(photo.id)")!))
+            }
+            uploading[photo.id] = nil
+            _ = self.photo(who.person, photo.id, on: photo.entry) { let version = $0.version; $0 = new; $0.version = version }
+            return .kept(lives[who.person]!.photos[photo.id]!)
+        }
+    }
+    func upload(_ small: Data, to place: Upload) async throws {
+        let id = place.url.lastPathComponent
+        try change("upload \(id)", nil) { uploads[id] = small; uploading[id]?.hasSmall = true }
+    }
+    func name(photo: String, libraryId: String, version: Int, _ who: Sender) async throws -> Named {
+        try change("name \(photo)", who) {
+            guard let one = lives[who.person]?.photos[photo] else { return .gone }
+            guard one.version == version else { return .elsewhere(one) }
+            self.version += 1
+            lives[who.person]!.photos[photo]!.libraryId = libraryId
+            lives[who.person]!.photos[photo]!.version = self.version
+            return .saved(lives[who.person]!.photos[photo]!)
+        }
+    }
+
     // What someone does on the web.
     func put(_ person: String, _ id: String = newID(), name: String = "", words: String? = nil, timing given: String = timing) -> String {
         version += 1
@@ -87,15 +185,17 @@ private final class FakeServer: Server, @unchecked Sendable {
     }
     func delete(_ person: String, _ kind: Store.Kind, _ id: String) {
         version += 1
+        lives[person, default: Life()].entries[""] = nil
         if kind == .entry {
             lives[person]!.entries[id] = nil
+            uploading = uploading.filter { $0.value.photo.entry != id }
             for photo in lives[person]!.photos.values where photo.entry == id { delete(person, .photo, photo.id) }
             version += 1
-        } else { lives[person]!.photos[id] = nil }
+        } else { (lives[person]!.photos[id], uploading[id]) = (nil, nil) }
         lives[person]!.gone.append((kind, id, version))
     }
 }
-private final class FakeKeys: Keys, @unchecked Sendable {
+final class FakeKeys: Keys, @unchecked Sendable {
     var all: [String: String] = [:]
     var isLocked = false
     func token(of person: String) throws -> String? { if isLocked { throw Killed() }; return all[person] }
@@ -103,14 +203,14 @@ private final class FakeKeys: Keys, @unchecked Sendable {
     func drop(but person: String?) { all = all.filter { $0.key == person } }
 }
 
-private let ada = Member(id: "ada", email: "ada@example.com"), ben = Member(id: "ben", email: "ben@example.com")
+let ada = Member(id: "ada", email: "ada@example.com"), ben = Member(id: "ben", email: "ben@example.com")
 
-@MainActor private func settle(_ account: Account) async throws {
+@MainActor func settle(_ account: Account) async throws {
     for _ in 0..<400 where !account.isQuiet { try await Task.sleep(for: .milliseconds(5)) }
-    expect(account.isQuiet, "reading comes to an end")
+    if !account.isQuiet { expect(false, "reading comes to an end") }
 }
-@MainActor private func wait(_ until: () throws -> Bool) async throws { for _ in 0..<400 where try !until() { try await Task.sleep(for: .milliseconds(5)) } }
-@MainActor private func signIn(_ account: Account, _ token: String) async throws {
+@MainActor func wait(_ until: () throws -> Bool) async throws { for _ in 0..<400 where try !until() { try await Task.sleep(for: .milliseconds(5)) } }
+@MainActor func signIn(_ account: Account, _ token: String) async throws {
     let trying = SigningIn()!
     await account.signIn(.code(token), of: trying)
     try await settle(account)
@@ -363,7 +463,7 @@ private func twins() async throws {
         }
         let theirs = server.photo("ada", isRandom ? newID() : PhotoID.photo(of: "ada", on: theirEntry, hash: file.hash, nth: nth), on: theirEntry, alike)
         let account = Account(store: store, server: server, keys: keys)
-        expect(try !store.joinTwins(), "nothing is joined before the account was read")
+        expect(try !store.joinTwins().isNew, "nothing is joined before the account was read")
         try await signIn(account, "a")
         _ = try store.joinTwins()
         if diesAt != nil { store = try place.open() }
@@ -424,9 +524,9 @@ private func twins() async throws {
     pairs.sort { $0.mine < $1.mine }
     try await signIn(Account(store: store, server: server, keys: FakeKeys()), "a")
     try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: store.copy(pairs[0].mine).path)
-    expect(try store.joinTwins() && store.read(photo: pairs[1].mine) == nil && store.read(photo: pairs[0].mine) != nil, "one that cannot be joined does not hold up the others")
+    expect(try store.joinTwins().isNew && store.read(photo: pairs[1].mine) == nil && store.read(photo: pairs[0].mine) != nil, "one that cannot be joined does not hold up the others")
     try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: store.copy(pairs[0].mine).path)
-    expect(try store.joinTwins() && store.read(photo: pairs[0].mine) == nil, "and is joined the next time")
+    expect(try store.joinTwins().isNew && store.read(photo: pairs[0].mine) == nil, "and is joined the next time")
 
     try said.store.signedOut()
     expect(try said.store.entries().map(\.id) == [said.mine.id] && said.store.photos().count == 1, "and signing out leaves it")

@@ -101,6 +101,52 @@ const later = (days: number) =>
   db.execute(sql`update photos set links_until = links_until - ${days} * interval '1 day', changed_at = changed_at - ${days} * interval '1 day'`);
 const rowOf = async (id: string) => (await db.select().from(photos).where(eq(photos.id, id)))[0];
 
+test("an entry that is not deleted, since it was changed, keeps its photos and their files", async () => {
+  const photo = await add("ada", ID);
+  const at = (version: number) => handleDelete(request("DELETE", `entries/${ENTRY}?version=${version}`), ENTRY, backend("ada"));
+  const refused = await reply<{ status: number; entry?: Entry }>(await at(0));
+  expect(refused.status).toBe(409);
+  expect((await read("ada")).photos).toEqual([photo]);
+  expect(await rowOf(ID)).toMatchObject({ stage: "kept", filesToErase: false });
+  expect((await at(refused.entry!.version)).status).toBe(200);
+  expect((await read("ada")).photos).toEqual([]);
+});
+
+describe("deleting an entry by its version while a photo is on its way to it", () => {
+  const at = async (version: number) =>
+    reply<{ status: number; error?: string; entry?: Entry }>(await handleDelete(request("DELETE", `entries/${ENTRY}?version=${version}`), ENTRY, backend("ada")));
+  const now = async () => (await at(0)).entry!.version;
+
+  test.each([["whole", {}], ["as a link", { fullKept: false }]])("waits for it (%s), and the photo still arrives", async (_, change) => {
+    const first = await ask("ada", ID, change);
+    expect(await at(await now())).toMatchObject({ status: 409, error: "photo_expected" });
+    expect(await rowOf(ID)).toMatchObject({ stage: "uploading", filesToErase: false });
+    send(first);
+    expect((await ask("ada", ID, change)).photo).toMatchObject({ id: ID });
+    expect((await at(await now())).status).toBe(200);
+  });
+  test("does not wait for one that somebody gave up on, and its file goes", async () => {
+    await ask("ada", ID);
+    await db.execute(sql`update photos set links_until = clock_timestamp() - interval '1 second'`);
+    expect((await at(await now())).status).toBe(200);
+    expect(await rowOf(ID)).toMatchObject({ stage: "deleted" });
+  });
+  test("an older version is said first, and without a version it goes as before", async () => {
+    await ask("ada", ID);
+    expect(await at(0)).toMatchObject({ status: 409, error: "changed_elsewhere" });
+    expect((await removeEntry("ada", ENTRY)).status).toBe(200);
+    expect(await rowOf(ID)).toMatchObject({ stage: "deleted" });
+  });
+  test("a photo on its way to another entry, or of another person, holds up nothing", async () => {
+    const other = "6c0d2b7a-3f4e-4f0b-8a53-9b1d7e5a2c44";
+    await saveEntry("ada", other);
+    await saveEntry("ben", ENTRY);
+    await ask("ada", ID, { entryId: other });
+    await ask("ben", ID);
+    expect((await at(await now())).status).toBe(200);
+  });
+});
+
 describe("adding a photo", () => {
   test("asks for both files, then keeps the photo as it was described", async () => {
     const first = await ask("ada", ID.toUpperCase());

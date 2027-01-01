@@ -10,7 +10,7 @@ struct Entry: Equatable {
     var words: String?
     /// JSON, an EntryTiming of src/core/time.
     var timing: String
-    /// The server has it. Until changes can be sent there, it is shown here and changed on the web.
+    /// The account has it. What is changed of it here is sent, once they agreed to that (sends).
     var isFromAccount = false
     var isBare: Bool { name.isEmpty && words == nil }
 }
@@ -35,6 +35,13 @@ struct Photo: Equatable {
     var isFromAccount = false
 }
 
+/// What someone had before them when they said or did something about a moment. It may be more by now, since what comes from the account
+/// comes at any time.
+struct Seen: Equatable {
+    var entry: Entry
+    var photos: Set<String>
+}
+
 /// A photo as it came from the camera: the file, untouched, and what the phone has to do with it.
 struct Shot: Sendable {
     let data: Data
@@ -50,13 +57,9 @@ struct Shot: Sendable {
 ///
 /// What could not be read is never taken for what is not there. Nothing is erased unless the store was read and says so.
 ///
-/// What comes from the person's account is written by Theirs.swift beside this. Such a row has a `version`, and one without was
-/// caught here and the server has not heard of it.
-///
-/// Sending is built on this. Two things to know then. What was caught here has random IDs until it is sent, so that it never meets
-/// one of the server's (PhotoID has the ones to send it under): copy the files to their new names, then change the rows in one
-/// change that begins with PRAGMA defer_foreign_keys = ON, and only then sweep. A photo that gets its `version` has its small copy
-/// marked then (mark(copyOf:)). And when the server answers `full_expected`, see unsent().
+/// What comes from the person's account is written by Theirs.swift beside this, and what goes there by Ours.swift. A row with a
+/// `version` is on the account, and one without was caught here and the account has not answered for it yet. A photo that gets its
+/// `version` has its small copy marked then (Backup.swift).
 final class Store: Sendable {
     let database: Database
     private let folder: URL
@@ -65,6 +68,11 @@ final class Store: Sendable {
     /// The file could not be read at all, so this began anew beside it. They have to be told, and until they were (wasTold) each
     /// start says so again.
     let hasBegunAnew: Bool
+    /// Moments with a photo that the account has as well, where joining the two failed just now. They get no ID of their own before that
+    /// worked, or the photo would be there twice. Only the main thread joins and gives IDs.
+    nonisolated(unsafe) var unjoined: Set<String> = []
+    /// There is something to send. Comes from any thread, and before it is written.
+    nonisolated(unsafe) var onUnsent: @Sendable () -> Void = {}
 
     /// Throws when what is there cannot be read, and leaves it as it is. `before` is the folder of the small test, which is taken over once.
     init(_ folder: URL, before: URL? = nil, between: @escaping @Sendable (String) throws -> Void = { _ in }) throws {
@@ -114,7 +122,7 @@ final class Store: Sendable {
     // MARK: how it is laid out
 
     /// One after another, and each only once. One that has been on a phone never changes: what comes next is a new one.
-    private static let steps = ["""
+    static let steps = ["""
         CREATE TABLE entries (
           id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, words TEXT, timing TEXT NOT NULL,
           version INTEGER, changed_at TEXT            -- the server's, once it has it
@@ -167,6 +175,39 @@ final class Store: Sendable {
           entries_again INTEGER NOT NULL DEFAULT 0, photos_again INTEGER NOT NULL DEFAULT 0,
           has_read INTEGER NOT NULL DEFAULT 0           -- all of it, once
         );
+        """, """
+        -- It has the ID that the account is to know it by, and may be sent (Ours.swift).
+        ALTER TABLE entries ADD COLUMN is_ready INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE photos ADD COLUMN is_ready INTEGER NOT NULL DEFAULT 0;
+        -- What the account says of it, while something else is said here (Content, as JSON).
+        ALTER TABLE entries ADD COLUMN base TEXT;
+        -- Everything that was sent of it and not answered (several of them). The account may have any of these.
+        ALTER TABLE entries ADD COLUMN tried TEXT;
+        -- 1 once the account was asked to take it, and 2 once its small copy is there, so that it may be on the line there.
+        ALTER TABLE photos ADD COLUMN sent INTEGER NOT NULL DEFAULT 0;
+        -- There is no original that could be read, and what is known of it is what its small copy says.
+        ALTER TABLE photos ADD COLUMN is_copy INTEGER NOT NULL DEFAULT 0;
+        -- The entry that it went with, for a photo that was not taken off by itself.
+        ALTER TABLE gone ADD COLUMN entry TEXT;
+        -- What its words were when it was taken off (their hashes), until the account has heard of that.
+        ALTER TABLE gone ADD COLUMN seen TEXT;
+        -- It was only its photos, and goes only if it still says nothing.
+        ALTER TABLE gone ADD COLUMN if_empty INTEGER NOT NULL DEFAULT 0;
+        -- Nothing was ever sent before this, so the account cannot have what was taken off.
+        DELETE FROM unsent WHERE id IN (SELECT id FROM gone);
+        """, """
+        -- The account's version of an entry when it was taken off, or a later one that says nothing they had not seen.
+        ALTER TABLE gone ADD COLUMN version INTEGER;
+        """, """
+        -- Photos that were taken off before the account was ever asked to take them, under an ID that every device makes of them. The mark
+        -- kept the same photo from another device off this line, so it goes, and what was passed over is read again.
+        CREATE TEMP TABLE passed_over AS SELECT kind, id, owner FROM gone g WHERE is_told = 0 AND substr(id, 15, 1) = '8'
+          AND NOT EXISTS (SELECT 1 FROM unsent u WHERE u.kind = g.kind AND u.id = g.id OR u.kind = 'entry' AND u.id = g.entry);
+        UPDATE entries SET seen = 0 WHERE version IS NOT NULL AND owner = (SELECT person FROM account) AND EXISTS (SELECT 1 FROM passed_over);
+        UPDATE photos SET seen = 0 WHERE version IS NOT NULL AND entry_id IN (SELECT id FROM entries WHERE owner = (SELECT person FROM account)) AND EXISTS (SELECT 1 FROM passed_over);
+        UPDATE account SET entries_next = NULL, photos_next = NULL, entries_again = 1, photos_again = 1 WHERE EXISTS (SELECT 1 FROM passed_over);
+        DELETE FROM gone WHERE EXISTS (SELECT 1 FROM passed_over p WHERE p.kind = gone.kind AND p.id = gone.id);
+        DROP TABLE passed_over;
         """]
 
     private func bringUpToDate() throws {
@@ -216,6 +257,8 @@ final class Store: Sendable {
     func put(_ entry: Entry) throws {
         try database.change {
             try refuse("entry", entry.id)
+            // What the account says stays beside what is said here, until that was sent.
+            try database.run("UPDATE entries SET base = json_object('name', name, 'words', words, 'timing', timing) WHERE id = ? AND version IS NOT NULL AND base IS NULL", .text(entry.id))
             try database.run("INSERT INTO entries (id, name, words, timing, owner) VALUES (?, ?, ?, ?, (SELECT person FROM account)) ON CONFLICT (id) DO UPDATE SET name = excluded.name, words = excluded.words, timing = excluded.timing",
                              .text(entry.id), .text(entry.name), .init(entry.words), .text(entry.timing))
             try unsent("entry", entry.id)
@@ -224,7 +267,7 @@ final class Store: Sendable {
     func put(_ photo: Photo) throws {
         try database.change {
             try refuse("photo", photo.id)
-            if try read(entry: photo.entry)?.isFromAccount == true { throw Store.notHere }
+            if try read(entry: photo.entry)?.isFromAccount == true, try !sends() { throw Store.notHere }
             try database.run("INSERT INTO photos (id, entry_id, place, taken, ratio, full_kept) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET place = excluded.place, taken = excluded.taken, ratio = excluded.ratio, full_kept = excluded.full_kept",
                              .text(photo.id), .text(photo.entry), .number(photo.place), .init(photo.taken), .number(photo.ratio), .whole(photo.fullKept ? 1 : 0))
             if photo.asset != nil || photo.libraryId != nil { try link(photo.id, asset: photo.asset, libraryId: photo.libraryId) }
@@ -234,10 +277,10 @@ final class Store: Sendable {
     /// What was deleted stays so. Whoever puts it read it before that.
     private func refuse(_ kind: String, _ id: String) throws {
         if try !database.rows("SELECT 1 FROM gone WHERE kind = ? AND id = ?", .text(kind), .text(id), each: { _ in }).isEmpty { throw Database.Problem(code: -1, description: "This \(kind) was deleted.") }
-        if try !database.rows("SELECT 1 FROM \(kind == "entry" ? "entries" : "photos") WHERE id = ? AND version IS NOT NULL", .text(id), each: { _ in }).isEmpty { throw Store.notHere }
+        if try !database.rows("SELECT 1 FROM \(kind == "entry" ? "entries" : "photos") WHERE id = ? AND version IS NOT NULL", .text(id), each: { _ in }).isEmpty, try kind == "photo" || !sends() { throw Store.notHere }
     }
-    /// The server would not hear of it, and the next reading would undo it.
-    private static let notHere = Database.Problem(code: -1, description: "What the account has is not changed here.")
+    /// The account would not hear of it, and the next reading would undo it.
+    private static let notHere = Database.Problem(code: -1, description: "What the account has is not changed here while nothing may go there.")
     /// `note` is where its words were until now. They leave there only when they are here.
     func put(_ entry: Entry, _ photo: Photo?, from note: String? = nil) throws {
         try database.change {
@@ -252,40 +295,70 @@ final class Store: Sendable {
         try database.run("INSERT INTO links (photo_id, asset, library_id) VALUES (?, ?, ?) ON CONFLICT (photo_id) DO UPDATE SET asset = coalesce(excluded.asset, asset), library_id = coalesce(excluded.library_id, library_id)",
                          .text(photo), .init(asset), .init(libraryId))
     }
-    func unsent(_ kind: String, _ id: String) throws { try database.run("INSERT OR REPLACE INTO unsent (kind, id) VALUES (?, ?)", .text(kind), .text(id)) }
+    func unsent(_ kind: String, _ id: String) throws {
+        try database.run("INSERT OR REPLACE INTO unsent (kind, id) VALUES (?, ?)", .text(kind), .text(id))
+        onUnsent()
+    }
 
     /// Off the line, for good. Only the IDs and the time stay. A shot the library does not have yet stays too, until it does.
-    /// `note` is where its words go back to, if they do.
-    func remove(entry id: String, into note: (name: String, text: String)? = nil) throws {
-        let photos = try photos(of: id).map(\.id)
-        try database.change {
-            if try read(entry: id)?.isFromAccount == true { throw Store.notHere }
-            for photo in photos { try forget("photo", photo) }
+    /// `seen` is what they had before them when they said so. If it says something else by now, or has another photo, all of it stays, and
+    /// this is false. `note` is where its words go back to, if they do.
+    @discardableResult
+    func remove(entry id: String, seen: Seen? = nil, into note: (name: String, text: String)? = nil) throws -> Bool {
+        var photos: [String] = []
+        let went = try database.change {
+            let now = try read(entry: id)
+            if now?.isFromAccount == true, try !sends() { throw Store.notHere }
+            photos = try self.photos(of: id).map(\.id)
+            if let now, let seen, !Content(now).saysTheSame(as: Content(seen.entry)) || !seen.photos.isSuperset(of: photos) { return false }
+            // An upload of this phone's that is not finished would hold up the end of its entry (API.md).
+            let begun = Set(try database.rows("SELECT id FROM photos WHERE entry_id = ? AND version IS NULL AND sent > 0", .text(id)) { $0.text(0)! })
+            let known = try known(of: id)
+            // One that was only its photos may have got words elsewhere by now. So its photos are deleted, and it goes if it is empty then.
+            let isOnlyPhotos = known.allSatisfy(\.isBare)
+            for photo in photos { try forget("photo", photo, with: id) }
             // The server deletes an entry's photos with it, so nothing has to be said of them.
-            for photo in photos { try database.run("DELETE FROM unsent WHERE kind = 'photo' AND id = ?", .text(photo)) }
+            if !isOnlyPhotos { for photo in photos where !begun.contains(photo) { try database.run("DELETE FROM unsent WHERE kind = 'photo' AND id = ?", .text(photo)) } }
             try forget("entry", id)
+            try database.run("UPDATE gone SET seen = ?, if_empty = ? WHERE kind = 'entry' AND id = ?", .text(Content.hashes(of: known)), .whole(isOnlyPhotos ? 1 : 0), .text(id))
             if let note { try self.note(note.name, note.text) }
+            return true
         }
+        guard went else { return false }
         photos.forEach(erase(copyOf:))
         erased()
+        return true
     }
     /// The photo, and with it an entry that has nothing else to say.
     func remove(photo id: String) throws {
         guard let photo = try read(photo: id) else { return }
-        if photo.isFromAccount { throw Store.notHere }
-        if try read(entry: photo.entry)?.isBare == true, try photos(of: photo.entry).count == 1 { return try remove(entry: photo.entry) }
+        if photo.isFromAccount, try !sends() { throw Store.notHere }
+        if try read(entry: photo.entry)?.isBare == true, try photos(of: photo.entry).count == 1 {
+            try remove(entry: photo.entry)
+            return
+        }
         try database.change { try forget("photo", id) }
         erase(copyOf: id)
         erased()
     }
     /// Nil only when there is none.
     func read(photo id: String) throws -> Photo? { try database.rows(Store.photo + " WHERE p.id = ?", .text(id), each: Store.photo).first }
-    private func forget(_ kind: String, _ id: String) throws {
+    private func forget(_ kind: String, _ id: String, with entry: String? = nil) throws {
         if kind == "photo" { try takeOffTwin(of: id) }
+        // What it never was asked to take, the account need not be told of.
+        let isKnown = try !database.rows(kind == "entry" ? "SELECT 1 FROM entries WHERE id = ? AND (version IS NOT NULL OR tried IS NOT NULL)" : "SELECT 1 FROM photos WHERE id = ? AND (version IS NOT NULL OR sent > 0)", .text(id)) { _ in }.isEmpty
         let owner = kind == "entry" ? "SELECT owner FROM entries WHERE id = ?2" : "SELECT e.owner FROM entries e JOIN photos p ON p.entry_id = e.id WHERE p.id = ?2"
-        try database.run("INSERT OR IGNORE INTO gone (kind, id, at, owner) VALUES (?1, ?2, ?3, (\(owner)))", .text(kind), .text(id), .text(Date().formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))))
+        // Every device makes the same ID of that photo. So what the account was never asked to take leaves no mark, or the same photo from
+        // another device would count as deleted here.
+        if !isKnown, PhotoID.isWorkedOut(id) {
+            try database.run("DELETE FROM \(kind == "entry" ? "entries" : "photos") WHERE id = ?", .text(id))
+            try database.run("DELETE FROM unsent WHERE kind = ? AND id = ?", .text(kind), .text(id))
+            return
+        }
+        try database.run("INSERT OR IGNORE INTO gone (kind, id, at, owner, version) VALUES (?1, ?2, ?3, (\(owner)), (SELECT coalesce(version, 0) FROM \(kind == "entry" ? "entries" : "photos") WHERE id = ?2))", .text(kind), .text(id), .text(Date().formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))))
         try database.run(kind == "entry" ? "DELETE FROM entries WHERE id = ?" : "DELETE FROM photos WHERE id = ?", .text(id))
-        try unsent(kind, id)
+        if let entry { try database.run("UPDATE gone SET entry = ? WHERE kind = 'photo' AND id = ?", .text(entry), .text(id)) }
+        if isKnown { try unsent(kind, id) } else { try database.run("DELETE FROM unsent WHERE kind = ? AND id = ?", .text(kind), .text(id)) }
     }
     /// What was said stands in the log beside the file until that is emptied.
     func erased() { _ = said { try database.rows("PRAGMA wal_checkpoint(TRUNCATE)") { _ in } } }
@@ -296,11 +369,7 @@ final class Store: Sendable {
         let turn: Int
         let isGone: Bool
     }
-    /// In the order it happened. A photo that is still among the shots cannot be sent yet. For the syncing to come: when the server
-    /// answers `full_expected`, another device is sending the whole photo. Then it keeps its turn here and the same PUT goes out
-    /// again later. An upload that another device began is never ended from here.
-    /// What was caught under another account is among them (entries.owner, gone.owner), and goes only to that one. So is what was
-    /// taken off here and is still on the account (taken_off).
+    /// In the order it happened, of everyone who was ever signed in here. What goes next, and to whom, is in Ours.swift.
     func unsent() -> [Unsent] {
         said {
             try database.rows("SELECT u.kind, u.id, u.turn, g.id FROM unsent u LEFT JOIN gone g ON g.kind = u.kind AND g.id = u.id ORDER BY u.turn") {
@@ -352,9 +421,9 @@ final class Store: Sendable {
     /// The library has it, and it is no shot any more.
     func kept(_ id: String, as asset: String) throws {
         try database.change {
-            if try read(photo: id) != nil {
+            if let photo = try read(photo: id) {
                 try link(id, asset: asset, libraryId: nil)
-                try unsent("photo", id)
+                if !photo.isFromAccount { try unsent("photo", id) }
             }
             try database.run("UPDATE shots SET is_done = 1 WHERE photo_id = ?", .text(id))
         }
@@ -426,17 +495,17 @@ final class Store: Sendable {
     func put(ratio: Double, of photo: String) throws {
         try database.change {
             guard try read(photo: photo) != nil else { return }
+            // The account is not told: it has the shape of the file.
             try database.run("UPDATE photos SET ratio = ? WHERE id = ?", .number(ratio), .text(photo))
-            try unsent("photo", photo)
         }
     }
     /// Its file was read here.
     func put(_ file: PhotoFile, of photo: String) throws {
-        try database.run("UPDATE photos SET type = ?, bytes = ?, width = ?, height = ?, ratio = ?, hash = ?, print = ? WHERE id = ?",
+        try database.run("UPDATE photos SET type = ?, bytes = ?, width = ?, height = ?, ratio = ?, hash = ?, print = ? WHERE id = ? AND is_ready = 0 AND version IS NULL",
                          .init(file.type), .whole(file.bytes), .whole(file.width), .whole(file.height), .number(Double(file.width) / Double(max(1, file.height))), .text(file.hash), .text(file.print), .text(photo))
     }
     /// Photos the library has whose file was never read here, or not yet as it will stay.
-    func unread() -> [Photo] { said { try database.rows(Store.photo + " WHERE p.bytes IS NULL AND l.asset IS NOT NULL ORDER BY p.id", each: Store.photo) } ?? [] }
+    func unread() -> [Photo] { said { try database.rows(Store.photo + " WHERE (p.bytes IS NULL OR p.small = 0 AND p.version IS NULL) AND l.asset IS NOT NULL ORDER BY p.id", each: Store.photo) } ?? [] }
     /// Photos the library has whose name on the person's other devices is not known. Where there was none, it is asked again a day later.
     func withoutLibraryId(at now: Date = Date()) -> [Photo] {
         said { try database.rows(Store.photo + " WHERE l.asset IS NOT NULL AND l.library_id IS NULL AND coalesce(l.asked_at, 0) < ? ORDER BY p.id", .number(now.timeIntervalSince1970 - 86_400), each: Store.photo) } ?? []

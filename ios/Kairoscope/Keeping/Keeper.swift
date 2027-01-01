@@ -19,7 +19,10 @@ protocol Shelf: Sendable {
     func libraryIds(_ assets: [String]) async -> [String: String]
     /// What this phone calls one that is known by that name. Nil only when it is not there. Throws when that cannot be told.
     func asset(of libraryId: String) async throws -> String?
+    /// The one that was taken nearest to then, of those that may be seen. Nobody is asked for more.
+    func nearest(to date: Date) -> String?
 }
+extension Shelf { func nearest(to date: Date) -> String? { nil } }
 /// A photo in the library: the file as it was taken, which is what it is known by, and as it looks now if it was edited since.
 struct InLibrary: Sendable {
     let original: Data

@@ -39,7 +39,8 @@ final class Offer: UIView {
     required init?(coder: NSCoder) { fatalError() }
 
     /// `ends` is called when it was not taken back, and never will be.
-    func show(for id: String?, asking: Bool, undo: @escaping () -> Void, ends: @escaping () -> Void = {}) {
+    /// More may be still to come while it `waits`, and then it stays until that is over (hasCome).
+    func show(for id: String?, asking: Bool, waits: Bool = false, undo: @escaping () -> Void, ends: @escaping () -> Void = {}) {
         leave()
         // What could not be kept of the last one was said to be so, and there is one place for it.
         if isThere { go() }
@@ -47,6 +48,11 @@ final class Offer: UIView {
         field.say("")
         for view in [field, line] { view.isHidden = !asking }
         fade(to: 1, 0.45, after: 0.25)
+        leaves?.cancel()
+        if !waits { hasCome() }
+    }
+    func hasCome() {
+        guard isThere else { return }
         leaves?.cancel()
         let leaves = DispatchWorkItem { [weak self] in self?.leave() }
         self.leaves = leaves

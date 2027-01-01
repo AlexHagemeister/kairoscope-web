@@ -6,11 +6,11 @@ import UniformTypeIdentifiers
 /// and so does giving it another photo.
 @MainActor
 final class Catching {
-    private enum State: Equatable { case idle, adding, changing(String), joining(String) }
+    private enum State: Equatable { case idle, adding, changing(String), joining(String), dating }
     private var state = State.idle
     var isIdle: Bool { state == .idle }
     /// It goes by the ID of a moment that is on the line.
-    var hasMoment: Bool { switch state { case .idle, .adding: false; case .changing, .joining: true } }
+    var hasMoment: Bool { switch state { case .idle, .adding, .dating: false; case .changing, .joining: true } }
     /// The moment that gets another photo.
     private var joined: String? { if case .joining(let id) = state { id } else { nil } }
     private var isTaking: Bool { state == .adding || joined != nil }
@@ -24,6 +24,8 @@ final class Catching {
     private let feel: Feel
     let panel: Panel
     let offer = Offer()
+    let corner = Corner()
+    private let bringing: Bringing
     var onSay: (_ entry: String, _ title: String) -> Bool = { _, _ in true }
     /// It is over with the moment that was to get another photo. It may have got one, which is there now, in the hand.
     struct Got {
@@ -34,6 +36,8 @@ final class Catching {
     var onBack: (_ got: Got?, _ known: String?) -> Void = { _, _ in }
     /// Something else is known of a photo: it is in the library, or is not and will not be yet, or was lost.
     var onNews: (_ photo: String) -> Void = { _ in }
+    /// The moment that is about to be seen again has more photos.
+    var onMore: () -> Void = {}
     /// More may be known of photos than before, such as what their files are.
     var onLookedUp: () -> Void = {}
     /// Something that has to be said, wherever they are by now.
@@ -45,6 +49,7 @@ final class Catching {
     init(line: LineView, keeper: Keeper, shelf: Shelf) {
         (self.line, self.keeper, self.shelf) = (line, keeper, shelf)
         let core = line.core
+        bringing = Bringing(keeper: keeper, core: core)
         feel = Feel { ring in core.call("jewel", ring)?.toArray().map { ($0 as? NSNumber)?.floatValue ?? 0 } ?? [] }
         panel = Panel(eye: eye, disc: Canvas(crew: Crew(4, typefaces: Look.typefaces) { _ in nil }, ground: 0, aside: true))
         core.onClick = { [weak self] ring, loud, late in MainActor.assumeIsolated { self?.feel.click(ring, loud, late) } }
@@ -64,7 +69,22 @@ final class Catching {
             panel.resetZoom()
         }
         panel.onShows = { [weak self] in self?.shows($0) }
-        panel.onPicked = { [weak self] in self?.picked($0, $1) }
+        panel.onPicked = { [weak self] in self?.picked($0) }
+        panel.opensAt = {
+            guard let ms = core.call("near"), ms.isNumber else { return nil }
+            return shelf.nearest(to: Date(timeIntervalSince1970: ms.toDouble() / 1000))
+        }
+        panel.when.onBegin = { [weak self] in
+            self?.panel.reach = .all
+            return core.call("startTyping")?.toString() ?? ""
+        }
+        panel.when.onMore = { core.call("typeMore")?.toString() ?? "" }
+        panel.when.onType = { core.call("type", $0) }
+        panel.when.onEnd = { core.call("stopTyping") }
+        panel.when.onSide = { core.call("turnSide", $0) }
+        bringing.onCame = { [weak self] in self?.came($0, $1, isFirst: $2) }
+        bringing.onOver = { [weak self] in self?.isOver($0, $1) }
+        bringing.onChange = { [weak self] in self?.showCorner() }
         panel.onSaid = { [weak self] in self?.saidWhen() }
         panel.onUnsay = { core.call("unsay") }
         panel.writing.onPutUp = { [weak self] in self?.putUp() }
@@ -95,6 +115,7 @@ final class Catching {
         case "touched": feel.touch()
         case "began": begin(inThePast: about == "then")
         case "when": panel.say(when: about)
+        case "beside": panel.say(beside: about)
         case "alone": if state == .adding && panel.reach == .nothing { panel.reach = .signs }
         case "settled": if state == .adding { panel.reach = .all }
         case "taken back": wentHome()
@@ -112,12 +133,14 @@ final class Catching {
         panel.writing.draft = readDraft()
         // What could not be kept is still there, and not in the way.
         offer.isHidden = true
+        corner.isAway = true
         panel.open(inThePast: inThePast, for: .adding)
         line.raise(true, soon: true)
     }
     /// Something that is on the line gets another date.
     func change(_ entry: String) {
         state = .changing(entry)
+        corner.isAway = true
         core.call("edit", entry)
         panel.open(inThePast: true, for: .changing)
         panel.reach = .all
@@ -126,6 +149,7 @@ final class Catching {
     /// Something that is on the line gets another photo, and stays where it is, whatever the photo says.
     func add(to entry: String) {
         state = .joining(entry)
+        corner.isAway = true
         line.isUserInteractionEnabled = false
         panel.open(inThePast: core.call("isLately", entry)?.toBool() != true, for: .joining)
         core.call("edit", entry)
@@ -134,6 +158,8 @@ final class Catching {
     }
     /// Everything goes back to how it was before the tap.
     private func close() {
+        // Without a date they are not wanted. They were told of them, and the library has them.
+        if state == .dating { bringing.leaveUndated() }
         core.call("close")
         wentHome()
     }
@@ -148,6 +174,7 @@ final class Catching {
         line.raise(false)
         line.isUserInteractionEnabled = true
         offer.isHidden = false
+        corner.isAway = false
         if isBack { onBack(got, known) }
     }
     /// Someone else is about to be here. What is written and what was caught is kept with who did it, and the rest goes.
@@ -155,6 +182,8 @@ final class Catching {
         offer.leave()
         if offer.isThere { offer.leave(keeping: false) }
         flying = [:]
+        onward = nil
+        bringing.stopAll()
         if !isIdle { close() }
     }
     func left() {
@@ -174,7 +203,7 @@ final class Catching {
             line.disc = panel.disc
             feel.ready()
             // One that is still coming lands when it is there, and the disc can be turned until then.
-            if bringing != nil { panel.reach = .all }
+            if coming != nil { panel.reach = .all }
         } else {
             core.call("closeDisc")
             line.disc = nil
@@ -197,18 +226,39 @@ final class Catching {
         eye.open(mayAsk: true)
     }
     private func saidWhen() {
-        guard case .changing(let id) = state else { return panel.showUnder() }
-        do {
-            // The line moves it only once it is written down. What cannot be kept stays where it was.
-            if var entry = try store.read(entry: id), let timing = core.call("keep")?.toString(), !timing.isEmpty {
-                entry.timing = timing
-                try store.put(entry)
-                core.land(entry, nil)
+        switch state {
+        case .changing(let id):
+            do {
+                // The line moves it only once it is written down. What cannot be kept stays where it was.
+                if var entry = try store.read(entry: id) {
+                    // What happened may have been said in the same breath.
+                    guard let title = core.said(entry.name) else { return }
+                    if let timing = core.call("keep")?.toString(), !timing.isEmpty {
+                        (entry.timing, entry.name) = (timing, title)
+                        try store.put(entry)
+                        core.land(entry, nil)
+                    }
+                }
+            } catch { onProblem(Catching.noRoom, false) }
+            core.call("close")
+            feel.land()
+            wentHome()
+        case .dating:
+            // A title for all of them was not asked for, so the date keeps all of their words.
+            guard core.said("photos") != nil, let when = core.when("wrote") else { return }
+            core.call("close")
+            wentHome()
+            do { try bringing.answer(when.timing) } catch { onProblem(Catching.noRoom, false) }
+        default:
+            var draft = panel.writing.draft
+            guard let title = core.said(draft.title) else { return }
+            // It goes with the next photo, as the lit pen says.
+            if draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !title.isEmpty {
+                draft.title = title
+                panel.writing.draft = draft
             }
-        } catch { onProblem(Catching.noRoom, false) }
-        core.call("close")
-        feel.land()
-        wentHome()
+            panel.showUnder()
+        }
     }
 
     // MARK: words
@@ -445,54 +495,62 @@ final class Catching {
         return UIGraphicsImageRenderer(size: size, format: format).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }.cgImage
     }
 
-    // MARK: a photo from the library
+    // MARK: photos from the library
 
-    private var bringing: UUID?
-    private var bringingIt: Progress?
-
-    private func picked(_ provider: NSItemProvider, _ asset: String?) {
-        guard isTaking, let asset else { return onProblem("That photo could not be read.", false) }
+    /// One is on its way, or the first of several that go on a moment, and the library waits for it.
+    private var coming: (id: UUID, task: Task<Void, Never>?)?
+    /// What the library picker gives back is up to the person: one, or many.
+    private func picked(_ all: [Panel.Picked]) {
+        guard isTaking, coming == nil else { return }
+        let handed = Dictionary(all.map { ($0.asset, Handed(provider: $0.provider)) }) { first, _ in first }
+        bringing.hand(handed)
         panel.reach = .signs
-        let type = provider.registeredTypeIdentifiers.first { UTType($0)?.conforms(to: .image) == true } ?? UTType.image.identifier
-        let adding = UUID()
-        bringing = adding
+        if all.count > 1 { return several(all.map(\.asset)) }
+        let (asset, id) = (all[0].asset, UUID())
+        coming = (id, nil)
         panel.brings(true)
-        bringingIt = provider.loadDataRepresentation(forTypeIdentifier: type) { data, _ in
-            // Off the main thread already.
-            let small = data.flatMap { PhotoFile.small($0) }
-            let said = data.map { PhotoFile.said(by: $0) } ?? PhotoFile.Said()
-            Task { @MainActor in
-                #if targetEnvironment(simulator)
-                try? await Task.sleep(for: .seconds(StandIn.bringing))
-                #endif
-                // After each wait: they may have gone on to something else (letGoOfBringing).
-                guard self.bringing == adding else { return }
-                // One that is there already is not put there twice.
-                let known: Photo?
-                do { known = try await self.keeper.known(asset, on: self.joined) } catch {
-                    guard self.bringing == adding else { return }
-                    self.bringing = nil
-                    self.panel.brings(false)
-                    self.panel.reach = .all
-                    return self.onProblem("That photo could not be read.", false)
-                }
-                guard self.bringing == adding else { return }
-                if known == nil && small != nil {
-                    // To open it again later, it has to be allowed to see it. Without that, its small copy is on the line all the same.
-                    _ = await self.shelf.ask()
-                    guard self.bringing == adding else { return }
-                }
-                self.bringing = nil
-                self.panel.brings(false)
-                if let known { return self.go(to: known) }
-                guard let data, let small else {
-                    self.panel.reach = .all
-                    return self.onProblem("That photo could not be read.", false)
-                }
-                guard let when = self.core.when("chose", said.when, said.fraction, said.offset) else { return }
-                await self.chose(data, small, asset, when)
-            }
+        coming?.task = Task { await one(asset, handed[asset]!) { [weak self] in self?.coming?.id == id } }
+    }
+    /// The library is there again, with what was chosen.
+    private func comesNot(_ why: String? = nil) {
+        coming = nil
+        panel.brings(false)
+        panel.reach = .all
+        if let why { onProblem(why, false) }
+    }
+    /// After each wait they may have gone on to something else (letGoOfBringing), and then it is not `wanted`.
+    private func one(_ asset: String, _ handed: Handed, wanted: () -> Bool) async {
+        // One that is there already is not put there twice.
+        let known: Photo?
+        do { known = try await keeper.known(asset, on: joined) } catch {
+            if wanted() { comesNot("That photo could not be read.") }
+            return
         }
+        guard wanted() else { return }
+        if let known {
+            comesNot()
+            return go(to: known)
+        }
+        var (data, original) = (await handed.data(), Data?.none)
+        guard wanted() else { return }
+        if data == nil, shelf.isAllowed, let file = await shelf.file(asset, mayFetch: true) { (data, original) = (file.edited ?? file.original, file.original) }
+        guard wanted() else { return }
+        let (small, said) = await Task.detached(priority: .userInitiated) { [data, original] in (data.flatMap { PhotoFile.small($0) }, (original ?? data).map { PhotoFile.said(by: $0) } ?? .init()) }.value
+        guard wanted() else { return }
+        guard let data, let small else { return comesNot("That photo could not be read.") }
+        // To open it again later, it has to be allowed to see it. Without that, its small copy is on the line all the same.
+        _ = await shelf.ask()
+        guard wanted() else { return }
+        let dated = core.dated(said)
+        // It is never put at just now without a word.
+        if joined == nil, dated.timing == nil, core.chosen()?.hasPlace == false, panel.writing.draft.isNothing {
+            comesNot()
+            return ask(asset, small, isAhead: dated.isAhead)
+        }
+        coming = nil
+        panel.brings(false)
+        guard let when = core.when("chose", said.when, said.fraction, said.offset) else { return }
+        await chose(data, small, asset, when)
     }
     private func chose(_ data: Data, _ small: CGImage, _ asset: String, _ when: Core.When) async {
         let moment = joined.flatMap(store.entry)
@@ -511,10 +569,7 @@ final class Catching {
             return onProblem(Catching.noRoom, false)
         }
         if words.from != nil { wereTaken() }
-        // It sets out from the middle of the library, as large as it would be in the hand.
-        let middle = panel.convert(CGPoint(x: panel.bounds.midX, y: panel.bounds.midY), to: view)
-        let width = view.bounds.width * 0.5
-        let from = CGRect(x: middle.x - width / 2, y: middle.y - width / 2 / photo.ratio, width: width, height: width / photo.ratio)
+        let from = middle(photo.ratio, in: view)
         if moment != nil { join(photo, small, UIImage(cgImage: small), from: from) } else {
             panel.fade(to: 0, 0.28)
             Flight.toss(UIImage(cgImage: small), from: from, to: CGPoint(x: when.x, y: line.raisedTo), in: view, above: panel) { self.land(photo.id, small) }
@@ -523,6 +578,12 @@ final class Catching {
         await keeper.read(data, of: photo.id, asItStays: !shelf.has(asset))
         await keeper.lookUp()
         onLookedUp()
+    }
+    /// A photo sets out from the middle of the library, as large as it would be in the hand.
+    private func middle(_ ratio: Double, in view: UIView) -> CGRect {
+        let middle = panel.convert(CGPoint(x: panel.bounds.midX, y: panel.bounds.midY), to: view)
+        let width = view.bounds.width * 0.5
+        return CGRect(x: middle.x - width / 2, y: middle.y - width / 2 / ratio, width: width, height: width / ratio)
     }
     /// It is on the line, or on the moment that was to get it.
     private func go(to photo: Photo) {
@@ -533,10 +594,179 @@ final class Catching {
     }
     /// They went on to something else.
     private func letGoOfBringing() {
-        guard bringing != nil else { return }
-        bringing = nil
-        bringingIt?.cancel()
+        guard let coming else { return }
+        coming.task?.cancel()
+        self.coming = nil
+        // Of those that were to go on a moment none is there yet.
+        if let batch = onward {
+            onward = nil
+            _ = bringing.stop(batch)
+            try? store.takeBack(batch, [])
+        }
         panel.brings(false)
+        panel.reach = .all
+    }
+
+    // MARK: several at once
+
+    /// Those that go on the moment that is waiting behind the library, until the first of them is there.
+    private var onward: String?
+    /// What can be taken back with the sign at the foot, all of it in one go.
+    private var mayGoBack: String?
+    /// Written down before anything is read, with what was said so far, and then the line has the screen again.
+    private func several(_ assets: [String]) {
+        guard let said = core.chosen() else { return }
+        let words = joined == nil ? wordsToTake() : (name: "", words: nil, from: nil)
+        let isOne = joined != nil || !words.name.isEmpty || words.words != nil
+        let first = joined.map(next(on:)) ?? 1
+        var batch = Batch(left: assets.enumerated().map { .init(asset: $1, place: first + Double($0)) }, timing: said.timing, isSaid: said.isSaid, hasPlace: said.hasPlace)
+        (batch.moment, batch.isJoining, batch.name, batch.words) = (joined ?? (isOne ? Catching.newID() : nil), joined != nil, words.name, words.words)
+        do { try store.chose(batch, from: words.from) } catch {
+            panel.reach = .all
+            return onProblem(Catching.noRoom, false)
+        }
+        if words.from != nil { wereTaken() }
+        if joined != nil {
+            onward = batch.id
+            coming = (UUID(), nil)
+            panel.brings(true)
+        } else {
+            core.call("close")
+            feel.land()
+            wentHome()
+            offersAll(batch)
+        }
+        Task {
+            _ = await shelf.ask()
+            // They may have gone on meanwhile.
+            guard let batch = try? store.batch(batch.id) else { return }
+            bringing.start(batch)
+        }
+    }
+    private func offersAll(_ batch: Batch) {
+        if isFromDot { line.learned(.now) }
+        let draft = Writing.Draft(title: batch.name, more: batch.words ?? "")
+        offer.show(for: nil, asking: false, waits: true, undo: { [weak self] in self?.takeAllBack(batch.id, draft) }, ends: { [weak self] in self?.mayGoBack = nil })
+        mayGoBack = batch.id
+        line.isFootTaken = true
+    }
+    /// As if none had been chosen, and nothing more comes. What was written is in the field again, and the library keeps its photos.
+    private func takeAllBack(_ id: String, _ draft: Writing.Draft) {
+        mayGoBack = nil
+        let how = bringing.stop(id) ?? gone.removeValue(forKey: id)
+        do {
+            try store.takeBack(id, how?.entries ?? [], into: draft.isNothing ? nil : String(data: JSONEncoder().encode(draft), encoding: .utf8).map { (Catching.draft, $0) })
+            core.call("removeAll", how?.entries ?? [])
+            line.copies.forget(how?.photos ?? [])
+        } catch {
+            line.show(without: inTheAir)
+            onProblem(Opening.stillThere, false)
+        }
+        showCorner()
+    }
+    /// Batches that are over, as long as they can be taken back.
+    private var gone: [String: Bringing.Going] = [:]
+
+    private func came(_ id: String, _ some: [(entry: Entry, photo: Photo, copy: CGImage)], isFirst: Bool) {
+        if onward == id, let first = some.first {
+            onward = nil
+            coming = nil
+            panel.brings(false)
+            guard let view = panel.superview else { return }
+            core.arrive([], some.dropFirst().map(\.photo), isFirst: false, follows: false)
+            return join(first.photo, first.copy, UIImage(cgImage: first.copy), from: middle(first.photo.ratio, in: view))
+        }
+        // The same moment may have come several times, and as it is now it came last.
+        var entries: [String: Entry] = [:]
+        for one in some { entries[one.entry.id] = one.entry }
+        let sorted = some.map(\.entry.id).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.compactMap { entries[$0] }
+        // It goes along only while nobody does anything else.
+        let follows = isIdle && !line.isCovered && line.isUntouched(since: bringing.going[id]?.began ?? .infinity)
+        core.arrive(sorted, some.map(\.photo), isFirst: isFirst, follows: follows)
+        if follows || isFirst { feel.land() }
+        onMore()
+        // One that was asked about, as any other that lands.
+        if bringing.going[id]?.total == 1, bringing.going[id]?.isResumed == false, isIdle, let one = some.first { offers(one.entry, one.photo.id) }
+    }
+    private func isOver(_ id: String, _ how: Bringing.Going) {
+        if onward == id {
+            onward = nil
+            comesNot()
+            if let known = how.known.first { go(to: known) }
+        }
+        if mayGoBack == id {
+            if how.photos.isEmpty { offer.leave() } else {
+                gone = [id: how]
+                offer.hasCome()
+            }
+        }
+        // What was left from before is there, or is not, and only what never will be is said.
+        if how.isFull { onProblem(Catching.noRoom, false) }
+        if how.unread > 0 { onProblem(how.unread == 1 ? "One photo could not be read." : "\(how.unread) photos could not be read.", false) }
+        if how.missing > 0 {
+            onProblem((how.missing == 1 ? "One photo was not added." : "\(how.missing) photos were not added.") + (how.isResumed ? " Kairoscope was closed before it had \(how.missing == 1 ? "it" : "them")." : ""), false)
+        }
+        if how.away > 0, !how.isResumed { onProblem("\(how.away == 1 ? "One photo" : "\(how.away) photos") could not be reached. Kairoscope tries again when you come back to it.", false) }
+        if !how.isResumed, !how.known.isEmpty {
+            if how.known.count == how.total, how.total == 1 || how.photos.isEmpty && how.undated.isEmpty, isIdle, let first = how.known.first { core.call("visit", first.entry, first.id) }
+            says = how.known.count < how.total ? (how.known.count == 1 ? "One is on the line already." : "\(how.known.count) are on the line already.") : "These photos are on the line already."
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+                self?.says = nil
+                self?.showCorner()
+            }
+        }
+        // With none on the line there is nothing to look at first.
+        if !how.undated.isEmpty, how.photos.isEmpty, !how.isResumed, isIdle, line.isUntouched(since: how.began) { DispatchQueue.main.async { if self.isIdle { self.askWhen() } } }
+        Task {
+            await keeper.lookUp()
+            onLookedUp()
+        }
+    }
+
+    // MARK: those without a date
+
+    private var says: String?
+    private func showCorner() {
+        let all = bringing.going.values.filter { $0.total > 1 }
+        let (total, settled) = (all.reduce(0) { $0 + $1.total }, all.reduce(0) { $0 + $1.settled })
+        let undated = bringing.undated.values.reduce(0) { $0 + $1.count }
+        // A few are there before it could be read.
+        if total > settled, total > 12 || all.contains(where: { CACurrentMediaTime() - $0.began > 1.5 }) { corner.say("\(settled) of \(total)") }
+        else if let says { corner.say(says) }
+        else if undated > 0 && all.isEmpty { corner.say(undated == 1 ? "One has no date." : "\(undated) have no date.") { [weak self] in self?.askWhen() } }
+        else { corner.say("") }
+    }
+    private func asking() -> (words: String, images: [UIImage]) {
+        let all = bringing.undated.values.flatMap { $0 }
+        let isAhead = all.allSatisfy(\.isAhead)
+        let words = all.count == 1 ? "This photo \(isAhead ? "is dated in the future" : "has no date")." : "These \(all.count) photos \(isAhead ? "are dated in the future" : "have no date")."
+        return (words, all.map(\.image))
+    }
+    private func askWhen() {
+        guard isIdle, !bringing.undated.isEmpty else { return }
+        offer.leave()
+        state = .dating
+        isFromDot = false
+        offer.isHidden = true
+        corner.isAway = true
+        let (words, images) = asking()
+        panel.open(inThePast: true, for: .dating, asks: words, of: images)
+        core.call("ask")
+        panel.reach = .all
+        line.raise(true)
+    }
+    /// The only one that was chosen. What was under the line stays there, and the disc comes in its place.
+    private func ask(_ asset: String, _ small: CGImage, isAhead: Bool) {
+        let one = Batch.One(asset: asset, place: 1)
+        var batch = Batch(left: [one], timing: "")
+        batch.timing = core.chosen()?.timing ?? ""
+        do { try store.chose(batch) } catch { return onProblem(Catching.noRoom, false) }
+        keepDraft()
+        state = .dating
+        bringing.isUndated(.init(one: one, image: UIImage(cgImage: small), isAhead: isAhead), of: batch.id)
+        core.call("ask")
+        let (words, images) = asking()
+        panel.ask(words, of: images)
         panel.reach = .all
     }
 
@@ -556,6 +786,7 @@ final class Catching {
         tellLost(lostAtStart)
         if lostAtStart != .init() { line.show(without: inTheAir) }
         lostAtStart = .init()
+        bringing.goOn()
         let time = MoreTime()
         Task {
             defer { time.end() }
@@ -570,6 +801,8 @@ final class Catching {
             onLookedUp()
         }
     }
+    /// Someone is here again, and with them what they had chosen.
+    func goOn() { bringing.goOn() }
     private func tellLost(_ lost: Keeper.Lost) {
         if lost.whole > 0 { onProblem(lost.whole == 1 ? "A photo was lost. Kairoscope was closed before the camera had finished it." : "\(lost.whole) photos were lost. Kairoscope was closed before the camera had finished them.", false) }
         if lost.butCopies > 0 { onProblem(lost.butCopies == 1 ? "Only a small copy of a photo was kept. Kairoscope was closed before the camera had finished it." : "Only small copies of \(lost.butCopies) photos were kept. Kairoscope was closed before the camera had finished them.", false) }

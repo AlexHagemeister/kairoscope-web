@@ -9,8 +9,8 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
     enum Reach { case nothing, signs, all }
     var reach = Reach.nothing
     private(set) var shows = Shows.camera
-    /// What it is up for: something new, another date for what is there, or another photo for it.
-    enum Purpose { case adding, changing, joining }
+    /// What it is up for: something new, another date for what is there, more photos for it, or a date for photos that have none.
+    enum Purpose { case adding, changing, joining, dating }
     private var under = Shows.camera
     /// Where the picture comes from, when one goes back from writing.
     private var source = Shows.camera
@@ -20,7 +20,14 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
     var onFlip: () -> Void = {}
     /// It shows something else now.
     var onShows: (Shows) -> Void = { _ in }
-    var onPicked: (NSItemProvider, String?) -> Void = { _, _ in }
+    /// Those that were chosen, in that order, are to go up.
+    var onPicked: ([Picked]) -> Void = { _ in }
+    struct Picked {
+        let asset: String
+        let provider: NSItemProvider
+    }
+    /// The photo of the library that it is to open at, if it may be asked.
+    var opensAt: () -> String? = { nil }
     /// The disc is done with: what it says is kept.
     var onSaid: () -> Void = {}
     var onUnsay: () -> Void = {}
@@ -30,7 +37,8 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
     let writing = Writing()
     /// Where the camera's picture is.
     let box = UIView()
-    private let when = Chip(saying: "when") {}
+    let when = Saying()
+    private let row = Row()
     private let shutter = Shutter()
     private let message = Message()
     private let discBox = UIView()
@@ -50,8 +58,18 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
         guard let self else { return }
         show(shows == .words ? source : .words)
     }
-    private lazy var check = Chip(sign: .check, color: Look.bright, saying: "done") { [weak self] in self?.onSaid() }
-    private lazy var now = Chip(saying: "just now") { [weak self] in self?.onUnsay() }
+    private lazy var check = Chip(sign: .check, color: Look.bright, saying: "done") { [weak self] in
+        self?.when.stop()
+        self?.onSaid()
+    }
+    private lazy var up = Chip(sign: .up, color: Look.bright, saying: "put it up") { [weak self] in
+        guard let self, !chosen.isEmpty else { return }
+        onPicked(chosen)
+    }
+    private lazy var now = Chip(saying: "just now") { [weak self] in
+        self?.when.stop()
+        self?.onUnsay()
+    }
     private var purpose = Purpose.adding
     private var factor: CGFloat = 1
     private var isSeen = false
@@ -75,12 +93,11 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
         discBox.addSubview(disc)
         coming.attributedText = Look.words("it is on its way", Look.cormorant(21, 500, italic: true), Look.bright)
         coming.alpha = 0
-        for view in [box, libraryBox, coming, writing, discBox, message, shutter, flip, other, check, now, pen, when, close] { addSubview(view) }
+        for view in [box, libraryBox, coming, writing, row, discBox, message, shutter, flip, other, up, check, now, pen, when, close] { addSubview(view) }
         now.say(Look.words("just now", Look.jost(13), Look.label, spacing: 0.06, underlined: true))
-        when.addAction(UIAction { [weak self] _ in
-            guard let self else { return }
-            if shows == .disc { onSaid() } else { show(.disc) }
-        }, for: .touchUpInside)
+        when.onAsk = { [weak self] in self?.show(.disc) }
+        when.onHeight = { [weak self] in self?.setNeedsLayout() }
+        up.alpha = 0
         writing.alpha = 0
         writing.onChange = { [weak self] in self?.showPen() }
         // At once as the finger comes down: the best photo is the one they saw.
@@ -95,46 +112,56 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
 
     // MARK: what it shows
 
-    func open(inThePast: Bool, for purpose: Purpose) {
+    /// `asks` is what is said of those `images` that have no date.
+    func open(inThePast: Bool, for purpose: Purpose, asks: String = "", of images: [UIImage] = []) {
         self.purpose = purpose
         // Another photo does not change when it was.
-        when.isUserInteractionEnabled = purpose != .joining
-        // It may have been the date of something that another photo was for.
-        say(when: date)
+        when.mayChange = purpose != .joining
+        when.asks = asks
+        row.show(images)
         reach = .nothing
         message.isHidden = true
         factor = 1
         under = inThePast ? .library : .camera
         source = under
-        show(purpose == .changing ? .disc : under, isFirst: true)
+        show(purpose == .changing || purpose == .dating ? .disc : under, isFirst: true)
         // Above it the line glides, and it comes as the line makes room.
         fade(to: 1, 0.3, after: purpose == .adding ? 0.16 : 0)
+    }
+    /// What was chosen has no date, and that is asked in its place.
+    func ask(_ asks: String, of images: [UIImage]) {
+        purpose = .dating
+        when.asks = asks
+        row.show(images)
+        show(.disc)
     }
     func leave() {
         reach = .nothing
         writing.endEditing(true)
         brings(false)
         fade(to: 0, 0.2)
-        picker?.willMove(toParent: nil)
-        picker?.view.removeFromSuperview()
-        picker?.removeFromParent()
-        picker = nil
+        removePicker()
     }
 
     func show(_ next: Shows, isFirst: Bool = false) {
         if next != .disc { under = next }
         shows = next
         if next == .camera || next == .library { source = next }
-        if next == .library && picker == nil { addPicker() }
+        if next == .library { addPicker() }
         let seconds = isFirst ? 0 : 0.25
         box.fade(to: next == .camera ? 1 : 0, seconds)
         libraryBox.fade(to: next == .library ? 1 : 0, seconds)
         writing.fade(to: next == .words ? 1 : 0, seconds)
         // What is said of a moment that is there is said where it is opened.
         pen.fade(to: next == .disc || purpose == .joining ? 0 : 1, seconds)
+        when.stop()
+        when.isOpen = next == .disc
+        row.fade(to: next == .disc ? 1 : 0, seconds)
         showPen()
         if next == .words { writing.begin() } else { writing.endEditing(true) }
-        for view in [discBox, check] { view.fade(to: next == .disc ? 1 : 0, seconds) }
+        discBox.fade(to: next == .disc ? 1 : 0, seconds)
+        showCheck()
+        showUp()
         now.fade(to: next == .disc && purpose != .changing ? 1 : 0, seconds)
         for view in [shutter, flip] { view.fade(to: next == .camera && message.isHidden ? 1 : 0, seconds) }
         other.fade(to: next == .camera || next == .library ? 1 : 0, seconds)
@@ -164,12 +191,16 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
     /// Back from the disc to what was there.
     func showUnder() { show(under) }
 
-    private var date = ""
-    func say(when text: String) {
-        date = text
-        let size: CGFloat = text.count > 34 ? 13 : 15
-        when.say(Look.words(text, Look.jost(size), purpose == .joining ? Look.label : Look.gold, spacing: 0.06, underlined: purpose != .joining))
-        setNeedsLayout()
+    func say(when text: String) { when.say(text) }
+    func say(beside text: String) {
+        when.say(beside: text)
+        showCheck()
+    }
+    /// Words with no place on the line yet, or photos that nobody has given a date, are not done with.
+    private func showCheck() {
+        let isDone = !when.beside.waits && (purpose != .dating || when.beside.isSaid)
+        check.fade(to: shows != .disc ? 0 : isDone ? 1 : 0.3, 0.25)
+        check.isUserInteractionEnabled = isDone
     }
 
     func sees(_ isSeen: Bool) {
@@ -203,17 +234,44 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
     }
     private var isBringing = false
     private func showComing() {
+        showUp()
         let shows = isBringing && shows == .library
         coming.fade(to: shows ? 1 : 0, shows ? 0.35 : 0.15, after: shows ? 0.4 : 0)
-        picker?.view.fade(to: shows ? 0.15 : 1, shows ? 0.35 : 0.15, after: shows ? 0.4 : 0)
+        picker?.view.fade(to: shows ? 0.15 : isUnseen ? 0 : 1, shows ? 0.35 : 0.15, after: shows ? 0.4 : 0)
+    }
+
+    /// Those that are marked in there now.
+    private var chosen: [Picked] = []
+    /// It opened at this one, which was marked for that.
+    private var openedAt: String?
+    private func showUp() {
+        let shows = shows == .library && !chosen.isEmpty && !isBringing
+        up.fade(to: shows ? 1 : 0, 0.2)
+        up.accessibilityLabel = chosen.count > 1 ? "put \(chosen.count) photos up" : "put it up"
+    }
+    private func removePicker() {
+        picker?.willMove(toParent: nil)
+        picker?.view.removeFromSuperview()
+        picker?.removeFromParent()
+        (picker, chosen, openedAt) = (nil, [], nil)
+        showUp()
     }
 
     private func addPicker() {
+        let at = opensAt()
+        if picker != nil {
+            // Another date was said since, and nothing in there would be lost.
+            guard chosen.isEmpty, at != openedAt else { return }
+            removePicker()
+        }
         var wanted = PHPickerConfiguration(photoLibrary: .shared())
         wanted.filter = .images
-        wanted.selectionLimit = 1
-        // One tap is an answer, with nothing to confirm.
-        wanted.selection = .continuous
+        // As many as they like. The numbers on them say how many, and in which order they go on a moment.
+        wanted.selectionLimit = 0
+        wanted.selection = .continuousAndOrdered
+        // It has no way to say where it opens, but it opens where the first is that is marked (seen on iOS 27.3, and said nowhere by
+        // Apple). Where it does not, it opens at the newest, as it did. The mark goes at once.
+        if let at { wanted.preselectedAssetIdentifiers = [at] }
         // As it is in there, with what it says about when it was taken.
         wanted.preferredAssetRepresentationMode = .current
         wanted.disabledCapabilities = [.stagingArea, .selectionActions]
@@ -226,11 +284,53 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
         libraryBox.addSubview(picker.view)
         picker.didMove(toParent: host)
         self.picker = picker
+        (openedAt, isMarked, isUnseen) = (at, at != nil, at != nil)
+        if isMarked {
+            picker.view.alpha = 0
+            // What is in there until the library comes gets there only now.
+            DispatchQueue.main.async { [weak self] in self?.open(picker, from: picker.children.first) }
+        }
     }
+    /// The one that it opens at is marked for a moment, and nobody chose it. Unmarked while the library still comes, it would open at
+    /// the newest after all, and Apple gives no word of when it has come. What can be seen is that another view controller is in
+    /// there then. So it is seen shortly after that, and unmarked when it has settled. Until then what is marked there is not taken
+    /// for chosen.
+    private var isMarked = false
+    private func open(_ picker: PHPickerViewController, from empty: UIViewController?, _ times: Int = 0) {
+        guard picker === self.picker, isMarked else { return }
+        // Where that is not how it goes, it is long there after two seconds.
+        guard picker.children.first !== empty || times == 20 else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.open(picker, from: empty, times + 1) }
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self, picker === self.picker else { return }
+            isUnseen = false
+            reveal()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in self?.unmark(in: picker) }
+        }
+    }
+    /// Until it answers (didFinishPicking).
+    private func unmark(in picker: PHPickerViewController, _ times: Int = 0) {
+        guard picker === self.picker, isMarked, let at = openedAt, times < 10 else { return }
+        picker.deselectAssets(withIdentifiers: [at])
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.unmark(in: picker, times + 1) }
+    }
+    private var isUnseen = false
+    private func reveal() { if !isBringing { picker?.view.fade(to: 1, 0.2) } }
     func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
-        // A second tap on the same one lets go of it.
-        guard let one = results.first else { return }
-        onPicked(one.itemProvider, one.assetIdentifier)
+        guard picker === self.picker else { return }
+        var results = results
+        if isMarked, let at = openedAt {
+            if let marked = results.firstIndex(where: { $0.assetIdentifier == at }) {
+                results.remove(at: marked)
+                if !results.isEmpty { picker.deselectAssets(withIdentifiers: [at]) }
+            } else {
+                isMarked = false
+            }
+        }
+        chosen = results.compactMap { one in one.assetIdentifier.map { Picked(asset: $0, provider: one.itemProvider) } }
+        showUp()
     }
 
     // MARK: fingers
@@ -268,23 +368,24 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
 
     // MARK: places
 
-    /// What the disc gets.
-    var discSize: CGSize { CGSize(width: bounds.width - 40, height: max(200, min(310, bounds.height - 54 - safe - 56))) }
+    /// What the disc gets. It stays that large while a second end of a stretch comes and goes over it.
+    var discSize: CGSize { CGSize(width: bounds.width - 40, height: max(200, min(310, bounds.height - 94 - row.height - safe - 56))) }
+    private var discTop: CGFloat { max(64, when.height) + row.height }
     private var safe: CGFloat { max(10, window?.safeAreaInsets.bottom ?? 0) }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         let w = bounds.width
-        when.sizeToFit()
-        when.frame.size = CGSize(width: min(w - 120, when.frame.width), height: 44)
-        when.center = CGPoint(x: w / 2, y: 22)
+        when.frame = CGRect(x: 60, y: 0, width: w - 120, height: max(44, when.height))
+        when.layoutIfNeeded()
+        row.frame = CGRect(x: 0, y: when.height, width: w, height: row.height)
         close.frame = CGRect(x: w - 54, y: 0, width: 44, height: 44)
         pen.frame = CGRect(x: 10, y: 0, width: 44, height: 44)
         writing.frame = CGRect(x: 0, y: 48, width: w, height: max(140, bounds.height - 48 - max(typed, safe)))
         now.sizeToFit()
         now.frame = CGRect(x: 20, y: 0, width: now.frame.width, height: 44)
         // The day may need the room that the sign at the left has.
-        if when.frame.minX < now.frame.maxX + 10 { now.frame.origin.y = 54 + discSize.height + 6 }
+        if 60 + when.middle.minX < now.frame.maxX + 10 || when.height > 64 { now.frame.origin.y = discTop + discSize.height + 6 }
 
         // All of what will be on the photo, three to four, as large as there is room.
         let high = min(w * 4 / 3, bounds.height - 48 - min(safe, 20))
@@ -301,10 +402,13 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
         other.frame = CGRect(x: box.frame.minX + 20, y: y - 28, width: 56, height: 56)
         other.backgroundColor = UIColor(red: 5 / 255, green: 4 / 255, blue: 3 / 255, alpha: 0.55)
         other.layer.cornerRadius = 28
+        up.frame = CGRect(x: w / 2 - 32, y: y - 32, width: 64, height: 64)
+        up.backgroundColor = other.backgroundColor?.withAlphaComponent(0.8)
+        up.layer.cornerRadius = 32
         flip.backgroundColor = other.backgroundColor
         flip.layer.cornerRadius = 28
 
-        discBox.frame = CGRect(origin: CGPoint(x: 20, y: 54), size: discSize)
+        discBox.frame = CGRect(origin: CGPoint(x: 20, y: discTop), size: discSize)
         disc.frame = discBox.bounds
         check.frame = CGRect(x: w / 2 - 32, y: discBox.frame.maxY + 4, width: 64, height: 46)
         CATransaction.begin()

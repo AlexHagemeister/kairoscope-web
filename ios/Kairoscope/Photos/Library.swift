@@ -86,6 +86,21 @@ struct Library: Shelf {
         }.value
     }
 
+    // MARK: choosing some
+
+    func nearest(to date: Date) -> String? {
+        guard isAllowed else { return nil }
+        let one = { (isBefore: Bool) -> PHAsset? in
+            let options = PHFetchOptions()
+            options.predicate = NSPredicate(format: isBefore ? "creationDate <= %@" : "creationDate > %@", date as NSDate)
+            options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: !isBefore)]
+            options.fetchLimit = 1
+            return PHAsset.fetchAssets(with: .image, options: options).firstObject
+        }
+        let away = { (one: PHAsset) in abs(one.creationDate?.timeIntervalSince(date) ?? .infinity) }
+        return [one(true), one(false)].compactMap { $0 }.min { away($0) < away($1) }?.localIdentifier
+    }
+
     // MARK: opening one
 
     enum Found {

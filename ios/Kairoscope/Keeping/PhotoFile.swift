@@ -51,6 +51,16 @@ struct PhotoFile {
             kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: longest,
         ] as CFDictionary)
     }
+    /// The same picture, no longer than that.
+    static func scaled(_ image: CGImage, to longest: Int) -> CGImage {
+        let scale = Double(longest) / Double(max(image.width, image.height))
+        guard scale < 1, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return image }
+        let (width, height) = (max(1, Int(Double(image.width) * scale)), max(1, Int(Double(image.height) * scale)))
+        guard let drawing = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return image }
+        drawing.interpolationQuality = .high
+        drawing.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return drawing.makeImage() ?? image
+    }
     /// A JPEG of it, on white where it is clear, and with nothing in it about where or when.
     static func jpeg(_ image: CGImage) -> Data? {
         var flat = image

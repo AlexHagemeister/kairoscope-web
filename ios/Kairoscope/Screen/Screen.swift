@@ -38,7 +38,7 @@ final class Screen: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = Look.ground
-        for one in [line, catching.panel, catching.offer, wheel] { view.addSubview(one) }
+        for one in [line, catching.corner, catching.panel, catching.offer, wheel] { view.addSubview(one) }
         catching.panel.host = self
         line.onTell = { [weak self] what, about in self?.hear(what, about) }
         line.onTouch = { [weak self] in
@@ -53,6 +53,7 @@ final class Screen: UIViewController {
         opening.onWhen = { [weak self] in self?.catching.change($0) }
         opening.onAdd = { [weak self] in self?.catching.add(to: $0) }
         catching.onBack = { [weak self] in self?.opening.comeBack(with: $0, known: $1) }
+        catching.onMore = { [weak self] in self?.opening.hasNews() }
         catching.onNews = { [weak self] in self?.opening.lookAgain(at: $0) }
 
         connect()
@@ -162,6 +163,7 @@ final class Screen: UIViewController {
                     isToEaseOut = .soon
                 }
             } catch { NSLog("Whether they were here before could not be told: \(type(of: error))") }
+            catching.goOn()
         }
         tidy()
     }
@@ -322,6 +324,7 @@ final class Screen: UIViewController {
         wheel.frame = view.bounds
         catching.offer.bounds.size = CGSize(width: size.width, height: 44)
         catching.offer.center = CGPoint(x: size.width / 2, y: size.height - line.foot - 20)
+        catching.corner.frame = CGRect(x: 0, y: size.height - line.foot - 20 - 62, width: size.width, height: 44)
         catching.panel.frame = CGRect(x: 0, y: line.underRaised, width: size.width, height: size.height - line.underRaised)
         opening.layout(view.bounds)
         asking?.frame = CGRect(x: 0, y: line.underHome, width: size.width, height: size.height - line.underHome)

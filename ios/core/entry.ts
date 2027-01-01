@@ -115,8 +115,9 @@ function tellWhen() {
 function addAt(date: GivenDate | null): boolean {
   if (adding || isBusy) return false;
   const context = contextNow();
-  native.tell("began", date ? "then" : "now");
   begin({ giving: given({ start: date ?? justNow(context), end: null }, date !== null), began: date ? null : context.now, isSaid: false, changes: null, context });
+  // After that, since the library opens at the date.
+  native.tell("began", date ? "then" : "now");
   return true;
 }
 function say(giving: Giving) {
@@ -449,10 +450,13 @@ const calls = {
     ids.forEach((id) => entries.delete(id));
     lay();
   },
-  /** Asks when photos were that have no date. */
+  /** Asks when photos were that have no date. They may have been chosen just now, and then the line stays where it is. */
   ask() {
-    if (adding) return;
     const context = contextNow();
+    if (adding) {
+      adding = { ...adding, giving: given({ start: justNow(context), end: null }, false), isSaid: false, asks: true, context };
+      return tellWhen();
+    }
     begin({ giving: given({ start: justNow(context), end: null }, false), began: null, isSaid: false, changes: null, asks: true, context });
   },
 

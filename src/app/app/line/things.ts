@@ -4,15 +4,15 @@
 // The two are laid out apart, so history waits for nobody and leaves without moving an entry.
 
 import {
-  clearOf, hits, isClear, isOnlyNow, LARGEST, LARGEST_OF_ALL, layout, moreItems, NAME_TALL_PX, namesClearOf, nameRise, openGroup, picturesIn, prepare, SHEETS, SIDEWAYS_PX, trace, widthOf,
+  clearOf, hits, isClear, isOnlyNow, LARGEST, layout, moreItems, NAME_TALL_PX, namesClearOf, nameRise, picturesIn, prepare, SHEETS, SIDEWAYS_PX, trace, widthOf,
   type Box, type Entry, type Hit, type Item, type Layout, type Mark, type Picture, type Prepared, type Room, type Speck, type Stack,
 } from "@/core/layout";
 import { diffSeconds, earliest, finenessOf, hasPlace, labelBaseline, tickReach, ticks, ticksPassed, type EntryTiming, type GivenDate, type Moment, type View } from "@/core/time";
 import { deviceZone, intlZones } from "@/core/time/intl-zones";
-import { momentAt, rest, viewOf, xOf, type Gaze } from "@/core/view";
+import { gazeOver, momentAt, rest, viewOf, xOf, type Gaze } from "@/core/view";
 import { isOnTheDot, lookAt, lookAtPlaced, lookAtShown, pointedAt } from "@/core/when";
 import type { Beginning } from "./beginning";
-import { drawCounts, drawFinger, drawMark, drawMarks, drawPhotoCount, drawPhotoName, drawSpecks, drawStack, drawTrace, nameFont, type Brush } from "./draw-things";
+import { drawFinger, drawHang, drawLife, drawMark, drawMarks, drawMore, drawPhotoCount, drawPhotoName, drawSpecks, drawStack, drawStackHair, drawTrace, nameFont, type Brush } from "./draw-things";
 import { createPictures, type LoadPicture } from "./pictures";
 import { createPreparer } from "./preparer";
 import { between, NO_LAYOUT } from "./settle";
@@ -153,8 +153,8 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   /** Came while the last change was still settling. */
   let ownNext: Prepared | null = null;
   let past: Prepared | null = null;
-  /** Its names reach up to the words at the top. */
-  let pastIsHigh = false;
+  /** What stands higher than this, from the top of the screen, can meet the words there. */
+  let roomTop = 0;
 
   let ready = false;
   let size = "";
@@ -174,7 +174,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   /** Photos leave more slowly while a stack is spread out, so that it is still there as they come from it. */
   let photosAway = 0;
   let worldAway = 0;
-  /** The corner says something. Without photos it is level with `more`, and the two can be long enough to meet. With them it is level with the names under them. */
+  /** The corner says something, level with the names under photos. */
   let noted = false;
   let noteShown = 0;
   let noteBox: Box | null = null;
@@ -198,6 +198,8 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   /** Where they were looking when they began to add something, to go back to if they do not. */
   let cameFrom: { gaze: Gaze; now: Moment } | null = null;
   let placed: { id: string; isOneOfMany: boolean; timing: string; since: number; settledAt: number | null; lookFrom: Gaze | null } | null = null;
+  /** The last one placed in this visit. Where one name speaks for several, it is its own. */
+  let justAdded: string | undefined;
   let arrivesBy = 0;
   /** A finger that points at a time. `under` is what was under it in the last frame, and `moved` where and when it last went somewhere. */
   let held: { x: number; y: number; date: GivenDate | null; isNow: boolean; under: Moment | null; moved: { x: number; time: number } } | null = null;
@@ -235,7 +237,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
       ownNext = null;
       if (own) settleTo(null);
     } else {
-      preparer.ask({ items, photos: photos ?? [], now, room: events.room(), measure });
+      preparer.ask({ items, photos: photos ?? [], now, room: events.room(), justAdded, measure });
     }
   }
 
@@ -244,8 +246,8 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     askedAt = now;
     zone = zoneName();
     const room = events.room();
+    roomTop = room.top;
     past = prepare(history, { zones: intlZones, now, room, measure });
-    pastIsHigh = room.height / 2 + Math.min(...past.rows.history) - topOf(LARGEST_OF_ALL) < room.top;
     prepareOwn(now);
   }
 
@@ -326,7 +328,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
       // The line may still be on its way there, and what shows now says nothing about what will.
       if (settling < 1 || !hasArrived(view, now)) return;
       placed.settledAt ??= time;
-      if (placed.settledAt === time && !mine.marks.some((mark) => mark.item.id === id && mark.opacity > 0.4) && !mine.stacks.some(({ sheets: [top] }) => top.picture.entryId === id && top.opacity > 0.4)) {
+      if (placed.settledAt === time && !mine.marks.some((mark) => mark.item.id === id && mark.opacity > 0.4) && !mine.hangs.some(({ item, also, opacity }) => opacity > 0.4 && [item, ...also].some((one) => one.id === id)) && !mine.stacks.some(({ sheets: [top] }) => top.picture.entryId === id && top.opacity > 0.4)) {
         placed = null;
         // One that is only photos shows as them, and of several none is meant more than the others.
         if (!isOneOfMany && own.own.some(({ item }) => item.id === id && item.name)) events.onUnseen(id);
@@ -397,20 +399,29 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     const isUnderMessage = ({ y, name }: Mark) => height / 2 + y - topOf(Math.max(LARGEST, name?.size ?? 0)) < message.bottom;
     const historyOpacity = historyShown * (1 - worldAway);
     const ownOpacity = 1 - ownAway;
-    let world = past && historyOpacity > 0 ? layout(past, view, now) : NO_LAYOUT;
-    if (pastIsHigh && world.marks.length > 0) {
-      world = { ...world, marks: clearOf(world.marks, events.header().map((box) => fromLine(box, height))) };
-    }
     const mine = ownLayout(view, now, elapsed);
+    let world = past && historyOpacity > 0 ? layout(past, view, now, mine.rise) : NO_LAYOUT;
+    /** On low screens the names over the line can meet the words at the top. */
+    const isHigh = ({ y, name }: Mark) => name !== null && height / 2 + y - topOf(name.size) < roomTop;
+    let { marks } = mine;
+    if (world.marks.some(isHigh) || marks.some(isHigh)) {
+      const header = events.header().map((box) => fromLine(box, height));
+      world = { ...world, marks: clearOf(world.marks, header) };
+      marks = clearOf(marks, header);
+    }
     lying = mine.stacks;
     const stacks = noteShown > 0 && noteBox ? namesClearOf(mine.stacks, fromLine(noteBox, height), noteShown) : mine.stacks;
     followPlaced(time, mine, view, now);
+    // What is over the line stays there, dimmed, while words are under it. While adding, the line stands too near the top for it.
+    const overLine = 1 - worldAway;
     const shown: Layout = {
-      marks: [...fade(world.marks, historyOpacity).map((mark) => (messageShown > 0 && isUnderMessage(mark) ? { ...mark, opacity: mark.opacity * (1 - messageShown) } : mark)), ...fade(mine.marks, ownOpacity)],
-      groups: fade(mine.groups, ownOpacity),
-      stacks: photosAway === 0 ? stacks : photosAway === 1 ? [] : stacks.map((stack) => ({ ...stack, passing: stack.passing || photosAway > 0.7, counted: stack.counted * (1 - photosAway), name: stack.name && { ...stack.name, opacity: stack.name.opacity * ownOpacity }, sheets: fade(stack.sheets, 1 - photosAway) })),
-      specks: fade(mine.specks, 1 - photosAway),
-      more: mine.more && { ...mine.more, opacity: mine.more.opacity * ownOpacity * (own?.rows.pictures ? 1 : 1 - noteShown) },
+      marks: [...fade(world.marks, historyOpacity), ...fade(marks, overLine)].map((mark) => (messageShown > 0 && isUnderMessage(mark) ? { ...mark, opacity: mark.opacity * (1 - messageShown) } : mark)),
+      life: mine.life && { ...mine.life, opacity: mine.life.opacity * overLine },
+      hangs: fade(mine.hangs, ownOpacity),
+      stacks: photosAway === 0 ? stacks : photosAway === 1 ? [] : stacks.map((stack) => ({ ...stack, passing: stack.passing || photosAway > 0.7, counted: stack.counted * (1 - photosAway), hair: stack.hair * ownOpacity, name: stack.name && { ...stack.name, opacity: stack.name.opacity * ownOpacity }, sheets: fade(stack.sheets, 1 - photosAway) })),
+      specks: fade(mine.specks, overLine),
+      more: mine.more && { ...mine.more, opacity: mine.more.opacity * (mine.more.y > 0 ? ownOpacity : overLine) * (height / 2 + mine.more.y - LABEL_PX < message.bottom ? 1 - messageShown : 1) },
+      rise: mine.rise,
     };
     const isResized = last !== null && last.view.width !== view.width;
     last = { view, now, time, height, layout: shown };
@@ -436,9 +447,24 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
       const light = Math.max(lights.get(picture.entryId) ?? 0, lights.get(`stack ${picture.id}`) ?? 0);
       return light > 0 ? [{ ranges, light }] : [];
     });
-    const isIn = ([first, end]: Speck["range"]) => ([from, to]: Speck["range"]) => first < to && end > from;
-    drawSpecks(brush, shown.specks, view.width / 2 + diffSeconds(now, view.center) / view.secPerPx, dimmed,
-      ({ range }) => glowing.reduce((most, { ranges, light }) => (ranges.some(isIn(range)) ? Math.max(most, light) : most), 0));
+    const points = own?.points ?? [];
+    /** A touched name lights its point, and a touched picture those of all it holds. */
+    const lightOf = ({ range: [first, end] }: Speck) => {
+      let light = 0;
+      for (let i = first; i < end && lights.size > 0; i++) {
+        const { entryId, picture } = points[i] ?? {};
+        if (entryId !== undefined) light = Math.max(light, lights.get(entryId) ?? 0);
+        if (picture != null) for (const one of glowing) if (one.light > light && one.ranges.some(([from, to]) => picture >= from && picture < to)) light = one.light;
+      }
+      return light;
+    };
+    for (const hang of shown.hangs) {
+      const light = Math.max(...[hang.item, ...hang.also].map(({ id }) => lights.get(id) ?? 0));
+      drawHang(brush, hang, dimmed + (1 - dimmed) * light, light);
+    }
+    for (const stack of shown.stacks) drawStackHair(brush, stack, dimmed);
+    drawSpecks(brush, shown.specks, xOf(now, view), dimmed, lightOf);
+    if (shown.life) drawLife(brush, shown.life, dimmed);
     for (const mark of shown.marks) {
       const light = lights.get(mark.item.id) ?? 0;
       drawMark(brush, mark, mark.opacity * (dimmed + (1 - dimmed) * light), light);
@@ -451,9 +477,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
       const light = lights.get(stack.sheets[0].picture.entryId) ?? 0;
       drawPhotoName(brush, stack, dimmed + (1 - dimmed) * light, light);
     }
-    // Held sideways the names of moments are right over their photos, in the row of the numbers, and close under the lane.
-    const sharesRow = own?.rows.pictures != null && own.rows.pictures.name < own.rows.pictures.y;
-    drawCounts(brush, shown.groups, shown.more, own?.counted.length ?? 0, sharesRow, dimmed);
+    if (shown.more) drawMore(brush, shown.more, dimmed);
     const traced = entriesOpen();
     for (const entry of traced) {
       const on = trace(entry, view, now);
@@ -618,6 +642,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     /** It is saved, and will be among the entries at once. `all` is what there is to see, when it was one of several. */
     place(id: string, timing: EntryTiming, all = timing, isOneOfMany = false) {
       cameFrom = null;
+      justAdded = id;
       const gaze = last && lookAtPlaced(all, last.view, intlZones, last.now);
       if (gaze) events.goTo(gaze);
       placed = { id, isOneOfMany, timing: JSON.stringify(timing), since: performance.now(), settledAt: null, lookFrom: events.heading() };
@@ -666,6 +691,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
       if (first && "mark" in first && others.length === 0) {
         pressed = { ids: [first.mark.item.id], until: performance.now() + PRESS_MS };
       }
+      if (first && "hang" in first && others.length === 0) pressed = { ids: [first.hang.item, ...first.hang.also].map(({ id }) => id), until: performance.now() + PRESS_MS };
       if (first && "stack" in first) {
         pressed = { ids: litBy(first.stack, own, last.view), until: performance.now() + PRESS_MS };
         // It is known only a little later that this is a tap. What it would show is on its way by then.
@@ -691,8 +717,8 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
         return;
       }
       const [first] = found;
-      if ("mark" in first) {
-        const ids = found.flatMap((hit) => ("mark" in hit ? hit.mark.item.id : []));
+      if ("mark" in first || "hang" in first) {
+        const ids = found.flatMap((hit) => ("mark" in hit ? hit.mark.item.id : "hang" in hit ? [hit.hang.item, ...hit.hang.also].map(({ id }) => id) : []));
         // The one that is open already: the second tap puts it away.
         if (ids.length === 1 && ids[0] === wasOpen) events.onClose();
         else {
@@ -716,15 +742,9 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
         events.onTouched();
         events.onOpen(moreItems(own, view, now).map((item) => item.id));
       } else {
-        const inside = openGroup(own, first.group, view, now);
-        if ("gaze" in inside) {
-          events.onTouched();
-          events.onClose();
-          events.goTo(inside.gaze);
-        } else {
-          events.onTouched();
-          events.onOpen(inside.items.map((item) => item.id));
-        }
+        events.onTouched();
+        events.onClose();
+        events.goTo(gazeOver(own.life!.from, own.life!.to, LIFE_SHARE, now, view.width));
       }
     },
 
@@ -799,6 +819,8 @@ function litBy(stack: Stack, own: Prepared | null, view: View): string[] {
   const entries = new Set(own?.pictures ? picturesIn(own.pictures, stack, view).map(({ entryId }) => entryId) : []);
   return [`stack ${stack.sheets[0].picture.id}`, ...(entries.size === 1 ? entries : [])];
 }
+/** A life that is gone to spreads over this much of the screen, which leaves room for names. */
+const LIFE_SHARE = 0.6;
 const SPREAD: Item = { id: "spread", kind: "own", name: "", timing: { start: "unknown", end: "ongoing" } };
 
 const fade = <T extends { readonly opacity: number }>(things: readonly T[], share: number): readonly T[] =>

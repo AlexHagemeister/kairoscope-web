@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { add, YEAR_SECONDS, type View } from "../time";
 import { layout, prepare, type Mark, type Prepared } from "./index";
 import { event, historyItems, inventedLife, measure, NOW, on, ROOMS, span, zones } from "./invented-life.fixture";
-import { fittedAt, growsFor, mostOf, passesFrom, sizeAt } from "./size";
-import { FIRST_RATE, INSIDE_SCREENS, LARGEST, LARGEST_NUMBER, LARGEST_SPAN, LAST_RATE, LIFE_GATHERS, MAX_NAME_PX, PASS_RATE, PASS_ZOOM, PASSED_SCREENS, PHONE_PX, SMALLEST, SWELL_ZOOM, SWELLS_FROM } from "./tuning";
+import { fittedAt, growsFor, passesFrom, sizeAt, sizesOf } from "./size";
+import { FIRST_RATE, INSIDE_SCREENS, LARGEST, LARGEST_SPAN, LAST_RATE, MAX_NAME_PX, PASS_RATE, PASS_ZOOM, PASSED_SCREENS, PHONE_PX, SMALLEST, SWELL_ZOOM, SWELLS_FROM } from "./tuning";
 
 const STEP = 1.02;
 const FROM = 1e6;
@@ -12,24 +12,27 @@ const MOST_PASSING = PASS_ZOOM ** ((LAST_RATE + PASS_RATE) / 2);
 
 const AT_A_PLACE = { passes: 0, until: 0 };
 
-describe.each([LARGEST, LARGEST_SPAN])("what grows to %d", (most) => {
-  const size = (zoom: number, growth = AT_A_PLACE) => sizeAt(zoom, FROM, most, growth);
+const sizesFor = (kind: "own" | "history", end: null | "ongoing") => sizesOf({ id: "", kind, name: "", timing: { start: "unknown", end } });
+describe.each([["a moment", "own", null], ["a span", "own", "ongoing"], ["an event of history", "history", null], ["an age", "history", "ongoing"]] as const)("the size of %s", (_, kind, end) => {
+  const sizes = sizesFor(kind, end);
+  const { least, begins, most } = sizes;
+  const size = (zoom: number, growth = AT_A_PLACE) => sizeAt(zoom, FROM, sizes, growth);
   /** How much of the zoom its size takes on, there. */
   const rateAt = (zoom: number, growth = AT_A_PLACE) => Math.log(size(zoom / 1.001, growth) / size(zoom, growth)) / Math.log(1.001);
 
   test("it begins as a speck and grows without a stop until it is as large as it gets", () => {
-    expect(size(FROM)).toBeCloseTo(SMALLEST * SWELLS_FROM, 9);
-    const grown = FROM / Math.exp(growsFor(most));
+    expect(size(FROM)).toBeCloseTo(least * begins, 9);
+    const grown = FROM / Math.exp(growsFor(sizes));
     for (let zoom = FROM / 1.0001; zoom > grown * 1.01; zoom /= STEP) expect(rateAt(zoom)).toBeGreaterThan(LAST_RATE - 1e-3);
     expect(size(grown)).toBeCloseTo(most, 9);
     expect(size(1e-6)).toBeCloseTo(most, 9);
   });
 
-  test("that takes a factor of more than 15 in zoom", () => {
-    expect(Math.exp(growsFor(most))).toBeGreaterThan(15);
+  test("that takes a long way: a person's own are no quicker at it, though they begin larger", () => {
+    expect(Math.exp(growsFor(sizes))).toBeGreaterThan(15);
   });
 
-  test("a stretch of time never stops growing, from a speck until one has gone through it", () => {
+  if (end === "ongoing") test("a stretch of time never stops growing, from a speck until one has gone through it", () => {
     for (const wide of [4, 15, 60]) {
       const passes = FROM / wide;
       const growth = { passes, until: passes };
@@ -43,8 +46,8 @@ describe.each([LARGEST, LARGEST_SPAN])("what grows to %d", (most) => {
   // Lanes rest on this: two that stand apart where one of them comes in stand apart from there on.
   test("what it is fitted for grows more slowly than the room between things, and it is never larger until one goes through it", () => {
     for (let zoom = FROM; zoom > 1; zoom /= STEP) {
-      expect(fittedAt(zoom / STEP, FROM, most) / fittedAt(zoom, FROM, most)).toBeLessThan(STEP);
-      for (const until of [0, FROM / 5, FROM / 60, 1]) expect(size(zoom, { passes: 0, until })).toBeLessThanOrEqual(fittedAt(zoom, FROM, most) + 1e-12);
+      expect(fittedAt(zoom / STEP, FROM, sizes) / fittedAt(zoom, FROM, sizes)).toBeLessThan(STEP);
+      for (const until of [0, FROM / 5, FROM / 60, 1]) expect(size(zoom, { passes: 0, until })).toBeLessThanOrEqual(fittedAt(zoom, FROM, sizes) + 1e-12);
     }
   });
 });
@@ -58,8 +61,7 @@ test("one goes through what is wider than the screen, and its name lies in its o
 });
 
 test("a person's own stretch stops growing sooner than a moment, since its name is there for longer", () => {
-  const of = (end: null | "ongoing") => mostOf({ id: "", kind: "own", name: "", timing: { start: "unknown", end } });
-  expect([of(null), of("ongoing")]).toEqual([LARGEST, LARGEST_SPAN]);
+  expect([sizesFor("own", null).most, sizesFor("own", "ongoing").most]).toEqual([LARGEST, LARGEST_SPAN]);
 });
 
 /** By the screen's height, what history has no room for at any zoom. Before names grew it was the same. Shorten these when you can. */
@@ -88,17 +90,19 @@ describe("on the line", () => {
   test("no two names in a lane touch at any zoom, and none is larger or smaller than the limits", () => {
     let pairs = 0;
     for (const { width, prepared } of everything) {
+      // In a single lane one goes exactly as the next one comes.
+      const handsOver = new Set(prepared.own.flatMap(({ item, place }) => (place?.gives !== undefined || place?.takes !== undefined ? [item] : [])));
       for (const zoom of zooms(1.07)) {
         for (const back of [0, 0.4 * width, 3 * width]) {
-          const lanes = new Map<number, { from: number; to: number }[]>();
-          for (const { y, left, right, name, touch } of look(prepared, zoom, back, width)) {
+          const lanes = new Map<number, { from: number; to: number; opacity: number }[]>();
+          for (const { item, opacity, y, left, right, name, touch } of look(prepared, zoom, back, width)) {
             // Beside the words for how many more there are names move, and fade as they meet.
             if (touch) continue;
             if (name && !(name.size >= SMALLEST * SWELLS_FROM - 1e-9 && name.size <= LARGEST * MOST_PASSING + 1e-9)) throw new Error(`size ${name.size}`);
-            const one = { from: Math.min(left, name?.left ?? left), to: Math.max(right, name ? name.left + name.width : right) };
+            const one = { from: Math.min(left, name?.left ?? left), to: Math.max(right, name ? name.left + name.width : right), opacity: handsOver.has(item) ? opacity : 1 };
             for (const other of lanes.get(y) ?? []) {
               pairs++;
-              if (one.from < other.to - 1e-6 && other.from < one.to - 1e-6 && one.to > 0 && one.from < width && other.to > 0 && other.from < width) throw new Error(`two meet at ${zoom}`);
+              if (one.opacity + other.opacity > 1.001 && one.from < other.to - 1e-6 && other.from < one.to - 1e-6 && one.to > 0 && one.from < width && other.to > 0 && other.from < width) throw new Error(`two meet at ${zoom}`);
             }
             lanes.set(y, [...(lanes.get(y) ?? []), one]);
           }
@@ -143,31 +147,7 @@ describe("on the line", () => {
     few: ([[844, 390], [390, 844], [375, 667]] as const).map(([height, width]) => ({ width, prepared: prepare([...few, ...historyItems], { zones, now: NOW, room: ROOMS[height], measure }) })),
   };
 
-  test("the number for a life is as large when all of it is from one trip", () => {
-    const trip = Array.from({ length: 12 }, (_, i) => event(`Seen ${i}`, on(2026, 12, 1 + (i % 3), i)));
-    const spread = Array.from({ length: 12 }, (_, i) => event(`Seen ${i}`, on(1996 + 2 * i)));
-    const sizes = [trip, spread].map((life) => {
-      const prepared = prepare(life, { zones, now: NOW, room: ROOMS[844], measure });
-      return [LIFE_GATHERS, 300 * LIFE_GATHERS].map((zoom) => {
-        const { groups } = layout(prepared, viewAt(zoom, 0, 390), NOW);
-        expect(groups.map(({ count }) => count)).toEqual([12]);
-        return groups[0].size;
-      });
-    });
-    for (const [near, far] of sizes) {
-      expect(near).toBeCloseTo(LARGEST_NUMBER, 6);
-      expect(far).toBeCloseTo(SMALLEST, 6);
-    }
-  });
 
-  test("at home there is only the running line, and nothing that stands still", () => {
-    for (const { width, prepared } of [...lives.full, ...lives.few]) {
-      for (const zoom of zooms(1.1)) {
-        if (zoom < 6.5 / PHONE_PX || zoom > (20 * MINUTE) / PHONE_PX) continue;
-        expect(layout(prepared, viewAt(zoom, 0, width), NOW)).toMatchObject({ marks: [], groups: [], more: null });
-      }
-    }
-  });
 
   test("with 20 minutes to an hour across there is hardly a name, and none that is held at the edge", () => {
     for (const { width, prepared } of [...lives.full, ...lives.few]) {
@@ -201,6 +181,15 @@ describe("on the line", () => {
       expect(still).toBeLessThanOrEqual(most);
       // And yet most can be read where the zoom rests.
       expect(readable).toBeGreaterThan(0.5);
+    }
+  });
+
+  test("at home there is only the running line, and nothing that stands still", () => {
+    for (const { width, prepared } of [...lives.full, ...lives.few]) {
+      for (const zoom of zooms(1.1)) {
+        if (zoom < 6.5 / PHONE_PX || zoom > (20 * MINUTE) / PHONE_PX) continue;
+        expect(layout(prepared, viewAt(zoom, 0, width), NOW)).toMatchObject({ marks: [], hangs: [], more: null });
+      }
     }
   });
 

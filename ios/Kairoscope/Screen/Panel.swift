@@ -294,7 +294,7 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
         #if targetEnvironment(simulator)
         if StandIn.chooses > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.onPicked(StandIn.chosen()) } }
         #endif
-        let at = Panel.canMark ? opensAt() : nil
+        let at = Panel.canMark && kept.isEmpty ? opensAt() : nil
         if picker != nil {
             // Another date was said since, and nothing in there would be lost.
             guard chosen.isEmpty, at != openedAt else { return }
@@ -380,6 +380,11 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
         addPicker(marking: chosen)
     }
     private var isStale = false
+    /// One that was marked from the beginning comes without its file, and that was handed over before.
+    private func picked(_ results: [PHPickerResult]) -> [Picked] {
+        let before = Dictionary(chosen.map { ($0.asset, $0.provider) }) { first, _ in first }
+        return results.compactMap { one in one.assetIdentifier.map { Picked(asset: $0, provider: before[$0] ?? one.itemProvider) } }
+    }
     private var isUnseen = false
     private func reveal() { if !isBringing { picker?.view.fade(to: 1, 0.2) } }
     func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
@@ -388,14 +393,18 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
         var tapped: String?
         if isMarked, let at = openedAt {
             if let marked = results.firstIndex(where: { $0.assetIdentifier == at }) { results.remove(at: marked) } else {
-                // A finger took the mark off before this did: it is the one they want.
-                if results.isEmpty, !isUnmarking { tapped = at }
                 isMarked = false
+                // A finger took the mark off before this did: it is one they want.
+                if !isUnmarking {
+                    if isSeveral {
+                        chosen = picked(results) + [Picked(asset: at, provider: nil)]
+                        return renew()
+                    }
+                    if results.isEmpty { tapped = at }
+                }
             }
         }
-        // One that was marked from the beginning comes without its file, and that was handed over before.
-        let before = Dictionary(chosen.map { ($0.asset, $0.provider) }) { first, _ in first }
-        chosen = results.compactMap { one in one.assetIdentifier.map { Picked(asset: $0, provider: before[$0] ?? one.itemProvider) } }
+        chosen = picked(results)
         if isSeveral || isBringing { return showUp() }
         if let tapped { return onPicked([Picked(asset: tapped, provider: nil)]) }
         // A finger that went across several means all of them.

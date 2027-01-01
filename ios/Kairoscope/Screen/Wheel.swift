@@ -1,14 +1,21 @@
 import AuthenticationServices
 import UIKit
 
-/// The one button (DESIGN.md), and the page it opens over the line. What works here so far is the account, and whether what is caught
-/// here goes there.
+/// The one button (DESIGN.md), and the page it opens over the line. What works here so far is whether the world's history shows, the
+/// account, and whether what is caught here goes there.
 @MainActor
 final class Wheel: UIView {
     private let account: Account
     var onTouch: () -> Void = {}
     private let page = UIView()
     private let heading = UILabel()
+    private let history = Switch(saying: "History")
+    private let ruleOver = UIView()
+    /// Whether the world's history shows.
+    var hasHistory: () -> Bool = { true } { didSet { show() } }
+    var onHistory: (Bool) -> Void = { _ in }
+    /// Where what is said on the line's own screen ends, from the top, or 0 when nothing is.
+    var onSays: (CGFloat) -> Void = { _ in }
     private let name = UILabel()
     private let address = UILabel()
     private let rule = UIView()
@@ -67,7 +74,7 @@ final class Wheel: UIView {
         heading.attributedText = Wheel.left("Settings", Look.cormorant(21, 600, italic: true), Look.gold)
         name.attributedText = Wheel.left("Account", Look.jost(15), Look.label, spacing: 0.02)
         address.lineBreakMode = .byTruncatingTail
-        for one in [rule, ruleUnder] { one.backgroundColor = Look.dim }
+        for one in [ruleOver, rule, ruleUnder] { one.backgroundColor = Look.dim }
         caught.attributedText = Wheel.left("What you catch here", Look.jost(15), Look.label, spacing: 0.02)
         signIn.say(Look.words("Sign in", Look.jost(12), Look.label, spacing: 0.06, underlined: true))
         for one in [would, said, saidOut] { one.numberOfLines = 0 }
@@ -78,7 +85,12 @@ final class Wheel: UIView {
         words.addAttributes([.underlineStyle: NSUnderlineStyle.single.rawValue, .underlineColor: Look.dim], range: NSRange(location: 0, length: words.length))
         stuck.say(words)
         licenses.say(Look.words("Font licenses", Look.jost(12), Look.label, spacing: 0.06, underlined: true))
-        for one in [heading, name, address, rule, press, caught, goes, turn, ruleUnder, would, stuck, said, licenses] { page.addSubview(one) }
+        for one in [heading, history, ruleOver, name, address, rule, press, caught, goes, turn, ruleUnder, would, stuck, said, licenses] { page.addSubview(one) }
+        history.addAction(UIAction { [weak self] _ in
+            guard let self, isOpen, !isTooSoon else { return }
+            onHistory(!hasHistory())
+            show()
+        }, for: .touchUpInside)
         for one in [signIn, page, saidOut, button] { addSubview(one) }
         show()
     }
@@ -99,6 +111,7 @@ final class Wheel: UIView {
     /// Who is signed in, and what there is to say, as they are now.
     func show() {
         let member = account.member
+        history.show(hasHistory())
         address.attributedText = member.map { Wheel.left($0.email, Look.jost(12), Look.label.withAlphaComponent(0.85), spacing: 0.02) }
         address.lineBreakMode = .byTruncatingTail
         press.say(Look.words(member == nil ? "sign in" : "sign out", Look.jost(15), account.isBusy ? Look.label : Look.gold, spacing: 0.02))
@@ -167,7 +180,7 @@ final class Wheel: UIView {
     @objc private func tapped(_ tap: UITapGestureRecognizer) {
         // A slip beside the row's words is meant for them.
         let y = tap.location(in: page).y
-        if isOpen, !(name.frame.minY - 14...(ruleUnder.isHidden ? rule : ruleUnder).frame.maxY).contains(y) { toggle() }
+        if isOpen, !(history.frame.minY...(ruleUnder.isHidden ? rule : ruleUnder).frame.maxY).contains(y) { toggle() }
     }
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         let found = super.hitTest(point, with: event)
@@ -200,7 +213,9 @@ final class Wheel: UIView {
         signIn.sizeToFit()
         signIn.center = CGPoint(x: 20 + signIn.bounds.width / 2, y: button.center.y)
         heading.frame = CGRect(x: 28, y: top + 50, width: w - 56, height: 28)
-        let row = CGRect(x: 28, y: heading.frame.maxY + 12, width: w - 56, height: 56)
+        history.frame = CGRect(x: 28, y: heading.frame.maxY + 6, width: w - 56, height: 50)
+        ruleOver.frame = CGRect(x: 28, y: history.frame.maxY, width: w - 56, height: 1)
+        let row = CGRect(x: 28, y: ruleOver.frame.maxY, width: w - 56, height: 56)
         press.sizeToFit()
         press.frame = CGRect(x: row.maxX - press.frame.width, y: row.minY, width: press.frame.width, height: row.height)
         let isTwo = address.attributedText != nil
@@ -221,7 +236,8 @@ final class Wheel: UIView {
         stuck.frame = CGRect(x: 28, y: ruleUnder.frame.maxY + 6, width: row.width, height: max(44, ceil(size.height) + 12))
         licenses.sizeToFit()
         licenses.center = CGPoint(x: 28 + licenses.bounds.width / 2, y: bounds.height - max(bounds.height * 0.05, safeAreaInsets.bottom + 24) - 9)
-        saidOut.frame = CGRect(x: 24, y: top + 76, width: w - 48, height: high(saidOut, w - 48))
+        saidOut.frame = CGRect(x: 24, y: top + 116, width: w - 48, height: high(saidOut, w - 48))
+        onSays(saidOut.attributedText == nil || isOpen || isAway ? 0 : saidOut.frame.maxY)
     }
     override func safeAreaInsetsDidChange() { setNeedsLayout() }
 
@@ -247,6 +263,32 @@ final class Wheel: UIView {
             c.setFillColor(Look.bright.cgColor)
             c.fillEllipse(in: circle(1.7))
         }.withRenderingMode(.alwaysOriginal)
+    }
+}
+
+/// A setting that is on or off. All of its row takes the tap. A button, since the page's own tap leaves only those alone.
+private final class Switch: UIButton {
+    private let name = UILabel(), turned = UILabel()
+    init(saying: String) {
+        super.init(frame: .zero)
+        name.attributedText = Look.words(saying, Look.jost(15), Look.label, spacing: 0.02)
+        for one in [name, turned] { addSubview(one) }
+        isAccessibilityElement = true
+        accessibilityLabel = saying
+        accessibilityTraits = .toggleButton
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    func show(_ isOn: Bool) {
+        turned.attributedText = Look.words(isOn ? "on" : "off", Look.jost(15), isOn ? Look.gold : Look.label, spacing: 0.02)
+        accessibilityValue = isOn ? "on" : "off"
+        setNeedsLayout()
+    }
+    override var isHighlighted: Bool { didSet { alpha = isHighlighted ? 0.5 : 1 } }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        for one in [name, turned] { one.sizeToFit() }
+        name.center = CGPoint(x: name.bounds.width / 2, y: bounds.midY)
+        turned.center = CGPoint(x: bounds.width - turned.bounds.width / 2, y: bounds.midY)
     }
 }
 

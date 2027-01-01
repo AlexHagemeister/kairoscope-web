@@ -98,7 +98,6 @@ final class Catching {
         case "alone": if state == .adding && panel.reach == .nothing { panel.reach = .signs }
         case "settled": if state == .adding { panel.reach = .all }
         case "taken back": wentHome()
-        case "moved": if about != "travel" { line.learned(.see) }
         default: break
         }
     }

@@ -117,14 +117,17 @@ final class Opening {
     /// (Offer). Until then all of it is where it was, and the line does not show it, so whenever the app is gone it is whole, or gone.
     private func remove(_ id: String, only photo: String?, staying: Bool) {
         close(toTheLine: false)
-        if let photo { line.core.call("part", photo) } else { line.core.call("remove", id) }
+        hide(id, only: photo)
         onTakenOff({ [line] in line.show() }, { [weak self] in self?.erase(id, only: photo, staying: staying) })
     }
+    private func hide(_ id: String, only photo: String?) { if let photo { line.core.call("part", photo) } else { line.core.call("remove", id) } }
     /// What is nowhere else goes altogether, if that is what they were told.
     private func erase(_ id: String, only photo: String?, staying: Bool) {
         do {
             let photos = try store.photos(of: id).filter { photo == nil || $0.id == photo }
             if let photo { try store.remove(photo: photo) } else { try store.remove(entry: id) }
+            // The line may have been read anew meanwhile, and then it is there again.
+            hide(id, only: photo)
             line.copies.forget(photos.map(\.id))
             if !staying { for photo in photos where photo.asset == nil { _ = keeper.erase(photo.id) } }
         } catch {

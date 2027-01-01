@@ -36,7 +36,7 @@ final class Catching {
     var onProblem: (_ words: String, _ inSettings: Bool) -> Void = { _, _ in }
 
     static let noRoom = "That could not be kept. This phone may have no room left."
-    private static let draft = "draft"
+    private static let draft = Store.draft
 
     init(line: LineView, keeper: Keeper, shelf: Shelf) {
         (self.line, self.keeper, self.shelf) = (line, keeper, shelf)

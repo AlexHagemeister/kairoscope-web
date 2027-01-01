@@ -31,8 +31,12 @@ struct PhotoFile {
 
     /// The small copy for the line, turned the right way up.
     static func small(_ data: Data, longest: Int = longest) -> CGImage? {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-        return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+        CGImageSourceCreateWithData(data as CFData, nil).flatMap { small($0, longest) }
+    }
+    /// The same of a file, without having all of it in memory.
+    static func small(at file: URL, longest: Int) -> CGImage? { CGImageSourceCreateWithURL(file as CFURL, nil).flatMap { small($0, longest) } }
+    private static func small(_ source: CGImageSource, _ longest: Int) -> CGImage? {
+        CGImageSourceCreateThumbnailAtIndex(source, 0, [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceShouldCacheImmediately: true,
@@ -105,6 +109,9 @@ enum PhotoID {
     static func ofTest(_ id: String) -> String { PhotoID.id("test \(id)") }
     /// Of the entry of a photo that stands by itself.
     static func alone(of person: String, print: String, nth: Int) -> String { id("alone \(person) \(print) \(nth)") }
+
+    /// Whether it was made from the photo's file (isWorkedOut in identity.ts).
+    static func isWorkedOut(_ id: String) -> Bool { id.dropFirst(14).first == "8" }
 
     private static func part(_ file: Data, _ from: Int, _ to: Int) -> Data { file.dropFirst(from).prefix(to - from) }
     private static func hex(_ bytes: some Sequence<UInt8>) -> String { bytes.map { String(format: "%02x", $0) }.joined() }

@@ -5,8 +5,8 @@ import ImageIO
 // The store, the way from the shutter to the library, and what is taken over from the small test. "Killed" is an error thrown
 // between two steps: nothing after it is done, and the store is opened anew from what is on the disk.
 
-private struct Killed: Error {}
-private let files = FileManager.default
+struct Killed: Error {}
+let files = FileManager.default
 
 /// A library that is made up: what it has, and what goes wrong in it.
 private final class FakeShelf: Shelf, @unchecked Sendable {
@@ -40,7 +40,7 @@ private final class FakeShelf: Shelf, @unchecked Sendable {
     func libraryIds(_ assets: [String]) async -> [String: String] { clouds.filter { assets.contains($0.key) } }
 }
 
-private final class Place {
+final class Place {
     let root = files.temporaryDirectory.appending(path: "kairoscope-checks-\(UUID().uuidString)")
     var folder: URL { root.appending(path: "Kairoscope") }
     var old: URL { root.appending(path: "Line") }
@@ -51,14 +51,14 @@ private final class Place {
     deinit { try? files.removeItem(at: root) }
 }
 /// Counts down, and says when it is there.
-private final class Left: @unchecked Sendable {
+final class Left: @unchecked Sendable {
     private var n: Int
     init(_ n: Int) { self.n = n }
     func next() -> Bool { n -= 1; return n == 0 }
 }
 
-private let timing = #"{"end":null,"start":{"about":false,"from":{"day":1,"hour":2,"minute":56,"month":1,"year":2027},"v":1}}"#
-private func jpeg(_ width: Int = 1200, _ height: Int = 1600, turned: Bool = false) -> Data {
+let timing = #"{"end":null,"start":{"about":false,"from":{"day":1,"hour":2,"minute":56,"month":1,"year":2027},"v":1}}"#
+func jpeg(_ width: Int = 1200, _ height: Int = 1600, turned: Bool = false) -> Data {
     let drawing = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
     drawing.setFillColor(CGColor(srgbRed: 0.4, green: 0.5, blue: 0.3, alpha: 1))
     drawing.fill(CGRect(x: 0, y: 0, width: width, height: height))
@@ -68,8 +68,8 @@ private func jpeg(_ width: Int = 1200, _ height: Int = 1600, turned: Bool = fals
     CGImageDestinationFinalize(out)
     return data as Data
 }
-private func newID() -> String { UUID().uuidString.lowercased() }
-private func contents(_ folder: URL, _ name: String) -> [String] { ((try? files.contentsOfDirectory(atPath: folder.appending(path: name).path)) ?? []).sorted() }
+func newID() -> String { UUID().uuidString.lowercased() }
+func contents(_ folder: URL, _ name: String) -> [String] { ((try? files.contentsOfDirectory(atPath: folder.appending(path: name).path)) ?? []).sorted() }
 
 @MainActor
 func keepingChecks() async throws {

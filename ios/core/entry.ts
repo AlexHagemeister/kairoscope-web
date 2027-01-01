@@ -264,6 +264,8 @@ const LATELY_S = 12 * 3600;
 /** How many of the newest moments are to be seen when someone's life has just come, and how much of the screen they get. */
 const NEWEST = 5;
 const NEWEST_SHARE = 0.42;
+/** They stand apart when there is a finger between one and the next, in px. */
+const APART = 44;
 let isEasingOut = false;
 const KINDS = ["down", "move", "up", "cancel"] as const;
 
@@ -295,6 +297,8 @@ const calls = {
   calm(isCalm: boolean) {
     motion.matches = isCalm;
   },
+  /** Something is asked under the line. */
+  asks: (is: boolean) => things.setUnderTaken(is),
   /** Something else has the screen. */
   busy(is: boolean) {
     isBusy = is;
@@ -425,12 +429,20 @@ const calls = {
   pick(id: string) {
     if (entries.has(id)) open(pagesOf(id));
   },
-  /** Someone's life has just come, and none of it may be in view this close. The line eases out once until its newest moments are. */
+  /**
+   * Someone's life has just come, and none of it may be in view this close. The line eases out once until its newest moments are,
+   * but no further than where most of them still stand apart: several of today and one from long ago would be a heap on the dot.
+   * Most of them are in view in any case, also where they lie close together and long ago.
+   */
   easeOut() {
     const ages = [...entries.values()].map(ageOf).filter((age) => age >= 0 && age < Infinity).sort((a, b) => a - b);
-    const since = ages[Math.min(NEWEST, ages.length) - 1];
-    if (since === undefined || adding) return;
-    const secPerPx = since / (canvas.clientWidth * NEWEST_SHARE);
+    const newest = ages.slice(0, NEWEST);
+    if (newest.length === 0 || adding) return;
+    // From the present to the first, and from each to the next. Those of one time never stand apart, and do not count.
+    const gaps = newest.map((age, i) => age - (newest[i - 1] ?? 0)).filter((gap) => gap > 0).sort((a, b) => b - a);
+    const most = gaps[Math.floor(gaps.length / 2)] ?? 0;
+    const reaching = (age: number) => age / (canvas.clientWidth * NEWEST_SHARE);
+    const secPerPx = Math.max(reaching(newest[Math.floor(newest.length / 2)]), Math.min(reaching(newest.at(-1)!), most / APART));
     if (secPerPx <= viewOf(instrument.heading(), present(), canvas.clientWidth).secPerPx) return;
     instrument.goTo({ ...HOME, secPerPx });
     isEasingOut = true;

@@ -181,6 +181,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   /** A sentence under the caption reaches down to here, from the top of the screen. */
   let message = { on: false, bottom: 0 };
   let messageShown = 0;
+  let isUnderTaken = false;
   /** How much of the line long words have scrolled over, 0 to 1. */
   let covered = 0;
   let pressed: { ids: readonly string[]; until: number } | null = null;
@@ -400,7 +401,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     historyShown = past ? ease(historyShown, historyOn ? 1 : 0) : 0;
     // Words, and what is being added, come up under the ruler, where a person's own things are. Those
     // leave altogether, for a finger too. While adding, the line stands too near the top for history.
-    const makesRoom = isOpen() || isAdding;
+    const makesRoom = isOpen() || isAdding || isUnderTaken;
     ownAway = ease(ownAway, makesRoom ? 1 : 0, makesRoom ? CLEAR_MS : EASE_MS);
     photosAway = ease(photosAway, makesRoom ? 1 : 0, makesRoom && !spread ? CLEAR_MS : EASE_MS);
     worldAway = ease(worldAway, isAdding ? 1 : 0);
@@ -821,6 +822,10 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     /** Where a sentence under the caption ends, or null when there is none. What it covers makes way. */
     setMessage(bottom: number | null) {
       message = { on: bottom !== null, bottom: bottom ?? message.bottom };
+    },
+    /** Words of someone else's making are under the line, such as a question, and what hangs there makes way as for any words. */
+    setUnderTaken(is: boolean) {
+      isUnderTaken = is;
     },
     setHistoryOn(on: boolean) {
       historyOn = on;

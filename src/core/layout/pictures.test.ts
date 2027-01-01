@@ -66,7 +66,7 @@ describe("the row", () => {
     const rows = rooms.map((room) => prepareAt(room, life, photos).rows);
     expect(rows.map(({ own }) => own.length)).toEqual([3, 2, 2, 1, 3]);
     expect(rows.map(({ history }) => history.length)).toEqual([4, 3, 3, 1, 4]);
-    expect(rows.map(({ pictures }) => pictures!.size)).toEqual([87, 87, 87, 75, MOST_PICTURE_PX]);
+    expect(rows.map(({ pictures }) => pictures!.size)).toEqual([87, 81, 80, 75, MOST_PICTURE_PX]);
   });
   test("is there only with photos of entries that are there", () => {
     const { rows, pictures } = prepareAt(ROOM, life, [photo(event("Not theirs", on(2020)))]);
@@ -496,8 +496,8 @@ describe("a moment and its picture", () => {
       expect(stays.opacity).toBeGreaterThanOrEqual(goes.opacity);
       if (stays.opacity > 0 && goes.opacity > 0) expect(Math.max(stays.left - goes.right, goes.left - stays.right)).toBeGreaterThan(10);
       if (stays.opacity > goes.opacity + 0.1) between++;
-      // They grow as they come, and it takes a while.
-      [stays, goes].forEach(({ opacity }, i) => expect(opacity - before[i]).toBeLessThan(0.15));
+      // They grow as they come, and it takes a while, a little less for narrow ones.
+      [stays, goes].forEach(({ opacity }, i) => expect(opacity - before[i]).toBeLessThan(0.17));
       if (before[1] > 0) expect(goes.size).toBeGreaterThan(sizeBefore);
       sizeBefore = goes.size;
       before = [stays.opacity, goes.opacity];

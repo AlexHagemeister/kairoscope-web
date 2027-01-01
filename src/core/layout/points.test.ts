@@ -52,7 +52,7 @@ describe("two things with the same loose date", () => {
   };
   test("have a name each where there are two depths, and the third is the first to be counted", () => {
     expect(seen([bread, book, pictured], ROOMS[844])).toEqual([["Made bread", 1], ["Read a book", 1]]);
-    expect(seen([walk, bread, book, pictured], ROOMS[844])).toEqual([["A long walk", 1], ["Made bread and 1 more", 1]]);
+    expect(seen([walk, bread, book, pictured], ROOMS[844])).toEqual([["A long walk", 1], ["Made bread\nand 1 more", 1]]);
   });
   test("where one speaks for both it is the one just added, and otherwise the first by name, in whatever order they come", () => {
     for (const items of [[bread, book, pictured], [book, pictured, bread]]) {

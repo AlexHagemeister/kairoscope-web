@@ -25,6 +25,10 @@
  * POINTS (points.ts). Each moment and each photo is a point on the line at its own time, at every zoom, or a soft stretch where nobody
  * knows it that closely. A moment and its first photo are one point. Points say that something is here, so nothing below the line is ever counted.
  *
+ * WORDS (words.ts). A moment's name that is long goes on two lines, broken between words, where the room has the height for that: `Rows.lines`. That
+ * and where it breaks are decided in `prepare`, by the name and the room, so they are the same at every zoom and place. All its lines are one box. On a
+ * low upright screen one of two lines takes both depths (`Rows.takes`), and two of one time have one line each. Spans and history have one line.
+ *
  * HAIRS. A moment's name hangs centered under its point on a hair, at one of two depths, or at one held sideways over photos. It has a
  * window of zooms too. A hair is in the way of the names it passes (`Hooks`), so none ever runs through one. What is loose has no
  * hair once it is a stretch, since a hair says "here", and so two of one date can hang one under the other. One that finds no room at any
@@ -96,11 +100,12 @@
  * A layout stays right as `now` moves on, for as long as the app is open. Prepare again if the clock
  * jumps back. `tuning.ts` holds every number that is a matter of taste.
  */
-export { isOnlyNow, prepare, widthsOf, type Entry, type Item, type Measure, type Prepared, type Room, type Rows } from "./prepare";
+export { isOnlyNow, prepare, type Entry, type Item, type Prepared, type Room, type Rows } from "./prepare";
 export { layout, moreItems, trace, type Hang, type Layout, type Mark, type ShapeStop } from "./frame";
 export { clearOf, namesClearOf, type Box } from "./clear";
 export { hits, isClear, type Hit } from "./hit";
 export { buffersOf, pack, unpack, type Packed } from "./pack";
 export { riseAt, type Speck } from "./points";
 export { picturesIn, widthOf, type Picture, type Sheet, type Stack } from "./pictures";
+export { footOf, linesOf, widthsOf, type Measure, type Words, type Written } from "./words";
 export { LARGEST, MOST_PICTURE_PX, NAME_TALL_PX, nameRise, SHEETS, SIDEWAYS_PX, SPECK_PX } from "./tuning";

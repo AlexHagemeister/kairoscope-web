@@ -12,7 +12,7 @@
 
 import { compare, diffSeconds, type Moment } from "../time";
 import { fittedAt, type Sizes } from "./size";
-import { DOT_PX, GAP_PX, GROWN_ZOOM, HAIR_PAD_PX, HAND_ZOOM, HANG_GAP_PX, LEAST_WINDOW, MAX_NAME_PX, MIN_SHAPE_PX, LARGEST } from "./tuning";
+import { DOT_PX, GAP_PX, GROWN_ZOOM, HAIR_PAD_PX, HAND_ZOOM, HANG_GAP_PX, LEAST_WINDOW, MAX_NAME_PX, MIN_SHAPE_PX, LARGEST, SIDEWAYS_NAME_PX } from "./tuning";
 
 /** Shows when closest < zoom <= widest. */
 export interface Window {
@@ -43,6 +43,8 @@ export interface Request {
   readonly lanes: number;
   /** Its name hangs centered under it, on a hair that is there only at zooms past this. */
   readonly hair?: number;
+  /** How many depths such a name takes, from its own down: two lines can need the room of both. */
+  readonly takes?: number;
 }
 
 export interface Place {
@@ -61,7 +63,7 @@ export interface Placed extends Place {
 
 const LEFT = MIN_SHAPE_PX + GAP_PX / 2;
 const RIGHT = MIN_SHAPE_PX / 2 + GAP_PX / 2;
-const FAR_REACH = 2 * (MAX_NAME_PX + RIGHT);
+const FAR_REACH = 2 * (Math.max(MAX_NAME_PX, SIDEWAYS_NAME_PX) + RIGHT);
 
 /** The zooms anyone can reach, for comparing windows. */
 const CLOSEST = 1e-5;
@@ -323,25 +325,29 @@ export class Hooks {
   /** Where there is most room for it beside those that hang already, and what else is near at each depth, or null. */
   hang(request: Request, near: (lane: number) => readonly Near[] = () => []): Placed | null {
     const thread = { ...request, nameWidth: 0 };
-    const { hair: until = 0 } = request;
+    const { hair: until = 0, takes = 1 } = request;
     let best: (Placed & { shape: Window }) | null = null;
-    this.lanes.forEach((at, lane) => {
-      const blocks = at.blocks(request);
-      const beside = [...blocks.name, ...near(lane)];
+    for (let lane = 0; lane + takes <= this.lanes.length; lane++) {
+      const blocks = this.lanes.slice(lane, lane + takes).map((at) => at.blocks(request));
+      const beside = [...blocks.flatMap(({ name }) => name), ...near(lane)];
       const passes = this.lanes.slice(0, lane).flatMap((over) => over.blocks(thread).shape)
         .flatMap(({ closest, widest }) => (widest > until ? [{ closest: Math.max(closest, until), widest }] : []));
-      for (const free of gaps(within(request.scale, request.limits), [...blocks.shape, ...passes])) {
+      for (const free of gaps(within(request.scale, request.limits), [...blocks.flatMap(({ shape }) => shape), ...passes])) {
         const name = largest(nameGaps(free, beside, request.sizes));
         if (name && (!best || size(name) > size(best.shape) + 1e-9)) best = { request, lane, shape: { ...name }, name: { ...name } };
       }
-    });
+    }
     if (best) this.put(best);
     return best;
   }
 
+  private taken({ lane, request: { takes = 1 } }: Placed) {
+    return this.lanes.slice(lane, lane + takes);
+  }
+
   put(placed: Placed) {
     const { lane, shape, request } = placed;
-    this.lanes[lane].add(placed);
+    for (const at of this.taken(placed)) at.add(placed);
     const during = { closest: Math.max(shape.closest, request.hair ?? 0), widest: shape.widest };
     if (lane === 0 || during.closest >= during.widest) return;
     const hair = { ...placed, request: { ...request, nameWidth: 0 }, shape: during, name: null };
@@ -350,7 +356,7 @@ export class Hooks {
   }
 
   take(placed: Placed) {
-    this.lanes[placed.lane].remove(placed);
+    for (const at of this.taken(placed)) at.remove(placed);
     const hair = this.hairs.get(placed);
     if (hair) for (const over of this.lanes.slice(0, placed.lane)) over.remove(hair);
     this.hairs.delete(placed);

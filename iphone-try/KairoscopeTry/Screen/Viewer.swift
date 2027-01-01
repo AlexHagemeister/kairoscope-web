@@ -75,18 +75,24 @@ final class Viewer: UIView, UIScrollViewDelegate, UITextFieldDelegate, UIGesture
         let text: String? = switch what {
         case .image: nil
         case .gone: "It is no longer in your photos. This small copy is what the line kept."
+        case .waiting: "It is not in your photos yet. This is the small copy."
         case .hidden: "Kairoscope may not see this one in your photos. This is the small copy."
         case .unreached: "It is in iCloud, and did not come just now. This is the small copy."
         }
         says.attributedText = text.map { Look.words($0, Look.cormorant(17, 500, italic: true), Look.label, lineHeight: 22) }
-        if case .hidden = what { settings.isHidden = false } else { settings.isHidden = true }
+        settings.isHidden = switch what {
+        case .hidden: false
+        case .waiting: Library.status != .denied
+        default: true
+        }
         setNeedsLayout()
     }
 
     private func removes() {
         guard isSure else {
             isSure = true
-            remove.say(Look.words("it stays in your photos. take it off?", Look.jost(13), Look.gold, spacing: 0.02, underlined: true))
+            let stays = store.entries[id]?.asset != nil
+            remove.say(Look.words(stays ? "it stays in your photos. take it off?" : "it is nowhere else. erase it?", Look.jost(13), Look.gold, spacing: 0.02, underlined: true))
             return setNeedsLayout()
         }
         onRemove(id)
@@ -220,7 +226,13 @@ final class Viewer: UIView, UIScrollViewDelegate, UITextFieldDelegate, UIGesture
             let twice = UITapGestureRecognizer(target: self, action: #selector(closer))
             twice.numberOfTapsRequired = 2
             addGestureRecognizer(twice)
-            guard let asset else { return } // It is on its way into the library.
+            guard let asset else {
+                Task { @MainActor in
+                    self.last = .waiting
+                    self.found(.waiting)
+                }
+                return
+            }
             request = Library.open(asset, for: CGSize(width: 2400, height: 2400)) { [weak self] what in
                 guard let self else { return }
                 if case .image(let image, let isWhole) = what {

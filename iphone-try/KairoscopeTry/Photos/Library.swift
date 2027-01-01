@@ -19,15 +19,24 @@ enum Library {
         return isAllowed
     }
 
-    /// The file as it came from the camera. Gives what the library knows it by.
-    static func keep(_ shot: Shot) async throws -> String {
+    static func has(_ id: String) -> Bool { PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).count > 0 }
+
+    /// The file as it came from the camera. Gives what the library knows it by, and writes that to `note` before it is in there:
+    /// if the app is gone in between, the next start can see that it has it.
+    static func keep(_ shot: Shot, note: URL) async throws -> String {
         guard isAllowed else { throw Problem.notAllowed }
+        do { return try await put(shot, as: shot.isProxy ? .photoProxy : .photo, note) }
+        // The phone clears away what it needs to finish one, if that waits for long. What there is of it is a photo too.
+        catch let error as PHPhotosError where shot.isProxy && error.code == .invalidResource { return try await put(shot, as: .photo, note) }
+    }
+    private static func put(_ shot: Shot, as kind: PHAssetResourceType, _ note: URL) async throws -> String {
         var id: String?
         try await PHPhotoLibrary.shared().performChanges {
             let request = PHAssetCreationRequest.forAsset()
-            request.addResource(with: shot.isProxy ? .photoProxy : .photo, data: shot.data, options: nil)
+            request.addResource(with: kind, data: shot.data, options: nil)
             request.creationDate = shot.at
             id = request.placeholderForCreatedAsset?.localIdentifier
+            try? id?.write(to: note, atomically: true, encoding: .utf8)
         }
         guard let id else { throw Problem.failed }
         return id
@@ -40,6 +49,8 @@ enum Library {
         case gone
         /// It may be there, and Kairoscope is not allowed to see it.
         case hidden
+        /// The library has not taken it yet.
+        case waiting
         /// It is in iCloud, and could not be fetched.
         case unreached
     }

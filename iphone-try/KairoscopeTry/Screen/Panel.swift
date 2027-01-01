@@ -30,6 +30,7 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
     private let message = Message()
     private let discBox = UIView()
     private let libraryBox = UIView()
+    private let coming = UILabel()
     private var picker: PHPickerViewController?
     /// Whose view this stands in. The library's own view controller goes under it.
     weak var host: UIViewController?
@@ -64,7 +65,9 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
         libraryBox.layer.cornerRadius = 12
         libraryBox.layer.cornerCurve = .continuous
         discBox.addSubview(disc)
-        for view in [box, libraryBox, discBox, message, shutter, flip, other, check, now, when, close] { addSubview(view) }
+        coming.attributedText = Look.words("it is on its way", Look.cormorant(19, 500, italic: true), Look.label)
+        coming.alpha = 0
+        for view in [box, libraryBox, coming, discBox, message, shutter, flip, other, check, now, when, close] { addSubview(view) }
         now.say(Look.words("just now", Look.jost(13), Look.label, spacing: 0.06, underlined: true))
         when.addAction(UIAction { [weak self] _ in
             guard let self else { return }
@@ -94,6 +97,7 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
     }
     func leave() {
         reach = .nothing
+        brings(false)
         fade(to: 0, 0.2)
         picker?.willMove(toParent: nil)
         picker?.view.removeFromSuperview()
@@ -118,6 +122,7 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
             other.accessibilityLabel = isLibrary ? "camera" : "photos"
         }
         if next != .camera { message.isHidden = true }
+        showComing()
         setNeedsLayout()
         onShows(next)
     }
@@ -153,6 +158,18 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
     }
 
     // MARK: the library
+
+    /// The one that was chosen is not there at once: it may have to come from iCloud. Said only when it takes a moment.
+    func brings(_ isComing: Bool) {
+        isBringing = isComing
+        showComing()
+    }
+    private var isBringing = false
+    private func showComing() {
+        let shows = isBringing && shows == .library
+        coming.fade(to: shows ? 1 : 0, shows ? 0.35 : 0.15, after: shows ? 0.4 : 0)
+        picker?.view.fade(to: shows ? 0.25 : 1, shows ? 0.35 : 0.15, after: shows ? 0.4 : 0)
+    }
 
     private func addPicker() {
         var wanted = PHPickerConfiguration(photoLibrary: .shared())
@@ -237,6 +254,7 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
         message.frame = box.frame
         libraryBox.frame = CGRect(x: 0, y: 48, width: w, height: bounds.height - 48)
         picker?.view.frame = libraryBox.bounds
+        coming.frame = CGRect(x: 0, y: libraryBox.frame.midY - 20, width: w, height: 40)
         let y = min(box.frame.maxY - 58, bounds.height - safe - 46)
         shutter.frame = CGRect(x: w / 2 - 38, y: y - 38, width: 76, height: 76)
         flip.frame = CGRect(x: box.frame.maxX - 76, y: y - 28, width: 56, height: 56)

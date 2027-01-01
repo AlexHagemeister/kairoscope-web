@@ -19,7 +19,8 @@ struct Entry: Codable {
     }
 }
 
-/// What is on the line, in the app's own folder: one small file, and a tiny copy of each photo. Never the photo.
+/// What is on the line, in the app's own folder: one small file, and a tiny copy of each photo. The photo itself is there only
+/// from the shutter until the library has it.
 @MainActor
 final class Store {
     private(set) var entries: [String: Entry] = [:]
@@ -40,32 +41,105 @@ final class Store {
     init() {
         folder = URL.applicationSupportDirectory.appending(path: "Line")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: shots, withIntermediateDirectories: true)
+        readLine()
+        readWaiting()
+        readCopies()
+    }
+    private func readLine() {
         guard let data = try? Data(contentsOf: file) else { return }
         guard let all = try? JSONDecoder().decode([Entry].self, from: data) else {
             // Never written over: what cannot be read is put aside.
             try? FileManager.default.moveItem(at: file, to: folder.appendingPathComponent("unread-\(Int(Date().timeIntervalSince1970)).json"))
             return
         }
-        for entry in all {
-            entries[entry.id] = entry
+        for entry in all { entries[entry.id] = entry }
+    }
+    /// The small copies, and what the library has not taken yet.
+    private func readCopies() {
+        for entry in entries.values {
+            // One that waits may have never landed, and then it has none.
+            if !hasCopy(entry.id), let shot = shot(entry.id), let small = Library.small(shot.data) { save(copy: small, for: entry.id) }
             if let data = try? Data(contentsOf: copy(entry.id)) { copies[entry.id] = UIImage(data: data)?.cgImage.map(Store.calm) }
         }
     }
 
     private func copy(_ id: String) -> URL { folder.appendingPathComponent(id + ".jpg") }
 
-    func put(_ entry: Entry) { entries[entry.id] = entry }
+    func put(_ entry: Entry) {
+        entries[entry.id] = entry
+        if waiting[entry.id] != nil { waits(entry.id, entry) }
+    }
     func show(_ image: CGImage, for id: String) { copies[id] = Store.calm(image) }
 
-    /// Only what is in the library is written down. Anything else would be a photo that nobody can open.
-    func save() {
+    // MARK: what the library does not have yet
+
+    /// A photo from its shutter on. What belongs to it is written down at once, and the file as soon as the camera gives it.
+    struct Waiting: Codable {
+        /// Nil when it was taken off the line, or never got there. The library gets it all the same.
+        var entry: Entry?
+        let at: Date
+        var isProxy = false
+    }
+    private(set) var waiting: [String: Waiting] = [:]
+    /// How many were lost, since the app was gone before the camera gave them.
+    private(set) var lost = 0
+    private var shots: URL { folder.appendingPathComponent("Waiting") }
+    private func shot(_ id: String, _ kind: String) -> URL { shots.appendingPathComponent(id + "." + kind) }
+    /// Where the library's name for it is noted.
+    func note(_ id: String) -> URL { shot(id, "asset") }
+    func noted(_ id: String) -> String? { try? String(contentsOf: note(id), encoding: .utf8) }
+
+    private func readWaiting() {
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: shots.path)) ?? [] where name.hasSuffix(".json") {
+            let id = String(name.dropLast(5))
+            guard let data = try? Data(contentsOf: shot(id, "json")), let one = try? JSONDecoder().decode(Waiting.self, from: data) else { continue }
+            waiting[id] = one
+            guard FileManager.default.fileExists(atPath: shot(id, "photo").path) else {
+                lost += 1
+                erase(id)
+                continue
+            }
+            // With an asset it was in the library already, and only this was left to erase.
+            if let entry = one.entry, entries[id]?.asset == nil { entries[id] = entry }
+        }
+    }
+    func waits(_ id: String, _ entry: Entry?, at: Date? = nil, isProxy: Bool? = nil) {
+        var one = waiting[id] ?? Waiting(entry: entry, at: at ?? Date())
+        one.entry = entry
+        if let isProxy { one.isProxy = isProxy }
+        waiting[id] = one
+        try? JSONEncoder().encode(one).write(to: shot(id, "json"), options: .atomic)
+    }
+    /// The file, off the main thread. False when there was no room for it.
+    func write(_ shot: Shot, for id: String) async -> Bool {
+        let (data, url) = (shot.data, self.shot(id, "photo"))
+        return await Task.detached(priority: .userInitiated) { (try? data.write(to: url, options: .atomic)) != nil }.value
+    }
+    func shot(_ id: String) -> Shot? {
+        guard let one = waiting[id], let data = try? Data(contentsOf: shot(id, "photo")) else { return nil }
+        return Shot(data: data, isProxy: one.isProxy, at: one.at)
+    }
+    /// The library has it, or there is nothing to have.
+    func erase(_ id: String) {
+        waiting[id] = nil
+        // What it is goes last, so that no photo is left without it.
+        for kind in ["photo", "asset", "json"] { try? FileManager.default.removeItem(at: shot(id, kind)) }
+    }
+
+    // MARK: what is kept
+
+    /// Only what is in the library is written down here. The rest is among what waits.
+    @discardableResult
+    func save() -> Bool {
         let all = entries.values.filter { $0.asset != nil }.sorted { $0.id < $1.id }
-        guard let data = try? JSONEncoder().encode(all) else { return }
-        try? data.write(to: file, options: .atomic)
+        guard let data = try? JSONEncoder().encode(all) else { return false }
+        return (try? data.write(to: file, options: .atomic)) != nil
     }
     func save(copy image: CGImage, for id: String) {
         try? UIImage(cgImage: image).jpegData(compressionQuality: 0.8)?.write(to: copy(id), options: .atomic)
     }
+    func hasCopy(_ id: String) -> Bool { FileManager.default.fileExists(atPath: copy(id).path) }
     func image(_ id: String) -> UIImage? {
         // As it is, and not as calm as on the line.
         UIImage(contentsOfFile: copy(id).path) ?? copies[id].map { UIImage(cgImage: $0) }
@@ -73,6 +147,7 @@ final class Store {
     func remove(_ id: String) {
         entries[id] = nil
         copies[id] = nil
+        if waiting[id] != nil { waits(id, nil) }
         try? FileManager.default.removeItem(at: copy(id))
         save()
     }

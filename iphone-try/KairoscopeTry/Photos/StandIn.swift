@@ -13,6 +13,8 @@ final class StandIn: Eye {
 
     /// How long a photo takes. Another number shows what a slow one does: SIMCTL_CHILD_SHOT_SECONDS=2 xcrun simctl launch …
     private static let seconds = Double(ProcessInfo.processInfo.environment["SHOT_SECONDS"] ?? "") ?? 0.3
+    /// How long one from the library takes, as from iCloud.
+    static let bringing = Double(ProcessInfo.processInfo.environment["BRING_SECONDS"] ?? "") ?? 0
 
     func prepare() {}
     func open(mayAsk: Bool) {

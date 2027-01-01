@@ -91,13 +91,18 @@ final class Screen: UIViewController {
         center.addObserver(self, selector: #selector(calm), name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
         center.addObserver(self, selector: #selector(keyboard), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
         calm()
-        core.call("have", "[" + store.entries.values.map(\.forCore).joined(separator: ",") + "]")
+        tellCore()
         // So that the first tap finds it ready. It looks at nothing until then.
         eye.prepare()
         feel.prepare()
         let link = CADisplayLink(target: self, selector: #selector(frame))
         link.add(to: .main, forMode: .common)
         self.link = link
+    }
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if store.lost > 0 { tell(store.lost == 1 ? "A photo was lost. Kairoscope was closed before the camera had finished it." : "\(store.lost) photos were lost. Kairoscope was closed before the camera had finished them.") }
+        bringIn()
     }
 
     // MARK: places (DESIGN.md, "Places on the screen")
@@ -269,11 +274,14 @@ final class Screen: UIViewController {
             core.call("openDisc", size.width, size.height, view.traitCollection.displayScale)
             discIsOpen = true
             feel.ready()
+            // One that is still coming lands when it is there, and the disc can be turned until then.
+            if bringing != nil { panel.reach = .all }
         } else {
             core.call("closeDisc")
             discIsOpen = false
         }
         if what == .camera {
+            letGoOfBringing()
             // Before the photo and not after it, where it can be known.
             if Library.status == .denied || Library.status == .restricted {
                 // A finger on the dot may have opened it, and a picture would take the words away.
@@ -292,6 +300,7 @@ final class Screen: UIViewController {
         wentHome()
     }
     private func wentHome() {
+        letGoOfBringing()
         state = .idle
         discIsOpen = false
         panel.leave()
@@ -324,39 +333,104 @@ final class Screen: UIViewController {
         guard state == .adding, panel.shows == .camera else { return }
         // Set off before anything else, so that nothing lies between the thumb and the photo.
         let id = UUID().uuidString.lowercased()
+        working.insert(id)
         var arrived: Result<Shot, Error>?
         var waits: CheckedContinuation<Result<Shot, Error>, Never>?
         guard let seen = eye.shoot({ result in
-            if let waits { waits.resume(returning: result) } else { arrived = result }
-        }) else { return }
+            Task { @MainActor in
+                // Before anything is asked of the library, or of them.
+                if case .success(let shot) = result {
+                    self.store.waits(id, self.store.entries[id] ?? self.coming[id], isProxy: shot.isProxy)
+                    if await !self.store.write(shot, for: id) { NSLog("There was no room for a photo on its way to the library.") }
+                }
+                if let waits { waits.resume(returning: result) } else { arrived = result }
+            }
+        }) else {
+            working.remove(id)
+            return
+        }
+        let now = Date()
         feel.shutter()
         core.call("meant")
         panel.reach = .nothing
         panel.blink()
-        guard let when = When(core.call("took", Date().timeIntervalSince1970 * 1000)?.toString()), let small = Screen.small(seen) else { return }
-        let entry = Entry(id: id, timing: when.timing, taken: when.taken, ratio: seen.size.width / seen.size.height)
+        let when = When(core.call("took", now.timeIntervalSince1970 * 1000)?.toString())
+        let small = Screen.small(seen)
+        let entry = when.map { Entry(id: id, timing: $0.timing, taken: $0.taken, ratio: seen.size.width / seen.size.height) }
         coming[id] = entry
+        store.waits(id, entry, at: now)
+        if entry == nil {
+            panel.reach = .all
+            tell("That photo could not be put on the line. It goes into your library.")
+        }
 
         // iOS gives it a little more time to finish if they leave right away.
-        let work = UIApplication.shared.beginBackgroundTask()
+        let time = MoreTime()
         Task {
-            defer { UIApplication.shared.endBackgroundTask(work) }
+            defer {
+                working.remove(id)
+                time.end()
+            }
+            var isAllowed = Library.isAllowed
             if Library.status == .notDetermined {
                 // Only the first time. The photo is there while they are asked about it.
                 let still = hold(seen)
-                let isAllowed = await Library.ask()
+                isAllowed = await Library.ask()
                 still.removeFromSuperview()
-                guard isAllowed else {
-                    coming[id] = nil
-                    panel.reach = .all
-                    return panel.cannot("This photo was not kept. Kairoscope may not put photos into your library.", inSettings: true, over: seen)
-                }
             }
-            fly(seen, from: panel.box.convert(panel.box.bounds, to: view), to: when.x) { self.land(entry, small) }
+            if isAllowed, let when, let entry {
+                fly(seen, from: panel.box.convert(panel.box.bounds, to: view), to: when.x) { self.land(entry, small) }
+            }
             let result = if let arrived { arrived } else { await withCheckedContinuation { waits = $0 } }
+            if !isAllowed, case .success = result { return leaveWaiting(id, small, over: seen) }
             await keep(result, id)
         }
     }
+    /// Kairoscope may not put it into the library. It is on the line, and its file stays here until the library may have it.
+    private func leaveWaiting(_ id: String, _ small: CGImage?, over seen: UIImage) {
+        if let entry = coming.removeValue(forKey: id) {
+            if let small {
+                store.show(small, for: id)
+                store.save(copy: small, for: id)
+            }
+            store.put(entry)
+            tellCore()
+        }
+        guard state == .adding else { return }
+        panel.reach = .all
+        eye.close()
+        panel.cannot("This photo is not in your library yet. Kairoscope may not put photos there.", inSettings: true, over: seen)
+    }
+    /// Everything there is, as it is here.
+    private func tellCore() { core.call("have", "[" + store.entries.values.map(\.forCore).joined(separator: ",") + "]") }
+
+    /// What was left from the last time goes into the library now.
+    private func bringIn() {
+        let ids = store.waiting.keys.filter { !working.contains($0) }
+        guard !ids.isEmpty else { return }
+        working.formUnion(ids)
+        let time = MoreTime()
+        Task {
+            defer {
+                working.subtract(ids)
+                time.end()
+            }
+            // Asked here only if the app was gone while they were being asked.
+            let isNew = Library.status == .notDetermined
+            guard await Library.ask() else {
+                if isNew { tell("That photo is not in your library yet. Kairoscope may not put photos there.", inSettings: true) }
+                return
+            }
+            for id in ids {
+                guard let shot = store.shot(id) else { continue }
+                // It may have got there, with only this left to do.
+                if let asset = store.noted(id), Library.has(asset) { kept(id, asset, shot.data) } else { await keep(.success(shot), id) }
+            }
+        }
+    }
+    /// Photos that are being put into the library right now.
+    private var working: Set<String> = []
+
     private func hold(_ image: UIImage) -> UIView {
         let still = UIImageView(image: image)
         still.contentMode = .scaleAspectFill
@@ -370,37 +444,47 @@ final class Screen: UIViewController {
     private func keep(_ result: Result<Shot, Error>, _ id: String) async {
         do {
             let shot = try result.get()
-            let asset = try await Library.keep(shot)
-            guard var entry = store.entries[id] ?? coming[id] else { return } // Taken back meanwhile. It stays in the library.
-            entry.asset = asset
-            if let small = Library.small(shot.data) {
-                entry.ratio = Double(small.width) / Double(small.height)
-                store.show(small, for: id)
-                store.save(copy: small, for: id)
-            }
-            if coming[id] != nil { coming[id] = entry } else {
-                store.put(entry)
-                store.save()
-                core.call("put", entry.forCore)
-            }
+            kept(id, try await Library.keep(shot, note: store.note(id)), shot.data)
         } catch {
-            guard store.entries[id] != nil || coming[id] != nil else { return }
+            let isForbidden = if case Library.Problem.notAllowed = error { true } else { false }
+            // With its file here it is not lost. It stays on the line, and is tried again.
+            if store.shot(id) != nil {
+                return tell(isForbidden ? "That photo is not in your library yet. Kairoscope may not put photos there." : "That photo is not in your library yet. Kairoscope tries again when you come back to it.", inSettings: isForbidden)
+            }
             coming[id] = nil
             if store.entries[id] != nil { remove(id) }
-            let isForbidden = if case Library.Problem.notAllowed = error { true } else { false }
-            tell(isForbidden ? "That photo was not kept. Kairoscope may not put photos into your library." : "That photo was not kept. Something went wrong on the way into your library.", inSettings: isForbidden)
+            store.erase(id)
+            tell("That photo was not kept. Something went wrong as it was taken.")
         }
+    }
+    /// The library has it.
+    private func kept(_ id: String, _ asset: String, _ data: Data) {
+        guard var entry = store.entries[id] ?? coming[id] else { return store.erase(id) } // Taken back meanwhile. It stays in the library.
+        entry.asset = asset
+        if let small = Library.small(data) {
+            entry.ratio = Double(small.width) / Double(small.height)
+            store.show(small, for: id)
+            store.save(copy: small, for: id)
+        }
+        // Still in the air: it is written down as it lands.
+        if coming[id] != nil { return coming[id] = entry }
+        store.put(entry)
+        if store.save() { store.erase(id) }
+        core.call("put", entry.forCore)
     }
     /// On their way to the line.
     private var coming: [String: Entry] = [:]
 
-    private func land(_ entry: Entry, _ small: CGImage) {
+    private func land(_ entry: Entry, _ small: CGImage?) {
         // It may have come from the camera meanwhile.
         let now = coming.removeValue(forKey: entry.id)
         guard let now else { return wentHomeAfterAll() }
-        if store.copies[entry.id] == nil { store.show(small, for: entry.id) }
+        if let small {
+            if store.copies[entry.id] == nil { store.show(small, for: entry.id) }
+            if !store.hasCopy(entry.id) { store.save(copy: small, for: entry.id) }
+        }
         store.put(now)
-        store.save()
+        if store.save(), now.asset != nil { store.erase(entry.id) }
         feel.land()
         core.call("land", now.forCore)
         wentHome()
@@ -473,12 +557,18 @@ final class Screen: UIViewController {
         let type = provider.registeredTypeIdentifiers.first { UTType($0)?.conforms(to: .image) == true } ?? UTType.image.identifier
         let adding = UUID()
         bringing = adding
-        provider.loadDataRepresentation(forTypeIdentifier: type) { data, _ in
+        panel.brings(true)
+        bringingIt = provider.loadDataRepresentation(forTypeIdentifier: type) { data, _ in
             // Off the main thread already.
             let small = data.flatMap { Library.small($0) }
             let said = data.map { Library.said(by: $0) } ?? Library.Said()
             Task { @MainActor in
+                #if targetEnvironment(simulator)
+                try? await Task.sleep(for: .seconds(StandIn.bringing))
+                #endif
                 guard self.bringing == adding, self.state == .adding else { return }
+                self.bringing = nil
+                self.panel.brings(false)
                 guard let small else {
                     self.panel.reach = .all
                     return self.tell("That photo could not be read.")
@@ -499,6 +589,15 @@ final class Screen: UIViewController {
         }
     }
     private var bringing: UUID?
+    private var bringingIt: Progress?
+    /// They went on to something else.
+    private func letGoOfBringing() {
+        guard bringing != nil else { return }
+        bringing = nil
+        bringingIt?.cancel()
+        panel.brings(false)
+        panel.reach = .all
+    }
 
     // MARK: what is on the line
 
@@ -524,8 +623,12 @@ final class Screen: UIViewController {
         viewer.onClose = { [weak self] in self?.close($0) }
         viewer.onName = { [weak self] in self?.name($0, $1) }
         viewer.onRemove = { [weak self] id in
-            self?.close(nil)
-            self?.remove(id)
+            guard let self else { return }
+            close(nil)
+            // Nowhere else, and they said so: then it goes altogether.
+            let isOnlyHere = store.entries[id]?.asset == nil && !working.contains(id)
+            remove(id)
+            if isOnlyHere { store.erase(id) }
         }
         viewer.onWhen = { [weak self] id in
             guard let self else { return }
@@ -604,6 +707,7 @@ final class Screen: UIViewController {
         feel.rest()
     }
     @objc private func cameBack() {
+        bringIn()
         core.call("hide", false)
         link?.isPaused = false
         if state == .adding && panel.shows == .camera { shows(.camera) }
@@ -617,5 +721,20 @@ final class Screen: UIViewController {
             // The names and pictures are under it, and would show through the words.
             self.offer.backgroundColor = isOver ? Look.ground.withAlphaComponent(0.9) : .clear
         }
+    }
+}
+
+/// More time from iOS after they leave. It is given back when it is done with, or when iOS wants it, and only once.
+@MainActor
+private final class MoreTime {
+    private var task = UIBackgroundTaskIdentifier.invalid
+    init() {
+        // What is not done by then has its file, and is done on the next start.
+        task = UIApplication.shared.beginBackgroundTask { MainActor.assumeIsolated { self.end() } }
+    }
+    func end() {
+        guard task != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(task)
+        task = .invalid
     }
 }

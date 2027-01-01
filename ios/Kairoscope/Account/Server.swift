@@ -54,6 +54,22 @@ struct Kairoscope: Server {
     private static let fetches = session(wait: 30)
 
     let base: URL
+    private static let live = URL(string: "https://kairoscope.alexhagemeister.dev")!
+    /// What the build says (Base.xcconfig). Without encryption only on this Mac, and only in a Debug build.
+    static var here: Kairoscope {
+        guard let text = Bundle.main.object(forInfoDictionaryKey: "KairoscopeServer") as? String, let base = URL(string: text), base.host() != nil else { return Kairoscope(base: live) }
+        #if DEBUG
+        if base.scheme == "http", base.host() == "localhost" { return Kairoscope(base: base) }
+        #endif
+        return Kairoscope(base: base.scheme == "https" ? base : live)
+    }
+    /// Who stands in for Google, and nil for Google.
+    static var test: String? {
+        #if DEBUG
+        if let name = Bundle.main.object(forInfoDictionaryKey: "KairoscopeTestPerson") as? String, !name.isEmpty, here.base.host() == "localhost" { return name }
+        #endif
+        return nil
+    }
 
     private func ask(_ path: String, since: String? = nil, post body: [String: Any]? = nil, isPost: Bool = false, _ token: String? = nil) async throws -> Any {
         var parts = URLComponents(url: base.appending(path: path), resolvingAgainstBaseURL: false)!

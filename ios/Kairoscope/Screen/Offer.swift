@@ -9,7 +9,7 @@ final class Offer: UIView {
     var onLeave: () -> Void = {}
     /// The entry that was put there. Nil when something was taken off.
     private(set) var id: String?
-    private var isThere = false
+    private(set) var isThere = false
     private var undoes: () -> Void = {}
     private var ends: () -> Void = {}
     private let field = Title(21, asking: "say something", returns: .done)

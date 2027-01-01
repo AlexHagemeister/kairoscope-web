@@ -185,6 +185,12 @@ final class Keeper {
     }
     /// What the library calls it here. That changes with the phone, and its name in iCloud does not.
     func find(_ photo: Photo) async -> String? {
+        // One from the account may be in this library too. Whether they let Kairoscope look is asked when they open it.
+        if photo.asset == nil, let name = photo.libraryId {
+            guard await shelf.ask(), let asset = await shelf.asset(of: name) else { return nil }
+            do { try store.put(asset: asset, of: photo.id) } catch { NSLog("What the library calls a photo could not be written down: \(error)") }
+            return asset
+        }
         guard let asset = photo.asset, shelf.isAllowed, !shelf.has(asset), let name = photo.libraryId, let new = await shelf.asset(of: name) else { return photo.asset }
         do { try store.put(asset: new, of: photo.id) } catch { NSLog("What the library calls a photo now could not be written down: \(error)") }
         return new

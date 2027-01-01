@@ -32,6 +32,8 @@ final class Catching {
     var onBack: (_ got: Got?, _ known: String?) -> Void = { _, _ in }
     /// Something else is known of a photo: it is in the library, or is not and will not be yet, or was lost.
     var onNews: (_ photo: String) -> Void = { _ in }
+    /// More may be known of photos than before, such as what their files are.
+    var onLookedUp: () -> Void = {}
     /// Something that has to be said, wherever they are by now.
     var onProblem: (_ words: String, _ inSettings: Bool) -> Void = { _, _ in }
 
@@ -284,7 +286,7 @@ final class Catching {
     /// New moments on their way to the line, each by its photo. They are written down already, and the line has not got them yet.
     private var flying: [String: String] = [:]
     /// The photos and their moments.
-    private var inTheAir: Set<String> { Set(flying.keys).union(flying.values) }
+    var inTheAir: Set<String> { Set(flying.keys).union(flying.values) }
 
     private func shoot() {
         guard isTaking, panel.shows == .camera else { return }
@@ -344,6 +346,7 @@ final class Catching {
             case .kept:
                 onNews(id)
                 await keeper.lookUp()
+                onLookedUp()
             case .later where !isAllowed && moment != nil: onNews(id)
             case .later where !isAllowed: leaveWaiting(id, small, over: seen)
             case .later(let isForbidden):
@@ -510,6 +513,7 @@ final class Catching {
         // The library gives its original, and this is how it looks now. Where Kairoscope may not see it, this is all there is.
         await keeper.read(data, of: photo.id, asItStays: !shelf.has(asset))
         await keeper.lookUp()
+        onLookedUp()
     }
     /// It is on the line, or on the moment that was to get it.
     private func go(to photo: Photo) {
@@ -554,6 +558,7 @@ final class Catching {
             if brought.isRefused { onProblem("That photo is not in your library yet. Kairoscope cannot put photos there.", true) }
             if brought.later > 0 { onProblem("That photo is not in your library yet. Kairoscope tries again when you come back to it.", false) }
             await keeper.lookUp()
+            onLookedUp()
         }
     }
     private func tellLost(_ lost: Keeper.Lost) {

@@ -1,3 +1,7 @@
 PRODUCT_BUNDLE_IDENTIFIER = com.example.kairoscope-try
 CODE_SIGN_STYLE = Automatic
+// Where everything on the web is. The $() keeps the two slashes from beginning a comment.
+KAIROSCOPE_SERVER = https:/$()/kairoscope.alexhagemeister.dev
+// A made-up person, who stands in for Google under `next dev`. Only a Debug build looks at it.
+KAIROSCOPE_TEST_PERSON =
 #include? "Local.xcconfig"

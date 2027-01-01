@@ -15,7 +15,7 @@ import { ENTRY_PROBLEMS, isBare, parseText, spokenName } from "@/core/entry";
 import type { Box, Item, Picture, Room } from "@/core/layout";
 import { toMinute } from "@/core/photo";
 import { takenAt } from "@/core/photo/file";
-import { add, diffSeconds, extent, formatGiven, fromUnixMs, givenAt, type EntryTiming, type GivenDate, type Moment } from "@/core/time";
+import { add, diffSeconds, extent, formatGiven, formatTiming, fromUnixMs, givenAt, parseTiming, type EntryTiming, type GivenDate, type Moment } from "@/core/time";
 import { deviceZone, intlZones } from "@/core/time/intl-zones";
 import { momentAt, viewOf, xOf } from "@/core/view";
 import {
@@ -328,7 +328,11 @@ const calls = {
     const has = JSON.parse(all) as { entries: Entry[]; photos: Photo[] };
     entries.clear();
     photos.clear();
-    for (const one of has.entries) entries.set(one.id, one);
+    for (const one of has.entries) {
+      // From a newer Kairoscope, perhaps. It is kept as it is, and has no place here.
+      if (parseTiming(one.timing).ok) entries.set(one.id, one);
+      else native.log("A moment has a date that cannot be read.");
+    }
     for (const one of has.photos) photos.set(one.id, one);
     lay();
   },
@@ -445,8 +449,8 @@ const calls = {
     if (entries.delete(id)) lay();
   },
   when(id: string): string {
-    const start = entries.get(id)?.timing.start;
-    return start && start !== "unknown" ? formatGiven(start, locale) : "";
+    const timing = entries.get(id)?.timing;
+    return timing ? formatTiming(timing, locale, intlZones) : "";
   },
   /** Where the stack with this photo on top lies, or nothing. */
   lies: (id: string) => things.lies(id),

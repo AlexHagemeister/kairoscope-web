@@ -22,6 +22,8 @@ final class LineView: UIView {
     var onTouch: () -> Void = {}
     /// A finger on the dot may be about to take a photo, or it is not.
     var onReady: (Bool) -> Void = { _ in }
+    /// Something begins to be added, or that is over.
+    var onRaise: (Bool) -> Void = { _ in }
     /// Drawn with every frame while it is open.
     weak var disc: Canvas?
     /// Something is being added, and the line is up.
@@ -88,7 +90,7 @@ final class LineView: UIView {
         link?.isPaused = isResting
     }
     /// Small copies that are off the screen leave memory. The core knows which, and asks again when one is seen.
-    private func thin(to most: Int) { core.call("forget", copies.thin(core.call("unseen")?.toArray() as? [String] ?? [], to: most)) }
+    func thin(to most: Int) { core.call("forget", copies.thin(core.call("unseen")?.toArray() as? [String] ?? [], to: most)) }
     @objc private func isShort() { thin(to: 0) }
     private var frames = 0
     @objc private func calm() { core.call("calm", UIAccessibility.isReduceMotionEnabled) }
@@ -127,6 +129,7 @@ final class LineView: UIView {
 
     func raise(_ isUp: Bool, soon: Bool = false) {
         isRaised = isUp
+        onRaise(isUp)
         let calm = UIAccessibility.isReduceMotionEnabled
         let to = isUp ? CGAffineTransform(translationX: 0, y: raisedTo - bounds.height / 2) : .identity
         // A second tap may send it home, so it waits a moment, and is up at the same time all the same.

@@ -5,6 +5,7 @@ import UIKit
 final class Opening {
     private let line: LineView
     private let keeper: Keeper
+    private let fetching: Fetching
     private var store: Store { keeper.store }
     private var viewer: Viewer?
     var isOpen: Bool { viewer != nil }
@@ -20,12 +21,12 @@ final class Opening {
     /// Also to erase something takes a little room.
     static let stillThere = "That could not be taken off. It is still on the line. This phone may have no room left."
 
-    init(line: LineView, keeper: Keeper) { (self.line, self.keeper) = (line, keeper) }
+    init(line: LineView, keeper: Keeper, fetching: Fetching) { (self.line, self.keeper, self.fetching) = (line, keeper, fetching) }
 
     func open(_ about: String, in view: UIView) {
         guard viewer == nil, let opened = try? JSONDecoder().decode(Core.Opened.self, from: Data(about.utf8)), !opened.pages.isEmpty,
               opened.pages.allSatisfy({ store.entry($0.entry) != nil }) else { return }
-        let viewer = Viewer(opened, keeper: keeper) { [line] in line.core.call("when", $0)?.toString() ?? "" }
+        let viewer = Viewer(opened, keeper: keeper, fetching: fetching) { [line] in line.core.call("when", $0)?.toString() ?? "" }
         viewer.frame = view.bounds
         viewer.onClose = { [weak self] in self?.close() }
         viewer.onSay = { [weak self] in self?.say($0, $1, $2) ?? true }
@@ -72,8 +73,11 @@ final class Opening {
         if store.photo(photo) != nil { viewer.lookAgain(at: photo) } else if !viewer.drop(photo) { close(toTheLine: false) }
     }
 
+    /// They were signed out, and what is open may be the account's.
+    func closeTheirs() { if viewer?.isTheirs == true { close(toTheLine: false) } }
     private func close(toTheLine: Bool = true) {
         guard let viewer, let view = viewer.superview else { return }
+        fetching.stopFull()
         self.viewer = nil
         viewer.endEditing(true)
         line.isCovered = false

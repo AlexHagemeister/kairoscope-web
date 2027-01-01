@@ -93,6 +93,12 @@ struct Library: Shelf {
         case waiting
         /// It never will, since the photo was lost before the camera had finished it.
         case onlyCopy
+        /// The account has it as a link, and this library does not know it, or not yet.
+        case elsewhere
+        /// It is kept on the server, and is on its way. Nothing is said of that.
+        case coming
+        /// It is kept on the server, and did not come.
+        case notLoaded
         /// It is in iCloud, and could not be fetched.
         case unreached
     }

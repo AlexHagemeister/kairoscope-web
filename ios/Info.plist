@@ -8,6 +8,10 @@
 	<true/>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>KairoscopeServer</key>
+	<string>$(KAIROSCOPE_SERVER)</string>
+	<key>KairoscopeTestPerson</key>
+	<string>$(KAIROSCOPE_TEST_PERSON)</string>
 	<key>NSCameraUsageDescription</key>
 	<string>To take a photo right from the line.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

@@ -4,3 +4,7 @@
 DEVELOPMENT_TEAM =
 // Any name of your own that nobody else uses. A phone that has the small test needs the test's: then this installs over it and takes over what is on its line.
 PRODUCT_BUNDLE_IDENTIFIER = com.example.kairoscope-try
+
+// To try it in the simulator against `bunx next dev -p 3165`, with a test person of your own:
+// KAIROSCOPE_SERVER = http:/$()/localhost:3165
+// KAIROSCOPE_TEST_PERSON = your-slug

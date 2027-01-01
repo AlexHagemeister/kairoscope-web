@@ -83,7 +83,7 @@ final class Account {
                 default: .notWorking
                 }
             } catch {
-                NSLog("Signing in could not be written down: \(type(of: error))")
+                NSLog("Signing in could not be written down: \(error)")
                 says = .notFinished
             }
         }

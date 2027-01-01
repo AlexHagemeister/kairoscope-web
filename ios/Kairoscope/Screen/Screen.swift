@@ -1,13 +1,19 @@
+import Network
 import UIKit
 
 /// All there is: the line, and what comes up under it or over it. It only puts the parts together and says what one has to do with
-/// another: LineView runs the line, Catching adds to it, and Opening shows what is on it.
+/// another: LineView runs the line, Catching adds to it, Opening shows what is on it, and Wheel is the way to one's
+/// account, from which more comes onto it.
 @MainActor
 final class Screen: UIViewController {
     private let line: LineView
     private let catching: Catching
     private let opening: Opening
     private let store: Store
+    private let account: Account
+    private let fetching: Fetching
+    private let wheel: Wheel
+    private let network = NWPathMonitor()
 
     init(store: Store) {
         let shelf = Library()
@@ -15,7 +21,11 @@ final class Screen: UIViewController {
         self.store = store
         line = LineView(store: keeper.store)
         catching = Catching(line: line, keeper: keeper, shelf: shelf)
-        opening = Opening(line: line, keeper: keeper)
+        let keys = Keychain()
+        account = Account(store: store, server: Kairoscope.here, keys: keys)
+        fetching = Fetching(account: account, keys: keys)
+        wheel = Wheel(account: account)
+        opening = Opening(line: line, keeper: keeper, fetching: fetching)
         super.init(nibName: nil, bundle: nil)
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -24,7 +34,7 @@ final class Screen: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = Look.ground
-        for one in [line, catching.panel, catching.offer] { view.addSubview(one) }
+        for one in [line, catching.panel, catching.offer, wheel] { view.addSubview(one) }
         catching.panel.host = self
         line.onTell = { [weak self] what, about in self?.hear(what, about) }
         line.onTouch = { [weak self] in
@@ -40,12 +50,73 @@ final class Screen: UIViewController {
         catching.onBack = { [weak self] in self?.opening.comeBack(with: $0, known: $1) }
         catching.onNews = { [weak self] in self?.opening.lookAgain(at: $0) }
 
+        connect()
+
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(left), name: UIApplication.didEnterBackgroundNotification, object: nil)
         center.addObserver(self, selector: #selector(cameBack), name: UIApplication.willEnterForegroundNotification, object: nil)
         center.addObserver(self, selector: #selector(keyboard), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
         catching.findLost()
         line.show()
+        account.refresh()
+        fetching.thin()
+    }
+
+    // MARK: what comes from the account
+
+    private func connect() {
+        let (line, fetching) = (line, fetching)
+        account.onChange = { [weak self] in self?.wheel.show() }
+        account.onLine = { [weak self] in self?.hasNews() }
+        fetching.wanted = { line.copies.wanted() }
+        fetching.onGiveUp = { line.copies.giveUp($0) }
+        fetching.onCopy = { id, copy in line.copies.show(copy, for: id) }
+        line.copies.onMissing = { Task { @MainActor in fetching.wake() } }
+        line.onRaise = { [weak self] in self?.wheel.isAway = $0 }
+        wheel.onTouch = { [weak self] in
+            self?.catching.offer.leave()
+            self?.catching.hear("touched", "")
+        }
+        catching.onLookedUp = { [weak self] in self?.tidy() }
+        // There is a connection again. What is new is read without waiting for the next try.
+        network.pathUpdateHandler = { [weak self] path in
+            let isThere = path.status == .satisfied
+            Task { @MainActor in
+                guard let self else { return }
+                if isThere && !self.isConnected { self.account.refresh() }
+                self.isConnected = isThere
+            }
+        }
+        network.start(queue: .main)
+    }
+    private var isConnected = true
+
+    private func hasNews() {
+        isStale = true
+        guard account.member == nil else { return tidy() }
+        // What was the account's is gone at once, whatever they are looking at.
+        catching.offer.leave()
+        opening.closeTheirs()
+        line.show(without: catching.inTheAir)
+        line.thin(to: 0)
+        isStale = false
+    }
+    /// The line shows something that is not so any more.
+    private var isStale = false
+    private var tidying: Task<Void, Never>?
+    /// Shows what is new, and what is there twice once. It waits while something is added or looked at, or can still be taken back:
+    /// those go by the IDs of moments, and nothing moves under a finger.
+    private func tidy() {
+        guard tidying == nil else { return }
+        tidying = Task { [weak self] in
+            while let self, !(catching.isIdle && catching.inTheAir.isEmpty && !catching.offer.isThere && !opening.isOpen) { try? await Task.sleep(for: .seconds(0.5)) }
+            guard let self else { return }
+            tidying = nil
+            do { if try store.joinTwins() { isStale = true } } catch { NSLog("What is there twice could not be told: \(type(of: error))") }
+            guard isStale else { return }
+            isStale = false
+            line.show()
+        }
     }
     private var hasAppeared = false
     override func viewDidAppear(_ animated: Bool) {
@@ -70,6 +141,7 @@ final class Screen: UIViewController {
         let size = view.bounds.size
         line.frame = view.bounds
         // By its place and size, since the keyboard moves it.
+        wheel.frame = view.bounds
         catching.offer.bounds.size = CGSize(width: size.width, height: 44)
         catching.offer.center = CGPoint(x: size.width / 2, y: size.height - line.foot - 20)
         catching.panel.frame = CGRect(x: 0, y: line.underRaised, width: size.width, height: size.height - line.underRaised)
@@ -111,6 +183,7 @@ final class Screen: UIViewController {
     }
     @objc private func cameBack() {
         catching.bringIn()
+        account.refresh()
         line.rest(false)
         catching.cameBack()
     }

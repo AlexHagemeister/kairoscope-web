@@ -31,6 +31,9 @@ enum Library {
     }
     private static func put(_ shot: Shot, as kind: PHAssetResourceType, _ note: URL) async throws -> String {
         var id: String?
+        #if targetEnvironment(simulator)
+        try await StandIn.slowLibrary()
+        #endif
         try await PHPhotoLibrary.shared().performChanges {
             let request = PHAssetCreationRequest.forAsset()
             request.addResource(with: kind, data: shot.data, options: nil)

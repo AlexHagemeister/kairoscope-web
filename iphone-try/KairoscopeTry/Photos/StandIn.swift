@@ -15,6 +15,16 @@ final class StandIn: Eye {
     private static let seconds = Double(ProcessInfo.processInfo.environment["SHOT_SECONDS"] ?? "") ?? 0.3
     /// How long one from the library takes, as from iCloud.
     static let bringing = Double(ProcessInfo.processInfo.environment["BRING_SECONDS"] ?? "") ?? 0
+    /// How long the library takes, and how often it fails first.
+    private static let library = Double(ProcessInfo.processInfo.environment["LIBRARY_SECONDS"] ?? "") ?? 0
+    private static var fails = Int(ProcessInfo.processInfo.environment["LIBRARY_FAILS"] ?? "") ?? 0
+    static func slowLibrary() async throws {
+        if fails > 0 {
+            fails -= 1
+            throw Library.Problem.failed
+        }
+        try await Task.sleep(for: .seconds(library))
+    }
 
     func prepare() {}
     func open(mayAsk: Bool) {

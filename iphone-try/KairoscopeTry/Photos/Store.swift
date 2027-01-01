@@ -90,6 +90,10 @@ final class Store {
     func note(_ id: String) -> URL { shot(id, "asset") }
     func noted(_ id: String) -> String? { try? String(contentsOf: note(id), encoding: .utf8) }
 
+    private func hasFile(_ id: String) -> Bool { FileManager.default.fileExists(atPath: shot(id, "photo").path) }
+    /// What the library knows it by, as far as that is known: with no file left here, what was noted is all there is.
+    func asset(_ id: String) -> String? { entries[id]?.asset ?? (waiting[id] != nil && !hasFile(id) ? noted(id) : nil) }
+
     private func readWaiting() {
         for name in (try? FileManager.default.contentsOfDirectory(atPath: shots.path)) ?? [] where name.hasSuffix(".json") {
             let id = String(name.dropLast(5))
@@ -100,13 +104,19 @@ final class Store {
                 continue
             }
             waiting[id] = one
-            guard FileManager.default.fileExists(atPath: shot(id, "photo").path) else {
+            // With a note but no file the library may have it, and only the library can say (Screen.bringIn).
+            guard hasFile(id) || noted(id) != nil else {
                 lost += 1
                 erase(id)
                 try? FileManager.default.removeItem(at: copy(id))
                 continue
             }
             if let entry = one.entry { entries[id] = entry }
+        }
+        // A note is the last that is erased, and may be left over.
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: shots.path)) ?? [] where name.hasSuffix(".asset") {
+            let id = String(name.dropLast(6))
+            if !FileManager.default.fileExists(atPath: shot(id, "json").path) { try? FileManager.default.removeItem(at: note(id)) }
         }
     }
     func waits(_ id: String, _ entry: Entry?, at: Date? = nil, isProxy: Bool? = nil) {
@@ -128,8 +138,8 @@ final class Store {
     /// The library has it, or there is nothing to have.
     func erase(_ id: String) {
         waiting[id] = nil
-        // What it is goes last, so that no photo is left without it.
-        for kind in ["photo", "asset", "json"] { try? FileManager.default.removeItem(at: shot(id, kind)) }
+        // The note goes last: without its file, it says that the photo is not lost.
+        for kind in ["photo", "json", "asset"] { try? FileManager.default.removeItem(at: shot(id, kind)) }
     }
 
     // MARK: what is kept

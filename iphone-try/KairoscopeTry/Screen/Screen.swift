@@ -101,8 +101,12 @@ final class Screen: UIViewController {
     }
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        if store.lost > 0 { tell(store.lost == 1 ? "A photo was lost. Kairoscope was closed before the camera had finished it." : "\(store.lost) photos were lost. Kairoscope was closed before the camera had finished them.") }
+        tellLost(store.lost)
         bringIn()
+    }
+    private func tellLost(_ lost: Int) {
+        guard lost > 0 else { return }
+        tell(lost == 1 ? "A photo was lost. Kairoscope was closed before the camera had finished it." : "\(lost) photos were lost. Kairoscope was closed before the camera had finished them.")
     }
 
     // MARK: places (DESIGN.md, "Places on the screen")
@@ -421,11 +425,19 @@ final class Screen: UIViewController {
                 if isNew { tell("That photo is not in your library yet. Kairoscope may not put photos there.", inSettings: true) }
                 return
             }
+            var lost = 0
             for id in ids {
-                guard let shot = store.shot(id) else { continue }
+                let shot = store.shot(id)
                 // It may have got there, with only this left to do.
-                if let asset = store.noted(id), Library.has(asset) { kept(id, asset, shot.data) } else { await keep(.success(shot), id) }
+                if let asset = store.noted(id), Library.has(asset) { kept(id, asset, shot?.data) }
+                else if let shot { await keep(.success(shot), id) }
+                else {
+                    lost += 1
+                    remove(id)
+                    store.erase(id)
+                }
             }
+            tellLost(lost)
         }
     }
     /// Photos that are being put into the library right now.
@@ -458,10 +470,10 @@ final class Screen: UIViewController {
         }
     }
     /// The library has it.
-    private func kept(_ id: String, _ asset: String, _ data: Data) {
+    private func kept(_ id: String, _ asset: String, _ data: Data?) {
         guard var entry = store.entries[id] ?? coming[id] else { return store.erase(id) } // Taken back meanwhile. It stays in the library.
         entry.asset = asset
-        if let small = Library.small(data) {
+        if let data, let small = Library.small(data) {
             entry.ratio = Double(small.width) / Double(small.height)
             store.show(small, for: id)
             store.save(copy: small, for: id)
@@ -622,11 +634,12 @@ final class Screen: UIViewController {
         viewer.frame = view.bounds
         viewer.onClose = { [weak self] in self?.close($0) }
         viewer.onName = { [weak self] in self?.name($0, $1) }
-        viewer.onRemove = { [weak self] id in
+        viewer.isOnItsWay = { [weak self] in self?.working.contains($0) == true }
+        viewer.onRemove = { [weak self] id, stays in
             guard let self else { return }
             close(nil)
             // Nowhere else, and they said so: then it goes altogether.
-            let isOnlyHere = store.entries[id]?.asset == nil && !working.contains(id)
+            let isOnlyHere = !stays && store.asset(id) == nil && !working.contains(id)
             remove(id)
             if isOnlyHere { store.erase(id) }
         }

@@ -7,7 +7,10 @@ final class Viewer: UIView, UIScrollViewDelegate, UITextFieldDelegate, UIGesture
     var onClose: (_ id: String) -> Void = { _ in }
     var onName: (_ id: String, _ name: String) -> Void = { _, _ in }
     var onWhen: (_ id: String) -> Void = { _ in }
-    var onRemove: (_ id: String) -> Void = { _ in }
+    /// `stays` is what they were told: it stays in their photos.
+    var onRemove: (_ id: String, _ stays: Bool) -> Void = { _, _ in }
+    /// It is on its way into the library right now.
+    var isOnItsWay: (_ id: String) -> Bool = { _ in false }
 
     private let ids: [String]
     private let store: Store
@@ -24,7 +27,8 @@ final class Viewer: UIView, UIScrollViewDelegate, UITextFieldDelegate, UIGesture
     private lazy var remove = Chip(saying: "take it off the line") { [weak self] in self?.removes() }
     private lazy var close = Chip(sign: .close, saying: "close") { [weak self] in self?.leave() }
     private let words = UIView()
-    private var isSure = false
+    /// What was said when it was first tapped.
+    private var said: Bool?
     private var typed: CGFloat = 0
     var id: String { ids[at] }
 
@@ -61,7 +65,7 @@ final class Viewer: UIView, UIScrollViewDelegate, UITextFieldDelegate, UIGesture
 
     /// What is said of the one in view.
     private func tell() {
-        isSure = false
+        said = nil
         name.text = store.entries[id]?.name
         when.say(Look.words(whenOf(id), Look.jost(13), Look.label, spacing: 0.08, underlined: true))
         remove.say(Look.words("take it off the line", Look.jost(13), Look.label, spacing: 0.02, underlined: true))
@@ -89,13 +93,14 @@ final class Viewer: UIView, UIScrollViewDelegate, UITextFieldDelegate, UIGesture
     }
 
     private func removes() {
-        guard isSure else {
-            isSure = true
-            let stays = store.entries[id]?.asset != nil
+        let stays = store.asset(id) != nil || isOnItsWay(id)
+        // Asked again if it is not true any more.
+        guard said == stays else {
+            said = stays
             remove.say(Look.words(stays ? "it stays in your photos. take it off?" : "it is nowhere else. erase it?", Look.jost(13), Look.gold, spacing: 0.02, underlined: true))
             return setNeedsLayout()
         }
-        onRemove(id)
+        onRemove(id, stays)
     }
     private func leave() {
         endEditing(true)
@@ -108,7 +113,7 @@ final class Viewer: UIView, UIScrollViewDelegate, UITextFieldDelegate, UIGesture
         let w = bounds.width
         guard w > 0 else { return }
         for i in max(0, at - 1)...min(ids.count - 1, at + 1) where made[i] == nil {
-            let page = Page(asset: store.entries[ids[i]]?.asset, small: store.image(ids[i])) { [weak self] in self?.found($0, of: i) }
+            let page = Page(asset: store.asset(ids[i]), small: store.image(ids[i])) { [weak self] in self?.found($0, of: i) }
             pages.addSubview(page)
             made[i] = page
         }

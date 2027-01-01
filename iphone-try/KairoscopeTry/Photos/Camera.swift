@@ -24,7 +24,9 @@ final class Camera: NSObject, Eye {
     private var isOpen = false
     private var isSetUp = false
     /// Photos on their way. The session has to run until each is done.
-    private var waiting: [Int64: Waiting] = [:]
+    private var waiting: Set<Int64> = []
+    /// Who is told of each. Kept until the phone says it is over, however late.
+    private var told: [Int64: Waiting] = [:]
     /// It failed since it was opened, and was started again.
     private var hasFailed = false
 
@@ -99,6 +101,10 @@ final class Camera: NSObject, Eye {
     private func stop() {
         guard !isOpen, waiting.isEmpty else { return }
         queue.async { [session] in session.stopRunning() }
+    }
+    private func isOver(_ id: Int64) {
+        guard waiting.remove(id) != nil else { return }
+        stop()
     }
     /// As it is when nobody has touched it: no zoom, and nothing looked at in particular.
     private func rest() {
@@ -248,12 +254,18 @@ final class Camera: NSObject, Eye {
             Task { @MainActor in done(result) }
         } isOver: { [weak self] in
             Task { @MainActor in
-                self?.waiting[id] = nil
-                self?.stop()
+                self?.told[id] = nil
+                self?.isOver(id)
             }
         }
-        waiting[id] = one
+        waiting.insert(id)
+        told[id] = one
         photos.capturePhoto(with: settings, delegate: one)
+        // If the phone never says so, the camera does not stay on for it. A photo that comes later is kept all the same.
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(15))
+            self?.isOver(id)
+        }
         return seen
     }
 

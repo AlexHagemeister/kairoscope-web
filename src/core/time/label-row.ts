@@ -59,6 +59,8 @@ interface Present<T> {
   /** Their size and strength where nothing is beside them. */
   readonly size: number;
   readonly strength: number;
+  /** What a narrow screen and making way take from the size. A label is as strong as one without that. */
+  readonly less: number;
 }
 
 /** The kinds there are at a zoom. Only their tiers need ticks as far out as LABELS_REACH_PX. */
@@ -70,7 +72,8 @@ export function kindsAt<T>(kinds: readonly LabelKind<T, LabelMark>[], secPerPx: 
     if (arrived === 0) break;
     before = kind.apart;
     const left = kind.leaves ? staying(kind.apart / secPerPx, width) : { size: 1, strength: 1 };
-    if (left.size > 0) present.push({ kind, size: fitting(width) * sizeOf(kind.apart / secPerPx) * swelling(arrived) * left.size, strength: arrived * left.strength });
+    const less = fitting(width) * left.size;
+    if (less > 0) present.push({ kind, size: sizeOf(kind.apart / secPerPx) * swelling(arrived) * less, less, strength: arrived * left.strength });
   }
   return present;
 }
@@ -79,7 +82,7 @@ export function labelRow<T, M extends LabelMark>({ present, marks, label, streng
   const row: RulerLabel[] = [];
   const taken: { x: number; half: number }[] = [];
   const said = new Set<string>();
-  for (const { kind, size: alone, strength: there } of present) {
+  for (const { kind, size: alone, less, strength: there } of present) {
     const clear = kind.apart / secPerPx - GAP_PX;
     const here: typeof taken = [];
     for (const { mark, x } of marks(kind.tier)) {
@@ -96,7 +99,7 @@ export function labelRow<T, M extends LabelMark>({ present, marks, label, streng
       if (size <= 0) continue;
       // Also while it is still too small to be seen, or those beside it would jump when it comes.
       here.push({ x, half: (wide * size) / 2 });
-      const strength = strengthOf(size) * there * roomy(size / most);
+      const strength = strengthOf(most / less) * there * roomy(size / most);
       if (strength <= 0) continue;
       const opacity = strength * full * share * onScreen(x, width, wide * size);
       if (x > -EDGE_PX && x < width + EDGE_PX) row.push({ at: mark.at, x, text, size, opacity });

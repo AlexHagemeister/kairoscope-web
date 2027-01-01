@@ -24,10 +24,11 @@ export function sizeOf(apart: number): number {
 }
 
 /**
- * New ones come in while those before them go from the first of these to the second, in shares of the screen's width. That
- * is as late as they can, and so there are as few as can be: two that can be read have to fit wherever one looks.
+ * New ones come in while those before them go from the first of these to the second, in shares of the screen's width. They
+ * begin small and faint and take about a third of zoom over it, so that one is seen to grow. Halfway, at half of the width,
+ * they can be read. That is as late as can be: two that can be read have to fit wherever one looks.
  */
-const COMES = [0.47, 0.525] as const;
+const COMES = [0.41, 0.56] as const;
 /** Wider than this there is room for two later too, and it counts as this wide. */
 const WIDE_PX = 624;
 export const screenful = (width: number) => Math.min(width, WIDE_PX);
@@ -35,7 +36,7 @@ export const screenful = (width: number) => Math.min(width, WIDE_PX);
 const NARROW_PX = 360;
 export const fitting = (width: number) => Math.min(1, width / NARROW_PX);
 /** The share of its size at which one comes in. */
-const SWELLS_FROM = 0.8;
+const SWELLS_FROM = 0.7;
 
 const between = (value: number, from: number, to: number) => Math.min(1, Math.max(0, (value - from) / (to - from)));
 
@@ -47,24 +48,27 @@ export const arrival = (before: number, width: number) => share(before, width, .
 export const swelling = (arrived: number) => SWELLS_FROM + (1 - SWELLS_FROM) * arrived;
 
 /**
- * One that makes way for those that take its place fades and shrinks as they come, and can be read until they can. The last
- * of its size goes after nobody sees it, little by little, so that long words beside it do not jump into their room.
+ * One that makes way fades and shrinks over the same stretch. It can be read until those can that take its place. What is
+ * left of its size once nobody sees it goes little by little, so that long words beside it do not jump into their room. Its
+ * place has to be free when it comes back with a later kind, which is at the earliest half as far again.
  */
-const FADES = [0.49, 0.575] as const;
-const GONE = 0.66;
+const FADES = [0.445, 0.56] as const;
+const GONE = 1.5 * COMES[0];
 export function staying(apart: number, width: number): { size: number; strength: number } {
   return { size: 1 - share(apart, width, COMES[0], GONE) ** 1.3, strength: 1 - share(apart, width, ...FADES) };
 }
 
-/** From this size on a label can be read, 8.3 px of type. At the first it is a speck, and not there. Between them it is there soon. */
+/** From this size on a label can be read, 8.3 px of type. */
 export const READABLE = 0.55;
-const SPECK = 0.44;
-/** How strong the smallest that can be read is, beside one of full strength, and the size from which it has all of it. */
-const FAINTEST = 0.65;
-const STRONG = 0.95;
+/** At the first of these sizes a label has no strength, at the second LESSER of it, and at the third all. */
+const STRENGTHENS = [0.2, 0.6, 0.95] as const;
+const LESSER = 0.8;
 
-/** How strong a label of this size is, 0 to 1: nothing while it is too small to read, and then the larger, the stronger. */
-export const strengthOf = (size: number) => FAINTEST * between(size, SPECK, READABLE) + (1 - FAINTEST) * between(size, READABLE, STRONG);
+/** How strong a label of this size is, 0 to 1. The larger, the stronger. */
+export function strengthOf(size: number): number {
+  const [none, most, all] = STRENGTHENS;
+  return LESSER * between(size, none, most) + (1 - LESSER) * between(size, most, all);
+}
 
-/** One that a larger label leaves too little room is faint, and has all its strength at the size it would have alone. So it gives way to one further out. */
-export const roomy = (part: number) => between(part, 0.5, 1);
+/** One that a larger label leaves too little room is fainter by this much, by the share it has of the size it would have alone. So it gives way to one further out. */
+export const roomy = (part: number) => between(part, 0.3, 1);

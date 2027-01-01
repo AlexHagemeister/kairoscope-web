@@ -901,11 +901,13 @@ export function createAlbum({
       return loading;
     },
     /**
-     * An address on this page for the full-size file, or null when it cannot be loaded. Only for a
+     * An address on this page for the full-size file, or null when it cannot be loaded, or is not here to
+     * ask for: a linked photo is in the person's own library. Only for a
      * photo someone opened: sending it is what costs, so opening it again does not send it again. `left` says
      * that they have gone on to something else, and what has not arrived by then is not waited for.
      */
     async full(id: string, left?: AbortSignal): Promise<string | null> {
+      if (known.items.get(id)?.fullKept === false) return null;
       let one = opened.get(id);
       if (!one) {
         const stop = new AbortController();

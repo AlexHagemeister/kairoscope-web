@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { earlier, toMinute, type Photo } from "@/core/photo";
+import { earlier, smallSize, toMinute, type Photo } from "@/core/photo";
 import { formatTiming, type GivenDate } from "@/core/time";
 import { intlZones } from "@/core/time/intl-zones";
 import { erasing, useErasing } from "../erasing";
@@ -9,6 +9,7 @@ import { Deliberate, DOUBLE_TAP_MS, isRepeat } from "./deliberate";
 import styles from "./photos.module.css";
 
 const COPY = {
+  elsewhere: "The photo itself is on your phone.",
   notLoaded: "That photo could not be loaded.",
   again: "try again",
   drop: "leave it out",
@@ -300,6 +301,7 @@ export function Viewer({ photos, start, album, client, onClose }: {
       </div>
       <div className={styles.bottom}>
         <p role="status">{erase.problem ?? problem ?? (asking || isGoing ? COPY.erases : photo.taken ? takenWords(photo.taken) : "")}</p>
+        {!photo.fullKept && !asking && !isGoing && <p>{COPY.elsewhere}</p>}
         {asking || isGoing ? (
           // "Keep it" is as wide as the row it stands in for, so that it is what "delete photo" turns into.
           // It goes once the photo is being erased, which cannot be stopped.
@@ -327,12 +329,15 @@ export function Viewer({ photos, start, album, client, onClose }: {
 /** A photo passed by on the way to another is not worth sending. */
 const LINGER_MS = 350;
 
-/** The small copy at once, and the full-size photo over it once it has come. */
+/**
+ * The small copy at once, and the full-size photo over it once it has come. Of a photo that stays in the
+ * person's own library there is only the small copy, which is never drawn larger than it is.
+ */
 function Full({ photo, album, isShown, alt }: { photo: Photo; album: AlbumStore; isShown: boolean; alt: string }) {
   const [url, setUrl] = useState<string | null>(null);
   const [state, setState] = useState<"loading" | "here" | "failed">("loading");
   useEffect(() => {
-    if (!isShown || url) return;
+    if (!isShown || url || !photo.fullKept) return;
     const left = new AbortController();
     const timer = setTimeout(async () => {
       const found = await album.full(photo.id, left.signal);
@@ -344,10 +349,11 @@ function Full({ photo, album, isShown, alt }: { photo: Photo; album: AlbumStore;
       left.abort();
       clearTimeout(timer);
     };
-  }, [isShown, url, photo.id, album]);
+  }, [isShown, url, photo.id, photo.fullKept, album]);
+  const most = photo.fullKept ? undefined : smallSize(photo);
   return (
     <>
-      <span className={styles.small} style={{ aspectRatio: photo.width / photo.height }}><Small photo={photo} album={album} alt={state === "here" ? "" : alt} /></span>
+      <span className={styles.small} style={{ aspectRatio: photo.width / photo.height, maxWidth: most?.width, maxHeight: most?.height }}><Small photo={photo} album={album} alt={state === "here" ? "" : alt} /></span>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       {url && <img src={url} alt={alt} className={state === "here" ? styles.here : ""} onLoad={() => setState("here")} onError={() => setState("failed")} />}
       {state === "failed" && isShown && <figcaption>{COPY.notLoaded}</figcaption>}

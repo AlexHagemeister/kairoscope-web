@@ -1,10 +1,10 @@
 // The photos API. src/app/api/v1/API.md is its contract: change them together.
 
 import { parseEntryId } from "@/core/entry";
-import { isPlace, parseNewPhoto, SMALL_TYPE, type PhotoCopy } from "@/core/photo";
+import { isLibraryId, isPlace, parseNewPhoto, SMALL_TYPE, type PhotoCopy, type PhotoType } from "@/core/photo";
 import { answer, answerFor, isVersion, LIVE, readBody, readSince, refuse, writeNext } from "@/server/api";
 import { abandonOldUploads, eraseFiles } from "./erase";
-import { deleteIfUnfinished, deletePhoto, keepPhoto, movePhoto, photosSince, photosToShow, placePhoto } from "./store";
+import { changePhoto, deleteIfUnfinished, deletePhoto, keepPhoto, photosSince, photosToShow, placePhoto, type PhotoChange } from "./store";
 
 /** GET /api/v1/photos?since= */
 export const handlePhotoChanges = (request: Request, backend = LIVE) =>
@@ -35,10 +35,10 @@ export const handleAddPhoto = (request: Request, rawId: string, backend = LIVE) 
     if (placed.kind !== "uploading") return refuse(placed.kind);
 
     const files = backend.files();
-    const copies = [
-      { copy: "full", type: facts.type, bytes: facts.bytes },
+    const copies: { copy: PhotoCopy; type: PhotoType; bytes: number }[] = [
+      ...(facts.fullKept ? [{ copy: "full", type: facts.type, bytes: facts.bytes } as const] : []),
       { copy: "small", type: SMALL_TYPE, bytes: smallBytes },
-    ] as const;
+    ];
     const sizes = await Promise.all(copies.map(({ copy }) => files.size({ ownerId, id, copy })));
     const missing = copies.filter((_, index) => sizes[index] === null);
     if (missing.length > 0) {
@@ -46,20 +46,25 @@ export const handleAddPhoto = (request: Request, rawId: string, backend = LIVE) 
       return answer({ uploads: await Promise.all(uploads) });
     }
     // A link takes only the size it was made for, so this would be a bug of ours.
-    if (sizes[0] !== facts.bytes) throw new Error("A stored photo is not the size it should be");
-    const photo = await keepPhoto(db, ownerId, id);
-    return photo ? answer({ photo, uploads: [] }) : refuse("deleted", { id });
+    if (facts.fullKept && sizes[0] !== facts.bytes) throw new Error("A stored photo is not the size it should be");
+    const photo = await keepPhoto(db, ownerId, id, facts.fullKept);
+    if (photo === "busy") return refuse("unavailable");
+    return photo === "gone" ? refuse("deleted", { id }) : answer({ photo, uploads: [] });
   });
 
+const CHANGES: Record<string, (value: unknown) => boolean> = { place: isPlace, libraryId: isLibraryId };
+const isPhotoChange = (change: Record<string, unknown>): change is PhotoChange =>
+  Object.keys(change).length > 0 && Object.entries(change).every(([key, value]) => Object.hasOwn(CHANGES, key) && CHANGES[key](value));
+
 /** PATCH /api/v1/photos/{id} */
-export const handleMovePhoto = (request: Request, rawId: string, backend = LIVE) =>
+export const handleChangePhoto = (request: Request, rawId: string, backend = LIVE) =>
   answerFor("photos", request, backend, async (db, ownerId) => {
     const id = parseEntryId(rawId);
-    const { place, version, ...others } = (await readBody(request)) ?? {};
-    if (!id || !isPlace(place) || !isVersion(version) || Object.keys(others).length > 0) return refuse("invalid_request");
-    const moved = await movePhoto(db, ownerId, id, place, version);
-    if (moved.kind === "saved") return answer({ photo: moved.photo });
-    return moved.kind === "changed_elsewhere" ? refuse(moved.kind, { photo: moved.photo }) : refuse(moved.kind);
+    const { version, ...change } = (await readBody(request)) ?? {};
+    if (!id || !isVersion(version) || !isPhotoChange(change)) return refuse("invalid_request");
+    const changed = await changePhoto(db, ownerId, id, change, version);
+    if (changed.kind === "saved") return answer({ photo: changed.photo });
+    return changed.kind === "changed_elsewhere" ? refuse(changed.kind, { photo: changed.photo }) : refuse(changed.kind);
   });
 
 /** DELETE /api/v1/photos/{id} */
@@ -84,7 +89,10 @@ export const handleDeleteIfUnfinished = (request: Request, rawId: string, backen
 
 export const MOST_LINKS = 100;
 
-/** POST /api/v1/photos/links. A photo that is not this person's is left out, like one that does not exist. */
+/**
+ * POST /api/v1/photos/links. A photo that is not this person's is left out, like one that does not exist,
+ * and so is the full-size file of one that stays in the person's own library.
+ */
 export const handlePhotoLinks = (request: Request, backend = LIVE) =>
   answerFor("photos", request, backend, async (db, ownerId) => {
     const { copy, ids, ...others } = (await readBody(request)) ?? {};
@@ -93,7 +101,7 @@ export const handlePhotoLinks = (request: Request, backend = LIVE) =>
     const wanted = ids.map((id) => (typeof id === "string" ? parseEntryId(id) : null));
     if (!wanted.every((id) => id !== null)) return refuse("invalid_request");
 
-    const theirs = await photosToShow(db, ownerId, wanted);
+    const theirs = await photosToShow(db, ownerId, wanted, copy);
     const links = theirs.map(async (id) => {
       const { url, until } = await backend.files().downloadLink({ ownerId, id, copy: copy satisfies PhotoCopy });
       return [id, { url, until: until.toISOString() }] as const;

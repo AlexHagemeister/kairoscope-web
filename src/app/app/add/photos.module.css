@@ -205,6 +205,8 @@
   opacity: 1;
 }
 .small {
+  /* In the middle when it may not fill the screen. */
+  margin: auto;
   aspect-ratio: auto !important;
 }
 .small img {

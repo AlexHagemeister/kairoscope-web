@@ -51,16 +51,18 @@ export async function eraseFiles(
   try {
     const rows = await withoutValues(async () =>
       db
-        .select({ ownerId: photos.ownerId, id: photos.id })
+        .select({ ownerId: photos.ownerId, id: photos.id, fullKept: photos.fullKept })
         .from(photos)
         .where(and(photos.filesToErase, these))
         // In no order, so when time runs out it is not always the same ones that wait.
         .orderBy(sql`random()`)
         .limit(MOST_ROWS),
     );
-    const eraseOne = async (row: (typeof rows)[number]) => {
+    const eraseOne = async ({ fullKept, ...row }: (typeof rows)[number]) => {
       try {
-        await Promise.all((["full", "small"] as const).map((copy) => files().erase({ ...row, copy }, signal)));
+        // No link to send a full file was ever given out for a photo without one, so there is none to wait for.
+        const copies = fullKept ? (["full", "small"] as const) : (["small"] as const);
+        await Promise.all(copies.map((copy) => files().erase({ ...row, copy }, signal)));
         if (await finish(db, row)) erased.done += 1;
       } catch (error) {
         failed(error);

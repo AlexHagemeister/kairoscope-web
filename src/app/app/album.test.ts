@@ -6,7 +6,7 @@ import { type AlbumStore, type BareEntries, createAlbum, NO_ENTRY } from "./albu
 import { createTestClock } from "./test-clock";
 
 const photo = (id: string, entryId: string, place: number, version = 1): Photo =>
-  ({ id, entryId, place, version, type: "image/jpeg", bytes: 1, width: 4, height: 3, changedAt: "" });
+  ({ id, entryId, place, version, type: "image/jpeg", bytes: 1, width: 4, height: 3, fullKept: true, changedAt: "" });
 const failure = (error: string) => ({ ok: false as const, error, message: error });
 const clock = createTestClock();
 const soon = (ms = 5) => clock.pass(ms);
@@ -327,6 +327,15 @@ test("a full-size photo is loaded once however often it is opened, and is gone w
   mine.stop();
   await soon();
   expect(fetch(last!)).rejects.toThrow();
+});
+
+test("a full-size photo that is on the person's phone is never asked for", async () => {
+  there = [{ ...photo("a", "e", 1), fullKept: false }];
+  const mine = album();
+  await mine.refresh();
+  expect(await mine.full("a")).toBeNull();
+  expect(loads).toBe(0);
+  expect(await mine.small("a")).toStartWith("blob:");
 });
 
 test("a full-size photo they have gone on from is not waited for, and can be opened again", async () => {

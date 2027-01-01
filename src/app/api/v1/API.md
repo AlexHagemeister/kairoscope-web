@@ -114,6 +114,7 @@ A photo whose upload was cut off counts as on its way for about a day. So when t
   "bytes": 2481913,
   "width": 4032,
   "height": 3024,
+  "fullKept": true,
   "version": 57,
   "changedAt": "2026-12-27T18:04:05.123Z"
 }
@@ -122,11 +123,21 @@ A photo whose upload was cut off counts as on its way for about a day. So when t
 - `id`: a UUID your device works out from the file and the entry, so that the same photo sent twice stays one photo, also from another device. See [the ID of a photo](#the-id-of-a-photo).
 - `place`: any number up to a billion either way. An entry's photos go from the lowest to the highest, and two with the same place go by `id`. To put one between two others, give it a number between theirs.
 - `taken`: when the file says it was taken, as a given date. Absent when the file does not say.
-- `type`, `bytes`: of the full-size file. It is kept exactly as you send it.
+- `type`, `bytes`: of the full-size file. When it is kept, it is kept exactly as you send it.
 - `width`, `height`: of the full-size photo, the right way up.
+- `fullKept`: whether the full-size file is kept here. When it is `false` the photo is [a link](#a-photo-that-stays-in-the-persons-library).
+- `libraryId`: what the person's own photo library calls it. Absent when nobody has said.
 - `version`, `changedAt`: as for an entry. Entries and photos share one count, and are read separately.
 
-Only `place` can change.
+Only `place` and `libraryId` can change.
+
+### A photo that stays in the person's library
+
+A native app can leave the photo where it is and send only the small copy, with `"fullKept": false`. Kairoscope then never has the full-size file, never asks for it, and never offers it. `type`, `bytes`, `width`, `height`, `taken`, and the ID still come from the full-size file, so that the same photo is known again wherever it is picked.
+
+`libraryId` is how your app finds it again: on an iPhone, the `stringValue` of its `PHCloudIdentifier`, which is the same on all of a person's devices. A `localIdentifier` is not. It is text that is not blank, up to 500 characters, and the server never looks into it. It is as private as the rest, so do not log it. It can come later, with `PATCH`, and a photo whose full-size file is kept can have one too.
+
+If the person deletes the photo from their library, the small copy is all there is.
 
 ### What your app works out from the file
 
@@ -169,14 +180,14 @@ The entry must be saved first. For a photo that stands by itself, save an entry 
 { "entryId": "…", "place": 1, "taken": { }, "type": "image/heic", "bytes": 2481913, "width": 4032, "height": 3024, "smallBytes": 74210 }
 ```
 
-`smallBytes` is the size of the small copy. Leave `taken` out, or send null, when there is none. The answer is what is left to do:
+`smallBytes` is the size of the small copy. Leave `taken` out, or send null, when there is none. Two more fields are optional: `fullKept`, which is `true` when you leave it out, and `libraryId`, which can be left out or null. The answer is what is left to do:
 
 ```json
 { "uploads": [{ "copy": "full", "method": "PUT", "url": "https://…", "headers": { "Content-Type": "image/heic", "If-None-Match": "*" } }] }
 ```
 
 1. Send each file to its `url`, with that `method` and exactly those `headers`. `copy` is `full` or `small`. In Swift, `uploadTask(with:fromFile:)` works, in a background session too.
-2. Send the same `PUT /photos/{id}` again. When both files are there, the answer has the `photo`, and `uploads` is empty. Only then does it exist for anyone.
+2. Send the same `PUT /photos/{id}` again. When both files are there, the answer has the `photo`, and `uploads` is empty. Only then does it exist for anyone. With `"fullKept": false` only the small copy is asked for and waited for.
 
 **Whatever goes wrong, start again from the `PUT`.** It asks only for what is missing, so nothing that arrived is sent twice.
 
@@ -184,7 +195,8 @@ The entry must be saved first. For a photo that stands by itself, save an entry 
 - 412 from a url means the file is there already, from an earlier try. Go on.
 - The url is the key to the file. Do not log it, and do not send your session or token with it.
 - `deleted` comes with the `id` of what is deleted: the photo, or the entry it was for.
-- The same ID for a different photo is refused with `photo_differs`. A different `place` or `smallBytes` is fine, and once the photo exists its `place` changes only with `PATCH`.
+- The same ID for a different photo is refused with `photo_differs`. A different `place`, `smallBytes` or `libraryId` is fine, and once the photo exists its `place` and `libraryId` change only with `PATCH`.
+- **The same photo can come from two devices, and only one may send the full-size file.** Once it exists, the answer is the photo as it is, whatever `fullKept` you sent, so read `fullKept` in it. Before that, a request that sends the full-size file turns a link into a whole photo. The other way round is refused with `full_expected`, since that file may be on its way: try again later, or give up on that upload, as below, and use the next ID.
 - An upload nobody finishes is erased between one and two days after its last url ran out. The ID can then be used again.
 
 ## Showing photos: `POST /photos/links`
@@ -193,7 +205,7 @@ The entry must be saved first. For a photo that stands by itself, save an entry 
 { "copy": "small", "ids": ["7f0c1d8e-93f7-4a7b-8f41-1c4a5b6d7e8f"] }
 ```
 
-Up to 100 IDs. The answer is `{ "links": { "7f0c…": { "url": "https://…", "until": "2026-12-27T19:00:00.000Z" } } }`. A photo that is deleted, not finished, or not this person's is left out.
+Up to 100 IDs. The answer is `{ "links": { "7f0c…": { "url": "https://…", "until": "2026-12-27T19:00:00.000Z" } } }`. A photo that is deleted, not finished, or not this person's is left out. So is a photo with `"fullKept": false` when you ask for `full`.
 
 - **`small` is for the line. Ask for `full` only when someone opens a photo.** There is a monthly limit on what can be sent to everyone together, and past it the whole app stops.
 - A photo's files never change, so keep the small copies on the device, by ID, and ask only for those you do not have. Erase yours when a photo is deleted.
@@ -207,9 +219,9 @@ Up to 100 IDs. The answer is `{ "links": { "7f0c…": { "url": "https://…", "u
 
 It works like `GET /entries`, with a `next` of its own. Never use one's `next` for the other. The two are read separately, so a photo can come before its entry does, and an entry can go before its photos do. Show a photo only when you have its entry.
 
-## Moving a photo: `PATCH /photos/{id}`
+## Moving or linking a photo: `PATCH /photos/{id}`
 
-`{ "place": 1.5, "version": 57 }`, where `version` is the one you have. Answers `{ "photo": … }`. If someone moved it since, the answer is `changed_elsewhere` with the `photo` as it is now.
+`{ "place": 1.5, "version": 57 }`, where `version` is the one you have. Or `libraryId` in place of `place`, or both. What you leave out stays. Answers `{ "photo": … }`. If someone changed it since, the answer is `changed_elsewhere` with the `photo` as it is now.
 
 ## Deleting a photo: `DELETE /photos/{id}`
 
@@ -219,7 +231,7 @@ Like an entry: it needs no version, twice is the same as once, and a request to 
 
 This is for a person who deletes a photo, and for nothing else. To give up on an upload, use the next one.
 
-From that moment no url is given out for it. Both files are deleted from storage at once. If storage fails, or an upload is still under way, a daily run deletes them. Deleting an entry does the same for all of its photos.
+From that moment no url is given out for it. Its files are deleted from storage at once, and a `libraryId` is erased. A photo in the person's own library is not touched. If storage fails, or an upload is still under way, a daily run deletes them. Deleting an entry does the same for all of its photos.
 
 The storage company marks a deleted file as deleted and stops serving it. It does not say when the bytes leave its disks, so do not promise a person that.
 
@@ -247,6 +259,7 @@ Every error is `{ "error": code, "message": sentence }`. The sentence can be sho
 | 404 | `no_photo` | |
 | 409 | `changed_elsewhere` | Comes with `entry`, or with `photo`. |
 | 409 | `photo_differs` | This ID is already a different photo. A bug in the app. |
+| 409 | `full_expected` | You sent `"fullKept": false`, and another request is sending the full-size file under this ID. |
 | 410 | `deleted` | For a photo it comes with the `id` of what is deleted: the photo or its entry. |
 | 422 | `name_missing` | `name` was not sent, or the save would leave an entry with no name, no words, and no photo. |
 | 422 | `name_too_long` | |

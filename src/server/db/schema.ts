@@ -143,7 +143,7 @@ export const entries = pgTable(
 );
 
 /**
- * A photo's row. Its two files are in the bucket, under a name made from the
+ * A photo's row. Its files are in the bucket, under a name made from the
  * owner and the ID (src/server/photos/files.ts), so a row that has lost
  * everything else can still say which files to erase.
  *
@@ -156,9 +156,9 @@ export const photos = pgTable(
     ownerId: owner(),
     id: uuid("id").notNull(),
     /**
-     * - uploading: links were handed out, and the files are not both here yet.
+     * - uploading: links were handed out, and not every file is here yet.
      *   Nobody is told of it.
-     * - kept: both files are here.
+     * - kept: its files are here: both, or the small copy alone when `fullKept` is false.
      * - deleted: the mark that it was, for syncing. Never goes away.
      * - abandoned: nobody finished the upload. Goes away once its files are erased.
      */
@@ -179,6 +179,13 @@ export const photos = pgTable(
     linksUntil: instant("links_until"),
     /** The to-do list for erasing. Only an erase that worked, after no more files can arrive, clears it. */
     filesToErase: boolean("files_to_erase").notNull().default(false),
+    /**
+     * Whether the full-size file is kept here. False for a photo that stays in the person's own library:
+     * then no link to send a full file was ever given out, and there is only the small copy to erase.
+     */
+    fullKept: boolean("full_kept").notNull().default(true),
+    /** What the person's photo library calls it, from a native app. As private as the rest. */
+    libraryId: text("library_id"),
   },
   (t) => [
     primaryKey({ columns: [t.ownerId, t.id] }),
@@ -198,5 +205,7 @@ export const photos = pgTable(
           and (${t.version} is not null) = (${t.stage} = 'deleted')
         else false end`,
     ),
+    // Apart from the check above, which the first photos were added under.
+    check("photos_gone_has_no_link", sql`${t.libraryId} is null or ${t.stage} in ('uploading', 'kept')`),
   ],
 );

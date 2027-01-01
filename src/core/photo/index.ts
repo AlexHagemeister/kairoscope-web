@@ -3,9 +3,10 @@
  * src/app/api/v1/API.md describes how one travels. `file.ts` reads what a photo file says of itself.
  */
 import { parseEntryId, parseWhen, sameTiming, type SaveCheck } from "../entry";
+import { isStorableText, isVisibleText } from "../text";
 import { compare, parseGivenDate, spanReach, type EntryTiming, type GivenDate, type Parsed } from "../time";
 
-/** What a device says about a photo when it adds one. None of it but `place` ever changes. */
+/** What a device says about a photo when it adds one. None of it but `place` ever changes. The full-size file may stay in the person's own library. */
 export interface PhotoFacts {
   entryId: string;
   /** Where it goes among the entry's photos, lowest first. Two with the same place go by ID. */
@@ -21,7 +22,15 @@ export interface PhotoFacts {
   height: number;
 }
 
-export interface Photo extends PhotoFacts {
+/** Where the full-size photo is. */
+export interface PhotoHome {
+  /** Kairoscope keeps the full-size file. When false it has only the small copy, and the photo itself is in the person's library. */
+  fullKept: boolean;
+  /** What the person's photo library calls it, such as its iCloud identifier. Private, like the rest. */
+  libraryId?: string;
+}
+
+export interface Photo extends PhotoFacts, PhotoHome {
   /** A UUID, made on the device and written in lowercase. */
   id: string;
   /** From the same count as entries' versions. */
@@ -67,7 +76,12 @@ export const PHOTO_PROBLEMS = {
 } as const;
 export type PhotoProblem = keyof typeof PHOTO_PROBLEMS;
 
-const FIELDS = ["entryId", "place", "taken", "type", "bytes", "width", "height", "smallBytes"];
+/** Far longer than an iCloud identifier, which has no promised length. */
+export const MAX_LIBRARY_ID_LENGTH = 500;
+export const isLibraryId = (value: unknown): value is string =>
+  typeof value === "string" && value.length <= MAX_LIBRARY_ID_LENGTH && isVisibleText(value) && isStorableText(value);
+
+const FIELDS = ["entryId", "place", "taken", "type", "bytes", "width", "height", "smallBytes", "fullKept", "libraryId"];
 const isCount = (value: unknown, most: number): value is number =>
   Number.isSafeInteger(value) && (value as number) >= 1 && (value as number) <= most;
 
@@ -211,20 +225,22 @@ export const isPlace = (value: unknown): value is number => typeof value === "nu
 
 /**
  * Reads a request to add a photo. A date is not checked against today: a camera's clock can be
- * wrong, and that must not keep a photo out.
+ * wrong, and that must not keep a photo out. Without `fullKept` the full-size file is kept.
  */
-export function parseNewPhoto(input: Record<string, unknown>): Parsed<PhotoFacts & { smallBytes: number }, PhotoProblem> {
+export function parseNewPhoto(input: Record<string, unknown>): Parsed<PhotoFacts & PhotoHome & { smallBytes: number }, PhotoProblem> {
   const invalid = { ok: false, problem: "invalid_request" } as const;
   if (Object.keys(input).some((key) => !FIELDS.includes(key))) return invalid;
-  const { place, type, bytes, width, height, smallBytes } = input;
+  const { place, type, bytes, width, height, smallBytes, fullKept = true } = input;
+  const libraryId = input.libraryId ?? undefined;
   const entryId = typeof input.entryId === "string" ? parseEntryId(input.entryId) : null;
   if (!entryId || !isPlace(place) || typeof type !== "string") return invalid;
   if (!isCount(bytes, Number.MAX_SAFE_INTEGER) || !isCount(smallBytes, MAX_SMALL_BYTES)) return invalid;
   if (!isCount(width, 1_000_000) || !isCount(height, 1_000_000)) return invalid;
+  if (typeof fullKept !== "boolean" || (libraryId !== undefined && !isLibraryId(libraryId))) return invalid;
   if (!isPhotoType(type)) return { ok: false, problem: "photo_type_unknown" };
   if (bytes > MAX_PHOTO_BYTES) return { ok: false, problem: "photo_too_large" };
 
-  const facts = { entryId, place, type, bytes, width, height, smallBytes };
+  const facts = { entryId, place, type, bytes, width, height, smallBytes, fullKept, ...(libraryId !== undefined && { libraryId }) };
   if (input.taken === undefined || input.taken === null) return { ok: true, value: facts };
   const taken = parseGivenDate(input.taken);
   return taken.ok ? { ok: true, value: { ...facts, taken: taken.value } } : invalid;

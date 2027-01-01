@@ -48,7 +48,7 @@ test("a large file is never read whole, and its print reads little of it", async
 describe("a photo whose ID says nothing", () => {
   const taken = { v: 1, from: { year: 2009, month: 6, day: 14, hour: 15, minute: 32, second: 10 }, about: false } as const;
   const facts = { type: "image/jpeg", bytes: 2_481_913, width: 4032, height: 3024 } as const;
-  const photo: Photo = { ...facts, id: "7f0c1d8e-93f7-4a7b-8f41-1c4a5b6d7e8f", entryId: ENTRY, place: 1, version: 1, changedAt: "" };
+  const photo: Photo = { ...facts, id: "7f0c1d8e-93f7-4a7b-8f41-1c4a5b6d7e8f", entryId: ENTRY, place: 1, version: 1, fullKept: true, changedAt: "" };
 
   test("is told by everything the line knows of it, and never without a time", () => {
     expect(isWorkedOut(photo.id)).toBe(false);

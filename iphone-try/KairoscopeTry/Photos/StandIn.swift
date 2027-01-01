@@ -9,17 +9,28 @@ final class StandIn: Eye {
     private var isBack = true
     private var factor: CGFloat = 1
     private var taken = 0
+    private var isOpen = false
+
+    /// How long a photo takes. Another number shows what a slow one does: SIMCTL_CHILD_SHOT_SECONDS=2 xcrun simctl launch …
+    private static let seconds = Double(ProcessInfo.processInfo.environment["SHOT_SECONDS"] ?? "") ?? 0.3
 
     func prepare() {}
     func open(mayAsk: Bool) {
+        if !isOpen { factor = 1 }
+        isOpen = true
         draw()
         // About as long as a camera takes.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.onSees(true) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { if self.isOpen { self.onSees(true) } }
     }
-    func close() { onSees(false) }
-    func flip() {
+    func close() {
+        guard isOpen else { return }
+        isOpen = false
+        onSees(false)
+    }
+    func flip() -> Bool {
         isBack.toggle()
         draw()
+        return true
     }
     func zoom(to factor: CGFloat) -> CGFloat {
         self.factor = min(10, max(0.5, factor))
@@ -32,7 +43,7 @@ final class StandIn: Eye {
         let (image, now) = (picture(), Date())
         taken += 1
         draw()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + StandIn.seconds) {
             done(.success(Shot(data: image.jpegData(compressionQuality: 0.9)!, isProxy: false, at: now)))
         }
         return image

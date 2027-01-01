@@ -126,7 +126,10 @@ final class Viewer: UIView, UIScrollViewDelegate, UITextFieldDelegate, UIGesture
     override func layoutSubviews() {
         super.layoutSubviews()
         let (w, safe) = (bounds.width, safeAreaInsets)
-        let foot: CGFloat = 176 + max(12, safe.bottom)
+        // What is said, the way to Settings, and the way off the line have room of their own, and a thumb never takes one for another.
+        let high = says.sizeThatFits(CGSize(width: w - 72, height: .infinity)).height
+        let said = 86 + high + (settings.isHidden ? 0 : 52)
+        let foot = max(176, said + 52) + max(12, safe.bottom)
         let top = max(safe.top, 20) + 44
         let was = pages.bounds.size
         pages.frame = CGRect(x: 0, y: top, width: w, height: bounds.height - foot - top)
@@ -138,11 +141,10 @@ final class Viewer: UIView, UIScrollViewDelegate, UITextFieldDelegate, UIGesture
         name.frame = CGRect(x: 28, y: 10, width: w - 56, height: 40)
         when.sizeToFit()
         when.frame = CGRect(x: (w - when.frame.width) / 2, y: 50, width: when.frame.width, height: 30)
-        let high = says.sizeThatFits(CGSize(width: w - 72, height: .infinity)).height
         says.frame = CGRect(x: 36, y: 86, width: w - 72, height: high)
-        settings.frame = CGRect(x: w / 2 - 70, y: says.frame.maxY + 2, width: 140, height: 30)
+        settings.frame = CGRect(x: w / 2 - 70, y: says.frame.maxY + 4, width: 140, height: 44)
         remove.sizeToFit()
-        remove.frame = CGRect(x: (w - remove.frame.width) / 2, y: foot - max(12, safe.bottom) - 30, width: remove.frame.width, height: 30)
+        remove.frame = CGRect(x: (w - remove.frame.width) / 2, y: foot - max(12, safe.bottom) - 44, width: remove.frame.width, height: 44)
     }
 
     // MARK: fingers and keys

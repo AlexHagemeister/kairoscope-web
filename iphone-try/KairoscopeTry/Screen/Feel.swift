@@ -145,7 +145,8 @@ private final class Sound: @unchecked Sendable {
         queue.async { [self] in
             guard !engine.isRunning else { return }
             let session = AVAudioSession.sharedInstance()
-            try? session.setCategory(.ambient, options: .mixWithOthers)
+            // It mixes by itself. Without it nothing may sound, since the category there was before stops their music.
+            guard (try? session.setCategory(.ambient)) != nil else { return }
             try? session.setPreferredIOBufferDuration(0.005)
             try? session.setActive(true)
             guard (try? engine.start()) != nil else { return }

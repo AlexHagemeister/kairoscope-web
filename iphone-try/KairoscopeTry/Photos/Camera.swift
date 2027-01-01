@@ -23,7 +23,10 @@ final class Camera: NSObject, Eye {
     private var isBack = true
     private var isOpen = false
     private var isSetUp = false
+    /// Photos on their way. The session has to run until each is done.
     private var waiting: [Int64: Waiting] = [:]
+    /// It failed since it was opened, and was started again.
+    private var hasFailed = false
 
     private final class Preview: UIView {
         override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
@@ -44,6 +47,7 @@ final class Camera: NSObject, Eye {
         }
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(wasTaken), name: AVCaptureSession.wasInterruptedNotification, object: session)
+        center.addObserver(self, selector: #selector(wasGivenBack), name: AVCaptureSession.interruptionEndedNotification, object: session)
         center.addObserver(self, selector: #selector(failed), name: AVCaptureSession.runtimeErrorNotification, object: session)
     }
 
@@ -57,15 +61,25 @@ final class Camera: NSObject, Eye {
     func open(mayAsk: Bool) {
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:
+            let isNew = !isOpen
             isOpen = true
             setUp()
             newest.forget()
-            queue.async { [session] in if !session.isRunning { session.startRunning() } }
+            if isNew {
+                hasFailed = false
+                rest()
+            }
+            start()
         case .notDetermined:
             guard mayAsk else { return }
             isOpen = true
             AVCaptureDevice.requestAccess(for: .video) { _ in
-                Task { @MainActor in if self.isOpen { self.open(mayAsk: false) } }
+                Task { @MainActor in
+                    guard self.isOpen else { return }
+                    // It opens now, or says why not.
+                    self.isOpen = false
+                    self.open(mayAsk: true)
+                }
             }
         default:
             if mayAsk { onCannot("Kairoscope may not use the camera.", true) }
@@ -76,7 +90,36 @@ final class Camera: NSObject, Eye {
         guard isOpen else { return }
         isOpen = false
         onSees(false)
+        stop()
+    }
+    private func start() {
+        queue.async { [session] in if !session.isRunning { session.startRunning() } }
+    }
+    /// A photo on its way would be lost with the session, so it stops after the last one.
+    private func stop() {
+        guard !isOpen, waiting.isEmpty else { return }
         queue.async { [session] in session.stopRunning() }
+    }
+    /// As it is when nobody has touched it: no zoom, and nothing looked at in particular.
+    private func rest() {
+        guard let device else { return }
+        queue.async { [one] in Camera.rest(device, one) }
+    }
+    nonisolated private static func rest(_ device: AVCaptureDevice, _ one: CGFloat) {
+        guard (try? device.lockForConfiguration()) != nil else { return }
+        defer { device.unlockForConfiguration() }
+        device.videoZoomFactor = min(device.maxAvailableVideoZoomFactor, max(device.minAvailableVideoZoomFactor, one))
+        look(device, at: CGPoint(x: 0.5, y: 0.5))
+    }
+    nonisolated private static func look(_ device: AVCaptureDevice, at point: CGPoint) {
+        if device.isFocusPointOfInterestSupported, device.isFocusModeSupported(.continuousAutoFocus) {
+            device.focusPointOfInterest = point
+            device.focusMode = .continuousAutoFocus
+        }
+        if device.isExposurePointOfInterestSupported, device.isExposureModeSupported(.continuousAutoExposure) {
+            device.exposurePointOfInterest = point
+            device.exposureMode = .continuousAutoExposure
+        }
     }
 
     @objc private func wasTaken(_ note: Notification) {
@@ -86,10 +129,25 @@ final class Camera: NSObject, Eye {
         Task { @MainActor in if self.isOpen { self.onCannot("Something else is using the camera.", false) } }
     }
 
+    @objc private func wasGivenBack(_ note: Notification) {
+        Task { @MainActor in
+            guard self.isOpen else { return }
+            // The next picture says that it sees again.
+            self.newest.forget()
+            self.start()
+        }
+    }
+
+    /// Once it is started again, a little later. A camera that goes on failing is said to.
     @objc private func failed(_ note: Notification) {
         Task { @MainActor in
             guard self.isOpen else { return }
-            self.queue.async { [session = self.session] in session.startRunning() }
+            guard !self.hasFailed else { return self.onCannot("The camera does not start just now.", false) }
+            self.hasFailed = true
+            try? await Task.sleep(for: .seconds(0.5))
+            guard self.isOpen else { return }
+            self.newest.forget()
+            self.start()
         }
     }
 
@@ -130,9 +188,6 @@ final class Camera: NSObject, Eye {
             if photos.isResponsiveCaptureSupported { photos.isResponsiveCaptureEnabled = true }
             if photos.isFastCapturePrioritizationSupported { photos.isFastCapturePrioritizationEnabled = true }
             if photos.isAutoDeferredPhotoDeliverySupported { photos.isAutoDeferredPhotoDeliveryEnabled = true }
-            // 24 megapixels where there are that many, as the phone's own camera takes. 48 takes too long.
-            let sizes = device.activeFormat.supportedMaxPhotoDimensions.filter { Int($0.width) * Int($0.height) < 26_000_000 }
-            if let most = sizes.max(by: { Int($0.width) * Int($0.height) < Int($1.width) * Int($1.height) }) { photos.maxPhotoDimensions = most }
             if let seen = frames.connection(with: .video) {
                 if seen.isVideoRotationAngleSupported(90) { seen.videoRotationAngle = 90 }
                 // As in a mirror, like the preview.
@@ -142,20 +197,26 @@ final class Camera: NSObject, Eye {
                 }
             }
             session.commitConfiguration()
-            if (try? device.lockForConfiguration()) != nil {
-                device.videoZoomFactor = min(device.maxAvailableVideoZoomFactor, max(device.minAvailableVideoZoomFactor, one))
-                device.unlockForConfiguration()
-            }
+            // Only now is the format the one that the photos will have, and a size that it does not have is a crash.
+            // 24 megapixels where there are that many, as the phone's own camera takes. 48 takes too long.
+            let sizes = device.activeFormat.supportedMaxPhotoDimensions.filter { Int($0.width) * Int($0.height) < 26_000_000 }
+            if let most = sizes.max(by: { Int($0.width) * Int($0.height) < Int($1.width) * Int($1.height) }) { photos.maxPhotoDimensions = most }
+            Camera.rest(device, one)
+            // What was seen until here came from the other camera.
+            newest.forget()
         }
     }
 
     // MARK: using it
 
-    func flip() {
+    func flip() -> Bool {
+        // The photo on its way comes from the camera that would go.
+        guard waiting.isEmpty else { return false }
         isBack.toggle()
         onSees(false)
-        newest.forget()
+        newest.close()
         use(isBack: isBack, isFirst: false)
+        return true
     }
 
     func zoom(to factor: CGFloat) -> CGFloat {
@@ -170,15 +231,7 @@ final class Camera: NSObject, Eye {
     func focus(at point: CGPoint) {
         guard let device, (try? device.lockForConfiguration()) != nil else { return }
         defer { device.unlockForConfiguration() }
-        let at = preview.captureDevicePointConverted(fromLayerPoint: point)
-        if device.isFocusPointOfInterestSupported, device.isFocusModeSupported(.continuousAutoFocus) {
-            device.focusPointOfInterest = at
-            device.focusMode = .continuousAutoFocus
-        }
-        if device.isExposurePointOfInterestSupported, device.isExposureModeSupported(.continuousAutoExposure) {
-            device.exposurePointOfInterest = at
-            device.exposureMode = .continuousAutoExposure
-        }
+        Camera.look(device, at: preview.captureDevicePointConverted(fromLayerPoint: point))
     }
 
     func shoot(_ done: @escaping (Result<Shot, Error>) -> Void) -> UIImage? {
@@ -191,10 +244,12 @@ final class Camera: NSObject, Eye {
         // The app stays upright, and a photo is as the phone was held.
         if let angle = rotation?.videoRotationAngleForHorizonLevelCapture, connection.isVideoRotationAngleSupported(angle) { connection.videoRotationAngle = angle }
         let id = settings.uniqueID
-        let one = Waiting(at: Date()) { [weak self] result in
+        let one = Waiting(at: Date()) { result in
+            Task { @MainActor in done(result) }
+        } isOver: { [weak self] in
             Task { @MainActor in
                 self?.waiting[id] = nil
-                done(result)
+                self?.stop()
             }
         }
         waiting[id] = one
@@ -206,10 +261,11 @@ final class Camera: NSObject, Eye {
     private final class Waiting: NSObject, AVCapturePhotoCaptureDelegate {
         private let at: Date
         private let done: (Result<Shot, Error>) -> Void
+        private let isOver: () -> Void
         private var isDone = false
         struct Nothing: Error {}
 
-        init(at: Date, done: @escaping (Result<Shot, Error>) -> Void) { (self.at, self.done) = (at, done) }
+        init(at: Date, done: @escaping (Result<Shot, Error>) -> Void, isOver: @escaping () -> Void) { (self.at, self.done, self.isOver) = (at, done, isOver) }
 
         private func give(_ photo: AVCapturePhoto?, isProxy: Bool, _ error: Error?) {
             guard !isDone else { return }
@@ -219,7 +275,11 @@ final class Camera: NSObject, Eye {
         }
         func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) { give(photo, isProxy: false, error) }
         func photoOutput(_ output: AVCapturePhotoOutput, didFinishCapturingDeferredPhotoProxy proxy: AVCaptureDeferredPhotoProxy?, error: Error?) { give(proxy, isProxy: true, error) }
-        func photoOutput(_ output: AVCapturePhotoOutput, didFinishCaptureFor settings: AVCaptureResolvedPhotoSettings, error: Error?) { give(nil, isProxy: false, error) }
+        func photoOutput(_ output: AVCapturePhotoOutput, didFinishCaptureFor settings: AVCaptureResolvedPhotoSettings, error: Error?) {
+            // Always the last of them.
+            give(nil, isProxy: false, error)
+            isOver()
+        }
     }
 
     /// The last picture that the camera saw. It is what flies to the line, since the photo itself takes a moment.
@@ -232,6 +292,10 @@ final class Camera: NSObject, Eye {
         private var toSkip = 0
         private let drawing = CIContext(options: [.cacheIntermediates: false])
 
+        /// Nothing counts until `forget`.
+        func close() {
+            lock.withLock { (buffer, toSkip) = (nil, .max) }
+        }
         func forget() {
             lock.withLock { (buffer, toSkip) = (nil, 1) }
         }

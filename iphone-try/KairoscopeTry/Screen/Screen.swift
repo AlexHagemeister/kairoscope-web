@@ -73,8 +73,8 @@ final class Screen: UIViewController {
         panel.onShutter = { [weak self] in self?.shoot() }
         panel.onClose = { [weak self] in self?.closePanel() }
         panel.onFlip = { [weak self] in
-            self?.eye.flip()
-            self?.panel.resetZoom()
+            guard let self, eye.flip() else { return }
+            panel.resetZoom()
         }
         panel.onShows = { [weak self] in self?.shows($0) }
         panel.onPicked = { [weak self] in self?.picked($0, $1) }
@@ -275,7 +275,13 @@ final class Screen: UIViewController {
         }
         if what == .camera {
             // Before the photo and not after it, where it can be known.
-            if Library.status == .denied || Library.status == .restricted { return panel.cannot("Kairoscope may not put photos into your library, so it could not keep any.", inSettings: true) }
+            if Library.status == .denied || Library.status == .restricted {
+                // A finger on the dot may have opened it, and a picture would take the words away.
+                eye.close()
+                return panel.cannot("Kairoscope may not put photos into your library, so it could not keep any.", inSettings: true)
+            }
+            // It opens without a zoom.
+            panel.resetZoom()
             eye.open(mayAsk: true)
         } else { eye.close() }
     }

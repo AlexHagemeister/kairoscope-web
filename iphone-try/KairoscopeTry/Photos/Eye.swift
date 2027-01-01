@@ -23,7 +23,8 @@ protocol Eye: AnyObject {
     /// Call it as early as a finger comes down. Asks for permission only if `mayAsk`.
     func open(mayAsk: Bool)
     func close()
-    func flip()
+    /// False while a photo is on its way, and then nothing changes.
+    func flip() -> Bool
     /// From 1, which is how the camera opens. Gives what it became.
     func zoom(to factor: CGFloat) -> CGFloat
     func focus(at point: CGPoint)

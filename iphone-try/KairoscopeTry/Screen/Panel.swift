@@ -133,6 +133,10 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
     func sees(_ isSeen: Bool) {
         self.isSeen = isSeen
         eye.view.fade(to: isSeen ? 1 : 0, isSeen ? 0.18 : 0)
+        // Whatever was in the way is over.
+        guard isSeen, shows == .camera, !message.isHidden else { return }
+        message.isHidden = true
+        for view in [shutter, flip] { view.fade(to: 1) }
     }
     /// As the shutter goes, the picture blinks.
     func blink() {

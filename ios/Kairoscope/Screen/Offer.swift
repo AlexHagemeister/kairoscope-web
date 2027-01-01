@@ -3,7 +3,8 @@ import UIKit
 /// Right after a photo has landed: a place to say something about it, and a way to take it back. It goes by itself.
 @MainActor
 final class Offer: UIView, UITextFieldDelegate {
-    var onName: (_ id: String, _ name: String) -> Void = { _, _ in }
+    /// False when it could not be kept.
+    var onName: (_ id: String, _ name: String) -> Bool = { _, _ in true }
     var onUndo: (_ id: String) -> Void = { _ in }
     var onLeave: () -> Void = {}
     /// The entry it is about.
@@ -53,8 +54,9 @@ final class Offer: UIView, UITextFieldDelegate {
         leaves?.cancel()
         guard let id else { return }
         self.id = nil
-        let text = String((field.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))
-        if keeping && !text.isEmpty { onName(id, text) }
+        let text = (field.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        // They were told, and what they wrote is nowhere else. It stays until it can be kept, or is taken back.
+        guard !keeping || text.isEmpty || onName(id, text) else { return self.id = id }
         field.resignFirstResponder()
         fade(to: 0)
         onLeave()

@@ -241,7 +241,7 @@ final class Camera: NSObject, Eye {
     }
 
     func shoot(_ done: @escaping (Result<Shot, Error>) -> Void) -> UIImage? {
-        guard isOpen, session.isRunning, let connection = photos.connection(with: .video), connection.isActive, let seen = newest.image() else { return nil }
+        guard isOpen, session.isRunning, let connection = photos.connection(with: .video), connection.isActive, let newest = newest.picture() else { return nil }
         let settings = photos.availablePhotoCodecTypes.contains(.hevc)
             ? AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.hevc]) : AVCapturePhotoSettings()
         settings.photoQualityPrioritization = photos.maxPhotoQualityPrioritization
@@ -266,7 +266,8 @@ final class Camera: NSObject, Eye {
             try? await Task.sleep(for: .seconds(15))
             self?.isOver(id)
         }
-        return seen
+        // After the photo is set off, since it takes a moment. It is the picture that was there before.
+        return newest.image()
     }
 
     /// One photo on its way.
@@ -320,10 +321,14 @@ final class Camera: NSObject, Eye {
             }
             if isFirst { onFirst() }
         }
-        func image() -> UIImage? {
-            guard let buffer = lock.withLock({ buffer }) else { return nil }
-            let seen = CIImage(cvPixelBuffer: buffer)
-            return drawing.createCGImage(seen, from: seen.extent).map { UIImage(cgImage: $0) }
+        func picture() -> Picture? { lock.withLock { buffer }.map { Picture(buffer: $0, drawing: drawing) } }
+        struct Picture {
+            let buffer: CVPixelBuffer
+            let drawing: CIContext
+            func image() -> UIImage {
+                let seen = CIImage(cvPixelBuffer: buffer)
+                return drawing.createCGImage(seen, from: seen.extent).map { UIImage(cgImage: $0) } ?? UIImage(ciImage: seen)
+            }
         }
     }
 }

@@ -159,6 +159,13 @@ describe("the core of the iPhone app", () => {
     core.part("p1");
     run(600);
     expect(opened()).toEqual([{ entry: "e", photo: "p2" }]);
+    core.join(JSON.stringify({ id: "p3", entryId: "e", place: 3, ratio: 1 }));
+    core.returnToNow();
+    run(1000);
+    core.visit("e", "p3");
+    expect(JSON.parse(last("open")!)).toEqual({ pages: [{ entry: "e", photo: "p2" }, { entry: "e", photo: "p3" }], at: 1 });
+    run(1500);
+    expect(core.lies("p2") ?? core.lies("p3")).not.toBeNull();
   });
 
   test("small copies that left the screen go, and are asked for again when they are back", () => {
@@ -171,18 +178,18 @@ describe("the core of the iPhone app", () => {
     run(300);
     for (let i = 0; i < 20 && !(core.lies("old") && core.lies("new")); i++) drag(600, 300);
     run(500);
-    expect(core.thin(0)).toEqual([]);
+    expect(core.unseen()).toEqual([]);
     for (let i = 0; i < 20 && core.lies("old"); i++) drag(300, 600);
     expect(core.lies("old")).toBeNull();
-    expect(core.thin(2)).toEqual([]);
-    expect(core.thin(1)).toContain("old");
-    expect(core.thin(0)).not.toContain("old");
+    expect(core.unseen()).toContain("old");
+    core.forget(["old"]);
+    expect(core.unseen()).not.toContain("old");
     for (let i = 0; i < 20 && !core.lies("old"); i++) drag(600, 300);
     run(500);
     // Nothing is known of it until it is asked for, so it was.
     drag(300, 600);
     for (let i = 0; i < 20 && core.lies("old"); i++) drag(300, 600);
-    expect(core.thin(0)).toContain("old");
+    expect(core.unseen()).toContain("old");
   });
 
   test("something in the past is from when it was pointed at, or from when its photo was taken", () => {

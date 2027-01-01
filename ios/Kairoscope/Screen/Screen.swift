@@ -7,10 +7,12 @@ final class Screen: UIViewController {
     private let line: LineView
     private let catching: Catching
     private let opening: Opening
+    private let hasBegunAnew: Bool
 
-    init() {
+    init(store: Store) {
         let shelf = Library()
-        let keeper = Keeper(store: Screen.store(), shelf: shelf)
+        let keeper = Keeper(store: store, shelf: shelf)
+        hasBegunAnew = store.hasBegunAnew
         line = LineView(store: keeper.store)
         catching = Catching(line: line, keeper: keeper, shelf: shelf)
         opening = Opening(line: line, keeper: keeper)
@@ -18,12 +20,6 @@ final class Screen: UIViewController {
     }
     required init?(coder: NSCoder) { fatalError() }
     override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
-
-    private static func store() -> Store {
-        let place = URL.applicationSupportDirectory
-        // To go on without it would show an empty line to someone who has a full one.
-        do { return try Store(place.appending(path: "Kairoscope"), before: place.appending(path: "Line")) } catch { fatalError("What is kept here could not be opened: \(error)") }
-    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -35,13 +31,13 @@ final class Screen: UIViewController {
             guard let self, catching.offer.isTyping else { return }
             catching.offer.leave()
         }
-        catching.onSay = { [weak self] in self?.opening.say($0, $1, "") }
+        catching.onSay = { [weak self] in self?.opening.say($0, $1, "") ?? true }
         catching.onUndo = { [weak self] in self?.opening.takeOff($0) }
         catching.onProblem = { [weak self] in self?.tell($0, inSettings: $1) }
         opening.onProblem = { [weak self] in self?.tell($0) }
         opening.onWhen = { [weak self] in self?.catching.change($0) }
         opening.onAdd = { [weak self] in self?.catching.add(to: $0) }
-        catching.onBack = { [weak self] in self?.opening.comeBack(with: $0) }
+        catching.onBack = { [weak self] in self?.opening.comeBack(with: $0, known: $1) }
         catching.onNews = { [weak self] in self?.opening.lookAgain(at: $0) }
 
         let center = NotificationCenter.default
@@ -56,6 +52,7 @@ final class Screen: UIViewController {
         super.viewDidAppear(animated)
         guard !hasAppeared else { return }
         hasAppeared = true
+        if hasBegunAnew { tell("What was on your line could not be read. It was put aside on this phone, and the line begins anew.") }
         catching.bringIn()
     }
 

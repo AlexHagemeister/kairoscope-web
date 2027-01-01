@@ -73,14 +73,15 @@ final class LineView: UIView {
 
     /// Everything there is, but for the moments and photos that are still in the air.
     func show(without inTheAir: Set<String> = []) {
-        core.have(store.entries().filter { !inTheAir.contains($0.id) }, store.photos().filter { !inTheAir.contains($0.id) })
+        // Where it cannot be read just now, what the line shows already is right.
+        do { core.have(try store.entries().filter { !inTheAir.contains($0.id) }, try store.photos().filter { !inTheAir.contains($0.id) }) } catch { NSLog("The line could not be read: \(error)") }
     }
     func rest(_ isResting: Bool) {
         core.call("hide", isResting)
         link?.isPaused = isResting
     }
     /// Small copies that are off the screen leave memory. The core knows which, and asks again when one is seen.
-    private func thin(to most: Int) { copies.forget(core.call("thin", most)?.toArray() as? [String] ?? []) }
+    private func thin(to most: Int) { core.call("forget", copies.thin(core.call("unseen")?.toArray() as? [String] ?? [], to: most)) }
     @objc private func isShort() { thin(to: 0) }
     private var frames = 0
     @objc private func calm() { core.call("calm", UIAccessibility.isReduceMotionEnabled) }
@@ -158,7 +159,7 @@ final class LineView: UIView {
         let gone = Array(Set(canvas.letGo() + (disc?.letGo() ?? [])))
         if !gone.isEmpty { core.call("letGo", gone) }
         frames += 1
-        if frames % 120 == 0, copies.count > Copies.most { thin(to: Copies.most) }
+        if frames % 120 == 0, copies.bytes > Copies.most { thin(to: Copies.most) }
         if !times.isHidden { times.count(link, core: asked - began, line: canvas.spent, disc: disc?.spent ?? 0) }
     }
     @objc private func toggleTimes(_ press: UILongPressGestureRecognizer) {

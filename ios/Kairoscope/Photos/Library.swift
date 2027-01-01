@@ -38,9 +38,26 @@ struct Library: Shelf {
         return id
     }
 
-    func file(_ id: String) async -> Data? {
+    func file(_ id: String) async -> InLibrary? {
+        guard let asset = Library.asset(id) else { return nil }
+        let all = PHAssetResource.assetResources(for: asset)
         // The phone is still working on it (deferred photo delivery), and this is not the file yet.
-        guard let asset = Library.asset(id), !PHAssetResource.assetResources(for: asset).contains(where: { $0.type == .photoProxy }) else { return nil }
+        guard !all.contains(where: { $0.type == .photoProxy }), let one = all.first(where: { $0.type == .photo }), let original = await Library.data(of: one) else { return nil }
+        guard all.contains(where: { $0.type == .fullSizePhoto }) else { return InLibrary(original: original) }
+        // Without how it looks now, it would be shown as it does not look.
+        guard let edited = await Library.edited(asset) else { return nil }
+        return InLibrary(original: original, edited: edited)
+    }
+    private static func data(of one: PHAssetResource) async -> Data? {
+        let options = PHAssetResourceRequestOptions()
+        options.isNetworkAccessAllowed = false
+        return await withCheckedContinuation { done in
+            // It calls back on one queue, one piece after another.
+            nonisolated(unsafe) var all = Data()
+            PHAssetResourceManager.default().requestData(for: one, options: options) { all.append($0) } completionHandler: { done.resume(returning: $0 == nil ? all : nil) }
+        }
+    }
+    private static func edited(_ asset: PHAsset) async -> Data? {
         let options = PHImageRequestOptions()
         options.isNetworkAccessAllowed = false
         options.version = .current
@@ -56,6 +73,13 @@ struct Library: Shelf {
         }.value
     }
 
+    func asset(of libraryId: String) async -> String? {
+        await Task.detached(priority: .userInitiated) {
+            guard let name = PHCloudIdentifier(archivalStringValue: libraryId) else { return nil }
+            return try? PHPhotoLibrary.shared().localIdentifierMappings(for: [name])[name]?.get()
+        }.value
+    }
+
     // MARK: opening one
 
     enum Found {
@@ -67,6 +91,8 @@ struct Library: Shelf {
         case hidden
         /// The library has not taken it yet.
         case waiting
+        /// It never will, since the photo was lost before the camera had finished it.
+        case onlyCopy
         /// It is in iCloud, and could not be fetched.
         case unreached
     }

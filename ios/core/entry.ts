@@ -4,7 +4,7 @@
 
 import { hide, motion, resize, screen, tick } from "./shim";
 import { Drawing, letGo, strings } from "./recorder";
-import { forget, thin } from "./no-pictures";
+import { forget, unseen } from "./no-pictures";
 import { createFaces } from "@/app/app/add/disc/faces";
 import { createWheel, type Wheel } from "@/app/app/add/disc/wheel";
 import { startInstrument } from "@/app/app/line/instrument";
@@ -57,6 +57,7 @@ const entries = new Map<string, Entry>();
 const photos = new Map<string, Photo>();
 let space: Room & { boxes: Box[] } = { height: 0, top: 0, bottom: 0, boxes: [] };
 let isBusy = false;
+let visited: string | undefined;
 
 // --- what is being added, or given another date ---
 
@@ -108,7 +109,7 @@ function end() {
 // --- the line ---
 
 const things = createThings(canvas as unknown as HTMLCanvasElement, [], {
-  onOpen: (ids, picture) => open(ids.flatMap(pagesOf), picture),
+  onOpen: (ids, picture) => open(ids.flatMap(pagesOf), picture ?? visited),
   onSpread: (ids, { sheets }) => open(ids.flatMap((id): Page[] => {
     const photo = photos.get(id);
     return photo ? [{ entry: photo.entryId, photo: id }] : [];
@@ -379,8 +380,17 @@ const calls = {
     forget(id);
     if (photos.delete(id)) lay();
   },
-  /** Small copies that are off the screen go, until there are no more than `most`. Gives which. */
-  thin,
+  unseen,
+  /** Swift let these small copies go. They are asked for again when they are seen. */
+  forget(ids: readonly string[]) {
+    ids.forEach(forget);
+  },
+  /** Looks at a moment, and opens it with that photo of it. */
+  visit(id: string, photo: string) {
+    visited = photo;
+    things.visit(id);
+    visited = undefined;
+  },
   /** Whether it was so lately that another photo of it is likely taken now, and not one that is there already. */
   isLately(id: string): boolean {
     const start = entries.get(id)?.timing.start;

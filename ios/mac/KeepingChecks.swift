@@ -34,7 +34,9 @@ private final class FakeShelf: Shelf, @unchecked Sendable {
         return asset
     }
     private func forever() async throws { try await Task.sleep(for: .seconds(3600)) }
-    func file(_ asset: String) async -> Data? { has[asset] }
+    var edited: [String: Data] = [:]
+    func file(_ asset: String) async -> InLibrary? { has[asset].map { InLibrary(original: $0, edited: edited[asset]) } }
+    func asset(of libraryId: String) async -> String? { clouds.first { $0.value == libraryId && has[$0.key] != nil }?.key }
     func libraryIds(_ assets: [String]) async -> [String: String] { clouds.filter { assets.contains($0.key) } }
 }
 
@@ -101,7 +103,7 @@ private func ids() throws {
 private func store() throws {
     let place = Place()
     var store = try place.open()
-    expect(store.entries().isEmpty && store.photos().isEmpty && store.unsent().isEmpty, "a fresh store is empty")
+    expect(try store.entries().isEmpty && store.photos().isEmpty && store.unsent().isEmpty, "a fresh store is empty")
     let (both, said) = (newID(), newID())
     let photos = [2.0, 1.0].map { Photo(id: newID(), entry: both, place: $0, ratio: 0.75, asset: "in the library") }
     try store.put(Entry(id: both, name: "By the lake", words: "Cold.\n“So cold”", timing: timing), photos[0])
@@ -109,23 +111,23 @@ private func store() throws {
     try store.put(Entry(id: said, words: "It rained.", timing: timing))
     try store.put(copy: PhotoFile.small(jpeg())!, of: photos[0].id)
     store = try place.open()
-    expect(store.entries().count == 2 && store.entry(both)?.words == "Cold.\n“So cold”" && store.entry(both)?.timing == timing, "what was put is there after closing")
-    expect(store.photos(of: both).map(\.id) == [photos[1].id, photos[0].id], "an entry's photos come in their order")
-    expect(store.photos(of: said).isEmpty, "and words need none")
+    expect(try store.entries().count == 2 && store.entry(both)?.words == "Cold.\n“So cold”" && store.entry(both)?.timing == timing, "what was put is there after closing")
+    expect(try store.photos(of: both).map(\.id) == [photos[1].id, photos[0].id], "an entry's photos come in their order")
+    expect(try store.photos(of: said).isEmpty, "and words need none")
     expect(store.unsent().map(\.id) == [both, photos[0].id, photos[1].id, said], "all of it waits to be sent, in the order it was made")
 
     let turn = store.unsent()[0].turn
     try store.put(Entry(id: both, name: "By the river", timing: timing))
     let again = store.unsent().last!
     expect(again.id == both && again.turn > turn && store.unsent().count == 4, "a change waits with a turn of its own")
-    expect(store.photos(of: both).count == 2 && store.photo(photos[0].id)?.asset == "in the library", "and leaves the photos alone")
+    expect(try store.photos(of: both).count == 2 && store.photo(photos[0].id)?.asset == "in the library", "and leaves the photos alone")
 
     try store.put(libraryIds: [photos[0].id: "cloud", "nobody": "x"])
     expect(store.photo(photos[0].id)?.libraryId == "cloud" && store.photo(photos[0].id)?.asset == "in the library" && store.withoutLibraryId().map(\.id) == [photos[1].id], "its name on other devices stands beside its name here")
     expect(store.photo(photos[0].id)?.fullKept == false, "a photo from this phone is a link")
 
     try store.remove(entry: both)
-    expect(store.entry(both) == nil && store.photos().isEmpty && contents(place.folder, "Copies").isEmpty, "deleting an entry takes its photos and their copies along")
+    expect(try store.entry(both) == nil && store.photos().isEmpty && contents(place.folder, "Copies").isEmpty, "deleting an entry takes its photos and their copies along")
     expect(store.unsent().filter(\.isGone).map(\.id) == [both] && store.unsent().count == 2, "only that it is gone is left to send")
     let bytes = ["line.sqlite", "line.sqlite-wal"].compactMap { try? Data(contentsOf: place.folder.appending(path: $0)) }.reduce(Data(), +)
     expect(bytes.range(of: Data("By the river".utf8)) == nil && bytes.range(of: Data("So cold".utf8)) == nil && bytes.range(of: Data("It rained.".utf8)) != nil, "and nothing it said is left in the file")
@@ -133,12 +135,12 @@ private func store() throws {
     do {
         try store.put(Entry(id: newID(), name: "half", timing: timing), Photo(id: newID(), entry: "no such entry", ratio: 1))
         expect(false, "a photo of no entry is refused")
-    } catch { expect(!store.entries().contains { $0.name == "half" }, "a change that fails half way did not happen") }
+    } catch { expect(try !store.entries().contains { $0.name == "half" }, "a change that fails half way did not happen") }
 
     try store.note("draft", "a few")
-    expect(store.note("draft") == "a few", "a note is kept")
+    expect(try store.note("draft") == "a few", "a note is kept")
     try store.note("draft", nil)
-    expect(store.note("draft") == nil, "and let go of")
+    expect(try store.note("draft") == nil, "and let go of")
 
     // Not ours to read.
     let broken = Place()
@@ -146,6 +148,41 @@ private func store() throws {
     for end in ["-wal", "-shm"] { try? files.removeItem(atPath: broken.folder.path + "/line.sqlite" + end) }
     try Data(repeating: 7, count: 9000).write(to: broken.folder.appending(path: "line.sqlite"))
     expect(try broken.open().entries().isEmpty && contents(broken.folder, "").contains { $0.hasPrefix("unread-") }, "a file that cannot be read is put aside, and never written over")
+
+    // With all that belongs to it, and the shots go on to the library.
+    let damaged = Place()
+    do {
+        let store = try damaged.open()
+        let (entry, photo, shot) = (newID(), newID(), newID())
+        try store.put(Entry(id: entry, name: "x", timing: timing), Photo(id: photo, entry: entry, ratio: 1, asset: "A"))
+        try store.put(copy: PhotoFile.small(jpeg())!, of: photo)
+        try store.began(shot, at: Date(), nil, nil)
+        try store.came(shot, Shot(data: jpeg(), isProxy: false, at: Date()))
+    }
+    for end in ["-wal", "-shm"] { try? files.removeItem(atPath: damaged.folder.path + "/line.sqlite" + end) }
+    try Data(repeating: 7, count: 9000).write(to: damaged.folder.appending(path: "line.sqlite"))
+    let anew = try damaged.open()
+    let aside = contents(damaged.folder, "").first { $0.hasPrefix("unread-") } ?? "none"
+    expect(anew.hasBegunAnew && contents(damaged.folder, aside + "/Copies").count == 1 && anew.waiting().filter(\.hasFile).count == 1, "its small copies go aside with it, and a shot on its way stays one")
+
+    // Damage in the middle: it says so, or shows all there is. Never less, and nothing is erased.
+    let torn = Place()
+    do {
+        let store = try torn.open()
+        for i in 0..<400 { try store.put(Entry(id: newID(), name: "n\(i)", words: String(repeating: "w", count: 500), timing: timing)) }
+        try store.put(copy: PhotoFile.small(jpeg())!, of: "nobody")
+    }
+    let file = torn.folder.appending(path: "line.sqlite")
+    let good = try Data(contentsOf: file)
+    var (less, refused) = (0, 0)
+    for page in 1..<(good.count / 4096) {
+        var bad = good
+        bad.replaceSubrange(page * 4096..<(page + 1) * 4096, with: Data(repeating: 9, count: 4096))
+        for end in ["-wal", "-shm"] { try? files.removeItem(atPath: file.path + end) }
+        try bad.write(to: file)
+        do { if try torn.open().entries().count != 400 { less += 1 } } catch { refused += 1 }
+    }
+    expect(less == 0 && refused > 50, "a line that is damaged in the middle is never shown with less on it (\(refused) of \(good.count / 4096 - 1) were refused)")
 }
 
 @MainActor
@@ -185,14 +222,14 @@ private func shots() async throws {
     expect(store.photo(photo)?.libraryId == "cloud", "its name in iCloud is found out later")
 
     (store, keeper, shelf, photo, _) = try await shoot("", steps: 1)
-    expect(keeper.findLost() == 1 && store.entries().isEmpty && store.photos().isEmpty && store.waiting().isEmpty, "gone before the camera gave it: it is said to be lost, and is not on the line")
+    expect(try keeper.findLost() == .init(whole: 1) && store.entries().isEmpty && store.photos().isEmpty && store.waiting().isEmpty, "gone before the camera gave it: it is said to be lost, and is not on the line")
     (store, keeper, shelf, photo, _) = try await shoot("", name: "A swim", steps: 1)
-    expect(keeper.findLost() == 1 && store.entries().map(\.name) == ["A swim"] && store.photos().isEmpty, "but what was written with it stays")
+    expect(try keeper.findLost() == .init(whole: 1) && store.entries().map(\.name) == ["A swim"] && store.photos().isEmpty, "but what was written with it stays")
     (store, keeper, shelf, photo, went) = try await shoot("", diesAt: "before its file is written")
     expect(went == .kept && isWhole(store, shelf, photo), "with no room for its file it still goes to the library")
 
     (store, keeper, shelf, photo, _) = try await shoot("", steps: 2)
-    expect(keeper.findLost() == 0 && store.photo(photo) != nil && store.waiting(photo)?.hasFile == true, "gone before the library was asked: it is on the line")
+    expect(keeper.findLost() == .init() && store.photo(photo) != nil && store.waiting(photo)?.hasFile == true, "gone before the library was asked: it is on the line")
     var brought = await keeper.bringIn()
     expect(brought == .init() && isWhole(store, shelf, photo), "and goes to the library on the next start")
 
@@ -230,11 +267,42 @@ private func shots() async throws {
     expect(isWhole(store, shelf, photo), "until it may")
 
     (store, keeper, shelf, photo, _) = try await shoot("", offTheLine: true, steps: 2)
-    expect(store.photos().isEmpty && store.waiting().count == 1, "taken off the line on its way")
+    expect(try store.photos().isEmpty && store.waiting().count == 1, "taken off the line on its way")
     _ = await keeper.bringIn()
-    expect(shelf.has.count == 1 && store.waiting().isEmpty && store.photos().isEmpty && contents(places.last!.folder, "Copies").isEmpty, "the library gets it all the same, and the line does not")
+    expect(try shelf.has.count == 1 && store.waiting().isEmpty && store.photos().isEmpty && contents(places.last!.folder, "Copies").isEmpty, "the library gets it all the same, and the line does not")
     (store, keeper, shelf, photo, _) = try await shoot("", offTheLine: true, steps: 2)
     expect(keeper.erase(photo) && store.waiting().isEmpty && contents(places.last!.folder, "Waiting").isEmpty, "or it is erased, if they say so")
+
+    // It was lost, and its small copy was there already.
+    (store, keeper, shelf, photo, _) = try await shoot("", steps: 1)
+    try store.put(copy: PhotoFile.small(data)!, of: photo)
+    expect(try keeper.findLost() == .init(butCopies: 1) && store.photos().map(\.id) == [photo] && store.entries().count == 1 && store.waiting().isEmpty, "gone before the camera gave it, with its small copy on the line: the moment stays with that")
+
+    // It is there, and cannot be read just now.
+    (store, keeper, shelf, photo, _) = try await shoot("", steps: 2)
+    let file = places.last!.folder.appending(path: "Waiting/\(photo).photo")
+    try files.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+    brought = await keeper.bringIn()
+    expect(try keeper.findLost() == .init() && brought == .init(later: 1) && files.fileExists(atPath: file.path) && store.photos().count == 1 && keeper.working.isEmpty, "a file that cannot be read just now is not lost")
+    try files.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path)
+    brought = await keeper.bringIn()
+    expect(brought == .init() && isWhole(store, shelf, photo), "and goes to the library when it can")
+
+    // One that was edited since, and one that has another name on a new phone.
+    let asset = store.photo(photo)!.asset!
+    let id = newID()
+    try store.put(Entry(id: id, timing: timing), Photo(id: id, entry: id, ratio: 1, asset: asset))
+    shelf.edited[asset] = jpeg(800, 800)
+    await keeper.lookUp()
+    expect(store.copy(of: id).map { $0.width == $0.height } == true && store.photo(id)?.ratio == 1, "an edited photo is shown as it looks now")
+    shelf.clouds[asset] = "cloud"
+    expect(store.withoutLibraryId().isEmpty && store.withoutLibraryId(at: Date().addingTimeInterval(90_000)).count == 2, "a name in iCloud that was not there is asked for again a day later")
+    try store.put(libraryIds: [id: "cloud"])
+    shelf.has["new"] = shelf.has.removeValue(forKey: asset)
+    shelf.clouds = ["new": "cloud"]
+    let known = await keeper.known("new")
+    let found = await keeper.find(store.photo(id)!)
+    expect(known?.id == id && found == "new" && store.photo(id)?.asset == "new", "on another phone it is found by its name in iCloud")
     places = []
 }
 private nonisolated(unsafe) var places: [Place] = []
@@ -265,10 +333,10 @@ private func takingOver() async throws {
         for what in ["named", "silent", "noted", "erased"] { try small.write(to: folder.appending(path: ids[what]! + ".jpg")) }
         return ids
     }
-    func isAll(_ store: Store, _ ids: [String: String], _ place: Place) -> Bool {
-        let names = Set(store.entries().map(\.id))
+    func isAll(_ store: Store, _ ids: [String: String], _ place: Place) throws -> Bool {
+        let names = Set(try store.entries().map(\.id))
         let waiting = store.waiting()
-        return names == Set(["named", "silent", "erased", "file", "noted", "lost"].map { ids[$0]! }) && store.photos().count == 6
+        return try names == Set(["named", "silent", "erased", "file", "noted", "lost"].map { ids[$0]! }) && store.photos().count == 6
             && store.entry(ids["named"]!)?.name == "First light" && store.photos(of: ids["named"]!).first?.asset == "A" && store.photos(of: ids["silent"]!).first?.taken == nil
             && contents(place.folder, "Copies").count == 4 && waiting.count == 4 && waiting.filter(\.hasFile).count == 2 && waiting.filter(\.isProxy).count == 1
             && waiting.allSatisfy { $0.at == at } && waiting.contains { $0.asset == "D" && !$0.hasFile } && contents(place.folder, "Waiting").count == 2 && store.unsent().count == 12
@@ -283,21 +351,21 @@ private func takingOver() async throws {
     let place = Place()
     let ids = try old(place)
     var store = try place.open()
-    expect(isAll(store, ids, place) && !files.fileExists(atPath: place.old.path), "all that the test had is taken over, and its folder is gone")
-    expect(store.photos().allSatisfy { photo in !ids.values.contains(photo.id) }, "each photo has an ID of its own")
+    expect((try isAll(store, ids, place)) && !files.fileExists(atPath: place.old.path), "all that the test had is taken over, and its folder is gone")
+    expect(try store.photos().allSatisfy { photo in !ids.values.contains(photo.id) }, "each photo has an ID of its own")
     let shelf = FakeShelf()
     shelf.has["D"] = jpeg()
     let keeper = Keeper(store: store, shelf: shelf)
     let lost = keeper.findLost()
     let brought = await keeper.bringIn()
-    expect(lost == 1 && brought == .init() && store.waiting().isEmpty && store.entries().count == 5 && shelf.has.count == 3, "what was on its way gets to the library, and the lost one is said to be lost")
+    expect(try lost == .init(whole: 1) && brought == .init() && store.waiting().isEmpty && store.entries().count == 5 && shelf.has.count == 3, "what was on its way gets to the library, and the lost one is said to be lost")
     shelf.has["A"] = jpeg()
     expect(store.unread().count == 5, "it is known that the files of the test's photos were not read, and that one is not finished")
     await keeper.lookUp()
-    let named = store.photos(of: ids["named"]!)[0].id
+    let named = try store.photos(of: ids["named"]!)[0].id
     expect(store.copy(of: named).map { max($0.width, $0.height) } == 640 && !store.unread().contains { $0.id == named }, "and are made anew from the library")
     store = try place.open()
-    expect(store.entries().count == 5, "and it is taken over only once")
+    expect(try store.entries().count == 5, "and it is taken over only once")
 
     for (step, times) in [("before one is taken over", 1), ("before one is taken over", 3), ("before a shot is taken over", 2), ("before a shot is taken over", 5), ("before it is all written", 1), ("before the test's folder is erased", 1)] {
         let place = Place()
@@ -305,8 +373,29 @@ private func takingOver() async throws {
         let isStopped = (try? place.open(diesAt: step, times: times)) == nil
         let isThere = files.fileExists(atPath: place.old.appending(path: "line.json").path)
         let store = try place.open()
-        expect(isStopped && isThere && isAll(store, ids, place) && !files.fileExists(atPath: place.old.path), "stopped \(step) (\(times)), it begins again and nothing is missing or there twice")
+        expect(try isStopped && isThere && isAll(store, ids, place) && !files.fileExists(atPath: place.old.path), "stopped \(step) (\(times)), it begins again and nothing is missing or there twice")
     }
+
+    // One small copy and one shot that cannot be read just now.
+    let stuck = Place()
+    let stuckIds = try old(stuck)
+    let (copy, shot) = (stuck.old.appending(path: stuckIds["named"]! + ".jpg"), stuck.old.appending(path: "Waiting/" + stuckIds["file"]! + ".photo"))
+    for file in [copy, shot] { try files.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path) }
+    store = try stuck.open()
+    let has = store.entry(stuckIds["named"]!) != nil && store.entry(stuckIds["file"]!) == nil
+    expect(has && contents(stuck.old, "").sorted() == [stuckIds["named"]! + ".jpg", "Waiting"].sorted() && contents(stuck.old, "Waiting").count == 2, "what cannot be copied does not stop the rest, and only that stays behind")
+    for file in [copy, shot] { try files.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path) }
+    store = try stuck.open()
+    expect(try isAll(store, stuckIds, stuck) && !files.fileExists(atPath: stuck.old.path), "and the next start brings it")
+
+    let half = Place()
+    try files.createDirectory(at: half.old, withIntermediateDirectories: true)
+    let secret = newID()
+    try Data("[{\"id\":\"\(secret)\",\"name\":\"SECRET\",\"timing\":\"{}\",\"taken\":\"null\",\"ratio\":1,\"asset\":\"A\"},{\"odd\":1}]".utf8).write(to: half.old.appending(path: "line.json"))
+    store = try half.open()
+    try store.remove(entry: secret)
+    let left = try String(contentsOf: half.old.appending(path: "line.json"), encoding: .utf8)
+    expect(try half.open().entries().isEmpty && !left.contains("SECRET") && left.contains("odd"), "only what could not be read is left behind, so nothing that is deleted lives on there")
 
     let bad = Place()
     let some = try old(bad, line: false)

@@ -16,13 +16,8 @@ export function forget(id: string) {
   awaited.delete(id);
 }
 
-/** Down to `most`, those go that are off the screen, the ones that were on it longest ago first. Gives which. They are asked for again when they are seen. */
-export function thin(most: number): string[] {
-  const unseen = [...awaited, ...known.keys()].filter((id) => !seen.has(id));
-  const gone = unseen.slice(0, Math.max(0, awaited.size + known.size - most));
-  gone.forEach(forget);
-  return gone;
-}
+/** Those that are off the screen, the ones that were on it longest ago first. */
+export const unseen = () => [...awaited, ...known.keys()].filter((id) => !seen.has(id));
 
 export const createPictures = () => ({
   hurry() {},

@@ -11,10 +11,17 @@ protocol Shelf: Sendable {
     func has(_ asset: String) -> Bool
     /// Gives what it is called there. `named` hears that before the library has it.
     func keep(_ shot: Shot, named: @escaping @Sendable (String) -> Void) async throws -> String
-    /// The file as it is there now. Nil while the phone is still working on it, or when it is not on this phone.
-    func file(_ asset: String) async -> Data?
+    /// Nil while the phone is still working on it, or when it is not on this phone.
+    func file(_ asset: String) async -> InLibrary?
     /// What they are called on every device of the person, for those where it is known.
     func libraryIds(_ assets: [String]) async -> [String: String]
+    /// What this phone calls one that is known by that name. Nil when it is not there.
+    func asset(of libraryId: String) async -> String?
+}
+/// A photo in the library: the file as it was taken, which is what it is known by, and as it looks now if it was edited since.
+struct InLibrary: Sendable {
+    let original: Data
+    var edited: Data?
 }
 enum ShelfProblem: Error { case notAllowed, failed }
 
@@ -29,8 +36,8 @@ final class Keeper {
         case kept
         /// The library does not have it, and its file is still here. It is tried again.
         case later(isForbidden: Bool)
-        /// There is no photo.
-        case lost
+        /// There is no photo, or only its small copy, which stays on the line.
+        case lost(hasCopy: Bool)
     }
 
     let store: Store
@@ -45,10 +52,11 @@ final class Keeper {
     // MARK: a shot, one step after another
 
     /// The shutter went. False when it could not be written down, and then it goes to the library and not on the line.
-    func began(_ id: String, at: Date, _ entry: Entry?, _ photo: Photo?) -> Bool {
+    /// `note` is where the words of the entry were until now.
+    func began(_ id: String, at: Date, _ entry: Entry?, _ photo: Photo?, from note: String? = nil) -> Bool {
         working.insert(id)
         do {
-            try store.began(id, at: at, entry, photo)
+            try store.began(id, at: at, entry, photo, from: note)
             return entry != nil
         } catch {
             NSLog("A shot could not be written down: \(error)")
@@ -68,19 +76,20 @@ final class Keeper {
             working.remove(id)
             held[id] = nil
         }
-        guard let shot = held[id] ?? store.shot(id) else {
-            lose(id)
-            return .lost
+        let shot: Shot
+        do {
+            guard let one = try held[id] ?? store.shot(id) else { return .lost(hasCopy: lose(id)) }
+            shot = one
+        } catch {
+            NSLog("A shot could not be read just now: \(error)")
+            return .later(isForbidden: false)
         }
         do {
             guard shelf.isAllowed else { throw ShelfProblem.notAllowed }
             kept(id, try await shelf.keep(shot) { [store] asset in try? store.named(id, asset) })
         } catch {
-            // With its file here it is not lost.
-            guard store.waiting(id)?.hasFile == true else {
-                lose(id)
-                return .lost
-            }
+            // Only what is known to have no file here is lost.
+            do { if try store.shot(id) == nil { return .lost(hasCopy: lose(id)) } } catch { NSLog("A shot could not be read just now: \(error)") }
             return .later(isForbidden: (error as? ShelfProblem) == .notAllowed)
         }
         await read(shot.data, of: id, asItStays: !shot.isProxy)
@@ -90,11 +99,14 @@ final class Keeper {
         // If this cannot be written, the next start finds its name there and asks the library.
         do { try store.kept(id, as: asset) } catch { NSLog("What the library has could not be written down: \(error)") }
     }
-    private func lose(_ id: String) {
+    /// Call it only for what is known to be lost. True when there is a small copy. Then the moment stays with that.
+    private func lose(_ id: String) -> Bool {
+        let hasCopy = store.photo(id) != nil && store.hasCopy(of: id)
         do {
-            try store.remove(photo: id)
+            if !hasCopy { try store.remove(photo: id) }
             try store.drop(shot: id)
         } catch { NSLog("What was lost could not be taken off the line: \(error)") }
+        return hasCopy
     }
 
     /// They want it nowhere. False while it is on its way into the library, which cannot be stopped.
@@ -106,15 +118,22 @@ final class Keeper {
 
     // MARK: what was left from the last time
 
+    struct Lost: Equatable {
+        /// Nothing is left of them.
+        var whole = 0
+        /// Their small copies are on the line.
+        var butCopies = 0
+        mutating func count(hasCopy: Bool) { if hasCopy { butCopies += 1 } else { whole += 1 } }
+    }
     /// Shots whose file never came, since the app was gone before the camera gave it. Gives how many.
-    func findLost() -> Int {
-        let lost = store.waiting().filter { !working.contains($0.photo) && !$0.hasFile && $0.asset == nil }
-        for one in lost { lose(one.photo) }
-        return lost.count
+    func findLost() -> Lost {
+        var lost = Lost()
+        for one in store.waiting() where !working.contains(one.photo) && !one.hasFile && one.asset == nil { lost.count(hasCopy: lose(one.photo)) }
+        return lost
     }
 
     struct Brought: Equatable {
-        var lost = 0
+        var lost = Lost()
         var later = 0
         /// They were asked just now, and said no.
         var isRefused = false
@@ -125,17 +144,18 @@ final class Keeper {
         let waiting = store.waiting().filter { !working.contains($0.photo) }
         guard !waiting.isEmpty else { return brought }
         working.formUnion(waiting.map(\.photo))
-        defer { working.subtract(waiting.map(\.photo)) }
         // Asked here only if the app was gone while they were being asked.
         let isNew = !shelf.wasAsked
         guard await shelf.ask() else {
+            working.subtract(waiting.map(\.photo))
             brought.isRefused = isNew
             return brought
         }
         for one in waiting {
             // It may have got there, with only this left to do.
             if let asset = one.asset, shelf.has(asset) {
-                let shot = store.shot(one.photo)
+                defer { working.remove(one.photo) }
+                let shot = try? store.shot(one.photo)
                 kept(one.photo, asset)
                 if let shot { await read(shot.data, of: one.photo, asItStays: !shot.isProxy) }
                 continue
@@ -143,7 +163,7 @@ final class Keeper {
             switch await keep(one.photo) {
             case .kept: break
             case .later: brought.later += 1
-            case .lost: brought.lost += 1
+            case .lost(let hasCopy): brought.lost.count(hasCopy: hasCopy)
             }
         }
         return brought
@@ -152,17 +172,31 @@ final class Keeper {
     // MARK: what its file says
 
     /// One that was chosen out of the library. What its file says comes next (read).
-    func add(_ entry: Entry, _ photo: Photo) -> Bool { (try? store.put(entry, photo)) != nil }
+    func add(_ entry: Entry, _ photo: Photo, from note: String? = nil) -> Bool { (try? store.put(entry, photo, from: note)) != nil }
+    /// The one that this is, if it is on the line already. On another phone than before it has another name here, and the same in iCloud.
+    func known(_ asset: String) async -> Photo? {
+        if let photo = store.photo(inLibrary: asset, nil) { return photo }
+        guard shelf.isAllowed, let name = await shelf.libraryIds([asset])[asset] else { return nil }
+        return store.photo(inLibrary: asset, name)
+    }
+    /// What the library calls it here. That changes with the phone, and its name in iCloud does not.
+    func find(_ photo: Photo) async -> String? {
+        guard let asset = photo.asset, shelf.isAllowed, !shelf.has(asset), let name = photo.libraryId, let new = await shelf.asset(of: name) else { return photo.asset }
+        do { try store.put(asset: new, of: photo.id) } catch { NSLog("What the library calls a photo now could not be written down: \(error)") }
+        return new
+    }
 
     /// Makes the small copy, and writes down what the photo's ID is made from while the file is at hand. What the phone is still
     /// working on will be another file, and is read again when it is done (lookUp).
-    func read(_ data: Data, of id: String, asItStays: Bool) async {
+    /// What is shown is how it looks now, and what it is known by is how it was taken (API.md).
+    func read(_ data: Data, of id: String, asItStays: Bool, edited: Data? = nil) async {
         let copy = await Task.detached(priority: .userInitiated) { [store] () -> CGImage? in
-            let small = PhotoFile.small(data)
+            let small = PhotoFile.small(edited ?? data)
             do {
                 if let small { try store.put(copy: small, of: id) }
-                if asItStays, let file = PhotoFile(data) { try store.put(file, of: id) }
-                else if let small, var photo = store.photo(id) {
+                let file = asItStays ? PhotoFile(data) : nil
+                if let file { try store.put(file, of: id) }
+                if file == nil || edited != nil, let small, var photo = store.photo(id) {
                     photo.ratio = Double(small.width) / Double(small.height)
                     try store.put(photo)
                 }
@@ -179,7 +213,7 @@ final class Keeper {
         isLooking = true
         defer { isLooking = false }
         for photo in store.unread() where !working.contains(photo.id) {
-            if let asset = photo.asset, let data = await shelf.file(asset) { await read(data, of: photo.id, asItStays: true) }
+            if let asset = photo.asset, let file = await shelf.file(asset) { await read(file.original, of: photo.id, asItStays: true, edited: file.edited) }
         }
         let photos = store.withoutLibraryId()
         // Looking many up is slow (PHCloudIdentifier.h), so a few at a time, and each only until it is known.
@@ -188,6 +222,7 @@ final class Keeper {
             let names = await shelf.libraryIds(some.compactMap(\.asset))
             let known = Dictionary(some.compactMap { photo in photo.asset.flatMap { names[$0] }.map { (photo.id, $0) } }) { first, _ in first }
             if !known.isEmpty { try? store.put(libraryIds: known) }
+            try? store.asked(some.map(\.id).filter { known[$0] == nil })
         }
     }
 }

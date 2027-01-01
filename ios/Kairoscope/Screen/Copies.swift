@@ -11,13 +11,23 @@ final class Copies: @unchecked Sendable {
     private let reading = DispatchQueue(label: "copies", qos: .userInitiated)
     /// In px. On the line none is drawn larger than about 90 points.
     private static let longest = 360
-    /// How many stay when they are off the screen: about 45 MB.
-    static let most = 120
+    /// How many bytes of them stay when they are off the screen.
+    static let most = 45_000_000
 
     init(_ store: Store) { self.store = store }
 
     subscript(id: String) -> CGImage? { lock.withLock { all[id] } }
-    var count: Int { lock.withLock { all.count } }
+    var bytes: Int { lock.withLock { all.values.reduce(0) { $0 + $1.bytesPerRow * $1.height } } }
+    /// Lets go of these, one after another, until there are no more than `most` bytes. Gives which.
+    func thin(_ unseen: [String], to most: Int) -> [String] {
+        var (left, gone) = (bytes, [String]())
+        for id in unseen where left > most {
+            left -= self[id].map { $0.bytesPerRow * $0.height } ?? 0
+            gone.append(id)
+        }
+        forget(gone)
+        return gone
+    }
 
     /// Nothing while there is none, and then it is on its way.
     func size(_ id: String) -> (Int, Int) {

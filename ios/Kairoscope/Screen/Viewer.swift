@@ -12,11 +12,10 @@ final class Viewer: UIView, UIScrollViewDelegate, UITextFieldDelegate, UIGesture
     var onAdd: (_ entry: String) -> Void = { _ in }
     /// The moment, or only the one photo of it. `stays` is what they were told: what goes from here stays in their library.
     var onRemove: (_ entry: String, _ only: String?, _ stays: Bool) -> Void = { _, _, _ in }
-    /// A photo that is on its way into the library right now.
-    var isOnItsWay: (_ photo: String) -> Bool = { _ in false }
 
     private var all: [Core.Page]
-    private let store: Store
+    private let keeper: Keeper
+    private var store: Store { keeper.store }
     private let whenOf: (String) -> String
     private var at: Int
     private let pages = UIScrollView()
@@ -31,8 +30,7 @@ final class Viewer: UIView, UIScrollViewDelegate, UITextFieldDelegate, UIGesture
         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
     }
     private lazy var add = Chip(sign: .photos, saying: "add a photo") { [weak self] in
-        guard let self else { return }
-        endEditing(true)
+        guard let self, rests() else { return }
         onAdd(entry)
     }
     private lazy var remove = Chip(saying: "take it off the line") { [weak self] in self?.removes() }
@@ -45,8 +43,8 @@ final class Viewer: UIView, UIScrollViewDelegate, UITextFieldDelegate, UIGesture
     private var entry: String { all[at].entry }
     var photo: String? { all[at].photo }
 
-    init(_ opened: Core.Opened, store: Store, when whenOf: @escaping (String) -> String) {
-        (all, self.store, self.whenOf, at) = (opened.pages, store, whenOf, opened.at)
+    init(_ opened: Core.Opened, keeper: Keeper, when whenOf: @escaping (String) -> String) {
+        (all, self.keeper, self.whenOf, at) = (opened.pages, keeper, whenOf, opened.at)
         super.init(frame: .zero)
         backgroundColor = Look.ground
         pages.isPagingEnabled = true
@@ -65,7 +63,7 @@ final class Viewer: UIView, UIScrollViewDelegate, UITextFieldDelegate, UIGesture
         more.onEnd = { [weak self] in self?.keep() }
         says.numberOfLines = 0
         settings.say(Look.words("open Settings", Look.jost(13), Look.gold, spacing: 0.06, underlined: true))
-        when.addAction(UIAction { [weak self] _ in if let self { onWhen(self.entry) } }, for: .touchUpInside)
+        when.addAction(UIAction { [weak self] _ in if let self, rests() { onWhen(self.entry) } }, for: .touchUpInside)
         words.backgroundColor = Look.ground
         for view in [name, when, more, add, says, settings, remove] { words.addSubview(view) }
         for view in [pages, words, close] { addSubview(view) }
@@ -81,9 +79,12 @@ final class Viewer: UIView, UIScrollViewDelegate, UITextFieldDelegate, UIGesture
     /// What is said of the one in view.
     private func tell() {
         said = nil
-        let entry = store.entry(entry)
-        name.text = entry?.name
-        more.say(entry?.words ?? "")
+        let kept = store.entry(entry)
+        let words = unkept[entry] ?? (kept?.name ?? "", kept?.words ?? "")
+        name.text = words.name
+        more.say(words.more)
+        // Nothing is written over words that could not be read.
+        (name.isEnabled, more.isEditable) = (kept != nil, kept != nil)
         when.say(Look.words(whenOf(self.entry), Look.jost(13), Look.label, spacing: 0.08, underlined: true))
         remove.say(Look.words("take it off the line", Look.jost(13), Look.label, spacing: 0.02, underlined: true))
         says.attributedText = nil
@@ -97,6 +98,7 @@ final class Viewer: UIView, UIScrollViewDelegate, UITextFieldDelegate, UIGesture
         case .image: nil
         case .gone: "It is no longer in your photos. This small copy is what the line kept."
         case .waiting: "It is not in your photos yet. This is the small copy."
+        case .onlyCopy: "Only this small copy of it was kept."
         case .hidden: "Kairoscope may not see this one in your photos. This is the small copy."
         case .unreached: "It is in iCloud, and did not come just now. This is the small copy."
         }
@@ -111,12 +113,13 @@ final class Viewer: UIView, UIScrollViewDelegate, UITextFieldDelegate, UIGesture
 
     /// Asked first, with what becomes of it, and asked again if that is not true any more.
     private func removes() {
-        let all = store.photos(of: entry)
+        // What they are told has to be true.
+        guard let all = try? store.photos(of: entry) else { return }
         // One of several goes by itself. With the last one goes the moment.
         let only = all.count > 1 ? photo : nil
         let photos = all.filter { only == nil || $0.id == only }
         // What they took out of their library since is only here.
-        let stays = !photos.isEmpty && page?.isGone != true && photos.allSatisfy { $0.asset != nil || store.waiting($0.id)?.asset != nil || isOnItsWay($0.id) }
+        let stays = !photos.isEmpty && page?.isGone != true && photos.allSatisfy { $0.asset != nil || store.waiting($0.id)?.asset != nil || keeper.working.contains($0.id) }
         let asks = !stays ? "it is nowhere else. erase it?" : only != nil || more.text.isEmpty ? "it stays in your photos. take it off?" : "the photo stays, your words go. take it off?"
         guard said == asks else {
             said = asks
@@ -126,11 +129,14 @@ final class Viewer: UIView, UIScrollViewDelegate, UITextFieldDelegate, UIGesture
         onRemove(entry, only, stays)
     }
     private func leave() {
-        let was = isUnkept
+        if rests() { onClose() } else { settle() }
+    }
+    /// Nothing is being written any more. False when it could not be kept: they were told just now, and it is nowhere else. The
+    /// second time it goes.
+    private func rests() -> Bool {
+        let was = unkept.count
         endEditing(true)
-        // They were told just now, and what they wrote is nowhere else.
-        if isUnkept && !was { return settle() }
-        onClose()
+        return unkept.count <= was
     }
 
     // MARK: pages
@@ -155,8 +161,18 @@ final class Viewer: UIView, UIScrollViewDelegate, UITextFieldDelegate, UIGesture
     }
     /// Where it is may have changed: one from the camera gets into the library while it is looked at.
     func lookAgain(at id: String) {
-        let asset = store.photo(id)?.asset ?? store.waiting(id).flatMap { $0.hasFile ? nil : $0.asset }
-        made[id]?.look(for: asset, isComing: isOnItsWay(id))
+        guard let page = made[id], let photo = store.photo(id) else { return }
+        let waiting = store.waiting(id)
+        guard let asset = photo.asset ?? waiting.flatMap({ $0.hasFile ? nil : $0.asset }) else { return page.look(for: nil, else: keeper.working.contains(id) ? nil : waiting == nil ? .onlyCopy : .waiting) }
+        // On another phone than before it has another name.
+        guard photo.libraryId != nil else { return page.look(for: asset) }
+        Task { page.look(for: await keeper.find(photo) ?? asset) }
+    }
+    /// One of those that are here.
+    func show(_ id: String) {
+        guard let i = all.firstIndex(where: { $0.photo == id }) else { return }
+        at = i
+        hasMoved()
     }
     /// Its moment has got another one, which is looked at now.
     func add(_ id: String) {
@@ -291,8 +307,13 @@ final class Viewer: UIView, UIScrollViewDelegate, UITextFieldDelegate, UIGesture
         keep()
         setNeedsLayout()
     }
-    private var isUnkept = false
-    func keep() { isUnkept = !onSay(entry, name.text ?? "", more.text) }
+    /// What could not be kept, by entry. It stays on the screen.
+    private var unkept: [String: (name: String, more: String)] = [:]
+    func keep() {
+        guard name.isEnabled else { return }
+        let words = (name: name.text ?? "", more: more.text ?? "")
+        unkept[entry] = onSay(entry, words.name, words.more) ? nil : words
+    }
 
     /// Where the picture stands, to come from the line to it and go back.
     var pictureFrame: CGRect { page.map { $0.convert($0.picture.frame, to: self) } ?? pages.frame }
@@ -323,14 +344,14 @@ final class Viewer: UIView, UIScrollViewDelegate, UITextFieldDelegate, UIGesture
             twice.numberOfTapsRequired = 2
             addGestureRecognizer(twice)
         }
-        /// Gets the photo itself out of the library. Nil for one that is not there, and while it is on its way nothing is said of that.
-        func look(for asset: String?, isComing: Bool) {
+        /// Gets the photo itself out of the library. Nil for one that is not there, and then `why`, or nothing while it is on its way.
+        func look(for asset: String?, else why: Library.Found? = nil) {
             guard let asset else {
-                if isComing { return }
+                guard let why else { return }
                 Task { @MainActor in
                     guard self.asset == nil else { return }
-                    self.last = .waiting
-                    self.found(.waiting)
+                    self.last = why
+                    self.found(why)
                 }
                 return
             }

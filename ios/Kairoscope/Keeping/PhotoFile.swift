@@ -93,6 +93,8 @@ enum PhotoID {
         return "\(size) \(hex(all.finalize()))"
     }
     static func photo(of person: String, on entry: String, hash: String, nth: Int) -> String { id("photo \(person) \(entry) \(hash) \(nth)") }
+    /// Of a photo that the small test had, from what it called it.
+    static func ofTest(_ id: String) -> String { PhotoID.id("test \(id)") }
     /// Of the entry of a photo that stands by itself.
     static func alone(of person: String, print: String, nth: Int) -> String { id("alone \(person) \(print) \(nth)") }
 

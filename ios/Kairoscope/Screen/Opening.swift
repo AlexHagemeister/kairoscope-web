@@ -15,16 +15,18 @@ final class Opening {
     var onAdd: (_ entry: String) -> Void = { _ in }
     var onProblem: (String) -> Void = { _ in }
 
+    /// Also to erase something takes a little room.
+    private static let stillThere = "That could not be taken off. It is still on the line. This phone may have no room left."
+
     init(line: LineView, keeper: Keeper) { (self.line, self.keeper) = (line, keeper) }
 
     func open(_ about: String, in view: UIView) {
         guard viewer == nil, let opened = try? JSONDecoder().decode(Core.Opened.self, from: Data(about.utf8)), !opened.pages.isEmpty,
               opened.pages.allSatisfy({ store.entry($0.entry) != nil }) else { return }
-        let viewer = Viewer(opened, store: store) { [line] in line.core.call("when", $0)?.toString() ?? "" }
+        let viewer = Viewer(opened, keeper: keeper) { [line] in line.core.call("when", $0)?.toString() ?? "" }
         viewer.frame = view.bounds
         viewer.onClose = { [weak self] in self?.close() }
         viewer.onSay = { [weak self] in self?.say($0, $1, $2) ?? true }
-        viewer.isOnItsWay = { [keeper] in keeper.working.contains($0) }
         viewer.onRemove = { [weak self] in self?.remove($0, only: $1, staying: $2) }
         viewer.onWhen = { [weak self] entry in
             self?.close(toTheLine: false)
@@ -51,10 +53,12 @@ final class Opening {
         line.isCovered = false
         onAdd(entry)
     }
-    func comeBack(with got: Catching.Got?) {
+    /// `known` is one that was chosen and is on it already.
+    func comeBack(with got: Catching.Got?, known: String?) {
         guard let viewer, let view = viewer.superview else { return }
         line.isCovered = true
         viewer.fade(to: 1, 0.3)
+        if let known { viewer.show(known) }
         guard let got else { return }
         viewer.add(got.photo)
         viewer.layoutIfNeeded()
@@ -83,16 +87,21 @@ final class Opening {
     /// Other words for something that is there. False when they could not be kept, which they are told.
     @discardableResult
     func say(_ id: String, _ title: String, _ more: String) -> Bool {
-        guard var entry = store.entry(id) else { return true }
         let reads = line.core.reads(title, more)
         if let problem = reads.problem {
             onProblem(problem)
             return false
         }
+        let kept: Entry?
+        do { kept = try store.read(entry: id) } catch {
+            onProblem(Catching.noRoom)
+            return false
+        }
+        guard var entry = kept else { return true }
         let (name, words) = (reads.name ?? "", reads.words)
         guard name != entry.name || words != entry.words else { return true }
         // All that a moment without a photo has is its words, and taking it off the line is another thing.
-        guard !reads.isNothing || !store.photos(of: id).isEmpty else { return true }
+        guard !reads.isNothing || (try? store.photos(of: id).isEmpty) == false else { return true }
         (entry.name, entry.words) = (name, words)
         do { try store.put(entry) } catch {
             onProblem(Catching.noRoom)
@@ -106,14 +115,14 @@ final class Opening {
     private func remove(_ id: String, only photo: String?, staying: Bool) {
         if let photo { return remove(photo: photo, staying: staying) }
         close(toTheLine: false)
-        let photos = store.photos(of: id)
+        let photos = (try? store.photos(of: id)) ?? []
         guard takeOff(id) else { return }
         if !staying { for photo in photos where photo.asset == nil { _ = keeper.erase(photo.id) } }
     }
     /// One of several. The moment stays, with the others and its words.
     private func remove(photo id: String, staying: Bool) {
         let isHere = store.photo(id)?.asset == nil
-        do { try store.remove(photo: id) } catch { return onProblem(Catching.noRoom) }
+        do { try store.remove(photo: id) } catch { return onProblem(Opening.stillThere) }
         line.core.call("part", id)
         line.copies.forget([id])
         if !staying && isHere { _ = keeper.erase(id) }
@@ -121,9 +130,12 @@ final class Opening {
     }
     @discardableResult
     func takeOff(_ id: String) -> Bool {
-        let photos = store.photos(of: id).map(\.id)
-        do { try store.remove(entry: id) } catch {
-            onProblem(Catching.noRoom)
+        let photos: [String]
+        do {
+            photos = try store.photos(of: id).map(\.id)
+            try store.remove(entry: id)
+        } catch {
+            onProblem(Opening.stillThere)
             return false
         }
         line.core.call("remove", id)

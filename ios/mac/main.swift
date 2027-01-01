@@ -6,10 +6,13 @@ import Foundation
 import ImageIO
 
 setbuf(stdout, nil)
+// As the app's main thread has it, or the times are those of whatever else the Mac does.
+pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0)
 let arguments = CommandLine.arguments
 let (script, fonts, out) = (URL(fileURLWithPath: arguments[1]), URL(fileURLWithPath: arguments[2]), URL(fileURLWithPath: arguments[3]))
-// The drawing alone, while one works on that: DRAWS=1 mac/check.sh <folder>
-if ProcessInfo.processInfo.environment["DRAWS"] == nil {
+// The drawing alone, or only how long it takes, while one works on that: DRAWS=1 or DRAWS=pace mac/check.sh <folder>
+let draws = ProcessInfo.processInfo.environment["DRAWS"]
+if draws == nil {
     try await keepingChecks()
     try await accountChecks()
     try await mergingChecks()
@@ -19,4 +22,4 @@ if ProcessInfo.processInfo.environment["DRAWS"] == nil {
     try backupChecks()
     try licenseChecks(fonts)
 }
-try checks(script: script, fonts: fonts, out: out)
+if draws == "pace" { try pace(script: script, fonts: fonts) } else { try checks(script: script, fonts: fonts, out: out) }

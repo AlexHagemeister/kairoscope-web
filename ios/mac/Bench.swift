@@ -63,8 +63,12 @@ final class Bench {
         core.sizeOf = { [unowned self] in photos[$0].map { ($0.width, $0.height) } ?? (0, 0) }
         core.onTell = { [unowned self] in told.append(($0, $1)) }
         core.onClick = { [unowned self] ring, _, _ in clicks.append(ring) }
+        let began = Core.clock()
         core.call("resize", size.width, size.height, 190, 120, [])
+        resizeMs = Core.clock() - began
     }
+    /// History is laid out in it, all at once.
+    private(set) var resizeMs = 0.0
 
     /// Time here is the Mac's own, since the core reads the clock.
     func run(_ seconds: Double, each: (() -> Void)? = nil) {
@@ -89,8 +93,8 @@ final class Bench {
             }
             if has & 2 != 0 { drawDisc() }
             each?()
-            let left = 1000 / 120 - (Core.clock() - began)
-            if left > 0 { usleep(UInt32(left * 1000)) }
+            // Not asleep: the Mac would slow down meanwhile, and the same frame then takes 2 times as long or not, by chance.
+            while Core.clock() - began < 1000 / 120 {}
         }
     }
 

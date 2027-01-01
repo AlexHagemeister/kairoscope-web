@@ -28,8 +28,24 @@ private func times(_ bench: Bench, _ what: String) {
     expect(median(bench.drawMs) < 9 && median(bench.discMs) < 15, "that is quick enough")
 }
 
+/// A life of photos: 300 of them, and 42 spans.
+private func aLife() -> (has: String, photos: [String: CGImage]) {
+    var photos: [String: CGImage] = [:]
+    let life = (0..<300).map { i -> (entry: [String: Any], photo: [String: Any]) in
+        photos["p\(i)"] = photo(CGFloat(i % 10) / 10)
+        let day: [String: Any] = ["v": 1, "from": ["year": 1990 + (i * 7) % 36, "month": 1 + (i * 5) % 12, "day": 1 + (i * 11) % 28, "hour": 12, "minute": 5], "about": false]
+        return (["id": "e\(i)", "name": i % 3 == 0 ? "Thing \(i)" : "", "timing": ["start": day, "end": NSNull()]], ["id": "p\(i)", "entryId": "e\(i)", "place": 1, "taken": day, "ratio": 0.75])
+    }
+    let spans = (0..<42).map { i -> [String: Any] in
+        let year = { (year: Int) -> [String: Any] in ["v": 1, "from": ["year": year], "about": i % 3 == 0] }
+        return ["id": "s\(i)", "name": "Span \(i)", "timing": ["start": year(1988 + i * 9 % 36), "end": year(1990 + i * 9 % 36 + i % 5)]]
+    }
+    return (text(["entries": life.map(\.entry) + spans, "photos": life.map(\.photo)]), photos)
+}
+
 /// From now to all of time and back, slowly enough that every zoom is drawn, in a line of its own each time, so that nothing is known yet.
-private func pace(script: URL, fonts: URL, life: String, photos: [String: CGImage]) throws {
+func pace(script: URL, fonts: URL) throws {
+    let (life, photos) = aLife()
     let f = { (n: Double) in String(format: "%.2f", n) }
     for (what, all) in [("nothing of one's own", #"{"entries":[],"photos":[]}"#), ("300 photos and 42 spans", life)] {
         let bench = try Bench(script: script, fonts: fonts)
@@ -41,7 +57,7 @@ private func pace(script: URL, fonts: URL, life: String, photos: [String: CGImag
             bench.clearTimes()
             bench.zoomThroughTime(out: isOut)
             let all = bench.frameMs.sorted()
-            print("       all of time \(isOut ? "out" : "in "), \(what): \(all.count) frames, median \(f(median(all))) ms, 99% \(f(worst(all))), most \(all.suffix(3).map(f).joined(separator: " ")). core \(f(median(bench.coreMs))), most \(f(bench.coreMs.max() ?? 0)).\(isOut ? " Its first frame: \(f(first))" : "")")
+            print("       all of time \(isOut ? "out" : "in "), \(what): \(all.count) frames, median \(f(median(all))) ms, 99% \(f(worst(all))), most \(all.suffix(3).map(f).joined(separator: " ")). core \(f(median(bench.coreMs))), most \(f(bench.coreMs.max() ?? 0)).\(isOut ? " Laying out history \(f(bench.resizeMs)), and the first frames \(f(first)) at most" : "")")
             expect(median(all) < 8, "that is quick enough")
         }
     }
@@ -148,20 +164,12 @@ func checks(script: URL, fonts: URL, out: URL) throws {
     let says = { (text: Double) -> [Double] in [8, text, 1030, 0, 5, 20, 1, 1, 1, 1] }
     expect(painted(says(3), after: says(2), strings: words, bench.typefaces) == painted(says(3), strings: words, bench.typefaces), "a word is not taken for another one, however many there were")
 
-    // A life of photos.
-    let life = (0..<300).map { i -> (entry: [String: Any], photo: [String: Any]) in
-        bench.photos["p\(i)"] = photo(CGFloat(i % 10) / 10)
-        let day: [String: Any] = ["v": 1, "from": ["year": 1990 + (i * 7) % 36, "month": 1 + (i * 5) % 12, "day": 1 + (i * 11) % 28, "hour": 12, "minute": 5], "about": false]
-        return (["id": "e\(i)", "name": i % 3 == 0 ? "Thing \(i)" : "", "timing": ["start": day, "end": NSNull()]], ["id": "p\(i)", "entryId": "e\(i)", "place": 1, "taken": day, "ratio": 0.75])
-    }
-    let spans = (0..<42).map { i -> [String: Any] in
-        let year = { (year: Int) -> [String: Any] in ["v": 1, "from": ["year": year], "about": i % 3 == 0] }
-        return ["id": "s\(i)", "name": "Span \(i)", "timing": ["start": year(1988 + i * 9 % 36), "end": year(1990 + i * 9 % 36 + i % 5)]]
-    }
+    let life = aLife()
+    bench.photos = life.photos
     // The first has to be as the app has it. The others must have seen every frame, since an image is sent once.
     let counts = ProcessInfo.processInfo.environment["CREWS"]?.split(separator: ",").compactMap { Int($0) } ?? []
     bench.compare(counts)
-    core.call("have", text(["entries": life.map(\.entry) + spans, "photos": life.map(\.photo)]))
+    core.call("have", life.has)
     bench.run(1.5)
     bench.clearTimes()
     for _ in 0..<2 {
@@ -171,7 +179,7 @@ func checks(script: URL, fonts: URL, out: URL) throws {
     times(bench, "300 photos and 42 spans, zooming")
     for one in bench.compared() { print(String(format: "       %d strips: %.2f ms, 99%% %.2f, %d frames differ, by %d of 255 at most", one.count, one.ms, one.slowest, one.differs, one.most), bench.rows[one.count]?.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" }.joined(separator: " ") ?? "") }
     bench.write("10-a-life", to: out)
-    try pace(script: script, fonts: fonts, life: text(["entries": life.map(\.entry) + spans, "photos": life.map(\.photo)]), photos: bench.photos)
+    try pace(script: script, fonts: fonts)
     print(failed == 0 ? "All well." : "\(failed) failed.")
     if failed > 0 { exit(1) }
 }

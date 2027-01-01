@@ -101,13 +101,19 @@ export async function saveEntry(
  * Erases an entry's content and leaves the mark that it was deleted. An ID that
  * was never saved gets the mark too: its first save may still be on the way.
  * Its photos are marked deleted at the same time, and `eraseFiles` does the rest.
+ *
+ * With a `version` it is deleted only while it has that one. Otherwise nothing changes, and `elsewhere` is the entry.
  */
-export async function deleteEntry(db: Db, ownerId: string, id: string): Promise<{ deleted: DeletedEntry; photoIds: string[] }> {
+export async function deleteEntry(
+  db: Db, ownerId: string, id: string, version: number | null = null,
+): Promise<{ deleted: DeletedEntry; photoIds: string[] } | { elsewhere: Entry }> {
+  const onlyIf = version === null ? undefined : sql`${entries.version} = ${version}::bigint`;
   // The first one takes this person's turn, so no photo can be added in between.
   const [, [deleted], doomed] = await withoutValues(async () =>
-    db.batch([takeNumber(db, ownerId), mark(db, ownerId, id), markPhotosDeleted(db, ownerId, id)]));
+    db.batch([takeNumber(db, ownerId), mark(db, ownerId, id, onlyIf), markPhotosDeleted(db, ownerId, id)]));
   const row = deleted ?? (await find(db, ownerId, id));
   if (!row) throw new Error("An entry was neither deleted nor found");
+  if (!row.deleted) return { elsewhere: toEntry(row) };
   return { deleted: toDeleted(row), photoIds: doomed.rows.map((photo) => photo.id) };
 }
 

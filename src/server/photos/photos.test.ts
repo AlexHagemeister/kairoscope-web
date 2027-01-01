@@ -101,6 +101,17 @@ const later = (days: number) =>
   db.execute(sql`update photos set links_until = links_until - ${days} * interval '1 day', changed_at = changed_at - ${days} * interval '1 day'`);
 const rowOf = async (id: string) => (await db.select().from(photos).where(eq(photos.id, id)))[0];
 
+test("an entry that is not deleted, since it was changed, keeps its photos and their files", async () => {
+  const photo = await add("ada", ID);
+  const at = (version: number) => handleDelete(request("DELETE", `entries/${ENTRY}?version=${version}`), ENTRY, backend("ada"));
+  const refused = await reply<{ status: number; entry?: Entry }>(await at(0));
+  expect(refused.status).toBe(409);
+  expect((await read("ada")).photos).toEqual([photo]);
+  expect(await rowOf(ID)).toMatchObject({ stage: "kept", filesToErase: false });
+  expect((await at(refused.entry!.version)).status).toBe(200);
+  expect((await read("ada")).photos).toEqual([]);
+});
+
 describe("adding a photo", () => {
   test("asks for both files, then keeps the photo as it was described", async () => {
     const first = await ask("ada", ID.toUpperCase());

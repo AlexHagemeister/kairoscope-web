@@ -33,14 +33,17 @@ export const handleSave = (request: Request, rawId: string, backend = LIVE) =>
     return answer({ entry: outcome.entry });
   });
 
-/** DELETE /api/v1/entries/{id} */
+/** DELETE /api/v1/entries/{id}?version= */
 export const handleDelete = (request: Request, rawId: string, backend = LIVE) =>
   answerFor("entries", request, backend, async (db, ownerId) => {
     const id = parseEntryId(rawId);
-    if (!id) return refuse("invalid_request");
-    const { deleted, photoIds } = await deleteEntry(db, ownerId, id);
-    await eraseFiles(db, backend.files, { ownerId, ids: photoIds });
-    return answer({ deleted });
+    const version = new URL(request.url).searchParams.get("version");
+    // One that cannot be read is a mistake, and never the same as none.
+    if (!id || (version !== null && !/^\d{1,15}$/.test(version))) return refuse("invalid_request");
+    const outcome = await deleteEntry(db, ownerId, id, version === null ? null : Number(version));
+    if ("elsewhere" in outcome) return refuse("changed_elsewhere", { entry: outcome.elsewhere });
+    await eraseFiles(db, backend.files, { ownerId, ids: outcome.photoIds });
+    return answer({ deleted: outcome.deleted });
   });
 
 /** DELETE /api/v1/entries/{id}/if-empty */

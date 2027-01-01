@@ -178,7 +178,13 @@ Dates must not be in the future. The server allows 14 hours, since it does not k
 
 ## Deleting: `DELETE /entries/{id}`
 
-Erases the name, words, and timing for good, deletes the entry's photos, and answers `{ "deleted": { "id": "…", "deletedAt": "…" } }`. The ID and the time stay, so other devices hear of it. It needs no version: deleting wins over an edit made elsewhere. Deleting twice, or deleting an ID the server never had, answers the same way, and a save that arrives late is then refused.
+Erases the name, words, and timing for good, deletes the entry's photos, and answers `{ "deleted": { "id": "…", "deletedAt": "…" } }`. The ID and the time stay, so other devices hear of it. Without a version, deleting wins over an edit made elsewhere. Deleting twice, or deleting an ID the server never had, answers the same way, and a save that arrives late is then refused.
+
+**`DELETE /entries/{id}?version=41`** deletes the entry only while it has that version, so that words the person has not seen are not lost. If it has another one, nothing is deleted, its photos included, and the answer is `changed_elsewhere` with the `entry` as it is now, as for a save. Ask again with that version if it should go all the same.
+
+- If you were never given a version, such as after a save whose answer got lost, send `0`. No entry has that one.
+- An entry that is deleted already, or that the server never had, answers as it does without a version.
+- A photo that is added or deleted does not change the entry's version, so this says nothing about photos. Read them first.
 
 ## Deleting an entry only if it is empty: `DELETE /entries/{id}/if-empty`
 

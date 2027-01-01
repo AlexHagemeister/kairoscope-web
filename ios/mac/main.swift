@@ -11,4 +11,5 @@ let (script, fonts, out) = (URL(fileURLWithPath: arguments[1]), URL(fileURLWithP
 try await keepingChecks()
 try await accountChecks()
 try await sendingChecks()
+if let base = ProcessInfo.processInfo.environment["KAIROSCOPE_TRY"].flatMap(URL.init(string:)) { try await liveChecks(at: base) }
 try checks(script: script, fonts: fonts, out: out)

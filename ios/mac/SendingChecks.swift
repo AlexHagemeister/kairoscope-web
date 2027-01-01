@@ -545,7 +545,7 @@ private func whose() async throws {
     // Someone else signs in while it is on its way.
     try phone.ready()
     var hasLeft = false
-    let (store, account) = (phone.store, phone.account)
+    let store = phone.store
     phone.server.beforeChange = { what in
         guard what.hasPrefix("upload"), !hasLeft else { return }
         hasLeft = true

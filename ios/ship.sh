@@ -62,7 +62,7 @@ xcodebuild archive -quiet "${project[@]}" -archivePath "$work/app.xcarchive" -de
 # What App Store Connect turns a build away for, or what the app does not start without.
 app="$work/app.xcarchive/Products/Applications/Kairoscope.app"
 says() { /usr/libexec/PlistBuddy -c "Print :$1" "$app/Info.plist" 2>/dev/null || true; }
-for file in core.js PrivacyInfo.xcprivacy Assets.car Jost-Light.ttf CormorantGaramond.ttf CormorantGaramond-Italic.ttf FONTS-LICENSE.txt; do
+for file in core.js light.bin PrivacyInfo.xcprivacy Assets.car Jost-Light.ttf CormorantGaramond.ttf CormorantGaramond-Italic.ttf FONTS-LICENSE.txt; do
   [ -s "$app/$file" ] || no "$file is missing in the app."
 done
 plutil -lint -s "$app/PrivacyInfo.xcprivacy" || no "The privacy manifest cannot be read."

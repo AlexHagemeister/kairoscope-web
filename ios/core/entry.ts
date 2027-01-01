@@ -3,6 +3,8 @@
 // what there is. Swift keeps the dates that come out of here as they are, and never reads one.
 
 import { hide, motion, resize, screen, tick } from "./shim";
+import { setLights } from "./beginning";
+import { light } from "./light-cells";
 import { createHistory, HISTORY_ITEMS } from "./history";
 import { Drawing, letGo, strings } from "./recorder";
 import { forget, unseen } from "./no-pictures";
@@ -285,12 +287,12 @@ const KINDS = ["down", "move", "up", "cancel"] as const;
 
 const calls = {
   strings,
-  /** One frame. Says what there is to draw: 1 the line, 2 the disc. */
+  /** One frame. Says what there is to draw: 1 the line, 2 the disc, 4 the light at the beginning. */
   frame(time: number): number {
     tick(time);
     drawDisc(time);
     const has = (one: Drawing | undefined) => one?.recorder.isNew ?? false;
-    return (has(canvas) ? 1 : 0) + (has(disc?.canvas) ? 2 : 0);
+    return (has(canvas) ? 1 : 0) + (has(disc?.canvas) ? 2 : 0) + (light.isNew ? 4 : 0);
   },
   /** What to draw: numbers, how many of them, and how strongly. Taken only to be drawn, since an image is sent once. */
   drawn(which: number) {
@@ -299,6 +301,14 @@ const calls = {
     from.recorder.taken = true;
     return [from.recorder.out, from.recorder.length, from.strength];
   },
+  /** The light as it is now, in numbers (light-cells.ts). */
+  light() {
+    light.isNew = false;
+    light.taken = true;
+    return light.out;
+  },
+  /** Swift can draw it. Until then the line is plain there. */
+  lights: setLights,
   letGo,
   /** `boxes` are the rows of the time in view and of its name, all across. */
   resize(width: number, height: number, top: number, bottom: number, boxes: Box[]) {

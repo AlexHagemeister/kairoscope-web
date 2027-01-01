@@ -253,6 +253,18 @@ final class LineView: UIView {
     // MARK: each frame
 
     private var wasQuick: Bool?
+    /// What the light at the beginning is drawn with. It gets ready when one is still a few pinches away.
+    private var lights: Light.Kit?
+    private func readyLights() {
+        DispatchQueue.global(qos: .userInitiated).async {
+            guard let file = Bundle.main.url(forResource: "light", withExtension: "bin"), let kit = Light.Kit(tables: file) else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                lights = kit
+                core.call("lights", true)
+            }
+        }
+    }
 
     @objc private func drawFrame(_ link: CADisplayLink) {
         let began = CACurrentMediaTime()
@@ -267,6 +279,11 @@ final class LineView: UIView {
         #if DEBUG
         let asked = CACurrentMediaTime()
         #endif
+        // What is drawn of the light and of the line goes onto the screen together.
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        if has & 4 != 0, let lights { core.light { canvas.lit($0, with: lights) } }
         if has & 1 != 0, canvas.isReady() {
             core.drawn(1) { numbers, length, strength in
                 canvas.draw(numbers, length, strings: core.strings, scale: canvas.traitCollection.displayScale)
@@ -334,6 +351,7 @@ final class LineView: UIView {
             if !name.isEmpty, name != ageText { age.attributedText = Look.words(name, Look.cormorant(17, 500, italic: true), Look.label, lineHeight: 24) }
             ageText = name
             age.alpha = all["strength"] as? CGFloat ?? 0
+        case "light": readyLights()
         // Some of history showed, so they know that it is there.
         case "seen": learned(.see)
         case "away":

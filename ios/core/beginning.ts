@@ -1,0 +1,30 @@
+// Takes the place of src/app/app/line/beginning.ts (build.mjs). It is the web's own, once the phone can draw the light
+// (Kairoscope/Line/Light.swift). Until then, and where it never can, the line is plain there: it would be dim in a fog that nobody sees.
+
+import * as web from "@/app/app/line/beginning";
+import { BIG_BANG, type View } from "@/core/time";
+import { xOf } from "@/core/view";
+
+export type { Beginning, Shape } from "@/app/app/line/beginning";
+
+/** How far off the beginning may be when the light gets ready, in screens. A few pinches from there it is in view. */
+const SOON = 1000;
+let isReady = false;
+let isAsked = false;
+
+/** The light can be drawn, or not any more. */
+export const setLights = (is: boolean) => void (isReady = is);
+
+export function beginningOf(view: View, height: number, shape: web.Shape): web.Beginning {
+  if (isReady) return web.beginningOf(view, height, shape);
+  const x = xOf(BIG_BANG, view);
+  if (!isAsked && x > -SOON * view.width) {
+    isAsked = true;
+    native.tell("light", "");
+  }
+  return { x, shape, fogAt: () => 0, litAt: () => 0, openAt: () => Infinity };
+}
+
+export const drawBeginning: typeof web.drawBeginning = (...all) => {
+  if (isReady) web.drawBeginning(...all);
+};

@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import ImageIO
+import Metal
 
 /// A phone without one: the size of an iPhone 16, a clock that is ours, and fingers.
 final class Bench {
@@ -49,6 +50,36 @@ final class Bench {
     /// Both together, for each frame that drew something.
     private(set) var frameMs: [Double] = []
     let context: CGContext
+    /// The light at the beginning, which Canvas.swift has under the line. Nil as long as there is none.
+    private(set) var light: Light?
+    private(set) var kit: Light.Kit?
+    private lazy var under: MTLTexture = {
+        let about = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Light.format, width: context.width, height: context.height, mipmapped: false)
+        about.usage = [.renderTarget, .shaderRead]
+        about.storageMode = .shared
+        return kit!.device.makeTexture(descriptor: about)!
+    }()
+    /// What the graphics chip took for it, and what it cost the thread that asked for it.
+    private(set) var lightMs: [Double] = []
+    private(set) var askMs: [Double] = []
+    /// As soon as the core says that it will be needed, or not at all.
+    var hasLight = true
+    private func drawLight() {
+        guard let kit else { return }
+        let began = Core.clock()
+        core.light { numbers in
+            guard numbers[0] > 0 else { return light = nil }
+            if light == nil { light = Light(kit) }
+            light!.take(numbers)
+            let commands = kit.queue.makeCommandBuffer()!
+            light!.draw(into: under, line: size.height / 2, scale: scale, ground: 0xFF050403, with: commands)
+            commands.commit()
+            commands.waitUntilScheduled()
+            askMs.append(Core.clock() - began)
+            commands.waitUntilCompleted()
+            lightMs.append((commands.gpuEndTime - commands.gpuStartTime) * 1000)
+        }
+    }
     private(set) var discContext: CGContext?
 
     init(script: URL, fonts: URL, size: CGSize = CGSize(width: 393, height: 852), scale: CGFloat = 3) throws {
@@ -61,7 +92,12 @@ final class Bench {
         (self.size, self.scale) = (size, scale)
         context = Painter.context(Int(size.width * scale), Int(size.height * scale), CGColorSpace(name: CGColorSpace.sRGB)!)!
         core.sizeOf = { [unowned self] in photos[$0].map { ($0.width, $0.height) } ?? (0, 0) }
-        core.onTell = { [unowned self] in told.append(($0, $1)) }
+        core.onTell = { [unowned self] in
+            told.append(($0, $1))
+            guard $0 == "light", hasLight else { return }
+            kit = Light.Kit(tables: script.deletingLastPathComponent().appendingPathComponent("light.bin"))
+            if kit != nil { core.call("lights", true) }
+        }
         core.onClick = { [unowned self] ring, _, _ in clicks.append(ring) }
         let began = Core.clock()
         // With the rows of the time in view and of its name, as the app has them.
@@ -83,15 +119,17 @@ final class Bench {
             discCrew.strings = core.strings
             let asked = Core.clock()
             coreMs.append(asked - began)
-            var drew = asked
+            if has & 4 != 0 { drawLight() }
+            let lit = Core.clock()
+            var drew = lit
             if has & 1 != 0 {
                 core.drawn(1) { numbers, length, _ in
-                    crew.draw(numbers, length, into: context.data!, width: context.width, height: context.height, bytesPerRow: context.bytesPerRow, scale: scale, ground: 0xFF050403)
+                    crew.draw(numbers, length, into: context.data!, width: context.width, height: context.height, bytesPerRow: context.bytesPerRow, scale: scale, ground: light == nil ? 0xFF050403 : 0)
                     drew = Core.clock()
                     drawOthers(numbers, length)
                 }
-                drawMs.append(drew - asked)
-                frameMs.append(drew - began)
+                drawMs.append(drew - lit)
+                frameMs.append(drew - lit + asked - began)
             }
             if has & 2 != 0 { drawDisc() }
             each?()
@@ -154,7 +192,7 @@ final class Bench {
     }
 
     func last(_ what: String) -> String? { told.last { $0.0 == what }?.1 }
-    func clearTimes() { (coreMs, drawMs, discMs, frameMs) = ([], [], [], []) }
+    func clearTimes() { (coreMs, drawMs, discMs, frameMs, lightMs, askMs) = ([], [], [], [], [], []) }
 
     func write(_ name: String, to folder: URL, disc: Bool = false) {
         guard let image = (disc ? discContext! : context).makeImage(),
@@ -164,6 +202,11 @@ final class Bench {
         ground.fill(all)
         ground.translateBy(x: 0, y: all.height)
         ground.scaleBy(x: 1, y: -1)
+        if !disc, light != nil {
+            let beneath = Painter.context(image.width, image.height, CGColorSpace(name: CGColorSpace.sRGB)!)!
+            under.getBytes(beneath.data!, bytesPerRow: beneath.bytesPerRow, from: MTLRegionMake2D(0, 0, image.width, image.height), mipmapLevel: 0)
+            ground.draw(beneath.makeImage()!, in: all)
+        }
         ground.draw(image, in: all)
         let file = CGImageDestinationCreateWithURL(folder.appendingPathComponent(name + ".png") as CFURL, "public.png" as CFString, 1, nil)!
         CGImageDestinationAddImage(file, ground.makeImage()!, nil)

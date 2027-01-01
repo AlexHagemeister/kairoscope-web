@@ -24,6 +24,7 @@ final class LineView: UIView {
     var onReady: (Bool) -> Void = { _ in }
     /// Something begins to be added, or that is over.
     var onRaise: (Bool) -> Void = { _ in }
+    var onCover: (Bool) -> Void = { _ in }
     /// Drawn with every frame while it is open.
     weak var disc: Canvas?
     /// Something is being added, and the line is up.
@@ -35,6 +36,7 @@ final class LineView: UIView {
         didSet {
             wasTouched()
             core.call("busy", isCovered)
+            onCover(isCovered)
         }
     }
 
@@ -80,11 +82,27 @@ final class LineView: UIView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    /// Everything there is, but for the moments and photos that are still in the air.
-    func show(without inTheAir: Set<String> = []) {
-        // Where it cannot be read just now, what the line shows already is right.
-        do { core.have(try store.entries().filter { !inTheAir.contains($0.id) }, try store.photos().filter { !inTheAir.contains($0.id) }) } catch { NSLog("The line could not be read: \(error)") }
+    /// Everything there is, but for the moments and photos that are still in the air. False when it could not be read just now, and
+    /// then what the line showed is there still.
+    @discardableResult
+    func show(without inTheAir: Set<String> = []) -> Bool {
+        do {
+            let (entries, photos) = try (store.entries(), store.photos())
+            core.have(entries.filter { !inTheAir.contains($0.id) }, photos.filter { !inTheAir.contains($0.id) })
+            hasTheirs = entries.contains(where: \.isFromAccount)
+            return true
+        } catch {
+            NSLog("The line could not be read: \(error)")
+            return false
+        }
     }
+    /// Nothing is on it, until it is shown anew.
+    func clear() {
+        core.have([], [])
+        hasTheirs = false
+    }
+    /// Whether a finger was on it since then, on the clock of CACurrentMediaTime.
+    func isUntouched(since: Double) -> Bool { lastTouch < since }
     func rest(_ isResting: Bool) {
         core.call("hide", isResting)
         link?.isPaused = isResting
@@ -103,6 +121,8 @@ final class LineView: UIView {
     var raisedTo: CGFloat { max(24, safeAreaInsets.top) + reach + 30 }
     /// From where on there is room under it then.
     var underRaised: CGFloat { raisedTo + reach + 14 }
+    /// And where it runs otherwise.
+    var underHome: CGFloat { bounds.height / 2 + reach + 14 }
     /// The height of the row at the foot, from the bottom.
     var foot: CGFloat { max(bounds.height * 0.05, safeAreaInsets.bottom + 24) }
 
@@ -155,6 +175,9 @@ final class LineView: UIView {
         var words: String { self == .now ? "tap the dot to add now" : "Pinch to see all of time" }
     }
     private var known: Set<Hint> = []
+    /// Someone whose life is on it already looks at that first, and adds to it then.
+    private var hasTheirs = false { didSet { if hasTheirs != oldValue { showHint() } } }
+    private var toTeach: Hint? { (hasTheirs ? [.see, .now] : Hint.allCases).first { !known.contains($0) } }
     private var taught: Hint?
     /// They did it, so it is never said again.
     func learned(_ hint: Hint) {
@@ -163,13 +186,13 @@ final class LineView: UIView {
         showHint()
     }
     private func showHint() {
-        let next = Hint.allCases.first { !known.contains($0) }
+        let next = toTeach
         let shows = taught != nil && taught == next && !isAway && !isRaised && !isFootTaken
         hint.fade(to: shows ? 1 : 0, 1.2)
         guard taught != next else { return }
         // The one before has to be gone.
         DispatchQueue.main.asyncAfter(deadline: .now() + (taught == nil ? 0 : 1.2)) { [weak self] in
-            guard let self, taught != next, next == Hint.allCases.first(where: { !self.known.contains($0) }) else { return }
+            guard let self, taught != next, next == toTeach else { return }
             taught = next
             hint.attributedText = next.map { Look.words($0.words.uppercased(), Look.jost(10), Look.label, spacing: 0.24) }
             hint.accessibilityLabel = next?.words

@@ -91,6 +91,8 @@ export interface Things {
 export interface Instrument {
   returnToNow(): void;
   goTo(gaze: Gaze): void;
+  /** Ends such a flight where it is. */
+  stay(): void;
   /** Where a return or a flight under way will end. Without one, where the line is. */
   heading(): Gaze;
   setSoundOn(on: boolean): void;
@@ -355,11 +357,12 @@ export function startInstrument(canvas: HTMLCanvasElement, returnText: HTMLEleme
     things.draw(ctx, view, now, height, beginning);
     fadeTo(strengthOf(returning));
 
-    const text = caption(view.center, view.secPerPx, deviceZone, locale, now);
+    const isAway = Math.abs(pxFromNow(gaze)) > AT_PRESENT_PX;
+    // A px or two beside now may be another day, far out. As long as this is the present, it says so.
+    const text = caption(isAway ? view.center : now, view.secPerPx, deviceZone, locale, now);
     if (text !== shownCaption) events.onCaption((shownCaption = text));
     const age = ageAt(view.center, view.secPerPx);
     if (age || shownAge > 0) events.onAge(age?.name ?? "", (shownAge = age?.strength ?? 0));
-    const isAway = Math.abs(pxFromNow(gaze)) > AT_PRESENT_PX;
     if (isAway !== away) events.onAway((away = isAway));
     return now;
   }
@@ -468,6 +471,9 @@ export function startInstrument(canvas: HTMLCanvasElement, returnText: HTMLEleme
   return {
     returnToNow,
     goTo,
+    stay() {
+      going = null;
+    },
     heading: () => going?.to ?? (returning ? endOf(returning, gaze) : gaze),
     setSoundOn: sound.setOn,
     reveal() {

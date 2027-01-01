@@ -17,10 +17,18 @@ final class Wheel: UIView {
     private let saidOut = UILabel()
     private lazy var press = Chip(saying: "sign in") { [weak self] in self?.pressed() }
     private lazy var button = Chip(saying: "settings") { [weak self] in self?.toggle() }
+    /// On the line's own screen while nobody is signed in, as on the web.
+    private lazy var signIn = Chip(saying: "Sign in") { [weak self] in
+        guard let self, !isTooSoon, !account.isBusy else { return }
+        onTouch()
+        begin()
+    }
     private let sheet = SignInSheet()
     private(set) var isOpen = false
     /// Something else has the screen.
     var isAway = false { didSet { show() } }
+    /// Something is open over all of it.
+    var isCovered = false { didSet { show() } }
 
     init(account: Account) {
         self.account = account
@@ -33,9 +41,10 @@ final class Wheel: UIView {
         name.attributedText = Wheel.left("Account", Look.jost(15), Look.label, spacing: 0.02)
         address.lineBreakMode = .byTruncatingTail
         rule.backgroundColor = Look.dim
+        signIn.say(Look.words("Sign in", Look.jost(12), Look.label, spacing: 0.06, underlined: true))
         for one in [stays, said, saidOut] { one.numberOfLines = 0 }
         for one in [heading, name, address, rule, press, stays, said] { page.addSubview(one) }
-        for one in [page, saidOut, button] { addSubview(one) }
+        for one in [signIn, page, saidOut, button] { addSubview(one) }
         show()
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -66,6 +75,9 @@ final class Wheel: UIView {
         saidOut.fade(to: isOpen || isAway ? 0 : 1)
         button.fade(to: isAway ? 0 : 1, 0.45)
         button.isUserInteractionEnabled = !isAway
+        let asks = member == nil && !isAway && !isCovered && !isOpen
+        signIn.fade(to: asks ? 1 : 0, 0.45)
+        signIn.isUserInteractionEnabled = asks
         setNeedsLayout()
         guard account.says != shown else { return }
         shown = account.says
@@ -86,19 +98,30 @@ final class Wheel: UIView {
     private var isTooSoon: Bool { CACurrentMediaTime() - changed < 0.4 }
     private func toggle() {
         guard !isTooSoon else { return }
-        changed = CACurrentMediaTime()
         onTouch()
-        isOpen.toggle()
+        turn(open: !isOpen)
+    }
+    func close() { if isOpen { turn(open: false) } }
+    private func turn(open: Bool) {
+        changed = CACurrentMediaTime()
+        isOpen = open
         let isCalm = UIAccessibility.isReduceMotionEnabled
         page.fade(to: isOpen ? 1 : 0, isCalm ? 0 : isOpen ? 0.45 : 0.9)
         button.setImage(Wheel.drawing(isOpen ? Look.gold : Look.label), for: .normal)
         button.accessibilityLabel = isOpen ? "close" : "settings"
-        page.accessibilityViewIsModal = isOpen
+        // All of this and not only the page, since the wheel closes it.
+        accessibilityViewIsModal = isOpen
+        UIAccessibility.post(notification: .screenChanged, argument: isOpen ? heading : button)
         // One tooth.
         UIView.animate(withDuration: isCalm ? 0 : 0.45, delay: 0, usingSpringWithDamping: 0.5, initialSpringVelocity: 0) {
             self.button.transform = self.isOpen ? CGAffineTransform(rotationAngle: .pi / 10) : .identity
         }
         show()
+    }
+    override func accessibilityPerformEscape() -> Bool {
+        guard isOpen else { return false }
+        close()
+        return true
     }
     @objc private func tapped(_ tap: UITapGestureRecognizer) {
         // A slip beside the row's words is meant for them.
@@ -108,7 +131,7 @@ final class Wheel: UIView {
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         let found = super.hitTest(point, with: event)
         // Shut, there is only the wheel. Just shut, the line waits for a moment, or a second tap would add something.
-        if isOpen || found === button || found?.isDescendant(of: button) == true { return found }
+        if isOpen || found === signIn && !isTooSoon || found === button || found?.isDescendant(of: button) == true { return found }
         return isTooSoon && changed > 0 && !isAway ? self : nil
     }
 
@@ -133,6 +156,8 @@ final class Wheel: UIView {
         // Its middle is 15.5 under the top of the wordmark.
         button.bounds.size = CGSize(width: 44, height: 44)
         button.center = CGPoint(x: w - 20 - 13.5, y: top + 15.5)
+        signIn.sizeToFit()
+        signIn.center = CGPoint(x: 20 + signIn.bounds.width / 2, y: button.center.y)
         heading.frame = CGRect(x: 28, y: top + 50, width: w - 56, height: 28)
         let row = CGRect(x: 28, y: heading.frame.maxY + 12, width: w - 56, height: 56)
         press.sizeToFit()

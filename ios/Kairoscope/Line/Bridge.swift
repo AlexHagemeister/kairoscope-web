@@ -48,6 +48,13 @@ extension Core {
         let at: Int
     }
 
+    /// One of several that a tap may have meant.
+    struct Choice: Decodable, Equatable {
+        let entry: String
+        let name: String
+        let when: String
+    }
+
     func have(_ entries: [Entry], _ photos: [Photo]) {
         call("have", "{\"entries\":[\(entries.map(\.forCore).joined(separator: ","))],\"photos\":[\(photos.map(\.forCore).joined(separator: ","))]}")
     }

@@ -8,7 +8,8 @@ final class Opening {
     private let fetching: Fetching
     private var store: Store { keeper.store }
     private var viewer: Viewer?
-    var isOpen: Bool { viewer != nil }
+    private var choosing: Choosing?
+    var isOpen: Bool { viewer != nil || choosing != nil }
 
     /// They want to say anew when it was.
     var onWhen: (_ entry: String) -> Void = { _ in }
@@ -46,7 +47,28 @@ final class Opening {
         let from = viewer.photo.flatMap(line.lies) ?? viewer.pictureFrame.insetBy(dx: 40, dy: 40)
         Flight.move(viewer.pictureShown, from: from, to: viewer.pictureFrame, in: view) { viewer.hidePicture(false) }
     }
-    func layout(_ bounds: CGRect) { viewer?.frame = bounds }
+    /// Several names, and a tap on one opens it.
+    func choose(_ about: String, in view: UIView, under top: CGFloat) {
+        guard !isOpen, let all = try? JSONDecoder().decode([Core.Choice].self, from: Data(about.utf8)), !all.isEmpty else { return }
+        let choosing = Choosing(all, under: top) { [weak self] entry in
+            self?.leaveChoosing()
+            if let entry { self?.line.core.call("pick", entry) }
+        }
+        choosing.frame = view.bounds
+        choosing.alpha = 0
+        self.choosing = choosing
+        view.addSubview(choosing)
+        choosing.fade(to: 1, 0.45)
+        UIAccessibility.post(notification: .screenChanged, argument: choosing)
+    }
+    private func leaveChoosing() {
+        guard let choosing else { return }
+        self.choosing = nil
+        choosing.isUserInteractionEnabled = false
+        choosing.fade(to: 0, 0.3)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { choosing.removeFromSuperview() }
+    }
+    func layout(_ bounds: CGRect) { for one in [viewer, choosing] as [UIView?] { one?.frame = bounds } }
     /// The app may be gone after this, and what is being written with it.
     func left() { viewer?.keep() }
 
@@ -73,8 +95,17 @@ final class Opening {
         if store.photo(photo) != nil { viewer.lookAgain(at: photo) } else if !viewer.drop(photo) { close(toTheLine: false) }
     }
 
-    /// They were signed out, and what is open may be the account's.
-    func closeTheirs() { if viewer?.isTheirs == true { close(toTheLine: false) } }
+    /// Someone else is about to be here. It goes at once, whosever it is, and what was written in it is kept.
+    func putAway() {
+        choosing?.removeFromSuperview()
+        choosing = nil
+        guard let viewer else { return }
+        viewer.endEditing(true)
+        fetching.stopFull()
+        self.viewer = nil
+        line.isCovered = false
+        viewer.removeFromSuperview()
+    }
     private func close(toTheLine: Bool = true) {
         guard let viewer, let view = viewer.superview else { return }
         fetching.stopFull()

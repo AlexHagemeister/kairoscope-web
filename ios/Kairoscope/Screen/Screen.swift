@@ -67,23 +67,46 @@ final class Screen: UIViewController {
     private func connect() {
         let (line, fetching) = (line, fetching)
         account.onChange = { [weak self] in self?.wheel.show() }
-        account.onLine = { [weak self] in self?.hasNews() }
+        account.onLine = { [weak self] in
+            self?.isStale = true
+            self?.tidy()
+        }
+        account.onLeaving = { [weak self] in
+            self?.catching.putAway()
+            self?.opening.putAway()
+        }
+        account.onPerson = { [weak self] in self?.isSomeoneElse() }
+        account.onRead = { [weak self] in
+            guard let self else { return }
+            // Once is now or never: nothing moves under someone who is busy.
+            if isToEaseOut == .soon { isToEaseOut = isResting && line.isUntouched(since: cameAt) ? .now : .no }
+            tidy()
+        }
+        fetching.all = { line.core.call("newest")?.toArray() as? [String] ?? [] }
         fetching.wanted = { line.copies.wanted() }
         fetching.onGiveUp = { line.copies.giveUp($0) }
         fetching.onCopy = { id, copy in line.copies.show(copy, for: id) }
         line.copies.onMissing = { Task { @MainActor in fetching.wake() } }
         line.onRaise = { [weak self] in self?.wheel.isAway = $0 }
+        line.onCover = { [weak self] in self?.wheel.isCovered = $0 }
         wheel.onTouch = { [weak self] in
             self?.catching.offer.leave()
             self?.catching.hear("touched", "")
         }
         catching.onLookedUp = { [weak self] in self?.tidy() }
-        // There is a connection again. What is new is read without waiting for the next try.
+        // There is a connection again. What is new is read without waiting for the next try, and so are photos.
         network.pathUpdateHandler = { [weak self] path in
             let isThere = path.status == .satisfied
+            let isFree = isThere && !path.isExpensive && !path.isConstrained
             Task { @MainActor in
                 guard let self else { return }
-                if isThere && !self.isConnected { self.account.refresh() }
+                let wasFree = self.fetching.isFree
+                self.fetching.isFree = isFree
+                if isThere && !self.isConnected {
+                    self.account.refresh()
+                    self.fetching.wakeAnew()
+                }
+                if isFree && !wasFree { self.fetching.fetchAhead() }
                 self.isConnected = isThere
             }
         }
@@ -91,16 +114,32 @@ final class Screen: UIViewController {
     }
     private var isConnected = true
 
-    private func hasNews() {
-        isStale = true
-        guard account.member == nil else { return tidy() }
-        // What was the account's is gone at once, whatever they are looking at.
-        catching.offer.leave()
-        opening.closeTheirs()
-        line.show(without: catching.inTheAir)
+    /// What was another's is gone at once, before anything else is read. Also where it cannot be read.
+    private func isSomeoneElse() {
+        fetching.forget()
+        line.clear()
+        isStale = !line.show()
         line.thin(to: 0)
-        isStale = false
+        isToEaseOut = .no
+        if let member = account.member {
+            wheel.close()
+            cameAt = CACurrentMediaTime()
+            let note = "knows that their life came \(member.id)"
+            do {
+                if try store.note(note) == nil {
+                    try store.note(note, "yes")
+                    isToEaseOut = .soon
+                }
+            } catch { NSLog("Whether they were here before could not be told: \(type(of: error))") }
+        }
+        tidy()
     }
+    /// The first time that someone signs in here, the line shows once that their life has come.
+    private enum Easing { case no, soon, now }
+    private var isToEaseOut = Easing.no
+    private var cameAt = 0.0
+    /// Nothing is added, looked at, or can still be taken back.
+    private var isResting: Bool { catching.isIdle && catching.inTheAir.isEmpty && !catching.offer.isThere && !opening.isOpen }
     /// The line shows something that is not so any more.
     private var isStale = false
     private var tidying: Task<Void, Never>?
@@ -109,13 +148,22 @@ final class Screen: UIViewController {
     private func tidy() {
         guard tidying == nil else { return }
         tidying = Task { [weak self] in
-            while let self, !(catching.isIdle && catching.inTheAir.isEmpty && !catching.offer.isThere && !opening.isOpen) { try? await Task.sleep(for: .seconds(0.5)) }
+            while let self, !isResting { try? await Task.sleep(for: .seconds(0.5)) }
             guard let self else { return }
             tidying = nil
             do { if try store.joinTwins() { isStale = true } } catch { NSLog("What is there twice could not be told: \(type(of: error))") }
-            guard isStale else { return }
-            isStale = false
-            line.show()
+            if isStale { isStale = !line.show() }
+            if isStale {
+                // Left as it was, and tried again.
+                try? await Task.sleep(for: .seconds(5))
+                return self.tidy()
+            }
+            if isToEaseOut == .now {
+                isToEaseOut = .no
+                line.wasTouched()
+                line.core.call("easeOut")
+            }
+            fetching.fetchAhead()
         }
     }
     private var hasAppeared = false
@@ -133,6 +181,10 @@ final class Screen: UIViewController {
             guard catching.isIdle else { return }
             catching.offer.leave()
             opening.open(about, in: view)
+        } else if what == "choose" {
+            guard catching.isIdle else { return }
+            catching.offer.leave()
+            opening.choose(about, in: view, under: line.underHome)
         } else { catching.hear(what, about) }
     }
 
@@ -184,6 +236,7 @@ final class Screen: UIViewController {
     @objc private func cameBack() {
         catching.bringIn()
         account.refresh()
+        fetching.wakeAnew()
         line.rest(false)
         catching.cameBack()
     }

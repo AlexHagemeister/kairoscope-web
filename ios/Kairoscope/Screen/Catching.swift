@@ -148,6 +148,13 @@ final class Catching {
         offer.isHidden = false
         if isBack { onBack(got, known) }
     }
+    /// Someone else is about to be here. What is written and what was caught is kept with who did it, and the rest goes.
+    func putAway() {
+        offer.leave()
+        if offer.isThere { offer.leave(keeping: false) }
+        flying = [:]
+        if !isIdle { close() }
+    }
     func left() {
         offer.leave()
         keepDraft()

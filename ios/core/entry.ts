@@ -17,7 +17,7 @@ import { toMinute } from "@/core/photo";
 import { takenAt } from "@/core/photo/file";
 import { add, diffSeconds, extent, formatGiven, formatTiming, fromUnixMs, givenAt, parseTiming, type EntryTiming, type GivenDate, type Moment } from "@/core/time";
 import { deviceZone, intlZones } from "@/core/time/intl-zones";
-import { momentAt, viewOf, xOf } from "@/core/view";
+import { HOME, momentAt, viewOf, xOf } from "@/core/view";
 import {
   current, dateAt, discAt, given, isBlank, isOnTheDot, justNow, limitsOf, place, saidNothing, standing, turnedTo, unsaid,
   type Disc, type Giving, type Grain, type WhenContext,
@@ -111,7 +111,7 @@ function end() {
 // --- the line ---
 
 const things = createThings(canvas as unknown as HTMLCanvasElement, [], {
-  onOpen: (ids, picture) => open(ids.flatMap(pagesOf), picture ?? visited),
+  onOpen: (ids, picture) => (ids.length > 1 ? choose(ids) : open(ids.flatMap(pagesOf), picture ?? visited)),
   onSpread: (ids, { sheets }) => open(ids.flatMap((id): Page[] => {
     const photo = photos.get(id);
     return photo ? [{ entry: photo.entryId, photo: id }] : [];
@@ -173,6 +173,13 @@ function pagesOf(entry: string): Page[] {
 function open(pages: Page[], picture?: string) {
   native.tell("open", JSON.stringify({ pages, at: Math.max(0, pages.findIndex(({ photo }) => photo !== undefined && photo === picture)) }));
 }
+/** Several are meant, such as by "and 2 more", and one of them is chosen by its name. */
+function choose(ids: readonly string[]) {
+  const all = [...new Set(ids)].flatMap((id) => entries.get(id) ?? []);
+  native.tell("choose", JSON.stringify(all.map((entry) => ({ entry: entry.id, name: spokenName(entry, photosOf(entry.id).length), when: formatTiming(entry.timing, locale, intlZones) }))));
+}
+/** How long ago an entry began, in seconds. */
+const ageOf = ({ timing: { start } }: Entry) => (start === "unknown" ? Infinity : diffSeconds(present(), extent(start, intlZones, present()).from));
 function lay() {
   const counts = new Map<string, number>();
   for (const { entryId } of photos.values()) counts.set(entryId, (counts.get(entryId) ?? 0) + 1);
@@ -254,6 +261,10 @@ function drawDisc(time: number) {
 }
 
 const LATELY_S = 12 * 3600;
+/** How many of the newest moments are to be seen when someone's life has just come, and how much of the screen they get. */
+const NEWEST = 5;
+const NEWEST_SHARE = 0.42;
+let isEasingOut = false;
 const KINDS = ["down", "move", "up", "cancel"] as const;
 
 const calls = {
@@ -292,6 +303,11 @@ const calls = {
   touch(kind: number, id: number, x: number, y: number, time: number, isFirst: boolean, onReturn: boolean) {
     if (kind === 0 && isFirst) isMeant = false;
     (onReturn ? returnText : canvas).dispatch(`pointer${KINDS[kind]}`, { pointerId: id, clientX: x, clientY: y, timeStamp: time, isPrimary: isFirst, button: 0, pointerType: "touch" });
+    // After the line has heard of it, so that this touch only stops it.
+    if (kind === 0 && isEasingOut) {
+      instrument.stay();
+      isEasingOut = false;
+    }
   },
   /** Whether a finger there is on the dot, so that what it will begin can get ready. */
   onDot(x: number): boolean {
@@ -404,6 +420,25 @@ const calls = {
   /** Swift let these small copies go. They are asked for again when they are seen. */
   forget(ids: readonly string[]) {
     ids.forEach(forget);
+  },
+  /** Opens the one that was chosen. */
+  pick(id: string) {
+    if (entries.has(id)) open(pagesOf(id));
+  },
+  /** Someone's life has just come, and none of it may be in view this close. The line eases out once until its newest moments are. */
+  easeOut() {
+    const ages = [...entries.values()].map(ageOf).filter((age) => age >= 0 && age < Infinity).sort((a, b) => a - b);
+    const since = ages[Math.min(NEWEST, ages.length) - 1];
+    if (since === undefined || adding) return;
+    const secPerPx = since / (canvas.clientWidth * NEWEST_SHARE);
+    if (secPerPx <= viewOf(instrument.heading(), present(), canvas.clientWidth).secPerPx) return;
+    instrument.goTo({ ...HOME, secPerPx });
+    isEasingOut = true;
+  },
+  /** All photos on the line, those of the newest moments first. */
+  newest(): string[] {
+    const ages = new Map([...entries.values()].map((entry) => [entry.id, ageOf(entry)]));
+    return [...photos.values()].filter(({ entryId }) => ages.has(entryId)).sort((a, b) => ages.get(a.entryId)! - ages.get(b.entryId)! || a.place - b.place).map(({ id }) => id);
   },
   /** Looks at a moment, and opens it with that photo of it. */
   visit(id: string, photo: string) {

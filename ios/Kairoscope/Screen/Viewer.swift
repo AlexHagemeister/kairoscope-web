@@ -31,7 +31,7 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
     }
     private lazy var add = Chip(sign: .photos, saying: "add a photo") { [weak self] in
-        guard let self, isOurs(), rests() else { return }
+        guard let self, !isTheirs, rests() else { return }
         onAdd(entry)
     }
     private lazy var remove = Chip(saying: "take it off the line") { [weak self] in self?.removes() }
@@ -67,13 +67,15 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         more.onEnd = { [weak self] in self?.keep() }
         says.numberOfLines = 0
         settings.say(Look.words("open Settings", Look.jost(13), Look.gold, spacing: 0.06, underlined: true))
-        when.addAction(UIAction { [weak self] _ in if let self, isOurs(), rests() { onWhen(self.entry) } }, for: .touchUpInside)
+        when.addAction(UIAction { [weak self] _ in if let self, !isTheirs, rests() { onWhen(self.entry) } }, for: .touchUpInside)
         words.backgroundColor = Look.ground
         for view in [name, when, more, add, says, settings, remove] { words.addSubview(view) }
         for view in [pages, words, which, close] { addSubview(view) }
         let pull = UIPanGestureRecognizer(target: self, action: #selector(pulled))
         pull.delegate = self
         addGestureRecognizer(pull)
+        // The words are over the pages, and a swipe on them turns the page too.
+        addGestureRecognizer(pages.panGestureRecognizer)
         addGestureRecognizer({ let tap = UITapGestureRecognizer(target: self, action: #selector(tapped)); tap.cancelsTouchesInView = false; return tap }())
         NotificationCenter.default.addObserver(self, selector: #selector(keyboard), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
         tell()
@@ -92,7 +94,9 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         isTheirs = kept?.isFromAccount == true
         // Nothing is asked where nothing can be written.
         name.alpha = isTheirs && words.name.isEmpty ? 0 : 1
-        when.say(Look.words(whenOf(self.entry), Look.jost(13), Look.label, spacing: 0.08, underlined: true))
+        when.say(Look.words(whenOf(self.entry), Look.jost(13), Look.label, spacing: 0.08, underlined: !isTheirs))
+        when.accessibilityTraits = isTheirs ? .staticText : .button
+        for one in [add, remove] { one.isHidden = isTheirs }
         remove.say(Look.words("take it off the line", Look.jost(13), Look.label, spacing: 0.02, underlined: true))
         which.attributedText = all.count > 1 ? Look.words("\(at + 1) of \(all.count)", Look.jost(13), Look.label, spacing: 0.08) : nil
         says.attributedText = nil
@@ -101,20 +105,15 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         openFull()
         setNeedsLayout()
     }
-    /// What is in view came from the account. It is changed on the web for now, and that is said only when they try.
-    private(set) var isTheirs = false
-    private func isOurs() -> Bool {
-        guard isTheirs else { return true }
-        says.attributedText = Look.words("This came from your account. For now it can only be changed on the web.", Look.cormorant(17, 500, italic: true), Look.label, lineHeight: 22)
-        UIAccessibility.post(notification: .announcement, argument: says.attributedText?.string)
-        settings.isHidden = true
-        setNeedsLayout()
-        return false
-    }
+    /// What is in view came from the account. It is changed on the web for now, so nothing here looks as if it could be.
+    private var isTheirs = false
     fileprivate func found(_ what: Library.Found, of photo: String) {
         guard photo == self.photo else { return }
+        let page = made[photo], isBlank = isTheirs && page?.hasPicture == false
         let text: String? = switch what {
         case .image, .coming: nil
+        // Its small copy may be on its way.
+        case _ where isBlank: page?.isFetching == true ? nil : "This photo is not on this phone yet."
         case .gone: "It is no longer in your photos. This small copy is what the line kept."
         case .waiting: "It is not in your photos yet. This is the small copy."
         case .onlyCopy: "Only this small copy of it was kept."
@@ -124,19 +123,20 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         case .unreached: "It is in iCloud, and did not come just now. This is the small copy."
         }
         says.attributedText = text.map { Look.words($0, Look.cormorant(17, 500, italic: true), Look.label, lineHeight: 22) }
-        settings.isHidden = switch what {
+        let isNoUse = switch what {
         case .hidden: false
         case .elsewhere: Library.status == .authorized || Library.status == .notDetermined
         case .waiting: Library.status != .denied
         default: true
         }
+        settings.isHidden = isBlank || isNoUse
         setNeedsLayout()
         if case .coming = what { openFull() }
     }
 
     /// Asked first, with what becomes of it, and asked again if that is not true any more.
     private func removes() {
-        guard isOurs() else { return }
+        guard !isTheirs else { return }
         // What they are told has to be true.
         guard let all = try? store.photos(of: entry) else { return }
         // One of several goes by itself. With the last one goes the moment.
@@ -183,7 +183,13 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
             made[id] = page
             lookAgain(at: id)
             if !page.hasPicture, store.photo(id)?.isFromAccount == true {
-                Task { if let small = try? await fetching.small(id) { page.show(small: UIImage(cgImage: small)) } }
+                page.isFetching = true
+                Task {
+                    let small = try? await fetching.small(id)
+                    page.isFetching = false
+                    if let small { page.show(small: UIImage(cgImage: small)) }
+                    page.tellAgain()
+                }
             }
         }
         for (i, one) in all.enumerated() {
@@ -219,11 +225,18 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         guard let id = photo, let page = made[id], page.isComing, let photo = store.photo(id), photo.isFromAccount, photo.fullKept else { return fetching.stopFull() }
         page.isLoading = true
         Task {
-            defer { page.isLoading = false }
             do {
                 let image = try await fetching.full(id, longest: 2400)
+                page.isLoading = false
                 page.found(image.map { .image(UIImage(cgImage: $0), isWhole: true) } ?? .notLoaded)
-            } catch is CancellationError {} catch { if self.photo == id { page.found(.notLoaded) } }
+            } catch is CancellationError {
+                page.isLoading = false
+                // They swiped away, and are back already.
+                if self.photo == id, superview != nil, isUserInteractionEnabled { openFull() }
+            } catch {
+                page.isLoading = false
+                if self.photo == id { page.found(.notLoaded) }
+            }
         }
     }
     /// One of those that are here.
@@ -260,6 +273,7 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         tell()
     }
     func scrollViewDidScroll(_ scroll: UIScrollView) {
+        slide()
         guard bounds.width > 0, scroll.isDragging || scroll.isDecelerating else { return }
         let i = min(all.count - 1, max(0, Int((scroll.contentOffset.x / bounds.width).rounded())))
         guard i != at else { return }
@@ -267,7 +281,10 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         at = i
         fill()
         tell()
+        slide()
     }
+    /// Where there is no photo the words are the page, and go with the finger.
+    private func slide() { words.transform = photo == nil ? CGAffineTransform(translationX: CGFloat(at) * bounds.width - pages.contentOffset.x, y: 0) : .identity }
 
     /// The pages as they were last laid side by side.
     private var laid = CGSize.zero
@@ -305,7 +322,9 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         which.frame = CGRect(x: 60, y: top - 44, width: w - 120, height: 44)
         // The words have to be seen over a keyboard, and not what stands at their foot.
         let lifted = typed > 0 ? max(0, typed - (foot - 86 - long - words - 8)) : 0
+        self.words.transform = .identity
         self.words.frame = CGRect(x: 0, y: bounds.height - foot - lifted, width: w, height: foot + lifted)
+        slide()
         let y: CGFloat = isAlone && typed == 0 ? room * 0.16 : 10
         name.frame = CGRect(x: 28, y: y, width: w - 56, height: Title.low + long)
         when.sizeToFit()
@@ -315,7 +334,7 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         add.frame = CGRect(x: w / 2 - 32, y: y + 74 + long + words, width: 64, height: 44)
         // It would show through the keyboard.
         add.alpha = typed > 0 ? 0 : 1
-        says.frame = CGRect(x: 36, y: add.frame.maxY, width: w - 72, height: high)
+        says.frame = CGRect(x: 36, y: add.isHidden ? add.frame.minY : add.frame.maxY, width: w - 72, height: high)
         settings.frame = CGRect(x: w / 2 - 70, y: says.frame.maxY + 4, width: 140, height: 44)
         remove.sizeToFit()
         remove.frame = CGRect(x: (w - remove.frame.width) / 2, y: foot - under - 44, width: remove.frame.width, height: 44)
@@ -326,12 +345,12 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
 
     @objc private func tapped(_ tap: UITapGestureRecognizer) {
         let at = tap.location(in: words)
-        if isTheirs, name.frame.contains(at) || !more.isHidden && more.frame.contains(at) { _ = isOurs() }
         if name.isFirstResponder || more.isFirstResponder, !name.frame.contains(at), !more.frame.contains(at) { endEditing(true) }
     }
     override func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
         guard let pull = gesture as? UIPanGestureRecognizer else { return true }
         let v = pull.velocity(in: self)
+        if pull === pages.panGestureRecognizer { return abs(v.x) > abs(v.y) }
         return v.y > abs(v.x) * 1.5 && (page?.zoomScale ?? 1) == 1 && !name.isFirstResponder && !more.isFirstResponder && more.contentOffset.y <= 0
     }
     @objc private func pulled(_ pull: UIPanGestureRecognizer) {
@@ -430,6 +449,8 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
             last = what
             onFound(what)
         }
+        /// Its small copy is asked of the server.
+        var isFetching = false
         var hasPicture: Bool { picture.image != nil }
         func show(small: UIImage) {
             guard !hasPicture else { return }

@@ -343,4 +343,68 @@ describe("the core of the iPhone app", () => {
     expect(reads("a".repeat(201), "")).toEqual({ name: "", words: "a".repeat(201) });
     expect(reads("a".repeat(201), "more")).toEqual({ problem: "That name is too long." });
   });
+
+  describe("someone's life has just come", () => {
+    const hoursAgo = (hours: number) => {
+      const at = new Date(Date.now() - hours * 3_600_000);
+      return { start: { v: 1, from: { year: at.getFullYear(), month: at.getMonth() + 1, day: at.getDate(), hour: at.getHours(), minute: at.getMinutes() }, about: false }, end: null };
+    };
+    const life = (...ages: number[]) => JSON.stringify({
+      entries: ages.map((age, i) => ({ id: `e${i}`, name: `Thing ${i}`, timing: hoursAgo(age) })),
+      photos: ages.map((_, i) => ({ id: `p${i}`, entryId: `e${i}`, place: 1, ratio: 1 })).filter((_, i) => i % 2 === 0),
+    });
+
+    test("the line eases out once until the newest are in view, and now stays in the middle", () => {
+      const { core, run, last } = phone();
+      core.have(life(900, 90, 70, 50, 30, 40, 80));
+      run(200);
+      const before = last("caption");
+      core.easeOut();
+      run(4000);
+      expect(last("caption")).not.toBe(before);
+      expect(last("away")).not.toBe("yes");
+      expect(core.onDot(WIDTH / 2)).toBe(true);
+      expect(core.newest()).toEqual(["p4", "p2", "p6", "p0"]);
+      const caption = last("caption");
+      core.easeOut();
+      run(2000);
+      expect(last("caption")?.split(" at ")[0]).toBe(caption!.split(" at ")[0]);
+    });
+
+    test("a touch stops it, and adds nothing", () => {
+      const { core, run, told, last, tap } = phone();
+      core.have(life(90_000, 80_000, 70_000, 60_000, 50_000));
+      run(200);
+      core.easeOut();
+      run(150);
+      tap(100);
+      const caption = last("caption");
+      run(3000);
+      expect(told.some(([what]) => what === "began")).toBe(false);
+      expect(last("caption")?.slice(0, 6)).toBe(caption!.slice(0, 6));
+    });
+
+    test("several that one tap may mean are told by their names, and the chosen one opens", () => {
+      const { core, run, last, tap } = phone();
+      // More spans than there are lanes for.
+      core.have(JSON.stringify({ entries: Array.from({ length: 14 }, (_, i) => ({ id: `e${i}`, name: `Thing ${i}`, timing: { ...hoursAgo(50 + i), end: "ongoing" } })), photos: [] }));
+      core.easeOut();
+      run(4000);
+      for (let y = 190; y < HEIGHT - 100 && !last("choose"); y += 10) if (Math.abs(y - LINE) > 90) tap(WIDTH - 40, y);
+      const all = JSON.parse(last("choose")!) as { entry: string; name: string; when: string }[];
+      expect(all.length).toBeGreaterThan(1);
+      expect(all[0].name).toStartWith("Thing");
+      expect(all[0].when).not.toBe("");
+      core.pick(all[0].entry);
+      expect(JSON.parse(last("open")!)).toEqual({ pages: [{ entry: all[0].entry }], at: 0 });
+    });
+  });
+
+  test("as long as the present is in the middle, the caption says now, however far out", () => {
+    const { core, run, last, drag } = phone();
+    core.have('{"entries":[],"photos":[]}');
+    run(100);
+    for (let i = 0; i < 6; i++) { drag(700, 250); run(400); }
+    if (last("away") !== "yes") expect(last("caption")).toContain(String(new Date().getFullYear()));
+  });
 });

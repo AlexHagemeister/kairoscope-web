@@ -305,29 +305,33 @@ final class Store: Sendable {
     /// this is false. `note` is where its words go back to, if they do.
     @discardableResult
     func remove(entry id: String, seen: Seen? = nil, into note: (name: String, text: String)? = nil) throws -> Bool {
-        var photos: [String] = []
-        let went = try database.change {
-            let now = try read(entry: id)
-            if now?.isFromAccount == true, try !sends() { throw Store.notHere }
-            photos = try self.photos(of: id).map(\.id)
-            if let now, let seen, !Content(now).saysTheSame(as: Content(seen.entry)) || !seen.photos.isSuperset(of: photos) { return false }
-            // An upload of this phone's that is not finished would hold up the end of its entry (API.md).
-            let begun = Set(try database.rows("SELECT id FROM photos WHERE entry_id = ? AND version IS NULL AND sent > 0", .text(id)) { $0.text(0)! })
-            let known = try known(of: id)
-            // One that was only its photos may have got words elsewhere by now. So its photos are deleted, and it goes if it is empty then.
-            let isOnlyPhotos = known.allSatisfy(\.isBare)
-            for photo in photos { try forget("photo", photo, with: id) }
-            // The server deletes an entry's photos with it, so nothing has to be said of them.
-            if !isOnlyPhotos { for photo in photos where !begun.contains(photo) { try database.run("DELETE FROM unsent WHERE kind = 'photo' AND id = ?", .text(photo)) } }
-            try forget("entry", id)
-            try database.run("UPDATE gone SET seen = ?, if_empty = ? WHERE kind = 'entry' AND id = ?", .text(Content.hashes(of: known)), .whole(isOnlyPhotos ? 1 : 0), .text(id))
-            if let note { try self.note(note.name, note.text) }
-            return true
+        let photos = try database.change {
+            let photos = try takeOff(id, seen: seen)
+            if photos != nil, let note { try self.note(note.name, note.text) }
+            return photos
         }
-        guard went else { return false }
+        guard let photos else { return false }
         photos.forEach(erase(copyOf:))
         erased()
         return true
+    }
+    /// The same inside a change. Gives its photos, whose small copies are to be erased once that is done, and nil when it stays.
+    func takeOff(_ id: String, seen: Seen? = nil) throws -> [String]? {
+        let now = try read(entry: id)
+        if now?.isFromAccount == true, try !sends() { throw Store.notHere }
+        let photos = try self.photos(of: id).map(\.id)
+        if let now, let seen, !Content(now).saysTheSame(as: Content(seen.entry)) || !seen.photos.isSuperset(of: photos) { return nil }
+        // An upload of this phone's that is not finished would hold up the end of its entry (API.md).
+        let begun = Set(try database.rows("SELECT id FROM photos WHERE entry_id = ? AND version IS NULL AND sent > 0", .text(id)) { $0.text(0)! })
+        let known = try known(of: id)
+        // One that was only its photos may have got words elsewhere by now. So its photos are deleted, and it goes if it is empty then.
+        let isOnlyPhotos = known.allSatisfy(\.isBare)
+        for photo in photos { try forget("photo", photo, with: id) }
+        // The server deletes an entry's photos with it, so nothing has to be said of them.
+        if !isOnlyPhotos { for photo in photos where !begun.contains(photo) { try database.run("DELETE FROM unsent WHERE kind = 'photo' AND id = ?", .text(photo)) } }
+        try forget("entry", id)
+        try database.run("UPDATE gone SET seen = ?, if_empty = ? WHERE kind = 'entry' AND id = ?", .text(Content.hashes(of: known)), .whole(isOnlyPhotos ? 1 : 0), .text(id))
+        return photos
     }
     /// The photo, and with it an entry that has nothing else to say.
     func remove(photo id: String) throws {

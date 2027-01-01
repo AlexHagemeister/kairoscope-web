@@ -195,6 +195,58 @@ final class Keeper {
 
     /// One that was chosen out of the library. What its file says comes next (read).
     func add(_ entry: Entry, _ photo: Photo, from note: String? = nil) -> Bool { (try? store.put(entry, photo, from: note)) != nil }
+    /// One of several that were chosen together (Batch), as it came out of the library.
+    enum Came {
+        case put(Entry, Photo, CGImage)
+        /// It was on the line before, or on the moment that was to get it.
+        case known(Photo)
+        /// Nobody knows when it was. It waits until someone says.
+        case undated(CGImage, isAhead: Bool)
+        /// It is no picture.
+        case unread
+        /// It could not be reached just now. It waits where the library can be asked for it again, and else it goes.
+        case unreached(isWaiting: Bool)
+        /// They do not want it any more.
+        case over
+        case noRoom
+    }
+    /// What the core makes of what its file says.
+    typealias Dated = (timing: String?, taken: String?, isAhead: Bool)
+    /// `picked` is the file as the library handed it over when it was chosen, which needs no access. Without that the library is asked.
+    func bring(_ one: Batch.One, of id: String, picked: () async -> Data?, when: (PhotoFile.Said) -> Dated) async -> Came {
+        do {
+            guard let batch = try store.batch(id) else { return .over }
+            if batch.moment == nil || batch.isJoining, let photo = try await known(one.asset, on: batch.moment) {
+                try store.leave([one], of: id)
+                return .known(photo)
+            }
+        } catch { return .unreached(isWaiting: true) }
+        var (shown, original) = (await picked(), Data?.none)
+        // Where the library may be asked, what it is known by is read from the original later (lookUp).
+        if shown != nil { if !shelf.has(one.asset) { original = shown } }
+        else if shelf.isAllowed, let file = await shelf.file(one.asset, mayFetch: true) { (shown, original) = (file.edited ?? file.original, file.original) }
+        guard let data = shown else {
+            if shelf.has(one.asset) { return .unreached(isWaiting: true) }
+            try? store.leave([one], of: id)
+            return .unreached(isWaiting: false)
+        }
+        let (small, said, file) = await Task.detached(priority: .userInitiated) { [original] in (PhotoFile.small(data), PhotoFile.said(by: original ?? data), original.flatMap { PhotoFile($0) }) }.value
+        guard let small else {
+            try? store.leave([one], of: id)
+            return .unread
+        }
+        let own = when(said)
+        do {
+            guard let batch = try store.batch(id) else { return .over }
+            if batch.moment == nil, !batch.hasPlace, own.timing == nil { return .undated(small, isAhead: own.isAhead) }
+            let put = try await Task.detached(priority: .userInitiated) { [store] in try store.bring(one, of: id, own: own.timing, taken: own.taken, copy: small, file: file) }.value
+            return put.map { .put($0.entry, $0.photo, small) } ?? .over
+        } catch {
+            NSLog("One of several could not be put on the line: \(error)")
+            return .noRoom
+        }
+    }
+
     /// The one that this is, if it is on the line already, or on that moment. On another phone than before it has another name here, and the same in iCloud.
     /// Throws when that cannot be told just now. Taken for a no, it would be put there twice.
     func known(_ asset: String, on entry: String? = nil) async throws -> Photo? {

@@ -2,7 +2,7 @@
 // width. Every ring shows the one time, so all of them follow from it.
 
 import { civilFromDays } from "@/core/time";
-import { markAt, placeAt, spanOf, stops, timeAt, type Disc, type DiscTime, type Grain } from "@/core/when";
+import { markAt, placeAt, RINGS, spanOf, stops, timeAt, type Disc, type DiscTime, type Grain } from "@/core/when";
 
 /** The marks that a ring is measured in, from the rim inward. Seasons are three months, and a part of the day some hours. */
 export const UNITS = ["far", "year", "month", "day", "hour"] as const satisfies readonly Grain[];
@@ -19,6 +19,8 @@ export interface Gears {
   edges(grain: Exclude<Grain, "minute">, i: number): readonly [number, number];
   /** Where the present is on each ring. */
   readonly now: readonly number[];
+  /** The last mark that is engraved up to a place on its ring. The one that holds the present is, however little of it has been. */
+  lastUpTo(grain: Exclude<Grain, "minute">, px: number): number;
 }
 
 export function gearsOf(disc: Disc): Gears {
@@ -47,15 +49,19 @@ export function gearsOf(disc: Disc): Gears {
     return ring === 1 && place < 1 ? PX[1] + (place - 1) * DEEP_PX : place * PX[ring];
   };
   const place = (ring: number, at: DiscTime) => toPx(ring, placeAt(disc, UNITS[ring], at));
+  const time = (ring: number, px: number) => {
+    if (ring === 0) {
+      const i = find(px);
+      return timeAt(disc, "far", i + (px - starts[i]) / widths[i]);
+    }
+    return timeAt(disc, UNITS[ring], ring === 1 && px < PX[1] ? 1 + (px - PX[1]) / DEEP_PX : px / PX[ring]);
+  };
+  const now = UNITS.map((unit, ring) => place(ring, stops(disc, unit, {}).to));
+  // Asked of the time and not of its place, which is too close to the mark before when it has just begun.
+  const latest = Object.fromEntries(RINGS.flat().map((grain) => [grain, markAt(disc, grain, stops(disc, grain, {}).to)]));
   return {
     place,
-    time(ring, px) {
-      if (ring === 0) {
-        const i = find(px);
-        return timeAt(disc, "far", i + (px - starts[i]) / widths[i]);
-      }
-      return timeAt(disc, UNITS[ring], ring === 1 && px < PX[1] ? 1 + (px - PX[1]) / DEEP_PX : px / PX[ring]);
-    },
+    time,
     edges(grain, i) {
       if (grain === "season") return [(i * 3 - 1) * PX[2], (i * 3 + 2) * PX[2]];
       const ring = ringOf(grain);
@@ -63,7 +69,8 @@ export function gearsOf(disc: Disc): Gears {
       const { from, to } = spanOf(disc, "part", i);
       return [place(4, from), place(4, to)];
     },
-    now: UNITS.map((unit, ring) => place(ring, stops(disc, unit, {}).to)),
+    now,
+    lastUpTo: (grain, px) => (px < now[ringOf(grain)] ? markAt(disc, grain, time(ringOf(grain), px)) : latest[grain]),
   };
 }
 

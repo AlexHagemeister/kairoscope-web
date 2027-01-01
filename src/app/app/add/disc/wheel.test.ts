@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { formatGiven, fromUnixMs, type GivenDate } from "@/core/time";
 import { intlZones, namedZone } from "@/core/time/intl-zones";
-import { dateAt, discAt, given, justNow, limitsOf, reshape, say, standing, type Giving, type Grain, type Stand } from "@/core/when";
-import { ringOf } from "./gears";
+import { dateAt, discAt, engraved, given, justNow, limitsOf, markAt, reshape, say, standing, type Giving, type Grain, type Stand } from "@/core/when";
+import { gearsOf, ringOf } from "./gears";
 import { createWheel } from "./wheel";
 
 const zones = { viewer: namedZone("America/Los_Angeles")!, named: intlZones.named };
@@ -240,4 +240,40 @@ test("a drag still stops at the present", () => {
   const one = hand("2024");
   one.drag("year", 100, -500);
   expect(one.settle()).toBe("2026");
+});
+
+describe("what has just begun is engraved", () => {
+  const CUTS = ["far", "year", "month", "day", "part", "hour"] as const;
+  /** The names that stand last on the rings, with the disc at the present. */
+  const named = (iso: string) => {
+    const disc = discAt(at(iso));
+    const gears = gearsOf(disc);
+    return CUTS.map((grain) => engraved(disc, grain, gears.lastUpTo(grain, gears.now[ringOf(grain)] + 200)).text);
+  };
+  test.each([
+    ["a year, to the second", "2027-01-01T13:00:00Z", ["2020s", "2027", "Jan", "1", "morning", "5"]],
+    ["a year, a second later", "2027-01-01T13:00:01Z", ["2020s", "2027", "Jan", "1", "morning", "5"]],
+    ["a decade", "2030-01-01T13:00:00Z", ["2030s", "2030", "Jan", "1", "morning", "5"]],
+    ["a month", "2026-11-01T13:00:00Z", ["2020s", "2026", "Nov", "1", "morning", "5"]],
+    ["a day", "2026-11-18T13:00:02Z", ["2020s", "2026", "Nov", "18", "morning", "5"]],
+    // The small hours stand with the night before, and the new day beside it.
+    ["a year, at midnight", "2027-01-01T08:03:00Z", ["2020s", "2027", "Jan", "1", "night", "12"]],
+    ["nothing", "2026-11-17T22:20:00Z", ["2020s", "2026", "Nov", "17", "afternoon", "2"]],
+  ])("%s", (_, iso, names) => expect(named(iso)).toEqual(names));
+  test("the mark that the index is on always is, and none that is ahead", () => {
+    for (const iso of ["2027-01-01T13:00:00Z", "2027-01-01T08:03:00Z", "2026-11-17T22:20:00Z"]) {
+      const disc = discAt(at(iso));
+      const gears = gearsOf(disc);
+      for (const grain of [...CUTS, "season"] as const) {
+        const now = gears.now[ringOf(grain)];
+        const last = gears.lastUpTo(grain, now);
+        expect(last).toBeGreaterThanOrEqual(markAt(disc, grain, disc.now));
+        expect(gears.edges(grain, last)[0]).toBeLessThanOrEqual(now);
+        for (let px = now - 200; px < now; px += 7) {
+          const [from, to] = gears.edges(grain, gears.lastUpTo(grain, px));
+          expect(from - 1e-6 <= px && px <= to + 1e-6).toBe(true);
+        }
+      }
+    }
+  });
 });

@@ -422,7 +422,7 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         // Right under the words, where they write.
         add.frame = CGRect(x: w / 2 - 32, y: y + 74 + long + words, width: 64, height: 44)
         // It would show through the keyboard. And what becomes of it is said where these are.
-        add.alpha = typed > 0 || said != nil ? 0 : 1
+        add.alpha = typed > 0 || said != nil && !isAlone ? 0 : 1
         for one in [says, settings] { one.alpha = said == nil ? 1 : 0 }
         says.frame = CGRect(x: 36, y: add.isHidden ? add.frame.minY : add.frame.maxY, width: w - 72, height: high)
         settings.frame = CGRect(x: w / 2 - 70, y: says.frame.maxY + 4, width: 140, height: 44)

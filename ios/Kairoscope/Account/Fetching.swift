@@ -185,8 +185,11 @@ final class Fetching {
         return task
     }
     /// Those that were looked at longest ago make room.
-    func thin() {
-        Task.detached(priority: .utility) { [store, most] in do { try store.thinCopies(to: most) } catch { NSLog("Small copies could not make room") } }
+    func thin(isStart: Bool = false) {
+        Task.detached(priority: .utility) { [store, most] in
+            if isStart { store.markCopies() }
+            do { try store.thinCopies(to: most) } catch { NSLog("Small copies could not make room") }
+        }
     }
 
     /// The small copy of one that is being looked at.

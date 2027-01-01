@@ -305,7 +305,7 @@ extension Store {
             try between("while one becomes the account's")
             return true
         }
-        if !isThere { erase(copyOf: theirs) }
+        if isThere { mark(copyOf: theirs) } else { erase(copyOf: theirs) }
         try between("before the copy under its old name is erased")
         if isThere { erase(copyOf: photo) }
         return isThere
@@ -319,6 +319,7 @@ extension Store {
         try data.write(to: copy(id), options: .atomic)
         try database.run("UPDATE photos SET small = ? WHERE id = ?", .whole(max(image.width, image.height)), .text(id))
         if try read(photo: id) == nil { erase(copyOf: id) }
+        mark(copyOf: id)
     }
     /// Photos of the account whose small copy was never here. One that made room for others is fetched again only when it is looked at.
     func neverHere() throws -> Set<String> { Set(try database.rows("SELECT id FROM photos WHERE version IS NOT NULL AND small = 0") { $0.text(0)! }) }

@@ -62,10 +62,12 @@ xcodebuild archive -quiet "${project[@]}" -archivePath "$work/app.xcarchive" -de
 # What App Store Connect turns a build away for, or what the app does not start without.
 app="$work/app.xcarchive/Products/Applications/Kairoscope.app"
 says() { /usr/libexec/PlistBuddy -c "Print :$1" "$app/Info.plist" 2>/dev/null || true; }
-for file in core.js PrivacyInfo.xcprivacy Assets.car Jost-Light.ttf CormorantGaramond.ttf CormorantGaramond-Italic.ttf; do
+for file in core.js PrivacyInfo.xcprivacy Assets.car Jost-Light.ttf CormorantGaramond.ttf CormorantGaramond-Italic.ttf FONTS-LICENSE.txt; do
   [ -s "$app/$file" ] || no "$file is missing in the app."
 done
 plutil -lint -s "$app/PrivacyInfo.xcprivacy" || no "The privacy manifest cannot be read."
+# What the server keeps of whoever signs in (users in src/server/db/schema.ts).
+for kind in Name EmailAddress UserID; do grep -q "NSPrivacyCollectedDataType$kind<" "$app/PrivacyInfo.xcprivacy" || no "The privacy manifest leaves out $kind."; done
 # What the app uses of Apple's lists of APIs that need a reason (NSPrivacyAccessedAPIType in Apple's documentation), by the names
 # that stand in the program itself: functions and constants as they are linked, and methods among its words.
 uses="$(xcrun nm -uj "$app/Kairoscope"; xcrun strings -a "$app/Kairoscope")"
@@ -80,6 +82,8 @@ needs SystemBootTime "_mach_absolute_time|systemUptime"
 needs DiskSpace "_NSFileSystem(Free)?Size|_NSURLVolume(Available|Total)Capacity.*Key|_f?statv?fs|_f?getattrlist(at)?"
 needs ActiveKeyboards "activeInputModes"
 needs UserDefaults '_OBJC_CLASS_\$_NSUserDefaults'
+# Apple wants nothing hidden in it (2.5.19). The drawing times are for Debug builds.
+! grep -q "frames a second" <<<"$uses" || no "The screen with the drawing times is in the app."
 [ "$(says CFBundleVersion)" = "$build" ] || no "The build number did not get into the app."
 [ "$(says ITSAppUsesNonExemptEncryption)" = false ] || no "Info.plist does not answer the question about encryption."
 [ "$(says CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName)" = AppIcon ] || no "The app has no icon."

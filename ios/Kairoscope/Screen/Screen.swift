@@ -59,7 +59,7 @@ final class Screen: UIViewController {
         catching.findLost()
         line.show()
         account.refresh()
-        fetching.thin()
+        fetching.thin(isStart: true)
     }
 
     // MARK: what comes from the account
@@ -207,7 +207,12 @@ final class Screen: UIViewController {
     private var tellings: [UIAlertController] = []
     private func tellNext() {
         // Before there is a window UIKit shows nothing, and it waits until there is one (viewDidAppear).
-        guard viewIfLoaded?.window != nil, let next = tellings.first else { return }
+        guard viewIfLoaded?.window != nil, let next = tellings.first, next.presentingViewController == nil else { return }
+        // Nor over one that is just coming or going (Licenses), and what is not shown would hold up all that follow.
+        if let over = presentedViewController, over.isBeingPresented || over.isBeingDismissed, let passing = over.transitionCoordinator {
+            passing.animate(alongsideTransition: nil) { [weak self] _ in DispatchQueue.main.async { self?.tellNext() } }
+            return
+        }
         (presentedViewController ?? self).present(next, animated: true)
     }
     /// Something that has to be said, wherever they are by now.

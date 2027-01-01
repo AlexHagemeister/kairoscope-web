@@ -12,7 +12,9 @@ final class LineView: UIView {
     private let wordmark = UILabel()
     private let caption = UILabel()
     private let back = UILabel()
+    #if DEBUG
     private let times = Times()
+    #endif
     private let hint = UILabel()
     private let dot = Dot()
 
@@ -59,11 +61,14 @@ final class LineView: UIView {
         super.init(frame: .zero)
         core.sizeOf = { copies.size($0) }
         core.onTell = { [weak self] what, about in MainActor.assumeIsolated { self?.hear(what, about) } }
-        for one in [canvas, header, back, hint, times, dot] { addSubview(one) }
+        for one in [canvas, header, back, hint, dot] { addSubview(one) }
         canvas.onTouch = { [weak self] in self?.touch($0, $1, $2, $3, $4) }
         wordmark.attributedText = Look.words("Kairoscope", Look.cormorant(28, 500), Look.bright, spacing: 0.32, lineHeight: 34)
+        #if DEBUG
+        addSubview(times)
         wordmark.isUserInteractionEnabled = true
         wordmark.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(toggleTimes)))
+        #endif
         for one in [wordmark, caption] { header.addSubview(one) }
         back.numberOfLines = 2
         back.attributedText = Look.words("DOUBLE-TAP TO RETURN\nTO THE PRESENT MOMENT", Look.jost(11), Look.label, spacing: 0.24, lineHeight: 16)
@@ -141,7 +146,9 @@ final class LineView: UIView {
         back.frame = CGRect(x: 0, y: size.height - foot - 38, width: size.width, height: 36)
         hint.frame = CGRect(x: 0, y: size.height - foot - 18, width: size.width, height: 16)
         dot.frame = CGRect(x: size.width / 2 - 22, y: size.height / 2 - 22, width: 44, height: 44)
+        #if DEBUG
         times.frame = CGRect(x: 20, y: top + 76, width: size.width - 40, height: 74)
+        #endif
         // From under the name of the time in view to over the row at the bottom, as on the web.
         core.call("resize", size.width, size.height, top + 116, foot + 49, [])
     }
@@ -214,7 +221,9 @@ final class LineView: UIView {
 
         let has = core.frame(at: link.timestamp * 1000)
         core.readStrings()
+        #if DEBUG
         let asked = CACurrentMediaTime()
+        #endif
         if has & 1 != 0, canvas.isReady() {
             core.drawn(1) { numbers, length, strength in
                 canvas.draw(numbers, length, strings: core.strings, scale: canvas.traitCollection.displayScale)
@@ -228,11 +237,15 @@ final class LineView: UIView {
         if !gone.isEmpty { core.call("letGo", gone) }
         frames += 1
         if frames % 120 == 0, copies.bytes > Copies.most { thin(to: Copies.most) }
+        #if DEBUG
         if !times.isHidden { times.count(link, core: asked - began, line: canvas.spent, disc: disc?.spent ?? 0) }
+        #endif
     }
+    #if DEBUG
     @objc private func toggleTimes(_ press: UILongPressGestureRecognizer) {
         if press.state == .began { times.toggle() }
     }
+    #endif
 
     // MARK: fingers
 
@@ -309,7 +322,9 @@ private final class Dot: UIView {
     }
 }
 
-/// How long everything takes: a long press on the wordmark shows it.
+#if DEBUG
+/// How long everything takes: a long press on the wordmark shows it. Only in a Debug build, since Apple wants nothing hidden in
+/// an app (2.5.19), and ship.sh looks that it is so.
 private final class Times: UILabel {
     private var last: (target: Double, frames: Int, dropped: Int, since: Double) = (0, 0, 0, 0)
     private var coreMs = 0.0, mostCore = 0.0, mostDrawn = 0.0
@@ -341,3 +356,4 @@ private final class Times: UILabel {
         (coreMs, mostCore, mostDrawn) = (0, 0, 0)
     }
 }
+#endif

@@ -13,6 +13,8 @@ final class Saying: UIView, UITextFieldDelegate {
     var onType: (String) -> Void = { _ in }
     var onEnd: () -> Void = {}
     var onSide: (String) -> Void = { _ in }
+    /// The keyboard's own sign for done, and there is a date.
+    var onDone: () -> Void = {}
     /// It is as tall as it was not before.
     var onHeight: () -> Void = {}
 
@@ -95,6 +97,7 @@ final class Saying: UIView, UITextFieldDelegate {
     }
     func textFieldShouldReturn(_ field: UITextField) -> Bool {
         field.resignFirstResponder()
+        if beside.isSaid && !beside.waits { onDone() }
         return false
     }
     func textField(_ field: UITextField, shouldChangeCharactersIn range: NSRange, replacementString new: String) -> Bool {

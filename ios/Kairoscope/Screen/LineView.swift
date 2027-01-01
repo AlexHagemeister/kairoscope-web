@@ -189,13 +189,13 @@ final class LineView: UIView {
         let has = core.frame(at: link.timestamp * 1000)
         core.readStrings()
         let asked = CACurrentMediaTime()
-        if has & 1 != 0 {
+        if has & 1 != 0, canvas.isReady() {
             core.drawn(1) { numbers, length, strength in
                 canvas.draw(numbers, length, strings: core.strings, scale: canvas.traitCollection.displayScale)
                 if !isRaised || canvas.alpha != CGFloat(strength) { canvas.alpha = CGFloat(strength) }
             }
         }
-        if let disc, has & 2 != 0 || disc.isBehind {
+        if let disc, has & 2 != 0, disc.isReady() {
             core.drawn(2) { numbers, length, _ in disc.draw(numbers, length, strings: core.strings, scale: 1) }
         }
         let gone = Array(Set(canvas.letGo() + (disc?.letGo() ?? [])))

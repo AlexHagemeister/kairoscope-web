@@ -52,8 +52,10 @@ const widths = new Map<string, number>();
 export class Recorder {
   out = new Float64Array(4096);
   length = 0;
-  /** Something was drawn since Swift last looked. */
+  /** Something was drawn since Swift last took it. */
   isNew = false;
+  /** Images that are sent in what is written here. */
+  private sends: Recorder[] = [];
 
   globalAlpha = 1;
   fillStyle: string | Gradient = "#000000";
@@ -165,6 +167,9 @@ export class Recorder {
   }
   /** Everything here clears all of it before it draws, so what was written before that can go. */
   clearRect() {
+    // Swift had no time for it, so the images in it did not get there.
+    if (this.isNew) for (const image of this.sends) image.isNew = true;
+    this.sends = [];
     this.length = 0;
     this.canvas.strength = 1;
     this.isNew = true;
@@ -207,6 +212,7 @@ export class Recorder {
       this.put(OP.define, image.id, image.width, image.height, drawn.length);
       this.putAll(drawn);
       drawn.isNew = false;
+      this.sends.push(drawn);
     }
     this.put(OP.image, image.id, ...box, this.globalAlpha);
   }

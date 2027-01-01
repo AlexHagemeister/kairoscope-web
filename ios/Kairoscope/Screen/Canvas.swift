@@ -18,8 +18,6 @@ final class Canvas: UIView {
     var onTouch: ((_ kind: Int, _ id: Int, _ at: CGPoint, _ time: Double, _ isFirst: Bool) -> Void)?
     private var fingers: [ObjectIdentifier: (id: Int, isFirst: Bool)] = [:]
     private var count = 0
-    /// What was asked for while it was busy still has to be drawn.
-    private(set) var isBehind = false
 
     init(crew: Crew, ground: UInt32, aside: Bool) {
         (self.crew, self.ground, isAside) = (crew, ground, aside)
@@ -30,21 +28,21 @@ final class Canvas: UIView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    /// Takes the numbers along, which may be gone by the time they are drawn. `scale` is px for a unit of the canvas.
-    func draw(_ numbers: UnsafePointer<Double>, _ length: Int, strings: [String], scale: CGFloat) {
+    /// Whether it can draw now. Until then the numbers stay with the core, which sends an image in them only once.
+    func isReady() -> Bool {
         let (width, height) = (Int((bounds.width * traitCollection.displayScale).rounded()), Int((bounds.height * traitCollection.displayScale).rounded()))
-        guard width > 0, height > 0 else { return }
+        guard !isBusy, width > 0, height > 0 else { return false }
         if surfaces.first?.width != width || surfaces.first?.height != height {
-            guard !isBusy else { return isBehind = true }
             surfaces = (0..<3).compactMap { _ in Canvas.surface(width, height) }
             last = []
         }
-        guard !surfaces.isEmpty else { return }
+        return !surfaces.isEmpty
+    }
+    /// Only when it is ready. Takes the numbers along, which may be gone by the time they are drawn. `scale` is px for a unit of the canvas.
+    func draw(_ numbers: UnsafePointer<Double>, _ length: Int, strings: [String], scale: CGFloat) {
         // Nothing has changed, as far out where a minute is no px.
         let isSame = length == last.count && last.withUnsafeBufferPointer { memcmp($0.baseAddress!, numbers, length * 8) == 0 }
         if isSame && length > 0 { return }
-        guard !isBusy else { return isBehind = true }
-        isBehind = false
         last = Array(UnsafeBufferPointer(start: numbers, count: length))
         turn = (turn + 1) % surfaces.count
         if surfaces[turn].isInUse { turn = (turn + 1) % surfaces.count }

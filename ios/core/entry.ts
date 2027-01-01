@@ -265,7 +265,7 @@ const calls = {
     const has = (one: Drawing | undefined) => one?.recorder.isNew ?? false;
     return (has(canvas) ? 1 : 0) + (has(disc?.canvas) ? 2 : 0);
   },
-  /** What to draw: numbers, how many of them, and how strongly. */
+  /** What to draw: numbers, how many of them, and how strongly. Taken only to be drawn, since an image is sent once. */
   drawn(which: number) {
     const from = which === 1 ? canvas : disc!.canvas;
     from.recorder.isNew = false;

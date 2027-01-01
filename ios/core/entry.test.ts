@@ -8,6 +8,7 @@ import path from "node:path";
 import { createContext, runInContext } from "node:vm";
 import type { Calls } from "./entry";
 import type {} from "./native";
+import { OP } from "./recorder";
 
 const folder = mkdtempSync(path.join(tmpdir(), "kairoscope-core-"));
 let script = "";
@@ -65,6 +66,28 @@ function phone() {
       run(1200);
     },
   };
+}
+/** Reads a drawing as Painter.swift does, and says which images it shows that were never sent. */
+function unsent(numbers: Float64Array, length: number, has: Set<number>): number[] {
+  const missing: number[] = [];
+  const paint = (at: number) => (numbers[at] === 0 ? 5 : 2 + [0, 4, 6, 3][numbers[at]] + 1 + 5 * numbers[at + 2 + [0, 4, 6, 3][numbers[at]]]);
+  for (let at = 0; at < length;) {
+    const op = numbers[at++];
+    if (op === OP.concat || op === OP.set) at += 6;
+    else if (op === OP.fill || op === OP.stroke || op === OP.clip) {
+      at += 1 + numbers[at] + (op === OP.stroke ? 2 : 0);
+      if (op !== OP.clip) at += paint(at);
+    } else if (op === OP.text) at += 9;
+    else if (op === OP.image) {
+      if (!has.has(numbers[at])) missing.push(numbers[at]);
+      at += 10;
+    } else if (op === OP.photo) at += 10;
+    else if (op === OP.define) {
+      has.add(numbers[at]);
+      at += 4 + numbers[at + 3];
+    } else if (op !== OP.save && op !== OP.restore) throw new Error(`No such drawing: ${op}`);
+  }
+  return missing;
 }
 const day = (year: number, month: number, date: number, hour = 12) => ({ v: 1, from: { year, month, day: date, hour, minute: 5 }, about: false });
 const at = (start: object) => ({ start, end: null });
@@ -252,6 +275,28 @@ describe("the core of the iPhone app", () => {
     expect(clicks.length).toBeGreaterThan(2);
     expect(last("when")).not.toContain("2019");
     expect(JSON.parse(core.keep()).start.from.year).not.toBe(2019);
+  });
+
+  test("the disc loses no word when its painters are too busy for some of its frames", () => {
+    const { core, run } = phone();
+    core.have(JSON.stringify({ entries: [{ id: "e", name: "A day", timing: at(day(2019, 6, 3)) }], photos: [] }));
+    run(100);
+    core.edit("e");
+    core.openDisc(353, 310, 3);
+    const has = new Set<number>();
+    const missing: number[] = [];
+    for (let i = 0; i < 300; i++) {
+      const time = 2000 + i * 16;
+      if (i % 60 === 0) core.turn(0, 1, 120, 90, time);
+      if (i % 60 < 20) core.turn(1, 1, 120 + (i % 60) * 9, 90, time);
+      if (i % 60 === 20) core.turn(2, 1, 300, 90, time);
+      run(16);
+      if (i % 3 > 0) continue;
+      const [numbers, length] = core.drawn(2) as [Float64Array, number, number];
+      missing.push(...unsent(numbers, length, has));
+    }
+    expect(has.size).toBeGreaterThan(50);
+    expect(missing.length).toBe(0);
   });
 
   test("what was written is kept by the web's rules", () => {

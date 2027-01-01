@@ -29,6 +29,7 @@ final class FakeShelf: Shelf, @unchecked Sendable {
             fails -= 1
             throw ShelfProblem.failed
         }
+        if takes > 0 { try await Task.sleep(for: .seconds(takes)) }
         count += 1
         let asset = "asset-\(count)"
         named(asset)
@@ -37,6 +38,8 @@ final class FakeShelf: Shelf, @unchecked Sendable {
         if diesAfterKeeping { try await forever() }
         return asset
     }
+    /// How long it takes to keep one, in seconds.
+    var takes = 0.0
     private func forever() async throws { try await Task.sleep(for: .seconds(3600)) }
     var edited: [String: Data] = [:]
     func file(_ asset: String, mayFetch: Bool) async -> InLibrary? { inCloud.contains(asset) && !mayFetch ? nil : has[asset].map { InLibrary(original: $0, edited: edited[asset]) } }

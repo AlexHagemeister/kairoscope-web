@@ -111,6 +111,24 @@ final class Keeper {
         return hasCopy
     }
 
+    /// Where the photo itself is, as far as this phone can tell just now. They are told this before it goes, so it has to be true.
+    enum Whereabouts { case library, nowhereElse, notKnown }
+    func whereabouts(of photo: Photo) -> Whereabouts {
+        // It is being put there, which cannot be stopped.
+        if working.contains(photo.id) { return .library }
+        let waiting = store.waiting(photo.id)
+        guard let asset = waiting == nil ? photo.asset : waiting?.asset else {
+            // What only the account knows of may be in a library that this phone does not see, or not yet.
+            return waiting == nil && (photo.isFromAccount || photo.libraryId != nil) ? .notKnown : .nowhereElse
+        }
+        guard shelf.isAllowed else { return .notKnown }
+        if shelf.has(asset) { return .library }
+        // By its name in iCloud it may be there still, and with only some photos allowed it is not said what the others are.
+        return waiting != nil || shelf.seesAll && photo.libraryId == nil ? .nowhereElse : .notKnown
+    }
+    /// A shot is on its way into the library, or something is being looked up there.
+    var isAtWork: Bool { !working.isEmpty || isLooking }
+
     /// They want it nowhere. False while it is on its way into the library, which cannot be stopped.
     func erase(_ id: String) -> Bool {
         guard !working.contains(id) else { return false }

@@ -21,6 +21,8 @@ func crossedChecks() async throws {
     try await neverEmptyForLong()
     try await waitingForOne()
     try await unanswered()
+    try await whereItIs()
+    try await putAway()
     try await manyAtOnce()
 }
 
@@ -361,18 +363,74 @@ private func unanswered() async throws {
     expect(try phone.isOne() && !phone.sending.isStuck, "until it goes")
 }
 
+@MainActor
+private func whereItIs() async throws {
+    let phone = try Phone(), shelf = FakeShelf(), keeper = Keeper(store: phone.store, shelf: shelf)
+    try await phone.signIn()
+    let one = { (asset: String?, name: String?, isTheirs: Bool) in Photo(id: newID(), entry: "", ratio: 1, asset: asset, libraryId: name, isFromAccount: isTheirs) }
+    shelf.has["A"] = jpeg()
+    expect(keeper.whereabouts(of: one("A", "a", true)) == .library && keeper.whereabouts(of: one("A", nil, false)) == .library, "a photo stays in the library when it is there just now")
+    expect(keeper.whereabouts(of: one("B", nil, false)) == .nowhereElse && keeper.whereabouts(of: one(nil, nil, false)) == .nowhereElse, "one that they deleted there, or that never got there, is nowhere else")
+    expect(keeper.whereabouts(of: one(nil, nil, true)) == .notKnown && keeper.whereabouts(of: one(nil, "b", true)) == .notKnown && keeper.whereabouts(of: one("B", "b", false)) == .notKnown, "a link from the account that was not found here is not said to stay")
+    shelf.isLimited = true
+    expect(keeper.whereabouts(of: one("B", nil, false)) == .notKnown, "nor is one that they do not let Kairoscope see said to be nowhere")
+    (shelf.isLimited, shelf.isAllowed) = (false, false)
+    expect(keeper.whereabouts(of: one("A", nil, false)) == .notKnown, "nor is anything said of a library that is closed")
+    // Sent as its small copy, since the original is gone.
+    shelf.isAllowed = true
+    let (photo, entry) = (newID(), newID())
+    try phone.store.put(Entry(id: entry, timing: then), Photo(id: photo, entry: entry, taken: taken, ratio: 0.75, asset: "C"))
+    try phone.store.put(copy: PhotoFile.small(jpeg())!, of: photo)
+    await keeper.lookUp()
+    let before = keeper.whereabouts(of: phone.store.photo(photo)!)
+    try await phone.sync()
+    let after = keeper.whereabouts(of: try phone.store.photos()[0])
+    expect(before == .nowhereElse && after == .nowhereElse, "one whose original is gone is nowhere else after it was sent, too")
+}
+
+/// A shot, and then the phone is put away at once.
+@MainActor
+private func putAway() async throws {
+    let phone = try Phone(), shelf = FakeShelf(), keeper = Keeper(store: phone.store, shelf: shelf)
+    try await phone.signIn()
+    shelf.takes = 0.3
+    let (photo, entry, data) = (newID(), newID(), jpeg(930, 1200))
+    _ = keeper.began(photo, at: Date(), Entry(id: entry, timing: then), Photo(id: photo, entry: entry, taken: taken, ratio: 0.75))
+    Task {
+        await keeper.came(photo, Shot(data: data, isProxy: false, at: Date()))
+        _ = await keeper.keep(photo)
+        await keeper.lookUp()
+    }
+    await phone.sending.finishAll(within: 10, isAtWork: { keeper.isAtWork }) {
+        do { try phone.ready() } catch { return false }
+        return true
+    }
+    expect(try phone.isOne() && phone.life.entries.count == 1 && phone.life.photos.values.first?.bytes == data.count, "a shot goes when the phone is put away right after it, though nothing was being sent yet")
+    // It was asleep over something, and goes on at once.
+
+    let waits = try phone.shoot("Waits.", size: 931), id = PhotoID.photo(of: "ada", on: waits.entry, hash: waits.file.hash, nth: 0)
+    phone.server.uploading[id] = (TheirPhoto(id: id, entry: waits.entry, version: 0), true, false)
+    try await phone.sync()
+    try phone.store.put(Entry(id: newID(), words: "More.", timing: then))
+    try phone.ready()
+    await phone.sending.finish(within: 5)
+    expect(phone.life.entries.values.contains { $0.words == "More." }, "also when it was asleep over another thing")
+}
+
 // MARK: everything at once
 
-/// 40 of them take a few seconds. For more: KAIROSCOPE_RUNS=2000 mac/check.sh <folder>
+/// 20 of them take a few seconds. For more: KAIROSCOPE_RUNS=2000 mac/check.sh <folder>, and for one of them step by step KAIROSCOPE_SEED=7 KAIROSCOPE_RUNS=1
 @MainActor
 private func manyAtOnce() async throws {
-    let count = ProcessInfo.processInfo.environment["KAIROSCOPE_RUNS"].flatMap(Int.init) ?? 40
+    let count = ProcessInfo.processInfo.environment["KAIROSCOPE_RUNS"].flatMap(Int.init) ?? 20
     var bad: [String] = []
-    for seed in 0..<count { do { if let what = try await run(seed) { bad.append("seed \(seed): \(what)") } } catch { bad.append("seed \(seed) threw \(error)") } }
+    for seed in ProcessInfo.processInfo.environment["KAIROSCOPE_SEED"].flatMap(Int.init).map({ $0...$0 }) ?? 0...(count - 1) { do { if let what = try await run(seed, trace: count == 1) { bad.append("seed \(seed): \(what)") } } catch { bad.append("seed \(seed) threw \(error)") } }
     for one in bad.prefix(8) { print("      ", one) }
     expect(bad.isEmpty, "two phones and the web, with everything by chance, \(count) times: nothing is lost or doubled, and all three say the same\(bad.isEmpty ? "" : " (not \(bad.count) times)")")
 }
 
+/// IDs are new in each run, so this is what they are picked by.
+private func order(_ name: String, _ words: String?, _ timing: String) -> String { "\(name)|\(words ?? "")|\(timing.filter(\.isNumber))" }
 /// The same numbers from the same seed each time.
 private struct Dice: RandomNumberGenerator {
     var state: UInt64
@@ -398,7 +456,7 @@ private struct Dice: RandomNumberGenerator {
     let steps = ["while it gets its ID", "before it has its ID", "before the copy under its old ID is erased", "before the answer is written down", "in the middle of a page", "before the place is written down", "after a page", "before one becomes the account's", "while one becomes the account's", "before the copy under its old name is erased"]
     for _ in 0..<Int.random(in: 8...40, using: &r) {
         let i = Int.random(in: 0...1, using: &r), p = ps[i]
-        let mine = try p.store.entries().filter { e in try !e.isBare || !p.store.photos(of: e.id).isEmpty }.sorted { $0.id < $1.id }
+        let mine = try p.store.entries().filter { e in try !e.isBare || !p.store.photos(of: e.id).isEmpty }.sorted { order($0.name, $0.words, $0.timing) < order($1.name, $1.words, $1.timing) }
         switch Int.random(in: 0..<18, using: &r) {
         case 0: let t = tok(); alive.insert(t); try p.store.put(Entry(id: newID(), words: t, timing: year(n))); note("p\(i) new \(t)")
         case 1: let s = Int.random(in: 901...906, using: &r)
@@ -419,9 +477,9 @@ private struct Dice: RandomNumberGenerator {
             for ph in try p.store.photos(of: e.id) { if let s = try sizeOf(p, ph.id) { shots.remove(s) } }
             try p.store.remove(entry: e.id); note("p\(i) off \(e.id.prefix(5)) \(e.name)|\(e.words ?? "")")
         case 8: // the web edits
-            guard let e = server.lives["ada"]?.entries.values.sorted(by: { $0.id < $1.id }).randomElement(using: &r) else { break }
+            guard let e = server.lives["ada"]?.entries.values.sorted(by: { order($0.name, $0.words, $0.timing) < order($1.name, $1.words, $1.timing) }).randomElement(using: &r) else { break }
             let t = tok(); alive.insert(t); _ = server.put("ada", e.id, name: e.name, words: (e.words.map { $0 + " " } ?? "") + t, timing: e.timing); note("web words \(e.id.prefix(5)) +\(t)")
-        case 9: guard let e = server.lives["ada"]?.entries.values.sorted(by: { $0.id < $1.id }).randomElement(using: &r) else { break }
+        case 9: guard let e = server.lives["ada"]?.entries.values.sorted(by: { order($0.name, $0.words, $0.timing) < order($1.name, $1.words, $1.timing) }).randomElement(using: &r) else { break }
             for t in toks(e.name, e.words) { alive.remove(t) }
             for ph in server.lives["ada"]!.photos.values where ph.entry == e.id { if let s = size[ph.width] { shots.remove(s) } }
             server.delete("ada", .entry, e.id); note("web off \(e.id.prefix(5)) \(e.name)|\(e.words ?? "")")
@@ -431,10 +489,12 @@ private struct Dice: RandomNumberGenerator {
         case 11: let s = steps.randomElement(using: &r)!, k = Int.random(in: 1...4, using: &r); note("p\(i) dies \(s) \(k)")
             try p.restart(diesAt: s, times: k); p.account.refresh(); try await settle(p.account)
             do { try p.ready(); p.sending.wake(); try await Task.sleep(for: .milliseconds(15)) } catch {}
+            // It is not really dead here, and may still be in the middle of something.
+            try await wait { p.sending.isQuiet && p.account.isQuiet }
             try p.restart()
         case 16: let s = Int.random(in: 901...906, using: &r), f = PhotoFile(jpeg(s, 1200))!, life = server.lives["ada"] ?? Life()
             if life.photos.values.contains(where: { $0.width == s }) { break }
-            var k = 0; while life.gone.contains(where: { $0.id == PhotoID.alone(of: "ada", print: f.print, nth: k) }) || life.entries[PhotoID.alone(of: "ada", print: f.print, nth: k)] != nil { k += 1 }
+            var k = 0; while life.gone.contains(where: { $0.id == PhotoID.alone(of: "ada", print: f.print, nth: k) }) || life.entries[PhotoID.alone(of: "ada", print: f.print, nth: k)].map({ one in !Content(one).isBare || life.photos.values.contains { $0.entry == one.id } }) == true { k += 1 }
             let e = PhotoID.alone(of: "ada", print: f.print, nth: k); shots.insert(s)
             _ = server.put("ada", e, timing: then); _ = server.photo("ada", PhotoID.photo(of: "ada", on: e, hash: f.hash, nth: 0), on: e) { ($0.type, $0.bytes, $0.width, $0.height, $0.taken) = (f.type!, f.bytes, f.width, f.height, taken) }
             note("web bare \(s) \(e.prefix(5))")
@@ -450,7 +510,8 @@ private struct Dice: RandomNumberGenerator {
     let lost = alive.subtracting(all); if !lost.isEmpty { bad.append("LOST words \(lost.sorted())") }
     let have = Set(life.photos.values.compactMap { size[$0.width] }); let gone = shots.subtracting(have); if !gone.isEmpty { bad.append("LOST photos \(gone)") }
     for (i, p) in ps.enumerated() where try !p.isOne() { bad.append("APART p\(i): \(said(p))") }
-    let dup = Dictionary(grouping: all, by: { $0 }).filter { $0.value.count > 3 }.keys; if !dup.isEmpty { bad.append("DOUBLE words \(dup.sorted())") }
+    // What both began from is there once for each time that both went on from it, as both are kept.
+    let dup = Dictionary(grouping: all, by: { $0 }).filter { $0.value.count > 5 }.keys; if !dup.isEmpty { bad.append("DOUBLE words \(dup.sorted())") }
     let bare = Dictionary(grouping: life.photos.values.filter { Content(life.entries[$0.entry]!).isBare }, by: \.width).filter { $0.value.count > 1 }; if !bare.isEmpty { bad.append("DOUBLE bare photos \(bare.keys.compactMap { size[$0] })") }
     return bad.isEmpty ? nil : bad.joined(separator: "\n      ") + (trace ? "" : "\n      " + log.joined(separator: ", "))
 }

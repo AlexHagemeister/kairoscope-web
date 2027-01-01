@@ -237,11 +237,12 @@ const KINDS: readonly LabelKind<Tier, LabelMark>[] = [
   ...YEARS.slice(1).flatMap(byTens),
   { tier: MONTH, apart: 6 * MONTH.interval, has: ({ index }) => index % 6 === 0 },
   ...bySix(MONTH),
-  // Weeks turn on Thursday. First the one in the middle of each month. From one over a first to the next are at most 35 days.
+  // Weeks turn on Thursday. First the one in the middle of each month. How far apart they stand is half of the longest two
+  // steps in a row, since a Thursday right beside a first has no room, and the one after it is the next.
   { tier: WEEK, apart: 17.5 * DAY.interval, has: ({ index }) => Math.abs(civilFromDays(7 * index).day - 15) <= 3 },
-  ...inTurn([WEEK]),
-  // Seven does not divide. Monday is the nearest to the middle between two Thursdays. Then Saturday, and any two steps are at most five days.
-  { tier: DAY, apart: 3.5 * DAY.interval, has: ({ index }) => weekdayFromThursday(index) === 4 },
+  { tier: WEEK, apart: 7.5 * DAY.interval },
+  // Seven does not divide. Monday is the nearest to the middle between two Thursdays, and Saturday of the longer half.
+  { tier: DAY, apart: 4 * DAY.interval, has: ({ index }) => weekdayFromThursday(index) === 4 },
   { tier: DAY, apart: 2.5 * DAY.interval, has: ({ index }) => weekdayFromThursday(index) === 2 },
   ...inTurn([DAY]),
   ...inTurn([clock(12 * HOUR), clock(6 * HOUR)]),

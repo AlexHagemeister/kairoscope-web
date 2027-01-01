@@ -5,14 +5,14 @@
 /** What a size of 1 is, in px of type. */
 export const LABEL_PX = 15;
 
-/** A label whose kind stand this far apart has SMALL for its size. That is as close as any come in. */
+/** A label whose kind stand this far apart has SMALL for its size. Closer, they are smaller still. */
 const CLOSE_PX = 36;
 const SMALL = 0.58;
-/** As large as they get, from this far apart on. Larger, and the words of a person's spans over them have less air. */
+/** As large as they get, from this far apart on. Larger, and long numbers leave no room for those between them. */
 const FAR_PX = 1000;
-const LARGE = 1.1;
+const LARGE = 1;
 /** How much of the zoom a size takes on at CLOSE_PX. It eases to what is left over at FAR_PX, about a tenth of that. */
-const FIRST_RATE = 0.34;
+const FIRST_RATE = 0.3;
 
 const WAY = Math.log(FAR_PX / CLOSE_PX);
 const LAST_RATE = (2 * Math.log(LARGE / SMALL)) / WAY - FIRST_RATE;
@@ -35,7 +35,7 @@ export const screenful = (width: number) => Math.min(width, WIDE_PX);
 const NARROW_PX = 360;
 export const fitting = (width: number) => Math.min(1, width / NARROW_PX);
 /** The share of its size at which one comes in. */
-const SWELLS_FROM = 0.72;
+const SWELLS_FROM = 0.8;
 
 const between = (value: number, from: number, to: number) => Math.min(1, Math.max(0, (value - from) / (to - from)));
 

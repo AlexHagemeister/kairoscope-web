@@ -70,7 +70,8 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
     /// One tap is one photo. Who wants several says so first, and then the sign that puts them up stands here.
     private lazy var several = Chip(saying: "several") { [weak self] in
         self?.isSeveral = true
-        self?.showUp()
+        // Once the chip is done with the finger, or it would light up again.
+        DispatchQueue.main.async { self?.showUp() }
     }
     private var isSeveral = false
     private lazy var now = Chip(saying: "just now") { [weak self] in
@@ -274,11 +275,13 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
         showUp()
     }
 
+    /// False once a mark did not go again, until the app is opened anew.
+    private static var canMark = true
     private func addPicker() {
         #if targetEnvironment(simulator)
         if StandIn.chooses > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.onPicked(StandIn.chosen()) } }
         #endif
-        let at = opensAt()
+        let at = Panel.canMark ? opensAt() : nil
         if picker != nil {
             // Another date was said since, and nothing in there would be lost.
             guard chosen.isEmpty, at != openedAt else { return }
@@ -338,12 +341,22 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
     }
     /// Until it answers (didFinishPicking).
     private func unmark(in picker: PHPickerViewController, _ times: Int = 0) {
-        guard picker === self.picker, isMarked, let at = openedAt, times < 10 else { return }
+        guard picker === self.picker, isMarked, let at = openedAt else { return }
+        // It does not go, so this library is not to be opened that way. It comes again as it is without, at the newest.
+        guard times < 5 else {
+            Panel.canMark = false
+            if chosen.isEmpty, !isBringing {
+                removePicker()
+                addPicker()
+            }
+            return
+        }
         isUnmarking = true
         #if targetEnvironment(simulator)
-        if StandIn.keepsMark { return }
-        #endif
+        if !StandIn.keepsMark { picker.deselectAssets(withIdentifiers: [at]) }
+        #else
         picker.deselectAssets(withIdentifiers: [at])
+        #endif
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.unmark(in: picker, times + 1) }
     }
     private var isUnseen = false

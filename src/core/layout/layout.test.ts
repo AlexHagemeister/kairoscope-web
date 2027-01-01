@@ -1,15 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { add, BIG_BANG, diffSeconds, fromUnixMs, moment, type Moment, type View } from "../time";
+import { add, BIG_BANG, diffSeconds, fromUnixMs, labelBaseline, moment, tickReach, ticks, UTC, type GivenDate, type Moment, type View } from "../time";
 import {
-  clearOf, hits, layout, moreItems, riseAt, pack, prepare, trace, unpack, widthsOf,
+  clearOf, hits, isClear, layout, moreItems, riseAt, pack, prepare, trace, unpack, widthsOf,
   type Item, type Layout, type Prepared, type Room,
 } from "./index";
-import { } from "../view";
 import { around, event, historyItems, inventedLife, measure, NOW, on, random, ROOM, ROOMS, span, withInsets, zones } from "./invented-life.fixture";
 import {
-  ARRIVES_EARLY, EVENT_LEAVES_SCREENS, FADE_ZOOM, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MIN_SHAPE_PX, NAME_INSET_PX, NAME_TALL_PX, nameRise, SHORT_PX, SPAN_YIELDS_SCREENS, UNKNOWN_FADE_PX, OVER_YIELDS_SCREENS, PHONE_PX,
+  ARRIVES_EARLY, EVENT_LEAVES_SCREENS, FADE_ZOOM, LANE_PX, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MIN_SHAPE_PX, NAME_INSET_PX, NAME_RISE_PX, NAME_TALL_PX, nameRise, SPAN_YIELDS_SCREENS, UNKNOWN_FADE_PX, OVER_YIELDS_SCREENS, PHONE_PX,
 } from "./tuning";
-import { isOnlyNow, lasting } from "./prepare";
+import { countsFor, lasting } from "./prepare";
 import { passesFrom } from "./size";
 
 const WIDTH = 390;
@@ -90,7 +89,7 @@ function check(l: Layout, view: View, now: Moment) {
     if (to > 0 && from < view.width) rows.set(y, [...(rows.get(y) ?? []), { id, from: Math.max(from, 0), to: Math.min(to, view.width), opacity }]);
   };
   for (const { item, y } of l.marks) if (y >= 0) throw new Error(`${item.name} is on the wrong side`);
-  if (l.hangs.some(({ y }) => y <= 0) || l.dashes.some(({ y }) => y >= 0) || (l.more && l.more.y >= 0)) throw new Error("something is on the wrong side");
+  if (l.hangs.some(({ y }) => y <= 0) || (l.life && l.life.y >= 0) || (l.more && l.more.y >= 0)) throw new Error("something is on the wrong side");
   for (const { left, right, y, stops, name, opacity, center, dot: isDot, item, touch } of l.marks) {
     for (const x of [left, right, center, ...stops.map((s) => s.x)]) {
       if (!Number.isFinite(x) || x < -41 || x > view.width + 41) throw new Error(`x is ${x}`);
@@ -181,7 +180,6 @@ function whereIsEach(prepared: Prepared, own: Item[], zoom: number, back: number
   };
   for (const m of l.marks) if (m.item.kind === "own" && m.opacity >= 0.5) put(m.item.id, "shown");
   for (const { item, also, opacity } of l.hangs) if (opacity >= 0.5) for (const { id } of [item, ...also]) put(id, "hanging");
-  for (const { entries } of l.dashes) for (const { item } of entries) if (!where.has(item.id)) put(item.id, "dash");
   const more = moreItems(prepared, view, now);
   expect(more.length).toBe(l.more?.count ?? 0);
   for (const { id } of more) put(id, "more");
@@ -191,16 +189,17 @@ function whereIsEach(prepared: Prepared, own: Item[], zoom: number, back: number
       if (!where.has(entry.item.id)) where.set(entry.item.id, "point");
       continue;
     }
-    const { item, place, profile, from, to, anchor } = entry;
-    const length = lasting(entry);
-    const seconds = isOnlyNow(item) ? length : diffSeconds(from, now) < 0 ? fromNow(to, now) - fromNow(from, now) : diffSeconds(now, anchor);
+    const { item, place, profile } = entry;
+    const length = countsFor(entry);
     // Far inside it, and closer in than it shows, or further out than one that comes in late. What no lane has room for is counted from further out.
     const most = !profile.span ? EVENT_LEAVES_SCREENS : item.timing.end === "ongoing" ? SPAN_YIELDS_SCREENS : OVER_YIELDS_SCREENS;
     const isLate = place && profile.span && length > most * WIDTH * place.shape.widest;
     const passed = place ? zoom <= Math.max(place.shape.closest * FADE_ZOOM, passesFrom({ closest: place.shape.closest, widest: (place.name ?? place.shape).widest }, length)) : false;
     const inside = isLate ? length > most * WIDTH * zoom && (passed || zoom > place.shape.widest / FADE_ZOOM) : place ? length > WIDTH * zoom && passed
       : length > (profile.span ? SPAN_YIELDS_SCREENS : EVENT_LEAVES_SCREENS) * WIDTH * zoom;
-    if (!where.has(item.id) && seconds > SHORT_PX * zoom && inside) where.set(item.id, "outside");
+    if (!where.has(item.id) && inside) where.set(item.id, "outside");
+    // So far out that no span can be told from the next, they are one stretch.
+    if (!where.has(item.id) && zoom >= prepared.gathers && l.life) where.set(item.id, "life");
   }
   return where;
 }
@@ -498,7 +497,7 @@ describe("overlapping spans", () => {
   });
 });
 describe("the big stretches of a life win the space", () => {
-  test("zoomed out to a whole life, most of its ten longest spans show by name, and the rest is counted or a dash", () => {
+  test("zoomed out to a whole life, most of its ten longest spans show by name, and the rest is counted", () => {
     // The last one also has something from long before the life began.
     for (const items of [life, inventedLife(60, 2), inventedLife(1000, 4), [...life, event("The founding", around(on(900)))]]) {
       const prepared = make(items);
@@ -687,12 +686,7 @@ test("packed and unpacked, it lays out the same", () => {
   const back = unpack(structuredClone(pack(there, own)), own, zones);
   for (const zoom of zooms(2)) {
     const view = viewAt(zoom, 150);
-    // A span that came back has lost how it was asked for, and nothing else.
-    const seenIn = (from: Prepared) => {
-      const { dashes, ...rest } = layout(from, view, NOW);
-      return { ...rest, dashes: dashes.map(({ entries, ...dash }) => ({ ...dash, items: entries.map(({ item }) => item) })) };
-    };
-    expect(seenIn(back)).toEqual(seenIn(there));
+    expect(layout(back, view, NOW)).toEqual(layout(there, view, NOW));
   }
   expect(unpack(pack(make([]), []), [], zones).own).toEqual([]);
 });
@@ -702,4 +696,144 @@ test("an entry can be traced on the line when no lane shows it", () => {
   const back = (17 * YEAR) / DAY;
   expect(trace(entry, viewAt(DAY, back), NOW)).toMatchObject({ y: 0, name: null, opacity: 1 });
   expect(trace(entry, viewAt(DAY), NOW)).toBeNull();
+});
+
+// Promises that were there before spans went over the line, and that hold as they did.
+
+test("nothing overlaps the ruler's labels at any zoom, and the names over them stand further from dates than from each other", () => {
+  for (const { height, everything } of ALL) {
+    for (const zoom of zooms(1.3)) {
+      for (const back of [0, 900, diffSeconds(NOW, BIG_BANG) / zoom - 100]) {
+        const view = viewAt(zoom, back);
+        const { topRank } = ticks(view, UTC, "en-US");
+        const row = labelBaseline(topRank, height);
+        const mine = layout(everything, view, NOW);
+        const { marks } = { marks: [...mine.marks.filter(({ item }) => item.kind === "own"), ...layout(everything, view, NOW, mine.rise).marks.filter(({ item }) => item.kind === "history")] };
+        if (row + 4 > -tickReach(topRank, height) - 8) throw new Error(`a tick reaches the labels at ${zoom}`);
+        const lowest = Math.max(...marks.map(({ y }) => y));
+        if (lowest + 3 > row - 11 - 8) throw new Error(`a shape reaches the labels at ${zoom}`);
+        if (row - (lowest - NAME_RISE_PX) <= LANE_PX) throw new Error(`a name and a date are one list at ${zoom}`);
+        if (mine.life && mine.life.y + 1 > row - 11) throw new Error(`a life lies in the labels at ${zoom}`);
+      }
+    }
+  }
+});
+
+test("the dot off the left edge leaves an empty screen", () => {
+  for (const zoom of zooms(3)) {
+    const { marks, hangs, specks, life } = layout(everything, viewAt(zoom, -500), NOW);
+    expect([marks.filter((m) => m.right > 0).length, hangs.length, specks.filter(({ x, width }) => x + width / 2 > 0).length, life]).toEqual([0, 0, 0, null]);
+  }
+});
+
+test("a span no longer than the screen is always shown or counted", () => {
+  const next = random(3);
+  const lives = [life, inventedLife(24), ...Array.from({ length: 40 }, () => Array.from({ length: 18 }, (_, i) => {
+    const year = 1990 + Math.floor(34 * next());
+    return span(`${i}`, on(year), next() < 0.3 ? "ongoing" : on(year + Math.floor((2026 - year) * next())));
+  }))];
+  for (const { make } of ALL) for (const own of lives) {
+    const prepared = make(own);
+    for (const e of prepared.own.filter(({ profile }) => profile.span)) {
+      const [from, end] = [diffSeconds(e.from, NOW), fromNow(e.to)];
+      if (from >= end) continue;
+      for (const screens of [0.05, 0.13, 0.18, 0.25, 0.4, 0.6, 0.8, 0.99]) {
+        const zoom = (end - from) / (screens * WIDTH);
+        if (zoom >= prepared.gathers) continue;
+        const view = viewAt(zoom, -(from + end) / 2 / zoom);
+        const shown = layout(prepared, view, NOW).marks.some((m) => m.item === e.item && m.opacity >= 0.5);
+        if (shown === moreItems(prepared, view, NOW).includes(e.item)) throw new Error(`${e.item.name} at ${screens} screens: ${shown ? "twice" : "nowhere"}`);
+      }
+    }
+  }
+});
+
+test.each(ALL)("lanes, strengths, and names are the same from any place, $height px tall", ({ everything }) => {
+  for (const zoom of [60, DAY / 100, DAY / 5, 3 * DAY, 11 * DAY, 60 * DAY, 200 * DAY, 2 * YEAR, 900 * YEAR, 2e7 * YEAR]) {
+    const seen = new Map<string, string>();
+    for (let back = 0; back < 3000; back += 37) {
+      for (const { item, lane, y, opacity, name, touch } of layout(everything, viewAt(zoom, back), NOW).marks) {
+        // Beside the words for how many more there are names make room.
+        for (const [key, value] of [[item.id, [lane, y, opacity].join()], [`${item.id} name`, name && !touch ? `${name.opacity}` : null]] as const) {
+          if (value === null) continue;
+          if ((seen.get(key) ?? value) !== value) throw new Error(`${key} changed at zoom ${zoom}`);
+          seen.set(key, value);
+        }
+      }
+    }
+  }
+});
+
+test("one after the other share a lane", () => {
+  const { marks, more } = layout(make(Array.from({ length: 7 }, (_, i) => span(`${i}`, on(1996 + 4 * i), on(1998 + 4 * i)))), viewAt(YEAR / 14, 180), NOW);
+  expect(marks.filter((m) => m.opacity === 1)).toHaveLength(7);
+  expect(more).toBeNull();
+});
+
+test("three things still going fill the three lanes at every zoom from a year out", () => {
+  const prepared = make([2013, 2019, 2026].map((year) => span(`${year}`, on(year), "ongoing")));
+  for (const zoom of zooms(1.2, YEAR / WIDTH, (30 * YEAR) / WIDTH)) {
+    const { marks, more } = layout(prepared, viewAt(zoom, 150), NOW);
+    expect([new Set(marks.map((m) => m.lane)).size, more]).toEqual([MAX_OWN_LANES, null]);
+    if (zoom > (7 * YEAR) / WIDTH) expect(marks.every((m) => m.opacity === 1)).toBe(true);
+  }
+});
+
+test("a span that is over does not take the lane of one still going", () => {
+  const own = [span("Home", on(2015), "ongoing"), span("Work", on(2016), "ongoing"), span("Night classes", on(2026, 2), on(2026, 6))];
+  const at = (back: number) => layout(make(own), viewAt(YEAR / WIDTH, back), NOW).marks.map((m) => m.item.name).sort();
+  expect(at(150)).toEqual(["Home", "Night classes", "Work"]);
+  expect(at(5 * WIDTH)).toEqual(["Home", "Work"]);
+});
+
+test("a name stands where the loose beginning of its span can be seen", () => {
+  const prepared = make([span("x", around(on(2001)), on(2012))]);
+  for (const zoom of zooms(1.1, YEAR / 300, YEAR / 12)) {
+    for (const { name, stops } of layout(prepared, viewAt(zoom, (24 * YEAR) / zoom), NOW).marks) {
+      if (name) expect(stops.find((s) => s.x >= name.left - 1e-6)!.alpha).toBeGreaterThanOrEqual(0.3);
+    }
+  }
+});
+
+test("something from just now shows at home, and one is far inside of today", () => {
+  const at = (start: GivenDate, zoom: number) => layout(make([event("Now", start)]), viewAt(zoom, 40), NOW);
+  expect(at(on(2026, 12, 27, 18, 30), 1 / 60).hangs[0]?.opacity).toBe(1);
+  for (const start of [around(on(2026, 12, 27, 18, 30)), on(2026, 12, 27, 18), on(2026, 12, 27)]) {
+    expect(at(start, 1 / 60)).toMatchObject({ marks: [], hangs: [], specks: [], more: null });
+    expect(at(start, DAY / WIDTH).hangs[0]?.opacity).toBe(1);
+  }
+});
+
+test("history never changes how a person's own is laid out", () => {
+  const alone = make(life);
+  for (const zoom of zooms(2)) {
+    const [{ marks: both, ...rest }, { marks: own, ...same }] = [layout(everything, viewAt(zoom, 150), NOW), layout(alone, viewAt(zoom, 150), NOW)];
+    expect(both.filter((m) => m.item.kind === "own")).toEqual([...own]);
+    expect(rest).toEqual(same);
+  }
+});
+
+test("no entries at all is an empty line", () => {
+  expect(layout(make([]), viewAt(1), NOW)).toEqual({ marks: [], life: null, hangs: [], stacks: [], specks: [], more: null, rise: 0 });
+});
+
+describe("a finger over and under the line", () => {
+  const l = layout(make([span("The studio", on(2018), on(2022)), event("Lunch", on(2020, 6, 1))]), viewAt(YEAR / 60, 6.5 * 60), NOW);
+  const [studio] = l.marks;
+  const [lunch] = l.hangs;
+  test("finds a line, its name, a name on its hair, and nothing in an empty place", () => {
+    expect(hits(l, studio.center, studio.y)).toEqual([{ mark: studio }]);
+    expect(hits(l, studio.name!.left + 4, studio.y - 12)).toEqual([{ mark: studio }]);
+    expect(hits(l, lunch.x, lunch.y - 3)).toEqual([{ hang: lunch }]);
+    for (const y of [0, 300, labelBaseline(1, 844)]) expect(hits(l, 20, y)).toEqual([]);
+    expect(isClear(l, 200, 300)).toBe(true);
+    // Too faint to be meant by a finger, and still not empty line.
+    const faint = (opacity: number) => ({ ...l, marks: l.marks.map((mark) => ({ ...mark, opacity })), hangs: l.hangs.map((hang) => ({ ...hang, opacity })) });
+    for (const [x, y] of [[studio.center, studio.y], [lunch.x, lunch.y]]) expect([hits(faint(0.1), x, y).length, isClear(faint(0.1), x, y), isClear(faint(0), x, y)]).toEqual([0, false, true]);
+  });
+  test("between two names it may mean either, and on one of them it does not", () => {
+    const two = { ...l, marks: [], hangs: [{ ...lunch, left: 100, width: 40 }, { ...lunch, item: { ...lunch.item, id: "b" }, left: 156, width: 40 }] };
+    const count = (x: number) => hits(two, x, lunch.y - 3).length;
+    expect([count(120), count(147), count(170), count(210)]).toEqual([1, 2, 1, 1]);
+  });
 });

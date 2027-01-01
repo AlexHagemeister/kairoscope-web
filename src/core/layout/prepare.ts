@@ -5,11 +5,11 @@ import { assignLanes, hangNames, stayWhenClose, stayWhenFar, within, type Lane, 
 import { gatherPictures, placePictures, type Picture, type Pictures } from "./pictures";
 import { heldBy, pointsOf, type Point } from "./points";
 import { profileOf, SEEN, type Profile } from "./profile";
-import { mostOf } from "./size";
+import { passesFrom, sizesOf, stays } from "./size";
 import {
-  CLOSEST_LATE, DEPTH_PX, EARLIEST_SEC_PER_PX, EVENT_LEAVES_SCREENS, FADE_ZOOM, FROM_DOT_PX, FURTHEST_SEC_PER_PX, HISTORY_FROM_BIG_BANG_PX, HISTORY_GAP_PX, INSIDE_SCREENS, LANE_PX,
+  CLOSEST_LATE, DEPTH_PX, EARLIEST_SEC_PER_PX, EVENT_LEAVES_SCREENS, FADE_ZOOM, FROM_DOT_PX, FURTHEST_SEC_PER_PX, HISTORY_FROM_BIG_BANG_PX, HANDS_OVER, HISTORY_GAP_PX, INSIDE_SCREENS, LANE_PX,
   LEAST_AGE_SECONDS, LEAST_LIFE_YEARS, LEAST_PICTURE_PX, LIFE_PX, LOOSE_SECONDS, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MAX_PICTURE_NAME_PX, MAX_SHARED_NAME_PX, MIN_SHAPE_PX, MORE_ROW_PX, MOST_HISTORY_GAP_PX, MOST_PICTURE_PX, NAME_INSET_PX, NAME_RISE_PX,
-  NAME_TALL_PX, NAMES_PX, OVER_PICTURE_PX, OVER_YIELDS_SCREENS, PASSED_SCREENS, PHONE_PX, PICTURE_NAME_PX, SHORT_PX, SIDEWAYS_HISTORY_GAP_PX, SIDEWAYS_NAMES_PX, SIDEWAYS_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS, STAYS_LONGER, UNKNOWN_FADE_PX,
+  NAME_TALL_PX, NAMES_PX, OVER_PICTURE_PX, OVER_YIELDS_SCREENS, PASSED_SCREENS, PHONE_PX, PICTURE_NAME_PX, SIDEWAYS_HISTORY_GAP_PX, SIDEWAYS_NAMES_PX, SIDEWAYS_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS, STAYS_LONGER, UNKNOWN_FADE_PX,
 } from "./tuning";
 
 export interface Item {
@@ -62,6 +62,9 @@ export const isOnlyNow = ({ timing }: Item) => timing.start === "unknown" && tim
 /** For how long one is inside it. Where nobody knows, a life. */
 export const lasting = ({ item, length }: Pick<Entry, "item" | "length">) => (isOnlyNow(item) ? LEAST_LIFE_YEARS * YEAR_SECONDS : length);
 
+/** The same for the words that count what is hidden. What has only just begun is not missing from a clock. */
+export const countsFor = (entry: Pick<Entry, "item" | "length">) => Math.max(entry.item.timing.end === "ongoing" ? LEAST_AGE_SECONDS : 0, lasting(entry));
+
 export interface Prepared {
   /** In time order of their anchors. A moment's lane is how deep it hangs, and a span's is how far over the line it is. */
   readonly own: readonly Entry[];
@@ -69,6 +72,9 @@ export interface Prepared {
   readonly points: readonly Point[];
   /** For each lane of spans, from the nearest, the zooms at which it or one further out is in use. History stands over those. */
   readonly held: readonly (Window | null)[];
+  /** From here on out, in seconds a px, all of their spans are one: `life`, from the first of them to the last. Null without any. */
+  readonly gathers: number;
+  readonly life: { readonly from: Moment; readonly to: Moment } | null;
   /** Only the items that show at some zoom. */
   readonly history: readonly Entry[];
   /** Null when the person has no photos, or the screen no room for them. */
@@ -84,8 +90,8 @@ export interface Rows {
   readonly history: readonly number[];
   /** No shape stands further up than this, in px over the line. */
   readonly highest: number;
-  /** For spans too short for a lane: between the dates and the first lane. */
-  readonly dashes: number;
+  /** For all spans as one: between the dates and the first lane. */
+  readonly life: number;
   /** The baselines of the names that hang from the line, the nearer first. */
   readonly names: readonly number[];
   /** The middle of the photos' row, how tall a picture is, and the baseline of the names under them. Null when there is no such row. */
@@ -114,7 +120,7 @@ function rowsFor({ height, top, bottom, side = 0 }: Room, hasPhotos: boolean): R
   return {
     own, history: lanes(history), names,
     highest: from + (history - 1) * LANE_PX,
-    dashes: (label - NAME_TALL_PX - from) / 2,
+    life: (label - NAME_TALL_PX - from) / 2,
     pictures: hasPhotos && size >= LEAST_PICTURE_PX ? { y: foot - size / 2, size, name: foot + PICTURE_NAME_PX } : null,
     more: own[own.length - 1] - NAME_RISE_PX,
     moreFromRight: Math.max(NAME_INSET_PX, side),
@@ -232,7 +238,7 @@ export function prepare(
     after: d.profile.fadesAfter ? UNKNOWN_FADE_PX : 0,
     nameWidth: d.nameWidth,
     nameFrom: d.seen,
-    most: mostOf(d.item),
+    sizes: sizesOf(d.item),
     scale: within(scale, limits),
     limits,
     comesBy: !d.profile.span || d.item.kind === "history" ? 0 : lasting(d) / (INSIDE_SCREENS * PHONE_PX),
@@ -288,16 +294,32 @@ export function prepare(
     }
   };
   for (const d of spans) placeOwn([d], seenWhole, laneCount, { scaleIn: spanIn(d), needName: true });
+  // At the present one chapter hands over to the next. Where none would stand there in full meanwhile, those that do stay longer, the
+  // shortest first, until one has gone through it.
+  const going = closeUp.filter((d) => d.ongoing && ownPlaces.has(d));
+  for (const d of going.toSorted((x, y) => ownPlaces.get(y)!.shape.closest - ownPlaces.get(x)!.shape.closest)) {
+    const from = ownPlaces.get(d)!.shape.closest;
+    const meanwhile = from / Math.sqrt(FADE_ZOOM);
+    const isThere = (one: Draft) => {
+      const { shape, name } = ownPlaces.get(one)!;
+      return stays(meanwhile, shape.closest, passesFrom({ closest: shape.closest, widest: (name ?? shape).widest }, lasting(one))) >= HANDS_OVER;
+    };
+    const there = going.filter((one) => one === d || ownPlaces.get(one)!.shape.widest >= from * FADE_ZOOM);
+    for (const one of there) {
+      if (there.some(isThere)) break;
+      stayWhenClose([ownPlaces.get(one)!], ownLanes);
+    }
+  }
   placeOwn(closeUp.filter((d) => !ownPlaces.has(d)), anyZoom, nearHalf);
   nameWhilePassing();
   stayWhenClose(placesOf(closeUp).filter((p) => p.lane < nearHalf), ownLanes);
 
   // Anywhere in the room that is left, where it shows over more of the zooms that matter for it. One
-  // that shows until it is a short dash is fine where it is.
+  // that shows until it is no longer than it is thick is fine where it is.
   const matters = (d: Draft) => ({ closest: d.length / (SPAN_YIELDS_SCREENS * PHONE_PX), widest: wholeLife });
   for (const d of spans) {
     const old = ownPlaces.get(d);
-    if (old && old.shape.closest <= matters(d).closest && old.shape.widest >= Math.min(wholeLife, d.length / SHORT_PX)) continue;
+    if (old && old.shape.closest <= matters(d).closest && old.shape.widest >= Math.min(wholeLife, d.length / MIN_SHAPE_PX)) continue;
     if (old) ownLanes[old.lane].remove(old);
     ownPlaces.delete(d);
     placeOwn([d], matters, laneCount, { scaleIn: anyZoom, needName: false });
@@ -352,7 +374,7 @@ export function prepare(
     // Under its picture the name has its place soon after that stands alone, unless the picture fades closer in.
     const closest = from !== undefined && apart && from < limits.closest ? apart / UNDER_PICTURE_ZOOM : 0;
     return {
-      from: at(d), to: at(d), before: 0, after: 0, nameWidth: textOf(all).nameWidth, nameFrom: at(d), most: mostOf(d.item), comesBy: 0, lanes: rows.names.length, hangs: true,
+      from: at(d), to: at(d), before: 0, after: 0, nameWidth: textOf(all).nameWidth, nameFrom: at(d), sizes: sizesOf(d.item), comesBy: 0, lanes: rows.names.length, hangs: true,
       scale: { closest, widest: from !== undefined && d.item.unnamed ? from * FADE_ZOOM : widest }, limits,
     };
   };
@@ -384,6 +406,7 @@ export function prepare(
   });
   const historyPlaces = assignLanes(historyOrder.map((d) => request(d, historyScale(d), rows.history.length, historyScale(d))), { needName: true, dot: now }, []);
 
+  const used = Math.max(1, ...Array.from(ownPlaces.values(), ({ lane }) => lane + 1));
   const entries = own.map((d): Entry => {
     const { text, nameWidth, place, also } = { ...d, place: ownPlaces.get(d) ?? null, also: [], ...hangs.get(d) };
     return { ...entry(d, place), text, nameWidth, also, anchor: d.profile.span ? d.anchor : at(d) };
@@ -391,13 +414,16 @@ export function prepare(
   return {
     own: entries,
     points: pointsOf(entries, pictures?.placed ?? []),
-    held: heldBy(entries, rows.own.length),
+    held: heldBy(entries, used, widest),
+    gathers: widest,
+    life: spans.length === 0 ? null : { from: spans.reduce((least, d) => earliest(least, d.from), now), to: spans.reduce((most, d) => latest(most, earliest(d.to, now)), spans[0].from) },
     pictures,
     history: historyOrder
       .map((d, i) => entry(d, historyPlaces[i]))
       .filter((e) => e.place !== null),
     digitWidth: measure("0"),
-    rows,
+    // No room is kept for lanes that nothing is in, and the words for how many more there are stand level with the last one.
+    rows: { ...rows, own: rows.own.slice(0, used), more: rows.own[used - 1] - NAME_RISE_PX },
   };
 }
 

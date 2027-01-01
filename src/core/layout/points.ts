@@ -5,8 +5,8 @@ import { compare, diffSeconds, type Moment, type View } from "../time";
 import type { Range } from "./groups";
 import type { Window } from "./lanes";
 import { strengthAt, type PlacedPicture } from "./pictures";
-import type { Entry } from "./prepare";
-import { EVENT_LEAVES_SCREENS, FADE_ZOOM, LANE_PX, LOOSE_SECONDS, MIN_SHAPE_PX, OPEN_PX, OVER_YIELDS_SCREENS, PASSED_SCREENS, PHONE_PX, PICTURE_LEAVES_SCREENS, RISE_ZOOM, SHORT_PX, SPAN_YIELDS_SCREENS, SPECK_PX } from "./tuning";
+import { countsFor, type Entry } from "./prepare";
+import { EVENT_LEAVES_SCREENS, FADE_ZOOM, LANE_PX, LOOSE_SECONDS, MIN_SHAPE_PX, OPEN_PX, OVER_YIELDS_SCREENS, PASSED_SCREENS, PHONE_PX, PICTURE_LEAVES_SCREENS, RISE_ZOOM, SPAN_YIELDS_SCREENS, SPECK_PX } from "./tuning";
 
 export interface Point {
   readonly entryId: string;
@@ -42,18 +42,19 @@ export function pointsOf(own: readonly Entry[], placed: readonly PlacedPicture[]
   return points.sort((a, b) => compare(a.anchor, b.anchor));
 }
 
-/** The zooms at which each lane of spans, or one further out, is in use, as one window, so that what stands on them rises once and sinks once. */
-export function heldBy(own: readonly Entry[], lanes: number): (Window | null)[] {
+/** The zooms at which each lane of spans, or one further out, is in use, as one window, so that what stands on them rises once and sinks once. From `gathers` on out there are none. */
+export function heldBy(own: readonly Entry[], lanes: number, gathers: number): (Window | null)[] {
   const held: (Window | null)[] = Array.from({ length: lanes }, () => null);
   const hold = (lane: number, { closest, widest }: Window) => {
     if (closest >= widest) return;
     for (let k = 0; k <= lane; k++) held[k] = { closest: Math.min(closest, held[k]?.closest ?? Infinity), widest: Math.max(widest, held[k]?.widest ?? 0) };
   };
-  for (const { item: { timing: { end } }, place, length } of own) {
+  for (const entry of own) {
+    const { item: { timing: { end } }, place } = entry;
     if (end === null) continue;
     if (place) hold(place.lane, place.shape);
     // Where it is counted in `more`, which is level with the last lane.
-    const counted = { closest: length / ((end === "ongoing" ? SPAN_YIELDS_SCREENS : OVER_YIELDS_SCREENS) * FADE_ZOOM * PHONE_PX), widest: length / SHORT_PX };
+    const counted = { closest: countsFor(entry) / ((end === "ongoing" ? SPAN_YIELDS_SCREENS : OVER_YIELDS_SCREENS) * FADE_ZOOM * PHONE_PX), widest: gathers };
     hold(lanes - 1, place ? { closest: counted.closest, widest: Math.min(counted.widest, place.shape.closest * FADE_ZOOM) } : counted);
     if (place) hold(lanes - 1, { closest: Math.max(counted.closest, place.shape.widest / FADE_ZOOM), widest: counted.widest });
   }

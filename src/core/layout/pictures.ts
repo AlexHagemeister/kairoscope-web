@@ -9,9 +9,9 @@ import {
 } from "../time";
 import { buildTree, type Node, type Range, type Tree } from "./groups";
 import type { Entry, Rows } from "./prepare";
-import { fittedAt, swelling, slowestFor } from "./size";
+import { fittedAt, slowestFor, swelling, UNDER_PICTURES } from "./size";
 import {
-  EVENT_LEAVES_SCREENS, FADE_ZOOM, LARGEST_PICTURE_NAME, LEAST_LIFE_YEARS, LIFE_GATHERS, LOOSE_SECONDS, MIN_SHAPE_PX, NAME_INSET_PX, NAME_TO_PICTURE_PX, NAMED_AGAIN_PX, NARROWEST_PICTURE, PHONE_PX, PICTURE_GAP_PX, PICTURE_LEAVES_SCREENS,
+  EVENT_LEAVES_SCREENS, FADE_ZOOM, LEAST_LIFE_YEARS, LIFE_GATHERS, LOOSE_SECONDS, MIN_SHAPE_PX, NAME_INSET_PX, NAME_TO_PICTURE_PX, NAMED_AGAIN_PX, NARROWEST_PICTURE, PHONE_PX, PICTURE_GAP_PX, PICTURE_LEAVES_SCREENS,
   PICTURE_NAME_FADE_PX, PICTURE_NAME_GAP_PX, NAME_TALL_PX, RISES_TO, SHEETS, TRUE_PX, UNTRUE_PX, WIDEST_PICTURE,
 } from "./tuning";
 
@@ -335,7 +335,7 @@ export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { cent
     const { moment, strength } = onlyMoment(placed, shown, range!, picture.entryId);
     const { text, nameWidth: whole, closest } = moment ?? { text: "", nameWidth: 0, closest: 0 };
     // One whose photos never lie with others is smallest where a life is one number.
-    const nameSize = fittedAt(zoom, Math.min(LIFE_GATHERS, apart.get(picture.entryId) ?? 0), LARGEST_PICTURE_NAME, slowestFor(LARGEST_PICTURE_NAME));
+    const nameSize = fittedAt(zoom, Math.min(LIFE_GATHERS, apart.get(picture.entryId) ?? 0), UNDER_PICTURES, slowestFor(UNDER_PICTURES));
     return {
       x, wide, entryId: picture.entryId, rank: ranks.get(picture.entryId)!, text, size: nameSize, width: whole * nameSize, strength: strength * strengthAt(zoom, { closest }),
       picture: { left: x - wide / 2, right: x + wide / 2, opacity: Math.min(1, weights[range![1]] - weights[range![0]]) },
@@ -364,7 +364,7 @@ export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { cent
   const homes = named.map(({ x, width: whole }) => around(x, whole));
   const shares: number[] = [];
   named.forEach(({ x, width: whole }, i) => {
-    const least = whole * swelling(0);
+    const least = whole * swelling(0, UNDER_PICTURES);
     shares.push(roomFor(i, around(x, least), homes, PICTURE_NAME_FADE_PX + (whole - least) / 2, shares));
   });
   // Then where it is. At the edge of the screen it moves in, as far as its picture reaches, and goes as that leaves or as it meets another there.
@@ -377,11 +377,11 @@ export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { cent
   const names: { left: number; right: number; size: number; opacity: number }[] = [];
   const opacities: number[] = [];
   named.forEach((one, i) => {
-    const share = swelling(shares[i]);
+    const share = swelling(shares[i], UNDER_PICTURES);
     const at = placeIn(one, one.width * share);
     const { x, wide } = one;
     const seen = clamp((Math.min(width, x + wide / 2) - Math.max(0, x - wide / 2)) / (wide / 2), 0, 1);
-    opacities.push(one.text ? Math.min(one.strength, shares[i], roomFor(i, at, whole, PICTURE_NAME_FADE_PX, opacities)) * seen : 0);
+    opacities.push(one.text ? Math.min(afterHanging(one.strength), afterHanging(shares[i]), roomFor(i, at, whole, PICTURE_NAME_FADE_PX, opacities)) * seen : 0);
     names.push({ ...at, size: one.size * share, opacity: opacities[i] });
   });
   /** How far the photos of a stack are from where it stands, and how loose the time of the one on top is. */
@@ -410,6 +410,12 @@ export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { cent
     }];
   }).reverse();
 }
+
+/** Of the way a name comes in under its picture, the first part is for it to go from where it hangs. */
+const LETS_GO = 0.25;
+/** How much of a name still hangs from the line, and how much of it is under its picture. Never both. */
+export const stillHangs = (naming: number) => Math.max(0, 1 - naming / LETS_GO);
+const afterHanging = (share: number) => Math.max(0, (share - LETS_GO) / (1 - LETS_GO));
 
 interface Edges {
   readonly left: number;

@@ -4,15 +4,15 @@
 // The two are laid out apart, so history waits for nobody and leaves without moving an entry.
 
 import {
-  clearOf, hits, isClear, isOnlyNow, LARGEST, layout, moreItems, NAME_TALL_PX, namesClearOf, nameRise, openDash, picturesIn, prepare, SHEETS, SIDEWAYS_PX, trace, widthOf,
+  clearOf, hits, isClear, isOnlyNow, LARGEST, layout, moreItems, NAME_TALL_PX, namesClearOf, nameRise, picturesIn, prepare, SHEETS, SIDEWAYS_PX, trace, widthOf,
   type Box, type Entry, type Hit, type Item, type Layout, type Mark, type Picture, type Prepared, type Room, type Speck, type Stack,
 } from "@/core/layout";
 import { diffSeconds, earliest, finenessOf, hasPlace, labelBaseline, tickReach, ticks, ticksPassed, type EntryTiming, type GivenDate, type Moment, type View } from "@/core/time";
 import { deviceZone, intlZones } from "@/core/time/intl-zones";
-import { momentAt, rest, viewOf, xOf, type Gaze } from "@/core/view";
+import { gazeOver, momentAt, rest, viewOf, xOf, type Gaze } from "@/core/view";
 import { isOnTheDot, lookAt, lookAtPlaced, lookAtShown, pointedAt } from "@/core/when";
 import type { Beginning } from "./beginning";
-import { drawDash, drawFinger, drawHang, drawMark, drawMarks, drawMore, drawPhotoCount, drawPhotoName, drawSpecks, drawStack, drawStackHair, drawTrace, nameFont, type Brush } from "./draw-things";
+import { drawFinger, drawHang, drawLife, drawMark, drawMarks, drawMore, drawPhotoCount, drawPhotoName, drawSpecks, drawStack, drawStackHair, drawTrace, nameFont, type Brush } from "./draw-things";
 import { createPictures, type LoadPicture } from "./pictures";
 import { createPreparer } from "./preparer";
 import { between, NO_LAYOUT } from "./settle";
@@ -409,7 +409,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     const overLine = 1 - worldAway;
     const shown: Layout = {
       marks: [...fade(world.marks, historyOpacity), ...fade(mine.marks, overLine)].map((mark) => (messageShown > 0 && isUnderMessage(mark) ? { ...mark, opacity: mark.opacity * (1 - messageShown) } : mark)),
-      dashes: overLine === 1 ? mine.dashes : mine.dashes.map((dash) => ({ ...dash, opacity: dash.opacity * overLine, parts: fade(dash.parts, overLine) })),
+      life: mine.life && { ...mine.life, opacity: mine.life.opacity * overLine },
       hangs: fade(mine.hangs, ownOpacity),
       stacks: photosAway === 0 ? stacks : photosAway === 1 ? [] : stacks.map((stack) => ({ ...stack, passing: stack.passing || photosAway > 0.7, counted: stack.counted * (1 - photosAway), hair: stack.hair * ownOpacity, name: stack.name && { ...stack.name, opacity: stack.name.opacity * ownOpacity }, sheets: fade(stack.sheets, 1 - photosAway) })),
       specks: fade(mine.specks, overLine),
@@ -457,7 +457,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     }
     for (const stack of shown.stacks) drawStackHair(brush, stack, dimmed);
     drawSpecks(brush, shown.specks, xOf(now, view), dimmed, lightOf);
-    for (const dash of shown.dashes) drawDash(brush, dash, dimmed, Math.max(...dash.entries.map(({ item }) => lights.get(item.id) ?? 0)));
+    if (shown.life) drawLife(brush, shown.life, dimmed);
     for (const mark of shown.marks) {
       const light = lights.get(mark.item.id) ?? 0;
       drawMark(brush, mark, mark.opacity * (dimmed + (1 - dimmed) * light), light);
@@ -684,7 +684,6 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
         pressed = { ids: [first.mark.item.id], until: performance.now() + PRESS_MS };
       }
       if (first && "hang" in first && others.length === 0) pressed = { ids: [first.hang.item, ...first.hang.also].map(({ id }) => id), until: performance.now() + PRESS_MS };
-      if (first && "dash" in first) pressed = { ids: first.dash.entries.map(({ item }) => item.id), until: performance.now() + PRESS_MS };
       if (first && "stack" in first) {
         pressed = { ids: litBy(first.stack, own, last.view), until: performance.now() + PRESS_MS };
         // It is known only a little later that this is a tap. What it would show is on its way by then.
@@ -735,15 +734,9 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
         events.onTouched();
         events.onOpen(moreItems(own, view, now).map((item) => item.id));
       } else {
-        const inside = openDash(own, first.dash, view, now);
-        if ("gaze" in inside) {
-          events.onTouched();
-          events.onClose();
-          events.goTo(inside.gaze);
-        } else {
-          events.onTouched();
-          events.onOpen(inside.items.map((item) => item.id));
-        }
+        events.onTouched();
+        events.onClose();
+        events.goTo(gazeOver(own.life!.from, own.life!.to, LIFE_SHARE, now, view.width));
       }
     },
 
@@ -818,6 +811,8 @@ function litBy(stack: Stack, own: Prepared | null, view: View): string[] {
   const entries = new Set(own?.pictures ? picturesIn(own.pictures, stack, view).map(({ entryId }) => entryId) : []);
   return [`stack ${stack.sheets[0].picture.id}`, ...(entries.size === 1 ? entries : [])];
 }
+/** A life that is gone to spreads over this much of the screen, which leaves room for names. */
+const LIFE_SHARE = 0.6;
 const SPREAD: Item = { id: "spread", kind: "own", name: "", timing: { start: "unknown", end: "ongoing" } };
 
 const fade = <T extends { readonly opacity: number }>(things: readonly T[], share: number): readonly T[] =>

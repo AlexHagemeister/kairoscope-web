@@ -1,8 +1,8 @@
-import type { Dash, Hang, Layout, Mark } from "./frame";
+import type { Hang, Layout, Mark } from "./frame";
 import type { Stack } from "./pictures";
 import { FINGER_PX, LANE_PX, NAME_TALL_PX, nameRise, TOUCHABLE } from "./tuning";
 
-export type Hit = { readonly mark: Mark } | { readonly hang: Hang } | { readonly dash: Dash } | { readonly stack: Stack } | { readonly more: true };
+export type Hit = { readonly mark: Mark } | { readonly hang: Hang } | { readonly life: true } | { readonly stack: Stack } | { readonly more: true };
 
 /** Fainter than this, and there is nothing to see. */
 const SEEN = 0.05;
@@ -11,11 +11,11 @@ const SEEN = 0.05;
 const UNSURE_PX = 8;
 
 /** Whether a finger there is clear of everything that can be seen, also of what is too faint to be meant by it. */
-export function isClear({ marks, dashes, hangs, stacks, more }: Layout, x: number, y: number): boolean {
+export function isClear({ marks, life, hangs, stacks, more }: Layout, x: number, y: number): boolean {
   const seen = <T extends { readonly opacity: number }>(thing: T): T => ({ ...thing, opacity: thing.opacity < SEEN ? 0 : 1 });
   return hits({
     marks: marks.map((mark) => ({ ...seen(mark), name: mark.name && seen(mark.name) })),
-    dashes: dashes.map(seen),
+    life: life && seen(life),
     hangs: hangs.map(seen),
     stacks: stacks.filter(({ sheets }) => sheets.some(({ opacity }) => opacity >= SEEN)).map((stack) => ({ ...stack, passing: false })),
     more: more && seen(more),
@@ -30,7 +30,7 @@ export function isClear({ marks, dashes, hangs, stacks, more }: Layout, x: numbe
  * nearest. Several only when they are names or shapes of one thing each, about equally near. A person's own goes before history
  * at the same distance.
  */
-export function hits({ marks, dashes, hangs, stacks, more }: Layout, x: number, y: number): Hit[] {
+export function hits({ marks, life, hangs, stacks, more }: Layout, x: number, y: number): Hit[] {
   const near: { hit: Hit; away: number }[] = [];
   const awayFrom = (left: number, right: number, top: number, bottom: number) =>
     Math.hypot(Math.max(left - x, 0, x - right), Math.max(top - y, 0, y - bottom));
@@ -47,7 +47,7 @@ export function hits({ marks, dashes, hangs, stacks, more }: Layout, x: number, 
     consider({ mark }, name ? Math.min(shape, awayFrom(name.left, name.left + name.width, top, mark.y)) : shape);
   }
   for (const hang of hangs) if (hang.opacity >= TOUCHABLE) consider({ hang }, awayFrom(hang.left, hang.left + hang.width, hang.y - NAME_TALL_PX * hang.size, hang.y));
-  for (const dash of dashes) if (dash.opacity >= TOUCHABLE) consider({ dash }, awayFrom(dash.left, dash.right, dash.y, dash.y));
+  if (life && life.opacity >= TOUCHABLE) consider({ life: true }, awayFrom(life.left, life.right, life.y, life.y));
   // Backwards, because the one that lies over another comes after it.
   for (const stack of stacks.toReversed()) {
     // The one that shows most, since a faint one may lie on it.

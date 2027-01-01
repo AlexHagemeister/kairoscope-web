@@ -1,6 +1,6 @@
 // Draws what is on the line. Where everything goes is worked out in core/layout.
 
-import { NAME_TALL_PX, nameRise, SPECK_PX, type Dash, type Hang, type Layout, type Mark, type ShapeStop, type Speck, type Stack } from "@/core/layout";
+import { NAME_TALL_PX, nameRise, SPECK_PX, type Hang, type Layout, type Mark, type ShapeStop, type Speck, type Stack } from "@/core/layout";
 import type { Beginning } from "./beginning";
 import { BIG_BANG_ID } from "./describe";
 import { litFrom } from "./draw";
@@ -235,17 +235,12 @@ export function drawHang({ ctx, cy, beginning }: Brush, { x, text, left, width, 
 
 export const drawStackHair = ({ ctx, cy }: Brush, { x, y, size, hair }: Stack, opacity: number) => drawHair(ctx, cy, x, y - size / 2 - HAIR_GAP_PX, opacity * hair);
 
-/** Spans too short for a lane. */
-export function drawDash({ ctx, cy, beginning }: Brush, { y, parts }: Dash, opacity: number, lit: number) {
+/** All of a life's spans, from so far out that they are one. */
+export function drawLife({ ctx, cy }: Brush, { left, right, y, opacity: strength }: NonNullable<Layout["life"]>, opacity: number) {
   ctx.fillStyle = `rgb(${GOLD_BRIGHT})`;
-  for (const { left, right, opacity: strength } of parts) {
-    const from = Math.max(left, beginning.x);
-    ctx.globalAlpha = opacity * strength * (DASH_STRENGTH + (1 - DASH_STRENGTH) * lit);
-    ctx.fillRect(from, cy + y - DASH_PX / 2, Math.max(0, right - from), DASH_PX);
-  }
+  ctx.globalAlpha = opacity * strength * LOOKS.own.strength;
+  ctx.fillRect(left, cy + y - LOOKS.own.line / 2, right - left, LOOKS.own.line);
 }
-const DASH_PX = 1.5;
-const DASH_STRENGTH = 0.4;
 
 export function drawMore({ ctx, cy }: Brush, { count, left, y, opacity: strength }: NonNullable<Layout["more"]>, opacity: number) {
   ctx.textAlign = "left";

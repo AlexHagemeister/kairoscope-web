@@ -408,7 +408,7 @@ describe("a moment and its picture", () => {
     }
   });
   // Smaller pictures part sooner, and then the names under them meet.
-  test.each([[ROOM, false]] as const)("two names come in as their pictures part, never touch, and grow, and where they would meet one stays", (room, meet) => {
+  test.each([[ROOM, false], [ROOMS[310], true]] as const)("two names come in as their pictures part, never touch, and grow, and where they would meet one stays", (room, meet) => {
     const walk = event("Another long walk by the lake", on(2026, 12, 14));
     const long = { ...lunch, name: "A very long lunch by the lake" };
     const some = [photo(long, at), photo(walk, new Date(Date.UTC(2026, 11, 14, 20)))];
@@ -418,7 +418,7 @@ describe("a moment and its picture", () => {
     let between = 0;
     let before = [0, 0];
     let sizeBefore = 0;
-    for (let px = 90; px <= 220; px += 2) {
+    for (let px = meet ? 64 : 90; px <= 220; px += 2) {
       const { stacks } = layout(prepared, viewAt((6 * DAY) / px, 0, later, 20_000), later);
       const names = stacks.map(({ name, sheets }) => ({ first: sheets[0].picture.entryId === ahead, opacity: name?.opacity ?? 0, size: name?.size ?? 0, left: name?.left ?? 0, right: name ? name.left + name.width : 0 }));
       const [stays, goes] = names.toSorted((a, b) => Number(b.first) - Number(a.first));
@@ -650,11 +650,7 @@ test("packed for another thread and back, it is the same", () => {
   const prepared = prepareAt(ROOM, life, photos);
   const back: Prepared = unpack(structuredClone(pack(prepared, life, photos)), life, zones, photos);
   expect([back.pictures, back.points, back.held]).toEqual([prepared.pictures, prepared.points, prepared.held]);
-  const seenIn = (from: Prepared, zoom: number) => {
-    const { dashes, ...rest } = layout(from, viewAt(zoom, 90), NOW);
-    return { ...rest, dashes: dashes.map(({ entries, ...dash }) => ({ ...dash, items: entries.map(({ item }) => item) })) };
-  };
-  for (const zoom of zooms(5)) expect(seenIn(back, zoom)).toEqual(seenIn(prepared, zoom));
+  for (const zoom of zooms(5)) expect(layout(back, viewAt(zoom, 90), NOW)).toEqual(layout(prepared, viewAt(zoom, 90), NOW));
   expect(pack(prepareAt(ROOM, life, []), life).pictures).toBeNull();
 });
 

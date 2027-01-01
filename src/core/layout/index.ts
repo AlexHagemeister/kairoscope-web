@@ -93,10 +93,9 @@
  * jumps back. `tuning.ts` holds every number that is a matter of taste.
  */
 export { isOnlyNow, prepare, widthsOf, type Entry, type Item, type Measure, type Prepared, type Room, type Rows } from "./prepare";
-export { layout, moreItems, trace, type Dash, type Hang, type Layout, type Mark, type ShapeStop } from "./frame";
+export { layout, moreItems, trace, type Hang, type Layout, type Mark, type ShapeStop } from "./frame";
 export { clearOf, namesClearOf, type Box } from "./clear";
 export { hits, isClear, type Hit } from "./hit";
-export { openDash } from "./open-dash";
 export { buffersOf, pack, unpack, type Packed } from "./pack";
 export { riseAt, type Speck } from "./points";
 export { picturesIn, widthOf, type Picture, type Sheet, type Stack } from "./pictures";

@@ -31,8 +31,6 @@ export const DOT_PX = 6;
 /** A hair to a picture is there while none of its photos is further from it than this, and gone at the second. */
 export const TRUE_PX = 4;
 export const UNTRUE_PX = 10;
-/** Two short spans this near to each other are one thing for a finger. */
-export const DASH_GAP_PX = 8;
 /** History rises out of the way of a person's spans before they come, while the zoom changes by this factor. Less, and it hops. */
 export const RISE_ZOOM = 2;
 
@@ -53,7 +51,7 @@ export const MAX_SHARED_NAME_PX = 100;
 /** Clear space around such a name, to other names and numbers, and to the pictures beside its own. It swells over the next px of it, and what its letters grow by. */
 export const PICTURE_NAME_GAP_PX = 14;
 export const NAME_TO_PICTURE_PX = 4;
-export const PICTURE_NAME_FADE_PX = 32;
+export const PICTURE_NAME_FADE_PX = 40;
 /** Two pictures of one moment that stand apart both have its name only when they are this far from each other. */
 export const NAMED_AGAIN_PX = 240;
 /** A picture's width over its height is kept to these, and what is past them is cut off. */
@@ -107,6 +105,11 @@ export const ARRIVES_EARLY = 1.5;
 export const SMALLEST = 0.64;
 /** The share of that at which it begins, as a speck. Smaller, and it comes from further off. */
 export const SWELLS_FROM = 0.5;
+/** The same for a person's own over and under the line. Smaller, and beside names that can be read there are always some that cannot, which look like dirt. */
+export const OWN_SWELLS_FROM = 0.72;
+/** And a name that hangs is never smaller than this once it has come in. Its first rate is less, so that it grows for as long. */
+export const SMALLEST_HANGING = 0.75;
+export const HANGING_FIRST_RATE = 0.23;
 /** It has swelled in full once the zoom has changed by this factor. More, and more names are too small to read. Less, and they arrive instead of growing. */
 export const SWELL_ZOOM = 1.7;
 /** The most a moment gets. Larger, and its name reaches the line in the lane over it. */
@@ -122,8 +125,6 @@ export const LARGEST_PICTURE_NAME = 1.1;
 /** An item that would show for less than this factor of zoom does not show at all. It would only flicker. */
 export const LEAST_WINDOW = 3;
 
-/** A span shorter than a finger that has no lane is a short dash over the dates, and a longer one is counted in `more`. */
-export const SHORT_PX = 44;
 /** Once a whole life is this narrow, less than one name, its names are gone. */
 export const LIFE_PX = 80;
 /** A life counts as at least this long there, so a first entry is not swallowed. */
@@ -144,6 +145,8 @@ export const SPAN_YIELDS_SCREENS = 3;
 export const OVER_YIELDS_SCREENS = 6;
 /** The lanes of spans are given up one after the other, this factor of zoom apart: one fade out and one in. */
 export const SPAN_STAGGER = FADE_ZOOM ** 2;
+/** At the present, one goes only where another is at least this strong. Less, and for a moment no chapter can be read there. */
+export const HANDS_OVER = 0.85;
 /** What one is this many screens inside of has been passed, a screen being a phone held upright here and in the rest of these, and is gone: a person's own and history alike. Larger, and a chapter is read closer in, but grows more slowly on the way there. */
 export const PASSED_SCREENS = 30;
 /** A chapter with no room for its name by then stays longer, by the first of these factors that gives it room. The first is for one that only comes in late. */

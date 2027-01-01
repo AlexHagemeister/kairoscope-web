@@ -1,6 +1,6 @@
 import type { Hang, Layout, Mark, Speck, Stack } from "@/core/layout";
 
-export const NO_LAYOUT: Layout = { marks: [], dashes: [], hangs: [], stacks: [], specks: [], more: null, rise: 0 };
+export const NO_LAYOUT: Layout = { marks: [], life: null, hangs: [], stacks: [], specks: [], more: null, rise: 0 };
 
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 /** Closer than this, two things are in the same place. */
@@ -38,7 +38,6 @@ export function between(from: Layout, to: Layout, t: number, placed: string | nu
     const [left, y, size, width, opacity] = (["left", "y", "size", "width", "opacity"] as const).map((key) => mix(was[key], hang[key], t));
     return { ...hang, left, y, size, width, opacity };
   });
-  const faintly = (dash: Layout["dashes"][number], share: number) => ({ ...fade(dash, share), parts: dash.parts.map((part) => fade(part, share)) });
 
   const lying = [...from.stacks];
   const faint = (stack: Stack, share: number): Stack =>
@@ -63,7 +62,7 @@ export function between(from: Layout, to: Layout, t: number, placed: string | nu
 
   return {
     marks: [...[...before.values()].map((mark) => fade(mark, 1 - t)), ...marks],
-    dashes: [...from.dashes.map((dash) => faintly(dash, 1 - t)), ...to.dashes.map((dash) => faintly(dash, t))],
+    life: to.life ? { ...to.life, opacity: mix(from.life?.opacity ?? 0, to.life.opacity, t) } : from.life && fade(from.life, 1 - t),
     hangs: [...[...hung.values()].map((hang) => fade(hang, 1 - t)), ...hangs],
     stacks: [...lying.map((stack) => ({ ...faint(stack, 1 - t), passing: true, ranges: [] })), ...stacks],
     specks: specksBetween(from.specks, to.specks, t),

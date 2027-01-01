@@ -17,11 +17,14 @@ private final class FakeServer: Server, @unchecked Sendable {
     var problem: ServerProblem?
     /// Only of reading.
     var readProblem: ServerProblem?
+    var whoProblem: ServerProblem?
     var hasLostPlace = false
     private(set) var asked: [String] = []
     /// Something happens just before the photos are read.
     var beforePhotos: () -> Void = {}
     var small = jpeg(480, 640)
+    /// Photos whose file does not come.
+    var broken: [String: ServerProblem] = [:]
 
     private func answer(_ what: String) throws {
         asked.append(what)
@@ -33,7 +36,7 @@ private final class FakeServer: Server, @unchecked Sendable {
         guard let member = sessions[code] else { throw ServerProblem.refused("invalid_code") }
         return (code, member)
     }
-    func who(_ token: String) async throws -> Member? { try answer("who"); return sessions[token] }
+    func who(_ token: String) async throws -> Member? { try answer("who"); if let whoProblem { throw whoProblem }; return sessions[token] }
     func signOut(_ token: String) async throws { try answer("sign out"); sessions[token] = nil }
 
     private func news<Item>(_ since: String?, _ token: String, _ kind: Store.Kind, _ items: (Life) -> [Item], _ version: (Item) -> Int) throws -> News<Item> {
@@ -57,7 +60,7 @@ private final class FakeServer: Server, @unchecked Sendable {
         guard let member = sessions[token] else { throw ServerProblem.signedOut }
         return Dictionary(uniqueKeysWithValues: ids.filter { lives[member.id]?.photos[$0].map { !full || $0.fullKept } == true }.map { ($0, URL(string: "https://files.test/\($0)")!) })
     }
-    func file(_ link: URL) async throws -> Data { try answer("file \(link.lastPathComponent)"); return small }
+    func file(_ link: URL) async throws -> Data { try answer("file \(link.lastPathComponent)"); if let problem = broken[link.lastPathComponent] { throw problem }; return small }
     func largeFile(_ link: URL) async throws -> URL {
         try answer("large file")
         let file = files.temporaryDirectory.appending(path: UUID().uuidString)
@@ -118,6 +121,7 @@ func accountChecks() async throws {
     try await twins()
     try await whenItFails()
     try await fetching()
+    try await fetchingInTrouble()
     try quick()
 }
 
@@ -294,7 +298,12 @@ private func twoPeople() async throws {
     try store.put(small: server.small, of: secret)
     try store.note(Store.draft, "Ada writes")
     expect(try names() == ["Ada's", "before", "as Ada"], "someone signed in sees the account and what was caught here")
+    let aside = place.folder.appending(path: "unread-1")
+    try FileManager.default.createDirectory(at: aside, withIntermediateDirectories: true)
+    for name in ["line.sqlite", "line.sqlite-wal", "Copies"] { try FileManager.default.copyItem(at: place.folder.appending(path: name), to: aside.appending(path: name)) }
     await account.signOut()
+    let old = try Database(aside.appending(path: "line.sqlite"))
+    expect(try old.rows("SELECT coalesce(words, name) FROM entries") { $0.text(0)! }.sorted() == ["as Ada", "before"] && contents(aside, "Copies").isEmpty, "what was put aside loses the account's too, and nothing else")
     expect(try account.says == .signedOut && names() == ["before", "as Ada"] && store.photos().count == 2 && contents(place.folder, "Copies").isEmpty && keys.all.isEmpty && server.sessions["a"] == nil,
            "signed out, only what was caught here is left")
     let file = try String(decoding: Data(contentsOf: place.folder.appending(path: "line.sqlite")), as: UTF8.self)
@@ -310,13 +319,13 @@ private func twoPeople() async throws {
     try await signIn(account, "a")
     expect(try names() == ["Ada's", "before", "as Ada"] && store.note(Store.draft) == "Ada writes", "when the first is back all of it is there again, and what was caught after the other signed out is not theirs")
     let owners = { (id: String) in try store.database.rows("SELECT owner FROM gone WHERE id = ?", .text(id)) { $0.text(0) } }
-    let old = try store.entries().first { $0.words == "as Ada" }!.id, photo = try store.photos(of: old)[0].id
-    try store.remove(entry: old)
-    expect(try owners(old) == ["ada"] && owners(photo) == ["ada"], "what was erased has its owner too")
+    let erased = try store.entries().first { $0.words == "as Ada" }!.id, photo = try store.photos(of: erased)[0].id
+    try store.remove(entry: erased)
+    expect(try owners(erased) == ["ada"] && owners(photo) == ["ada"], "what was erased has its owner too")
     await account.signOut()
     server.sessions["b"] = ben
     try await signIn(account, "b")
-    expect(try names() == ["Ben's", "as Ben", "as nobody"] && store.note(Store.draft) == "Ben writes" && owners(old) == ["ada"], "and the other has what was caught after they signed out")
+    expect(try names() == ["Ben's", "as Ben", "as nobody"] && store.note(Store.draft) == "Ben writes" && owners(erased) == ["ada"], "and the other has what was caught after they signed out")
     server.sessions["a"] = ada
     await account.signOut()
     try await signIn(account, "a")
@@ -450,6 +459,13 @@ private func whenItFails() async throws {
         expect(account.member == ada && account.says == nil && account.store.entry(id) != nil && !keys.all.isEmpty, "\(problem) signs nobody out, and is not worth a word")
     }
     server.problem = nil
+    try account.store.asked("ada", at: .distantPast)
+    let new = server.put("ada", name: "New")
+    server.whoProblem = .unavailable
+    account.refresh()
+    try await wait { account.store.entry(new) != nil }
+    expect(account.store.entry(new) != nil && account.member == ada, "asking once a day who it is may fail, and what is new comes all the same")
+    server.whoProblem = nil
     server.readProblem = .signedOut
     account.refresh()
     try await Task.sleep(for: .milliseconds(60))
@@ -506,10 +522,93 @@ private func fetching() async throws {
     try await wait { wanted.isEmpty }
     expect(wanted.isEmpty && gaveUp == [mine] && photos.allSatisfy { server.count("file \($0)") == 1 } && contents(place.folder, "Copies").count == 30, "each small copy is fetched once, also after a failure, and none for a photo from here")
     expect(server.count("full links") == 0, "and no full photo by itself")
+    fetching.isFree = true
+    fetching.all = { photos }
+    fetching.fetchAhead()
+    try await Task.sleep(for: .milliseconds(400))
+    expect(photos.allSatisfy { server.count("file \($0)") == 1 }, "nor one again ahead of time")
     let full = try await fetching.full(photos[0], longest: 300)
     expect(full?.height == 300 && server.count("large file") == 1, "a full one comes when it is opened")
     try store.put(copy: PhotoFile.small(jpeg())!, of: mine)
     store.touch(copyOf: photos[3])
     try store.thinCopies(to: server.small.count * 3 / 2)
     expect(contents(place.folder, "Copies") == ["\(photos[3]).jpg", "\(mine).jpg"].sorted(), "what was not looked at for longest makes room, and never what is only here")
+    fetching.fetchAhead()
+    try await Task.sleep(for: .milliseconds(400))
+    expect(photos.allSatisfy { server.count("file \($0)") == 1 }, "and is not fetched again before it is looked at")
+}
+
+/// Small copies that do not come, or cannot be kept, and those that nobody looks at yet.
+@MainActor
+private func fetchingInTrouble() async throws {
+    @MainActor final class Try {
+        let (place, server, keys) = (Place(), FakeServer(), FakeKeys())
+        var photos: [String] = [], wanted: [String] = [], got: [String] = []
+        let account: Account, fetching: Fetching
+        init(_ count: Int, waits: [Double], most: Int = Fetching.most) throws {
+            server.sessions["a"] = ada
+            server.page = 1000
+            account = Account(store: try place.open(), server: server, keys: keys)
+            fetching = Fetching(account: account, keys: keys, waits: waits, most: most)
+            photos = (0..<count).map { _ in server.photo("ada", on: server.put("ada", name: "One")) }.sorted()
+            fetching.wanted = { [unowned self] in wanted }
+            fetching.all = { [unowned self] in photos }
+            fetching.onCopy = { [unowned self] id, _ in got.append(id); wanted.removeAll { $0 == id } }
+            fetching.onGiveUp = { [unowned self] ids in wanted.removeAll { ids.contains($0) } }
+        }
+        func count(_ i: Int) -> Int { server.count("file \(photos[i])") }
+    }
+    let one = try Try(20, waits: [0.3, 60])
+    try await signIn(one.account, "a")
+    one.server.broken[one.photos[0]] = .unavailable
+    one.wanted = one.photos
+    one.fetching.wake()
+    try await wait { one.got.count == 19 }
+    expect(one.got.count == 19 && one.count(0) == 1, "one that does not come does not hold up the others")
+    try await wait { one.count(0) == 2 }
+    try await Task.sleep(for: .milliseconds(400))
+    expect(one.count(0) == 2 && (1..<20).allSatisfy { one.count($0) == 1 }, "it is tried again by itself, and waits longer each time")
+    one.server.broken = [:]
+    one.fetching.wakeAnew()
+    try await wait { one.wanted.isEmpty }
+    expect(one.wanted.isEmpty && one.count(0) == 3, "and at once when the app or the connection is back")
+
+    let out = try Try(20, waits: [60])
+    try await signIn(out.account, "a")
+    out.server.broken = Dictionary(uniqueKeysWithValues: out.photos.map { ($0, .unreached) })
+    out.wanted = out.photos
+    out.fetching.wake()
+    try await Task.sleep(for: .milliseconds(600))
+    out.fetching.wake()
+    try await Task.sleep(for: .milliseconds(400))
+    expect(out.server.asked.filter { $0.hasPrefix("file") }.count == 6, "without a connection it stops after the first few")
+    out.server.broken = [:]
+    out.fetching.wakeAnew()
+    try await wait { out.wanted.isEmpty }
+    expect(out.wanted.isEmpty, "and goes on as soon as there is one")
+
+    let full = try Try(3, waits: [0.02])
+    try await signIn(full.account, "a")
+    let copies = full.place.folder.appending(path: "Copies").path
+    try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: copies)
+    for _ in 0..<3 {
+        full.wanted = full.photos
+        full.fetching.wake()
+        try await wait { full.wanted.isEmpty }
+    }
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: copies)
+    let small = try await full.fetching.small(full.photos[0])
+    expect(full.got.count == 9 && small != nil && (0..<3).allSatisfy { full.count($0) == 1 }, "what cannot be written shows all the same, and is not fetched again")
+
+    let ahead = try Try(30, waits: [0.02], most: jpeg(480, 640).count * 20)
+    try await signIn(ahead.account, "a")
+    ahead.fetching.fetchAhead()
+    try await Task.sleep(for: .milliseconds(400))
+    expect(ahead.server.count("links") == 0, "nothing comes ahead of time where the connection costs")
+    ahead.fetching.isFree = true
+    ahead.wanted = [ahead.photos[29]]
+    ahead.fetching.fetchAhead()
+    try await Task.sleep(for: .milliseconds(1200))
+    expect(ahead.got.first == ahead.photos[29] && Set(ahead.got.dropFirst()) == Set(ahead.photos.prefix(ahead.got.count - 1)), "what is in view comes first, and then the others, newest first")
+    expect((20...26).contains(ahead.got.count) && Set(ahead.got).count == ahead.got.count, "until there is no more room, and none twice: \(ahead.got.count)")
 }

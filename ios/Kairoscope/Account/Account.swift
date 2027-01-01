@@ -29,6 +29,12 @@ final class Account {
     var onChange: () -> Void = {}
     /// Something on the line is different.
     var onLine: () -> Void = {}
+    /// Someone else is about to be here, or nobody. What is open is put away and written down while it is still theirs.
+    var onLeaving: () -> Void = {}
+    /// And now they are. Nothing of the one before may be seen after this.
+    var onPerson: () -> Void = {}
+    /// All there is was read.
+    var onRead: () -> Void = {}
 
     let store: Store
     let server: Server
@@ -69,11 +75,12 @@ final class Account {
                 let (token, new) = try await server.trade(code: code, verifier: trying.verifier)
                 // First what they sign in with, and then that they are: without it nobody could tell them apart from someone signed out.
                 try keys.keep(token, of: new.id)
+                onLeaving()
                 let waiting = try store.signedIn(new)
                 keys.drop(but: new.id)
                 (member, turn, failures) = (new, turn + 1, 0)
                 if waiting > 0 { says = .waits }
-                onLine()
+                onPerson()
                 onChange()
                 refresh()
             } catch let problem as ServerProblem {
@@ -115,12 +122,13 @@ final class Account {
         } catch { says = (error as? ServerProblem) == .unreached ? .notReached : .stillSignedIn }
     }
     private func goOut(_ why: Says) throws {
+        onLeaving()
         try store.signedOut()
         keys.drop(but: nil)
         (member, turn) = (nil, turn + 1)
         again?.cancel()
         says = why
-        onLine()
+        onPerson()
         onChange()
     }
 
@@ -159,7 +167,10 @@ final class Account {
         defer { slow.cancel() }
         do {
             guard let token = try keys.token(of: member.id) else { return try goOut(.wereSignedOut) }
-            if try Date().timeIntervalSince(store.askedAt()) >= Account.day { try await ask(token, mine) }
+            if try Date().timeIntervalSince(store.askedAt()) >= Account.day {
+                // Where it does not answer, nothing is known, and what is new may come all the same.
+                do { try await ask(token, mine) } catch is ServerProblem {}
+            }
             do { try await read(token, mine) } catch ServerProblem.signedOut {
                 // Only get-session knows that. When it says that they are signed in, it is tried again later.
                 try await ask(token, mine)
@@ -168,6 +179,7 @@ final class Account {
             guard mine == turn else { return }
             failures = 0
             if says == .finding || says == .entriesNotReached { says = nil }
+            onRead()
         } catch {
             guard mine == turn else { return }
             if !(error is ServerProblem) { NSLog("What is new could not be written down: \(error)") }

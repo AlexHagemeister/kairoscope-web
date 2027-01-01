@@ -82,7 +82,7 @@ struct Kairoscope: Server {
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
         // What URLSession says of a failure holds the address, so it goes no further than here.
-        guard let (data, response) = try? await Kairoscope.asks.data(for: request), let status = (response as? HTTPURLResponse)?.statusCode else { throw ServerProblem.unreached }
+        guard let (data, response) = try? await Kairoscope.asks.data(for: request), let status = (response as? HTTPURLResponse)?.statusCode else { throw Kairoscope.none() }
         let answer = try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed)
         guard status != 200 else {
             guard let answer else { throw ServerProblem.unavailable }
@@ -96,6 +96,9 @@ struct Kairoscope: Server {
         default: throw ServerProblem.unavailable
         }
     }
+
+    /// No answer came. Of what nobody waits for any more, that says nothing.
+    private static func none() -> Error { Task.isCancelled ? CancellationError() : ServerProblem.unreached }
 
     func trade(code: String, verifier: String) async throws -> (token: String, member: Member) {
         let answer = try await ask("api/auth/native/token", post: ["code": code, "verifier": verifier]) as? [String: Any]
@@ -152,12 +155,12 @@ struct Kairoscope: Server {
         return links.compactMapValues { ($0["url"] as? String).flatMap(URL.init(string:)) }
     }
     func file(_ link: URL) async throws -> Data {
-        guard let (data, response) = try? await Kairoscope.fetches.data(from: link) else { throw ServerProblem.unreached }
+        guard let (data, response) = try? await Kairoscope.fetches.data(from: link) else { throw Kairoscope.none() }
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw ServerProblem.unavailable }
         return data
     }
     func largeFile(_ link: URL) async throws -> URL {
-        guard let (file, response) = try? await Kairoscope.fetches.download(from: link) else { throw ServerProblem.unreached }
+        guard let (file, response) = try? await Kairoscope.fetches.download(from: link) else { throw Kairoscope.none() }
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
             try? FileManager.default.removeItem(at: file)
             throw ServerProblem.unavailable

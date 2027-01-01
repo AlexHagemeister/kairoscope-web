@@ -321,6 +321,12 @@ extension Store {
         try database.run("UPDATE photos SET small = ? WHERE id = ?", .whole(max(image.width, image.height)), .text(id))
         if try read(photo: id) == nil { erase(copyOf: id) }
     }
+    /// Photos of the account whose small copy was never here. One that made room for others is fetched again only when it is looked at.
+    func neverHere() throws -> Set<String> { Set(try database.rows("SELECT id FROM photos WHERE version IS NOT NULL AND small = 0") { $0.text(0)! }) }
+    /// Whether it was, or is no photo of the account.
+    func wasHere(_ id: String) throws -> Bool { try database.rows("SELECT 1 FROM photos WHERE id = ? AND version IS NOT NULL AND small = 0", .text(id)) { _ in }.isEmpty }
+    /// How many bytes all small copies take.
+    func roomOfCopies() -> Int { Store.files(in: copy("").deletingLastPathComponent()).reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) } }
     /// It was looked at, so it is the last to go.
     func touch(copyOf id: String) { try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: copy(id).path) }
     /// Erases the ones that were looked at longest ago, until there are no more than `most` bytes. Only what the server can give

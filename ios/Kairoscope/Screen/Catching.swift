@@ -685,7 +685,8 @@ final class Catching {
             panel.brings(false)
             guard let view = panel.superview else { return }
             core.arrive([], some.dropFirst().map(\.photo), isFirst: false, follows: false)
-            return join(first.photo, first.copy, UIImage(cgImage: first.copy), from: middle(first.photo.ratio, in: view))
+            join(first.photo, first.copy, UIImage(cgImage: first.copy), from: middle(first.photo.ratio, in: view))
+            return onMore()
         }
         // The same moment may have come several times, and as it is now it came last.
         var entries: [String: Entry] = [:]

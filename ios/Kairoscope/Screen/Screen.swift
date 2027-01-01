@@ -53,7 +53,7 @@ final class Screen: UIViewController {
         opening.onWhen = { [weak self] in self?.catching.change($0) }
         opening.onAdd = { [weak self] in self?.catching.add(to: $0) }
         catching.onBack = { [weak self] in self?.opening.comeBack(with: $0, known: $1) }
-        catching.onMore = { [weak self] in self?.opening.hasNews() }
+        catching.onMore = { [weak self] in self?.opening.hasMore() }
         catching.onNews = { [weak self] in self?.opening.lookAgain(at: $0) }
 
         connect()

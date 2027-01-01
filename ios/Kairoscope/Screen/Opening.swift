@@ -89,6 +89,7 @@ final class Opening {
     }
     /// Something came from the account, and it may be about what is open.
     func hasNews() { viewer?.hasNews() }
+    func hasMore() { viewer?.hasMore() }
     /// What is open goes by the ID that the account will know it by, from now on.
     func rename(_ ids: [String: String]) { viewer?.rename(ids) }
 

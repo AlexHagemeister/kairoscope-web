@@ -336,6 +336,22 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         }
         hasMoved()
     }
+    /// More that were chosen with it have come meanwhile. What is looked at stays in view.
+    func hasMore() {
+        guard !pages.isTracking, !pages.isDecelerating else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.hasMore() }
+            return
+        }
+        guard let photo = photo, let there = try? store.photos(of: entry) else { return }
+        // In the order of their moment, and what is open beside it stays where it is.
+        let order = there.map(\.id), known = Set(all.compactMap(\.photo))
+        guard !known.isSuperset(of: order), let first = all.firstIndex(where: { $0.entry == entry }) else { return }
+        let entry = entry
+        all.removeAll { $0.entry == entry }
+        all.insert(contentsOf: order.map { Core.Page(entry: entry, photo: $0) }, at: first)
+        at = all.firstIndex { $0.photo == photo } ?? first
+        hasMoved()
+    }
     /// It is gone. False when there is nothing left to look at.
     func drop(_ id: String) -> Bool {
         guard let i = all.firstIndex(where: { $0.photo == id }) else { return true }

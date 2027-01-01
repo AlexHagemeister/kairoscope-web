@@ -11,6 +11,8 @@ final class Account {
         case notWorking = "Signing in is not working right now."
         case signingOut = "Signing out."
         case signedOut = "Signed out."
+        /// It is on the line still, unless someone else signs in.
+        case signedOutEarly = "Signed out. Some of what you caught has not gone to your account yet. It waits here until you sign in again."
         case stillSignedIn = "Signing out did not work. You can try again."
         case notReached = "Could not reach Kairoscope. You can try again."
         case wereSignedOut = "You were signed out."
@@ -121,7 +123,7 @@ final class Account {
         do {
             // Without one there is nothing to end.
             if let token = try keys.token(of: member.id) { try await server.signOut(token) }
-            try goOut(.signedOut)
+            try goOut(store.isWaiting(member.id) ? .signedOutEarly : .signedOut)
         } catch { says = (error as? ServerProblem) == .unreached ? .notReached : .stillSignedIn }
     }
     private func goOut(_ why: Says) throws {

@@ -91,6 +91,15 @@ func liveChecks(at base: URL) async throws {
     try await a.sync()
     expect(try a.says() == b.says() && a.says().contains("River|From A.\n\nFrom B.|1"), "and two different words are both there")
 
+    // What the made-up server of the other checks says too.
+    let asker = Sender(person: a.account.member!.id, token: try a.keys.token(of: a.account.member!.id)!)
+    for old in [0, 1] {
+        let now = try await server.delete(entry: said, version: old, asker)
+        expect(now.map(Content.init) == (try a.store.read(entry: said)).map(Content.init), "an entry is not deleted as version \(old), which it does not have")
+    }
+    try await a.sync()
+    expect(try a.says().contains("River|From A.\n\nFrom B.|1"), "and its photo is still there")
+
     // Taken off on one, and changed on the other.
     let only = try a.store.entries().first { $0.name == "Only words" }!.id, bare = try a.store.entries().first { $0.isBare }!.id
     try a.store.remove(entry: only)

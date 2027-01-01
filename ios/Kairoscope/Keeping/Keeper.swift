@@ -17,8 +17,8 @@ protocol Shelf: Sendable {
     var seesAll: Bool { get }
     /// What they are called on every device of the person, for those where it is known.
     func libraryIds(_ assets: [String]) async -> [String: String]
-    /// What this phone calls one that is known by that name. Nil when it is not there.
-    func asset(of libraryId: String) async -> String?
+    /// What this phone calls one that is known by that name. Nil only when it is not there. Throws when that cannot be told.
+    func asset(of libraryId: String) async throws -> String?
 }
 /// A photo in the library: the file as it was taken, which is what it is known by, and as it looks now if it was edited since.
 struct InLibrary: Sendable {
@@ -189,13 +189,24 @@ final class Keeper {
     func find(_ photo: Photo) async -> String? {
         // One from the account may be in this library too. Whether they let Kairoscope look is asked when they open it.
         if photo.asset == nil, let name = photo.libraryId {
-            guard await shelf.ask(), let asset = await shelf.asset(of: name) else { return nil }
+            guard await shelf.ask(), let asset = try? await shelf.asset(of: name) else { return nil }
             do { try store.put(asset: asset, of: photo.id) } catch { NSLog("What the library calls a photo could not be written down: \(error)") }
             return asset
         }
-        guard let asset = photo.asset, shelf.isAllowed, !shelf.has(asset), let name = photo.libraryId, let new = await shelf.asset(of: name) else { return photo.asset }
+        guard let asset = photo.asset, shelf.isAllowed, !shelf.has(asset), let name = photo.libraryId, let new = try? await shelf.asset(of: name) else { return photo.asset }
         do { try store.put(asset: new, of: photo.id) } catch { NSLog("What the library calls a photo now could not be written down: \(error)") }
         return new
+    }
+
+    /// It is under no name in the library, which was asked and answered. What only could not be reached is not gone.
+    private func isGone(_ photo: Photo) async -> Bool {
+        guard let name = photo.libraryId else { return true }
+        do {
+            guard let new = try await shelf.asset(of: name) else { return true }
+            // On this phone it is called that, and it is read the next time.
+            try store.put(asset: new, of: photo.id)
+        } catch { NSLog("Whether a photo is still in the library could not be told: \(type(of: error))") }
+        return false
     }
 
     /// Makes the small copy, and writes down what the photo's ID is made from while the file is at hand. What the phone is still
@@ -227,7 +238,7 @@ final class Keeper {
             guard let asset = photo.asset else { continue }
             if let file = await shelf.file(asset, mayFetch: isFree) { await read(file.original, of: photo.id, asItStays: true, edited: file.edited) }
             // They deleted it before it was ever read.
-            else if shelf.seesAll, !shelf.has(asset), await find(photo) == asset {
+            else if shelf.seesAll, !shelf.has(asset), await isGone(photo) {
                 do { try store.isOnlyCopy(photo.id) } catch { NSLog("What is left of a photo could not be written down: \(error)") }
             }
         }

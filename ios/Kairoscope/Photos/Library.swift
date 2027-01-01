@@ -74,10 +74,15 @@ struct Library: Shelf {
         }.value
     }
 
-    func asset(of libraryId: String) async -> String? {
-        await Task.detached(priority: .userInitiated) {
-            guard let name = PHCloudIdentifier(archivalStringValue: libraryId) else { return nil }
-            return try? PHPhotoLibrary.shared().localIdentifierMappings(for: [name])[name]?.get()
+    func asset(of libraryId: String) async throws -> String? {
+        try await Task.detached(priority: .userInitiated) {
+            guard let name = PHCloudIdentifier(archivalStringValue: libraryId), let found = PHPhotoLibrary.shared().localIdentifierMappings(for: [name])[name] else { throw ShelfProblem.failed }
+            do { return try found.get() } catch let error as PHPhotosError where error.code == .identifierNotFound { return nil }
+            // Several with the same picture in them, so any of them is it.
+            catch let error as PHPhotosError where error.code == .multipleIdentifiersFound {
+                guard let one = (error.userInfo[PHLocalIdentifiersErrorKey] as? [String])?.first else { throw error }
+                return one
+            }
         }.value
     }
 

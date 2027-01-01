@@ -83,8 +83,12 @@ func sendingChecks() async throws {
     try await whose()
     try await wholeElsewhere()
     try await noOriginal()
+    try await onlyInCloud()
     try await inTrouble()
     try await stepFour()
+    try await stepFive()
+    try await outOfBackup()
+    try await waitingWhenOut()
 }
 
 private func merging() {
@@ -493,6 +497,20 @@ private func deletedOnOneSide() async throws {
     try await phone.sync()
     expect(try phone.isOne() && phone.store.entry(its)?.words == "In time.", "and words that come right before the end are kept")
 
+    // The same for one that had words already, which goes whole.
+    let other = server.put("ada", name: "Other", timing: then), dull = server.put("ada", name: "Dull", timing: then), kept = server.photo("ada", on: other)
+    try await phone.sync()
+    for id in [other, dull] { try phone.store.remove(entry: id) }
+    server.beforeChange = { [server] what in
+        if what == "delete entry \(other)", server.lives["ada"]!.entries[other]!.words == nil { _ = server.put("ada", other, name: "Other", words: "Also in time.", timing: then) }
+        if what == "delete entry \(dull)", let one = server.lives["ada"]!.entries[dull], Given.isSame(one.timing, then) { _ = server.put("ada", dull, name: "Dull", timing: timing) }
+    }
+    try await phone.sync()
+    server.beforeChange = { _ in }
+    try await phone.sync()
+    expect(try phone.isOne() && phone.store.entry(other)?.words == "Also in time." && phone.life.photos[kept] != nil && phone.store.photo(kept) != nil && !phone.sending.isStuck, "also those that come right before it is deleted whole, with its photo")
+    expect(phone.life.entries[dull] == nil && phone.store.entry(dull) == nil && server.changes.filter { $0 == "delete entry \(dull)" }.count == 2, "and where that was only another date, it goes all the same")
+
     // The server lost the place, and what is here was not all sent.
     let (a, b) = (server.put("ada", name: "A", timing: then), server.put("ada", name: "B", timing: then))
     try await phone.sync()
@@ -616,6 +634,61 @@ private func noOriginal() async throws {
     expect(try phone.store.photo(waiting) != nil && phone.store.entry(second)?.isFromAccount == false, "and one whose original could not be read yet waits for it")
 }
 
+/// The library has it, or had it, and its original was not read yet.
+@MainActor
+private func onlyInCloud() async throws {
+    let data = jpeg(700, 1200), file = PhotoFile(data)!
+    func begin(_ libraryId: String? = nil) async throws -> (phone: Phone, shelf: FakeShelf, photo: String, look: () async throws -> Void) {
+        let (phone, shelf, photo, entry) = (try Phone(), FakeShelf(), newID(), newID())
+        try await phone.signIn()
+        shelf.has["A"] = data
+        if let libraryId { shelf.clouds["A"] = libraryId }
+        try phone.store.put(Entry(id: entry, timing: then), Photo(id: photo, entry: entry, taken: taken, ratio: 0.75, asset: "A", libraryId: libraryId))
+        try phone.store.put(copy: PhotoFile.small(data)!, of: photo)
+        // Each time another start of the app.
+        return (phone, shelf, photo, {
+            try phone.restart()
+            let keeper = Keeper(store: phone.store, shelf: shelf)
+            keeper.isFree = !shelf.inCloud.contains("free is off")
+            await keeper.lookUp()
+            try await phone.sync()
+        })
+    }
+    func waits(_ phone: Phone, _ photo: String) throws -> Bool { try phone.life.photos.isEmpty && phone.life.entries.isEmpty && phone.store.photo(photo) != nil && phone.store.entries().count == 1 && !phone.sending.isStuck }
+    func isWhole(_ phone: Phone) throws -> Bool { try phone.isOne() && phone.life.photos.count == 1 && phone.life.photos.allSatisfy { PhotoID.isWorkedOut($0.key) && $0.value.bytes == file.bytes && $0.value.width == 700 } }
+    func isCopy(_ phone: Phone) throws -> Bool { try phone.isOne() && phone.life.photos.count == 1 && phone.life.photos.allSatisfy { !PhotoID.isWorkedOut($0.key) && $0.value.height == 640 } }
+
+    var (phone, shelf, photo, look) = try await begin()
+    shelf.inCloud = ["A", "free is off"]
+    for _ in 0..<3 { try await look() }
+    expect(try waits(phone, photo), "an original that is only in iCloud is waited for, start after start")
+    shelf.inCloud = ["A"]
+    try await look()
+    expect(try isWhole(phone), "and goes once it could be read")
+
+    (phone, shelf, photo, look) = try await begin()
+    shelf.has["A"] = nil
+    try await look()
+    expect(try isCopy(phone), "of one that was deleted from the library the small copy goes")
+    (phone, shelf, photo, look) = try await begin("cloud")
+    shelf.has["A"] = nil
+    try await look()
+    expect(try isCopy(phone), "also when it had a name in iCloud, and that is not there either")
+
+    (phone, shelf, photo, look) = try await begin("cloud")
+    (shelf.has["A"], shelf.isDumb) = (nil, true)
+    for _ in 0..<2 { try await look() }
+    expect(try waits(phone, photo), "where the library could not say, it is not gone")
+    (shelf.isDumb, shelf.has["B"], shelf.clouds) = (false, data, ["B": "cloud"])
+    for _ in 0..<2 { try await look() }
+    expect(try isWhole(phone) && phone.store.photos().first?.asset == "B", "and under its name on a new phone it is found and read")
+
+    (phone, shelf, photo, look) = try await begin()
+    (shelf.has["A"], shelf.isLimited) = (nil, true)
+    for _ in 0..<2 { try await look() }
+    expect(try waits(phone, photo), "one that they do not let Kairoscope see is not gone either")
+}
+
 @MainActor
 private func inTrouble() async throws {
     // A server that is too busy.
@@ -720,4 +793,73 @@ private func stepFour() async throws {
     try await wait { sending.isQuiet && store.unsent().isEmpty }
     expect(try server.lives["ada"]!.entries.count == 2 && server.lives["ada"]!.entries[bare]?.words == "From before." && store.photos().map(\.id) == [theirs] && store.photo(theirs)?.asset == "asset" && !server.changes.contains { $0.contains(gone) },
            "and what it had goes, once")
+}
+
+/// One that was taken off before its version was written down with that.
+@MainActor
+private func stepFive() async throws {
+    let server = FakeServer(), place = Place(), id = server.put("ada", name: "Off", timing: then), said = server.put("ada", name: "Off too", words: "Since.", timing: then)
+    try files.createDirectory(at: place.folder.appending(path: "Copies"), withIntermediateDirectories: true)
+    do {
+        let old = try Database(place.folder.appending(path: "line.sqlite"))
+        for step in Store.steps.prefix(4) { try old.script(step) }
+        try old.script("""
+            PRAGMA user_version = 4;
+            INSERT INTO account (only, person, email, is_in, asked_at, entries_next, photos_next, has_read) VALUES (1, 'ada', 'ada@example.com', 1, \(Date().timeIntervalSince1970), '\(server.version)', '\(server.version)', 1);
+            INSERT INTO gone (kind, id, at, owner, seen) VALUES ('entry', '\(id)', '2027-01-01T00:00:00.000Z', 'ada', '\(Content.hashes(of: [Content(name: "Off", timing: then)]))'), ('entry', '\(said)', '2027-01-01T00:00:00.000Z', 'ada', '\(Content.hashes(of: [Content(name: "Off too", timing: then)]))');
+            INSERT INTO unsent (kind, id) VALUES ('entry', '\(id)'), ('entry', '\(said)');
+            """)
+    }
+    let (keys, store) = (FakeKeys(), try place.open())
+    (keys.all, server.sessions, server.page) = (["ada": "a"], ["a": ada], 1000)
+    let account = Account(store: store, server: server, keys: keys), sending = Sending(account: account, keys: keys)
+    try store.agree("ada", true)
+    sending.wake()
+    try await wait { sending.isQuiet && store.unsent().isEmpty }
+    account.refresh()
+    try await settle(account)
+    expect(try server.lives["ada"]!.entries[id] == nil && server.lives["ada"]!.entries[said] != nil && store.entries().map(\.words) == ["Since."], "taken off on a phone from before, it goes, and what was written since comes back")
+}
+
+/// What the account has can be fetched again, so it is not in the phone's backup, from the moment it arrives.
+@MainActor
+private func outOfBackup() async throws {
+    // A Mac takes a moment to set the mark (BackupChecks.swift).
+    func isOut(_ phone: Phone, _ should: Bool) async throws -> Bool {
+        let photo = try phone.store.photos().first!.id
+        for _ in 0..<30 where try phone.store.isLeftOut(copyOf: photo) != should { try await Task.sleep(for: .milliseconds(100)) }
+        return try phone.store.isLeftOut(copyOf: photo) == should
+    }
+    let phone = try Phone()
+    try await phone.signIn()
+    try phone.shoot("x", size: 951)
+    try phone.ready()
+    let isIn = try await isOut(phone, false)
+    try await phone.send()
+    let isLeftOut = try await isOut(phone, true)
+    expect(isIn && isLeftOut, "a small copy is in the phone's backup until the account has it")
+    // Another phone was faster, and it is read before anything goes.
+    let other = try Phone()
+    try await other.signIn()
+    try other.shoot("y", size: 952)
+    try other.ready()
+    let mine = try other.store.photos().first!
+    _ = other.server.photo("ada", mine.id, on: other.server.put("ada", mine.entry, words: "y", timing: then))
+    other.account.refresh()
+    try await settle(other.account)
+    let isRead = try await isOut(other, true)
+    expect(isRead && other.server.changes.isEmpty, "also when that is known only from reading")
+}
+
+/// What they are told when they sign out.
+@MainActor
+private func waitingWhenOut() async throws {
+    for (what, agrees, sends, says) in [("with something that did not go yet", true, false, .signedOutEarly), ("when all of it went", true, true, .signedOut), ("when they wanted nothing to go", false, false, .signedOut)] as [(String, Bool, Bool, Account.Says)] {
+        let phone = try Phone()
+        try await phone.signIn(agrees: agrees)
+        try phone.shoot("Waits.", size: 960)
+        if sends { try await phone.sync() }
+        await phone.account.signOut()
+        expect(try phone.account.says == says && phone.store.entries().count == (sends ? 0 : 1), "signed out \(what), they are told so")
+    }
 }

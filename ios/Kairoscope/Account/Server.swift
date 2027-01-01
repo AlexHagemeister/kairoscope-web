@@ -62,7 +62,8 @@ protocol Server: Sendable {
 
     // What goes there. Each of these may be asked again with no harm.
     func save(_ id: String, _ content: Content, version: Int?, _ who: Sender) async throws -> Saved
-    func delete(entry: String, _ who: Sender) async throws
+    /// Only while it has that version. Otherwise nothing is deleted, and this gives what it is now.
+    func delete(entry: String, version: Int, _ who: Sender) async throws -> TheirEntry?
     /// What it still is when it was not empty, and then it stays.
     func deleteIfEmpty(entry: String, _ who: Sender) async throws -> TheirEntry?
     func add(_ photo: PhotoToSend, smallBytes: Int, _ who: Sender) async throws -> Placed
@@ -146,8 +147,8 @@ struct Kairoscope: Server {
         }
     }
     /// A change. Gives what it says, and the code where it was refused, which not every time is a failure.
-    private func tell(_ method: String, _ path: String, _ body: [String: Any]? = nil, _ who: Sender) async throws -> (code: String?, answer: [String: Any]) {
-        var request = URLRequest(url: base.appending(path: "api/v1/" + path))
+    private func tell(_ method: String, _ path: String, _ body: [String: Any]? = nil, _ who: Sender, _ query: [URLQueryItem] = []) async throws -> (code: String?, answer: [String: Any]) {
+        var request = URLRequest(url: base.appending(path: "api/v1/" + path).appending(queryItems: query))
         request.httpMethod = method
         request.setValue("Bearer \(who.token)", forHTTPHeaderField: "Authorization")
         request.setValue(who.person, forHTTPHeaderField: "Kairoscope-User")
@@ -255,7 +256,16 @@ struct Kairoscope: Server {
         case let code?: throw ServerProblem.refused(code)
         }
     }
-    func delete(entry: String, _ who: Sender) async throws { try await delete("entries/\(entry)", who) }
+    func delete(entry: String, version: Int, _ who: Sender) async throws -> TheirEntry? {
+        let (code, answer) = try await tell("DELETE", "entries/\(entry)", nil, who, [URLQueryItem(name: "version", value: String(version))])
+        switch code {
+        case "changed_elsewhere": return try Kairoscope.read(answer, "entry", Kairoscope.entry)
+        case let code?: throw ServerProblem.refused(code)
+        case nil:
+            guard answer["deleted"] is [String: Any] else { throw ServerProblem.unavailable }
+            return nil
+        }
+    }
     func delete(photo: String, _ who: Sender) async throws { try await delete("photos/\(photo)", who) }
     private func delete(_ path: String, _ who: Sender) async throws {
         let (code, answer) = try await tell("DELETE", path, nil, who)

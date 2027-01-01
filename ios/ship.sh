@@ -66,8 +66,9 @@ for file in core.js PrivacyInfo.xcprivacy Assets.car Jost-Light.ttf CormorantGar
   [ -s "$app/$file" ] || no "$file is missing in the app."
 done
 plutil -lint -s "$app/PrivacyInfo.xcprivacy" || no "The privacy manifest cannot be read."
-# What the server keeps of whoever signs in (users in src/server/db/schema.ts).
-for kind in Name EmailAddress UserID; do grep -q "NSPrivacyCollectedDataType$kind<" "$app/PrivacyInfo.xcprivacy" || no "The privacy manifest leaves out $kind."; done
+# What the server keeps of whoever signs in (users in src/server/db/schema.ts), and of what they send (Keeping/Ours.swift): small
+# copies of photos, and words and dates.
+for kind in Name EmailAddress UserID PhotosorVideos OtherUserContent; do grep -q "NSPrivacyCollectedDataType$kind<" "$app/PrivacyInfo.xcprivacy" || no "The privacy manifest leaves out $kind."; done
 # What the app uses of Apple's lists of APIs that need a reason (NSPrivacyAccessedAPIType in Apple's documentation), by the names
 # that stand in the program itself: functions and constants as they are linked, and methods among its words.
 uses="$(xcrun nm -uj "$app/Kairoscope"; xcrun strings -a "$app/Kairoscope")"

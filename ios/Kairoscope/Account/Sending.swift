@@ -205,9 +205,12 @@ final class Sending {
             guard try store.trying(work, of: person) else { return .done }
             try await server.delete(photo: id, who)
             try store.wasTold(.photo, id, turn, of: person)
-        case .deleteEntry(let id, let ifEmpty, let turn):
+        case .deleteEntry(let id, let ifEmpty, let version, let turn):
             guard try store.trying(work, of: person) else { return .done }
-            if !ifEmpty { try await server.delete(entry: id, who) } else if try await server.deleteIfEmpty(entry: id, who) != nil {
+            if !ifEmpty {
+                // Changed there since it was read. It comes back, or it is asked again.
+                if let now = try await server.delete(entry: id, version: version, who) { return try store.metGone(now, turn, of: person) ? .isBack : .done }
+            } else if try await server.deleteIfEmpty(entry: id, who) != nil {
                 // It got something meanwhile.
                 try store.comesBack(id, of: person)
                 return .isBack

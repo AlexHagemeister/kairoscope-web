@@ -35,6 +35,16 @@ extension Store {
     /// Of whoever is signed in, or was last.
     func sends() throws -> Bool { try database.rows("SELECT 1 FROM account a JOIN notes n ON n.name = 'sends for ' || a.person WHERE n.text = 'yes'") { _ in }.isEmpty == false }
 
+    /// Something of theirs is to go to the account and has not yet. Never so when they do not want that.
+    func isWaiting(_ person: String) throws -> Bool {
+        guard try mayGo(for: person) == true else { return false }
+        return try !database.rows("""
+            SELECT 1 FROM unsent u WHERE ?1 IN (
+              (SELECT owner FROM gone WHERE kind = u.kind AND id = u.id), (SELECT owner FROM entries WHERE u.kind = 'entry' AND id = u.id),
+              (SELECT e.owner FROM photos p JOIN entries e ON e.id = p.entry_id WHERE u.kind = 'photo' AND p.id = u.id)) LIMIT 1
+            """, .text(person)) { _ in }.isEmpty
+    }
+
     // MARK: what is known of one
 
     func isUnsent(_ kind: Kind, _ id: String) throws -> Bool { try !database.rows("SELECT 1 FROM unsent WHERE kind = ? AND id = ?", .text(kind.rawValue), .text(id)) { _ in }.isEmpty }
@@ -169,10 +179,11 @@ extension Store {
         case add(PhotoToSend, turn: Int)
         /// What the library calls it.
         case name(String, libraryId: String, version: Int, turn: Int)
-        case deleteEntry(String, ifEmpty: Bool, turn: Int)
+        /// `version` is the one that they had seen, and 0 when the account never gave one.
+        case deleteEntry(String, ifEmpty: Bool, version: Int, turn: Int)
         case deletePhoto(String, turn: Int)
-        var id: String { switch self { case .save(let id, _, _, _), .name(let id, _, _, _), .deleteEntry(let id, _, _), .deletePhoto(let id, _): id; case .add(let photo, _): photo.id } }
-        var turn: Int { switch self { case .save(_, _, _, let turn), .add(_, let turn), .name(_, _, _, let turn), .deleteEntry(_, _, let turn), .deletePhoto(_, let turn): turn } }
+        var id: String { switch self { case .save(let id, _, _, _), .name(let id, _, _, _), .deleteEntry(let id, _, _, _), .deletePhoto(let id, _): id; case .add(let photo, _): photo.id } }
+        var turn: Int { switch self { case .save(_, _, _, let turn), .add(_, let turn), .name(_, _, _, let turn), .deleteEntry(_, _, _, let turn), .deletePhoto(_, let turn): turn } }
     }
     /// The next thing that can go for this person, and nil when there is nothing. First what was taken off, and then each entry before its
     /// photos. But one that would say nothing any more waits for the photo it got, since the account refuses an entry with neither.
@@ -181,12 +192,12 @@ extension Store {
             try check(person)
             guard try sends() else { return nil }
             let gone = try database.rows("""
-                SELECT u.kind, u.id, u.turn, g.if_empty, (SELECT count(*) FROM gone p JOIN unsent w ON w.kind = 'photo' AND w.id = p.id WHERE p.kind = 'photo' AND p.entry = g.id)
+                SELECT u.kind, u.id, u.turn, g.if_empty, (SELECT count(*) FROM gone p JOIN unsent w ON w.kind = 'photo' AND w.id = p.id WHERE p.kind = 'photo' AND p.entry = g.id), g.version
                 FROM unsent u JOIN gone g ON g.kind = u.kind AND g.id = u.id WHERE g.owner = ? ORDER BY u.turn
-                """, .text(person)) { (isPhoto: $0.text(0) == "photo", id: $0.text(1)!, turn: $0.whole(2)!, ifEmpty: $0.whole(3) == 1, photos: $0.whole(4) ?? 0) }
+                """, .text(person)) { (isPhoto: $0.text(0) == "photo", id: $0.text(1)!, turn: $0.whole(2)!, ifEmpty: $0.whole(3) == 1, photos: $0.whole(4) ?? 0, version: $0.whole(5) ?? 0) }
             for one in gone where !skipped.contains(one.id) {
                 if one.isPhoto { return .deletePhoto(one.id, turn: one.turn) }
-                if !one.ifEmpty || one.photos == 0 { return .deleteEntry(one.id, ifEmpty: one.ifEmpty, turn: one.turn) }
+                if !one.ifEmpty || one.photos == 0 { return .deleteEntry(one.id, ifEmpty: one.ifEmpty, version: one.version, turn: one.turn) }
             }
             let photos = try database.rows("""
                 SELECT p.id, p.entry_id, p.place, p.taken, p.type, p.bytes, p.width, p.height, l.library_id, u.turn, p.version, p.is_ready, e.version FROM unsent u JOIN photos p ON p.id = u.id JOIN entries e ON e.id = p.entry_id
@@ -227,7 +238,7 @@ extension Store {
             return true
         }
     }
-    private func isStill(_ turn: Int) throws -> Bool { try !database.rows("SELECT 1 FROM unsent WHERE turn = ?", .whole(turn)) { _ in }.isEmpty }
+    func isStill(_ turn: Int) throws -> Bool { try !database.rows("SELECT 1 FROM unsent WHERE turn = ?", .whole(turn)) { _ in }.isEmpty }
     /// Its small copy is there. With the next request it is on the account, whether or not an answer comes.
     func isAllThere(_ photo: String) throws { try database.run("UPDATE photos SET sent = 2 WHERE id = ?", .text(photo)) }
 

@@ -185,6 +185,9 @@ final class Store: Sendable {
         ALTER TABLE gone ADD COLUMN if_empty INTEGER NOT NULL DEFAULT 0;
         -- Nothing was ever sent before this, so the account cannot have what was taken off.
         DELETE FROM unsent WHERE id IN (SELECT id FROM gone);
+        """, """
+        -- The account's version of an entry when it was taken off, or a later one that says nothing they had not seen.
+        ALTER TABLE gone ADD COLUMN version INTEGER;
         """]
 
     private func bringUpToDate() throws {
@@ -257,7 +260,7 @@ final class Store: Sendable {
         if try !database.rows("SELECT 1 FROM \(kind == "entry" ? "entries" : "photos") WHERE id = ? AND version IS NOT NULL", .text(id), each: { _ in }).isEmpty, try kind == "photo" || !sends() { throw Store.notHere }
     }
     /// The account would not hear of it, and the next reading would undo it.
-    private static let notHere = Database.Problem(code: -1, description: "What the account has is not changed here.")
+    private static let notHere = Database.Problem(code: -1, description: "What the account has is not changed here while nothing may go there.")
     /// `note` is where its words were until now. They leave there only when they are here.
     func put(_ entry: Entry, _ photo: Photo?, from note: String? = nil) throws {
         try database.change {
@@ -313,7 +316,7 @@ final class Store: Sendable {
         // What it never was asked to take, the account need not be told of.
         let isKnown = try !database.rows(kind == "entry" ? "SELECT 1 FROM entries WHERE id = ? AND (version IS NOT NULL OR tried IS NOT NULL)" : "SELECT 1 FROM photos WHERE id = ? AND (version IS NOT NULL OR sent > 0)", .text(id)) { _ in }.isEmpty
         let owner = kind == "entry" ? "SELECT owner FROM entries WHERE id = ?2" : "SELECT e.owner FROM entries e JOIN photos p ON p.entry_id = e.id WHERE p.id = ?2"
-        try database.run("INSERT OR IGNORE INTO gone (kind, id, at, owner) VALUES (?1, ?2, ?3, (\(owner)))", .text(kind), .text(id), .text(Date().formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))))
+        try database.run("INSERT OR IGNORE INTO gone (kind, id, at, owner, version) VALUES (?1, ?2, ?3, (\(owner)), \(kind == "entry" ? "(SELECT version FROM entries WHERE id = ?2)" : "NULL"))", .text(kind), .text(id), .text(Date().formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))))
         try database.run(kind == "entry" ? "DELETE FROM entries WHERE id = ?" : "DELETE FROM photos WHERE id = ?", .text(id))
         if let entry { try database.run("UPDATE gone SET entry = ? WHERE kind = 'photo' AND id = ?", .text(entry), .text(id)) }
         if isKnown { try unsent(kind, id) } else { try database.run("DELETE FROM unsent WHERE kind = ? AND id = ?", .text(kind), .text(id)) }

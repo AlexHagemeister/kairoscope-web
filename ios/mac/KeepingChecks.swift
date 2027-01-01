@@ -9,9 +9,10 @@ struct Killed: Error {}
 let files = FileManager.default
 
 /// A library that is made up: what it has, and what goes wrong in it.
-private final class FakeShelf: Shelf, @unchecked Sendable {
+final class FakeShelf: Shelf, @unchecked Sendable {
     var isAllowed = true
-    var seesAll: Bool { isAllowed }
+    var isLimited = false, isDumb = false
+    var seesAll: Bool { isAllowed && !isLimited }
     /// Their originals are not on this phone.
     var inCloud: Set<String> = []
     var wasAsked = true
@@ -39,7 +40,10 @@ private final class FakeShelf: Shelf, @unchecked Sendable {
     private func forever() async throws { try await Task.sleep(for: .seconds(3600)) }
     var edited: [String: Data] = [:]
     func file(_ asset: String, mayFetch: Bool) async -> InLibrary? { inCloud.contains(asset) && !mayFetch ? nil : has[asset].map { InLibrary(original: $0, edited: edited[asset]) } }
-    func asset(of libraryId: String) async -> String? { clouds.first { $0.value == libraryId && has[$0.key] != nil }?.key }
+    func asset(of libraryId: String) async throws -> String? {
+        if isDumb { throw ShelfProblem.failed }
+        return clouds.first { $0.value == libraryId && has[$0.key] != nil }?.key
+    }
     func libraryIds(_ assets: [String]) async -> [String: String] { clouds.filter { assets.contains($0.key) } }
 }
 

@@ -116,7 +116,14 @@ final class FakeServer: Server, @unchecked Sendable {
             return .saved(lives[who.person]!.entries[id]!)
         }
     }
-    func delete(entry: String, _ who: Sender) async throws { try change("delete entry \(entry)", who) { if !isGone(who.person, .entry, entry) { delete(who.person, .entry, entry) } } }
+    func delete(entry: String, version: Int, _ who: Sender) async throws -> TheirEntry? {
+        try change("delete entry \(entry)", who) {
+            if isGone(who.person, .entry, entry) { return nil }
+            if let one = lives[who.person]?.entries[entry], one.version != version { return one }
+            delete(who.person, .entry, entry)
+            return nil
+        }
+    }
     func delete(photo: String, _ who: Sender) async throws { try change("delete photo \(photo)", who) { if !isGone(who.person, .photo, photo) { delete(who.person, .photo, photo) } } }
     func deleteIfEmpty(entry: String, _ who: Sender) async throws -> TheirEntry? {
         try change("if-empty \(entry)", who) {

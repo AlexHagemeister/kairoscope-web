@@ -201,6 +201,7 @@ extension Store {
             for one in news.items {
                 if try isGone(kind, id(one)) {
                     if let entry = one as? TheirEntry, try hasMore(entry) { throw AccountProblem.hasMore(entry: entry.id) }
+                    if let entry = one as? TheirEntry { try saw(entry) }
                     continue
                 }
                 try put(one)
@@ -233,6 +234,22 @@ extension Store {
         guard !Content(entry).isBare, try !isTold(.entry, entry.id) else { return false }
         let seen = try database.rows("SELECT seen FROM gone WHERE kind = 'entry' AND id = ?", .text(entry.id)) { $0.text(0) }.first ?? nil
         return seen.map { !Content(entry).isOne(of: $0) } ?? false
+    }
+    /// It says nothing new, so this is the version that is to go.
+    private func saw(_ entry: TheirEntry) throws { try database.run("UPDATE gone SET version = max(coalesce(version, 0), ?) WHERE kind = 'entry' AND id = ?", .whole(entry.version), .text(entry.id)) }
+    /// The account did not delete it, since it has another version by now, and this is it. Where that says something they had not seen,
+    /// it comes back, and this is true. Otherwise it is to go all the same, as that version.
+    func metGone(_ entry: TheirEntry, _ turn: Int, of person: String) throws -> Bool {
+        try database.change {
+            try check(person)
+            guard try isStill(turn) else { return false }
+            guard try hasMore(entry) else {
+                try saw(entry)
+                return false
+            }
+            try comesBack(entry.id, of: person)
+            return true
+        }
     }
     /// It is not taken off after all, and everything is read again, since what came of it meanwhile was passed over.
     func comesBack(_ entry: String, of person: String) throws {

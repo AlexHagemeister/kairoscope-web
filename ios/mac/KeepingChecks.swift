@@ -371,6 +371,22 @@ private func shots() async throws {
     try store.put(copy: PhotoFile.small(data)!, of: photo)
     expect(try keeper.findLost() == .init(butCopies: 1) && store.photos().map(\.id) == [photo] && store.entries().count == 1 && store.waiting().isEmpty, "gone before the camera gave it, with its small copy on the line: the moment stays with that")
 
+    // Whether there is one cannot be told just now: not for its file, and not for what is written down of it.
+    (store, keeper, shelf, photo, _) = try await shoot("", steps: 1)
+    try store.put(copy: PhotoFile.small(data)!, of: photo)
+    let copies = places.last!.folder.appending(path: "Copies")
+    try files.setAttributes([.posixPermissions: 0], ofItemAtPath: copies.path)
+    var lost = keeper.findLost()
+    went = await keeper.keep(photo)
+    try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: copies.path)
+    expect(try lost == .init() && went == .later(isForbidden: false) && store.photos().map(\.id) == [photo] && store.waiting().count == 1, "a small copy that cannot be looked for just now is not taken for none, and nothing goes")
+    let beside = try Database(places.last!.folder.appending(path: "line.sqlite"))
+    try beside.script("ALTER TABLE photos RENAME TO away")
+    lost = keeper.findLost()
+    try beside.script("ALTER TABLE away RENAME TO photos")
+    expect(try lost == .init() && store.photos().map(\.id) == [photo] && store.waiting().count == 1, "nor is a photo that cannot be read")
+    expect(try keeper.findLost() == .init(butCopies: 1) && store.photos().map(\.id) == [photo] && store.waiting().isEmpty, "and when it can be told again, the moment stays with its small copy")
+
     // It is there, and cannot be read just now.
     (store, keeper, shelf, photo, _) = try await shoot("", steps: 2)
     let file = places.last!.folder.appending(path: "Waiting/\(photo).photo")

@@ -78,7 +78,7 @@ final class Keeper {
         }
         let shot: Shot
         do {
-            guard let one = try held[id] ?? store.shot(id) else { return .lost(hasCopy: lose(id)) }
+            guard let one = try held[id] ?? store.shot(id) else { return .lost(hasCopy: try lose(id)) }
             shot = one
         } catch {
             NSLog("A shot could not be read just now: \(error)")
@@ -89,7 +89,7 @@ final class Keeper {
             kept(id, try await shelf.keep(shot) { [store] asset in try? store.named(id, asset) })
         } catch {
             // Only what is known to have no file here is lost.
-            do { if try store.shot(id) == nil { return .lost(hasCopy: lose(id)) } } catch { NSLog("A shot could not be read just now: \(error)") }
+            do { if try store.shot(id) == nil { return .lost(hasCopy: try lose(id)) } } catch { NSLog("A shot could not be read just now: \(error)") }
             return .later(isForbidden: (error as? ShelfProblem) == .notAllowed)
         }
         // The library may write something into the file, such as when it was taken. What it is known by is read from there (lookUp).
@@ -101,12 +101,11 @@ final class Keeper {
         do { try store.kept(id, as: asset) } catch { NSLog("What the library has could not be written down: \(error)") }
     }
     /// Call it only for what is known to be lost. True when there is a small copy. Then the moment stays with that.
-    private func lose(_ id: String) -> Bool {
-        let hasCopy = store.photo(id) != nil && store.hasCopy(of: id)
-        do {
-            if !hasCopy { try store.remove(photo: id) }
-            try store.drop(shot: id)
-        } catch { NSLog("What was lost could not be taken off the line: \(error)") }
+    /// Throws when that cannot be told just now, and then everything is as it was, for the next time.
+    private func lose(_ id: String) throws -> Bool {
+        let hasCopy = try store.read(photo: id) != nil && store.hasCopy(of: id)
+        if !hasCopy { try store.remove(photo: id) }
+        do { try store.drop(shot: id) } catch { NSLog("A shot that is lost is still written down: \(error)") }
         return hasCopy
     }
 
@@ -129,7 +128,9 @@ final class Keeper {
     /// Shots whose file never came, since the app was gone before the camera gave it. Gives how many.
     func findLost() -> Lost {
         var lost = Lost()
-        for one in store.waiting() where !working.contains(one.photo) && !one.hasFile && one.asset == nil { lost.count(hasCopy: lose(one.photo)) }
+        for one in store.waiting() where !working.contains(one.photo) && !one.hasFile && one.asset == nil {
+            do { lost.count(hasCopy: try lose(one.photo)) } catch { NSLog("Whether a photo is lost could not be told just now: \(error)") }
+        }
         return lost
     }
 

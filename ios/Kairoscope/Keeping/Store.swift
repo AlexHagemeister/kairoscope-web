@@ -237,7 +237,8 @@ final class Store: Sendable {
         erase(copyOf: id)
         erased()
     }
-    private func read(photo id: String) throws -> Photo? { try database.rows(Store.photo + " WHERE p.id = ?", .text(id), each: Store.photo).first }
+    /// Nil only when there is none.
+    func read(photo id: String) throws -> Photo? { try database.rows(Store.photo + " WHERE p.id = ?", .text(id), each: Store.photo).first }
     private func forget(_ kind: String, _ id: String) throws {
         try database.run(kind == "entry" ? "DELETE FROM entries WHERE id = ?" : "DELETE FROM photos WHERE id = ?", .text(id))
         try database.run("INSERT OR IGNORE INTO gone (kind, id, at) VALUES (?, ?, ?)", .text(kind), .text(id), .text(Date().formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))))
@@ -361,7 +362,8 @@ final class Store: Sendable {
         if try read(photo: id) == nil { erase(copyOf: id) }
     }
     private func erase(copyOf id: String) { try? FileManager.default.removeItem(at: copy(id)) }
-    func hasCopy(of id: String) -> Bool { (try? Store.isThere(copy(id))) == true }
+    /// Throws when that cannot be told.
+    func hasCopy(of id: String) throws -> Bool { try Store.isThere(copy(id)) }
     /// Nil when there is none. `longest` is in px, and nil for all of it.
     func copy(of id: String, longest: Int? = nil) -> CGImage? {
         guard let source = CGImageSourceCreateWithURL(copy(id) as CFURL, nil) else { return nil }

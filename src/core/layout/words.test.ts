@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { add, type View } from "../time";
 import { footOf, hits, layout, linesOf, pack, prepare, unpack, widthsOf, type Item, type Picture, type Room } from "./index";
-import { event, measure, NOW, on, random, ROOMS, zones } from "./invented-life.fixture";
+import { event, inventedLife, measure, NOW, on, random, ROOMS, zones } from "./invented-life.fixture";
 import { fit, wrap, wrapShared } from "./words";
 import { LARGEST, MAX_LINE_PX, WRAPS_PX } from "./tuning";
 
@@ -51,7 +51,7 @@ describe("a name", () => {
     // A small letter at the end of a line would be in the middle of a word.
     for (const name of ["友達と二人で駅まで走った夏休みの最後の日", "昨日は友達と一緒に海へ行って楽しかったです", "みんなで作ったケーキを食べちゃった日", "コーヒーとケーキを食べに新しいカフェへ行った"]) {
       const [one, two] = lines(name);
-      expect([one + two, /[っゃゅょッャュョー]$/.test(one), /^[っゃゅょッャュョー]/.test(two)]).toEqual([name, false, false]);
+      expect([one + two, /[っゃゅょッャュョ]$/.test(one), /^[っゃゅょッャュョー]/.test(two)]).toEqual([name, false, false]);
     }
     const family = "👩‍👩‍👧‍👦";
     expect(fit(family.repeat(9), measure, 200).text.replaceAll(family, "")).toBe("…");
@@ -95,6 +95,21 @@ describe.each([667, 664, 659, 651] as const)("two things of one date on a phone 
     const { hangs } = seen([theo, bread, coast]);
     expect(hangs.find(({ item }) => item === coast)!.also).toEqual([]);
     expect(hangs.find(({ item }) => item !== coast)!.text).toMatch(/ and 1 more$/);
+  });
+  // A long name takes both depths, and a short one of its date must not be left with the zooms that the long one leaves over.
+  test("in a full life both are still there close in, whichever is long and whichever came first", () => {
+    const next = random(5);
+    for (let k = 0; k < 4; k++) {
+      const date = on(2012 + Math.floor(next() * 14), 1 + Math.floor(next() * 12), 1 + Math.floor(next() * 26));
+      const life = inventedLife(150, k + 2);
+      for (const names of [["Made bread", coast.name], [coast.name, "Made bread"], [theo.name, coast.name]]) {
+        const two = names.map((name) => event(name, date));
+        const prepared = prepare([...life, ...two, old], { zones, now: NOW, room: ROOMS[height], measure, photos: [{ id: "o", entryId: old.id, place: 0, ratio: 1 }], justAdded: two[1].id });
+        const { anchor } = prepared.own.find(({ item }) => item === two[1])!;
+        const { hangs } = layout(prepared, { center: anchor, secPerPx: 200, width: 390 }, NOW);
+        for (const one of two) expect([names, k, one.name, hangs.some(({ item, opacity }) => item === one && opacity > 0.5)]).toEqual([names, k, one.name, true]);
+      }
+    }
   });
   test("a long name by itself has its two lines", () => {
     expect(seen([coast]).hangs.map(({ widths }) => widths.length)).toEqual([2]);

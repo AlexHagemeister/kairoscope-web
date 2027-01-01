@@ -72,7 +72,7 @@ function cut(name: string, measure: Measure, most: number): string {
 const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
 /** What never begins a line, and what never ends one: a small letter there is in the middle of a word. */
 const CLOSES = /^[\p{Pe}\p{Pf}\p{Po}\p{Mn}ーぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ々〜]/u;
-const OPENS = /[\p{Ps}\p{Pi}ーぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ]$/u;
+const OPENS = /[\p{Ps}\p{Pi}ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ]$/u;
 /** A space that may be a line's end. The one that says it must not is none. */
 const SPACE = /[^\S\u00a0\u202f\u2060]$/u;
 

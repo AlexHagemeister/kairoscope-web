@@ -347,10 +347,13 @@ export function prepare(
   const urgent = new Set<Draft>();
   const byRank = (a: Draft, b: Draft) => Number(urgent.has(b)) - Number(urgent.has(a)) || Number(isUnnamed(a)) - Number(isUnnamed(b)) || looseness(b) - looseness(a)
     || (alone.get(a) === alone.get(b) ? 0 : alone.get(b)! - alone.get(a)!) || Number(isJustAdded(b)) - Number(isJustAdded(a)) || byName(a, b) || byId(a, b);
+  /** One name can only speak for what may have been at its own time. */
+  const canShare = (a: Draft, b: Draft) => compare(a.from, b.to) <= 0 && compare(b.from, a.to) <= 0;
   /** Where two lines take both depths, one with others has one line: two things of one time can then still hang one under the other. */
   const sharedOn = isSideways && pictures ? SIDEWAYS_SHARED_NAME_PX : rows.lines === 1 || rows.takes > 1 ? MAX_SHARED_NAME_PX : null;
-  /** Those that have one line for the sake of another of their time, where two would take the depth of that one too. */
-  let oneLine = new Set<Draft>();
+  /** Those that have one line for the sake of another of their time, where two would take the depth of that one too. Known before any hangs, so that how long the other is, and which was first, change nothing. */
+  const isBeside = (a: Draft | undefined, b: Draft) => a !== undefined && compare(at(a), at(b)) === 0 && canShare(a, b);
+  const oneLine = new Set(rows.takes === 1 ? [] : moments.filter((d, i) => isBeside(moments[i - 1], d) || isBeside(moments[i + 1], d)));
   const textOf = ([d, ...rest]: readonly Draft[]): Words => (rest.length > 0 ? wrapShared(d.item.name, rest.length, measure, sharedOn) : oneLine.has(d) ? fit(d.item.name, measure, longest(d.item.id)) : d);
   const hangAs = (all: readonly Draft[]): Request => {
     const [d] = all;
@@ -377,10 +380,8 @@ export function prepare(
   };
   /** A name, and all that it speaks for, by the one whose name it is. */
   let hangs = new Map<Draft, { all: readonly Draft[]; place: Placed | null; nth: number }>();
-  /** One name can only speak for what may have been at its own time. */
-  const canShare = (a: Draft, b: Draft) => compare(a.from, b.to) <= 0 && compare(b.from, a.to) <= 0;
   /** What hangs near in time and may be from its own. */
-  const hostsOf = (d: Draft, canBe: (host: Draft) => boolean) => {
+  const hostsOf = (d: Draft) => {
     const hosts = [...(function* () {
       const i = placeInTime.get(d)!;
       const near = (k: number) => (k >= 0 && k < moments.length ? Math.abs(diffSeconds(at(moments[k]), at(d))) : Infinity);
@@ -389,7 +390,7 @@ export function prepare(
         const k = near(low) < near(high) ? low-- : high++;
         if (near(k) > (d.length + loosest) / 2 + 1) return;
         const host = hangs.get(moments[k]);
-        if (!host?.place || !canBe(moments[k]) || !canShare(moments[k], d)) continue;
+        if (!host?.place || isPictured(moments[k]) || !canShare(moments[k], d)) continue;
         found++;
         yield { host, away: near(k) };
       }
@@ -397,32 +398,8 @@ export function prepare(
     // At one time the last one to have found room, so that what is over it is read as one, and it as the rest.
     return hosts.sort((a, b) => a.away - b.away || b.host.nth - a.host.nth).map(({ host }) => host);
   };
-  /** Where a name of two lines takes both depths: room for it in one line, and if need be the one in its way is in one too. So two of one date each have a name. */
-  const besideOne = (d: Draft, hooks: Hooks): Placed | null => {
-    if (rows.takes === 1) return null;
-    oneLine.add(d);
-    const alone = hangOn(hooks, [d]);
-    if (alone) return alone;
-    for (const host of hostsOf(d, (one) => !oneLine.has(one) && one.widths.length > 1)) {
-      const [other] = host.all;
-      if (host.all.length > 1) continue;
-      hooks.take(host.place!);
-      oneLine.add(other);
-      const again = hangOn(hooks, [other]);
-      const place = again && hangOn(hooks, [d]);
-      if (place) {
-        hangs.set(other, { ...host, place: again });
-        return place;
-      }
-      if (again) hooks.take(again);
-      oneLine.delete(other);
-      hooks.put(host.place!);
-    }
-    oneLine.delete(d);
-    return null;
-  };
   const join = (d: Draft, hooks: Hooks): boolean => {
-    for (const host of hostsOf(d, (one) => !isPictured(one))) {
+    for (const host of hostsOf(d)) {
       hooks.take(host.place!);
       const leads = isJustAdded(d) && host.all.every((one) => canShare(one, d));
       const all = leads ? [d, ...host.all] : [...host.all, d];
@@ -440,11 +417,10 @@ export function prepare(
   for (let pass = 1; ; pass++) {
     const hooks = new Hooks(rows.names.length, now);
     hangs = new Map();
-    oneLine = new Set();
     const lost: Draft[] = [];
     for (const d of moments.toSorted(byRank)) {
       const isNowhere = limitsOf(d).widest <= limitsOf(d).closest;
-      const place = hangOn(hooks, [d]) ?? (isNowhere ? null : besideOne(d, hooks));
+      const place = hangOn(hooks, [d]);
       // One that is its picture can be found by that.
       if (place || isPictured(d) || isNowhere) hangs.set(d, { all: [d], place, nth: hangs.size });
       else if (!join(d, hooks)) lost.push(d);

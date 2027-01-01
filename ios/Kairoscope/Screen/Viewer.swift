@@ -45,10 +45,12 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         onSettings()
     }
     private static let why = "To change this here, let what you catch go to your account."
+    /// What becomes of it, over the button that takes it off.
+    private let fate = UILabel()
     private let words = UIView()
     /// Which one of how many.
     private let which = UILabel()
-    /// What was said when it was first tapped.
+    /// What was said of it when it was first tapped. Nil while nothing is asked.
     private var said: String?
     /// How much of the screen the keyboard has.
     private var typed: CGFloat = 0
@@ -65,7 +67,10 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         pages.delegate = self
         accessibilityViewIsModal = true
         name.onChange = { [weak self] in self?.setNeedsLayout() }
-        name.onBegin = { [weak self] in self?.setNeedsLayout() }
+        name.onBegin = { [weak self] in
+            self?.asksNoMore()
+            self?.setNeedsLayout()
+        }
         name.onEnd = { [weak self] in
             self?.keep()
             self?.setNeedsLayout()
@@ -86,22 +91,26 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         }
         why.say(Look.words(Viewer.why, Look.jost(13), Look.gold, spacing: 0.02, lineHeight: 19, underlined: true))
         words.backgroundColor = Look.ground
-        for view in [name, more, when, add, says, settings, remove, why] { words.addSubview(view) }
+        for view in [name, more, when, add, says, settings, fate, remove, why] { words.addSubview(view) }
         for view in [pages, words, which, close] { addSubview(view) }
         let pull = UIPanGestureRecognizer(target: self, action: #selector(pulled))
         pull.delegate = self
         addGestureRecognizer(pull)
         // The words are over the pages, and a swipe on them turns the page too.
         addGestureRecognizer(pages.panGestureRecognizer)
-        addGestureRecognizer({ let tap = UITapGestureRecognizer(target: self, action: #selector(tapped)); tap.cancelsTouchesInView = false; return tap }())
+        tap.addTarget(self, action: #selector(tapped))
+        tap.cancelsTouchesInView = false
+        tap.delegate = self
+        addGestureRecognizer(tap)
         NotificationCenter.default.addObserver(self, selector: #selector(keyboard), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
         tell()
     }
     required init?(coder: NSCoder) { fatalError() }
+    private let tap = UITapGestureRecognizer()
 
     /// What is said of the one in view.
     private func tell() {
-        said = nil
+        asksNoMore()
         let kept = store.entry(entry)
         (seen, shown) = (kept, (kept?.name ?? "", kept?.words ?? ""))
         let words = unkept[entry] ?? (kept?.name ?? "", kept?.words ?? "")
@@ -116,7 +125,6 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         when.accessibilityTraits = isTheirs ? .staticText : .button
         for one in [add, remove] { one.isHidden = isTheirs }
         why.isHidden = true
-        remove.say(Look.words("take it off the line", Look.jost(13), Look.label, spacing: 0.02, underlined: true))
         which.attributedText = all.count > 1 ? Look.words("\(at + 1) of \(all.count)", Look.jost(13), Look.label, spacing: 0.08) : nil
         says.attributedText = nil
         settings.isHidden = true
@@ -176,30 +184,37 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         // One of several goes by itself. With the last one goes the moment.
         let only = all.count > 1 ? photo : nil
         let its = all.first { only == nil || $0.id == only }.map(keeper.whereabouts)
-        let asks = Viewer.asks(its, hasWords: only == nil && !kept.isBare, isOnAccount: kept.isFromAccount)
-        guard said == asks else {
-            said = asks
-            remove.say(Look.words(asks, Look.jost(13), Look.gold, spacing: 0.02, lineHeight: 19, underlined: true))
+        let (fate, ask) = Viewer.fate(of: its, isOneOfSeveral: only != nil)
+        guard said == fate else {
+            said = fate
+            self.fate.attributedText = Look.words(fate, Look.cormorant(17, 500, italic: true), Look.bright)
+            remove.say(Look.words(ask, Look.jost(13), Look.gold, spacing: 0.02, underlined: true))
             // The second of a double-tap is no answer (DESIGN.md).
             answersFrom = CACurrentMediaTime() + Viewer.waits
-            remove.alpha = 0.2
-            remove.fade(to: 1, Viewer.waits)
-            return setNeedsLayout()
+            for one in [self.fate, remove] {
+                one.alpha = 0.2
+                one.fade(to: 1, Viewer.waits)
+            }
+            setNeedsLayout()
+            return UIAccessibility.post(notification: .layoutChanged, argument: self.fate)
         }
         guard CACurrentMediaTime() >= answersFrom else { return }
         onRemove(Seen(entry: kept, photos: Set(all.map(\.id))), only, its != .nowhereElse)
     }
-    /// What becomes of the photo, what of the account's, and then the question. `its` is nil where there is no photo.
-    private static func asks(_ its: Keeper.Whereabouts?, hasWords: Bool, isOnAccount: Bool) -> String {
-        let photo: String? = switch its {
-        case .library: hasWords ? "the photo stays, your words go." : "it stays in your photos."
-        case .nowhereElse: isOnAccount ? "it is not in your photos." : "it is nowhere else."
-        case .notKnown: isOnAccount ? "it may not be in your photos." : "it may be nowhere else."
-        case nil: isOnAccount ? nil : "it is nowhere else."
+    /// One line that is true, and what the button says. `its` is nil where there is no photo.
+    private static func fate(of its: Keeper.Whereabouts?, isOneOfSeveral: Bool) -> (String, ask: String) {
+        switch its {
+        // Not the words, and nothing in the account.
+        case .library: (isOneOfSeveral ? "This photo stays in your library." : "Only the photo stays, in your library.", "take it off")
+        case .nowhereElse, nil: ("It will be gone for good.", "erase it")
+        case .notKnown: ("It may be gone for good.", "erase it")
         }
-        let ask = its == .library || its == nil && isOnAccount ? "take it off?" : "erase it?"
-        guard isOnAccount else { return photo! + " " + ask }
-        return (photo.map { $0 + "\n" } ?? "") + "it goes from your account too. " + ask
+    }
+    /// They went on with something else.
+    private func asksNoMore() {
+        (said, fate.attributedText) = (nil, nil)
+        remove.say(Look.words("take it off the line", Look.jost(13), Look.label, spacing: 0.02, underlined: true))
+        setNeedsLayout()
     }
     private var answersFrom = 0.0
     private static let waits = 0.6
@@ -406,8 +421,9 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         more.frame = CGRect(x: 32, y: y + 74 + long, width: w - 64, height: words)
         // Right under the words, where they write.
         add.frame = CGRect(x: w / 2 - 32, y: y + 74 + long + words, width: 64, height: 44)
-        // It would show through the keyboard.
-        add.alpha = typed > 0 ? 0 : 1
+        // It would show through the keyboard. And what becomes of it is said where these are.
+        add.alpha = typed > 0 || said != nil && !isAlone ? 0 : 1
+        for one in [says, settings] { one.alpha = said == nil ? 1 : 0 }
         says.frame = CGRect(x: 36, y: add.isHidden ? add.frame.minY : add.frame.maxY, width: w - 72, height: high)
         settings.frame = CGRect(x: w / 2 - 70, y: says.frame.maxY + 4, width: 140, height: 44)
         for one in [remove, why] {
@@ -415,11 +431,19 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
             one.frame = CGRect(x: (w - ceil(size.width) - 8) / 2, y: foot - under - 44, width: ceil(size.width) + 8, height: 44)
         }
         remove.alpha = typed > 0 && isAlone ? 0 : 1
+        fate.sizeToFit()
+        fate.center = CGPoint(x: w / 2, y: remove.frame.minY - 6)
     }
 
     // MARK: fingers and keys
 
+    /// A button does what it is for with the first tap, also while something is written. Were the keyboard sent away first, the button
+    /// would move from under the finger.
+    func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool { gesture !== tap || !(touch.view is UIControl) }
+    /// A text has taps of its own, which would keep this one from being heard.
+    func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { gesture === tap && other is UITapGestureRecognizer }
     @objc private func tapped(_ tap: UITapGestureRecognizer) {
+        if said != nil { asksNoMore() }
         let at = tap.location(in: words)
         if isTheirs, name.frame.contains(at) || !more.isHidden && more.frame.contains(at) { return sayWhy() }
         if name.isFirstResponder || more.isFirstResponder, !name.frame.contains(at), !more.frame.contains(at) { endEditing(true) }

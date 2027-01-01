@@ -66,6 +66,8 @@ final class Opening {
         choosing.frame = view.bounds
         choosing.alpha = 0
         self.choosing = choosing
+        // No name of the line is cut in half where the list begins.
+        line.core.call("asks", true)
         view.addSubview(choosing)
         choosing.fade(to: 1, 0.45)
         UIAccessibility.post(notification: .screenChanged, argument: choosing)
@@ -73,6 +75,7 @@ final class Opening {
     private func leaveChoosing() {
         guard let choosing else { return }
         self.choosing = nil
+        line.core.call("asks", false)
         choosing.isUserInteractionEnabled = false
         choosing.fade(to: 0, 0.3)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { choosing.removeFromSuperview() }
@@ -114,8 +117,11 @@ final class Opening {
 
     /// Someone else is about to be here. It goes at once, whosever it is, and what was written in it is kept.
     func putAway() {
-        choosing?.removeFromSuperview()
-        choosing = nil
+        if let choosing {
+            choosing.removeFromSuperview()
+            self.choosing = nil
+            line.core.call("asks", false)
+        }
         guard let viewer else { return }
         viewer.endEditing(true)
         fetching.stopFull()

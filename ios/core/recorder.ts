@@ -54,6 +54,8 @@ export class Recorder {
   length = 0;
   /** Something was drawn since Swift last took it. */
   isNew = false;
+  /** Swift took what was written since it was last cleared. */
+  taken = false;
   /** Images that are sent in what is written here. */
   private sends: Recorder[] = [];
 
@@ -168,7 +170,8 @@ export class Recorder {
   /** Everything here clears all of it before it draws, so what was written before that can go. */
   clearRect() {
     // Swift had no time for it, so the images in it did not get there.
-    if (this.isNew) for (const image of this.sends) image.isNew = true;
+    if (!this.taken) for (const image of this.sends) image.isNew = true;
+    this.taken = false;
     this.sends = [];
     this.length = 0;
     this.canvas.strength = 1;

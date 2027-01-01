@@ -20,9 +20,12 @@ private func json(_ text: String?) -> [String: Any] {
     (text.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) } as? [String: Any]) ?? [:]
 }
 private func text(_ object: Any) -> String { String(data: try! JSONSerialization.data(withJSONObject: object), encoding: .utf8)! }
+/// How long a drawing takes, and that it is not far longer than it was: 2 to 3 ms for the line and 5 for the disc on an M-series
+/// Mac. There is room for a Mac that is busy.
 private func times(_ bench: Bench, _ what: String) {
     let f = { (n: Double) in String(format: "%.2f", n) }
     print("       \(what): core \(f(median(bench.coreMs))) ms, 99% \(f(worst(bench.coreMs))). drawing \(f(median(bench.drawMs))) ms, 99% \(f(worst(bench.drawMs))). disc \(f(median(bench.discMs))) ms, 99% \(f(worst(bench.discMs)))")
+    expect(median(bench.drawMs) < 9 && median(bench.discMs) < 15, "that is quick enough")
 }
 
 /// What a painter that has drawn `before` makes of `ops`.

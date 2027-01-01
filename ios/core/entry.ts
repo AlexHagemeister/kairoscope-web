@@ -269,6 +269,7 @@ const calls = {
   drawn(which: number) {
     const from = which === 1 ? canvas : disc!.canvas;
     from.recorder.isNew = false;
+    from.recorder.taken = true;
     return [from.recorder.out, from.recorder.length, from.strength];
   },
   letGo,

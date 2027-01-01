@@ -32,17 +32,17 @@ final class Reading: UIView, UIScrollViewDelegate {
     /// Scrolled by this share of their room, words have the place to themselves.
     private static let covers: CGFloat = 0.2
 
+    private var isLong: Bool { (about.words?.count ?? 0) > Reading.short }
+
     init(_ about: About) {
         self.about = about
         super.init(frame: .zero)
-        let isLong = (about.words?.count ?? 0) > Reading.short
         func say(_ label: UILabel, _ text: String, _ font: UIFont, _ color: UIColor, _ spacing: CGFloat, _ lineHeight: CGFloat) {
             let all = NSMutableAttributedString(attributedString: Look.words(text, font, color, spacing: spacing, lineHeight: lineHeight))
             let paragraph = NSMutableParagraphStyle()
             (paragraph.minimumLineHeight, paragraph.maximumLineHeight, paragraph.alignment) = (lineHeight, lineHeight, isLong ? .left : .center)
-            // No word alone on the last line.
-            paragraph.lineBreakStrategy = .pushOut
-            all.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: all.length))
+            // Letters that are set apart are not joined, as on the web.
+            all.addAttributes([.paragraphStyle: paragraph, .ligature: 0], range: NSRange(location: 0, length: all.length))
             label.attributedText = all
             label.numberOfLines = 0
         }
@@ -58,6 +58,8 @@ final class Reading: UIView, UIScrollViewDelegate {
         page.showsVerticalScrollIndicator = false
         page.contentInsetAdjustmentBehavior = .never
         page.delegate = self
+        // Words that take the finger to scroll close with a tap, as all around them does.
+        page.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
         for one in [name, when, words, source] { page.addSubview(one) }
         addSubview(page)
         soft.colors = [0, 1, 1, 0].map { UIColor(white: 0, alpha: $0).cgColor }
@@ -82,6 +84,7 @@ final class Reading: UIView, UIScrollViewDelegate {
         fade(to: 0, isCalm ? 0 : 0.45)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.removeFromSuperview() }
     }
+    @objc private func tapped() { onClose() }
     override func accessibilityPerformEscape() -> Bool {
         onClose()
         return true
@@ -101,27 +104,27 @@ final class Reading: UIView, UIScrollViewDelegate {
             y = one.frame.maxY
         }
         let high = { (label: UILabel) in ceil(label.sizeThatFits(CGSize(width: w, height: .infinity)).height) }
-        // Lines about even, as long as they stay as many.
-        func even(_ label: UILabel) {
+        // Lines about even, or only no word alone on the last one, as long as they stay as many.
+        func even(_ label: UILabel, from least: CGFloat, after gap: CGFloat) {
             let most = high(label)
-            guard most > label.font.pointSize * 2, label.textAlignment == .center else { return put(label, most, after: 0) }
-            var (narrow, wide) = (w / 2, w)
+            guard !isLong else { return put(label, most, after: gap) }
+            var (narrow, wide) = (w * least, w)
             while wide - narrow > 2 {
                 let middle = (narrow + wide) / 2
                 if ceil(label.sizeThatFits(CGSize(width: middle, height: .infinity)).height) > most { narrow = middle } else { wide = middle }
             }
-            put(label, most, after: 0)
+            put(label, most, after: gap)
             label.frame = CGRect(x: (bounds.width - ceil(wide)) / 2, y: label.frame.minY, width: ceil(wide), height: most)
         }
-        even(name)
+        even(name, from: 0.5, after: 0)
         put(when, high(when), after: 6)
-        if about.words != nil { put(words, high(words), after: 13) }
+        if about.words != nil { even(words, from: 0.88, after: 13) }
         if about.source != nil {
             let size = source.attributedTitle(for: .normal)!.boundingRect(with: CGSize(width: w, height: .infinity), options: .usesLineFragmentOrigin, context: nil)
             put(source, max(44, ceil(size.height) + 28), after: 0)
             // No wider than it is, since beside it a tap closes.
             let wide = min(w, ceil(size.width) + 20)
-            source.frame = CGRect(x: words.textAlignment == .left ? x : (bounds.width - wide) / 2, y: source.frame.minY, width: wide, height: source.frame.height)
+            source.frame = CGRect(x: isLong ? x : (bounds.width - wide) / 2, y: source.frame.minY, width: wide, height: source.frame.height)
         }
         page.contentSize = CGSize(width: bounds.width, height: y + edge)
         page.isScrollEnabled = scrolls

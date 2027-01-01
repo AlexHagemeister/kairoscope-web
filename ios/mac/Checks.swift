@@ -44,7 +44,7 @@ private func aLife() -> (has: String, photos: [String: CGImage]) {
 }
 
 /// From now to all of time and back, slowly enough that every zoom is drawn, in a line of its own each time, so that nothing is known yet.
-func pace(script: URL, fonts: URL) throws {
+func pace(script: URL, fonts: URL, out: URL) throws {
     let (life, photos) = aLife()
     let f = { (n: Double) in String(format: "%.2f", n) }
     for (what, all) in [("nothing of one's own", #"{"entries":[],"photos":[]}"#), ("300 photos and 42 spans", life)] {
@@ -59,6 +59,10 @@ func pace(script: URL, fonts: URL) throws {
             let all = bench.frameMs.sorted()
             print("       all of time \(isOut ? "out" : "in "), \(what): \(all.count) frames, median \(f(median(all))) ms, 99% \(f(worst(all))), most \(all.suffix(3).map(f).joined(separator: " ")). core \(f(median(bench.coreMs))), most \(f(bench.coreMs.max() ?? 0)).\(isOut ? " Laying out history \(f(bench.resizeMs)), and the first frames \(f(first)) at most" : "")")
             expect(median(all) < 8, "that is quick enough")
+            if isOut {
+                expect(bench.last("seen") != nil, "the world's history is there")
+                bench.write("11-all-of-time, \(what)", to: out)
+            }
         }
     }
 }
@@ -179,7 +183,7 @@ func checks(script: URL, fonts: URL, out: URL) throws {
     times(bench, "300 photos and 42 spans, zooming")
     for one in bench.compared() { print(String(format: "       %d strips: %.2f ms, 99%% %.2f, %d frames differ, by %d of 255 at most", one.count, one.ms, one.slowest, one.differs, one.most), bench.rows[one.count]?.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" }.joined(separator: " ") ?? "") }
     bench.write("10-a-life", to: out)
-    try pace(script: script, fonts: fonts)
+    try pace(script: script, fonts: fonts, out: out)
     print(failed == 0 ? "All well." : "\(failed) failed.")
     if failed > 0 { exit(1) }
 }

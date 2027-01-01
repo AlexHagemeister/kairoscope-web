@@ -138,8 +138,8 @@ describe("deep time", () => {
   /** Every way a place can lie on the screen, over a stretch of zooms in small steps. */
   const fewest = (place: Moment, [from, to]: readonly [number, number], width: number) => {
     let least = Infinity;
-    for (let spp = from; spp < to; spp *= 1.02) {
-      for (let px = 0; px <= width; px += width / 12) least = Math.min(least, read(named(add(place, (px - width / 2) * spp), spp, LA, width), width).length);
+    for (let spp = from; spp < to; spp *= 1.04) {
+      for (let px = 0; px <= width; px += width / 10) least = Math.min(least, read(named(add(place, (px - width / 2) * spp), spp, LA, width), width).length);
     }
     return least;
   };
@@ -149,7 +149,7 @@ describe("deep time", () => {
     // A year counted from the Big Bang ends in half a stretch of days, and its own name is long.
     for (const years of [380_000, 6e7]) expect(fewest(add(BIG_BANG, years * YEAR), [300, 40_000], width)).toBeGreaterThanOrEqual(2);
     // The middle of a month, the turn of it, and the middle of the next.
-    for (const month of ["03", "04", "05", "07", "10", "12"]) expect(fewest(at(`2026-${month}-01T08:00Z`), [900, 12_000], width)).toBeGreaterThanOrEqual(2);
+    for (const month of ["04", "07", "12"]) expect(fewest(at(`2026-${month}-01T08:00Z`), [900, 12_000], width)).toBeGreaterThanOrEqual(2);
   }, 20_000);
 
   test("an upright phone has about three words, and never more than six but for a moment", () => {

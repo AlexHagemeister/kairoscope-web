@@ -2,13 +2,14 @@
 // decided. Every coordinate it gives is on the screen or a little past its edge.
 
 import { diffSeconds, earliest, type Moment, type View } from "../time";
+import { namesClearOf } from "./clear";
 import type { Window } from "./lanes";
 import { stacksAt, type Stack } from "./pictures";
 import { riseAt, specksAt, type Speck } from "./points";
 import { countsFor, isOnlyNow, lasting, MORE_DIGITS, type Entry, type Item, type Prepared } from "./prepare";
 import { SEEN, type Profile } from "./profile";
 import { passesFrom, ramp, sizeAt, sizesOf, stays } from "./size";
-import { ARRIVES_EARLY, DOT_PX, FADE_ZOOM, FROM_DOT_PX, GAP_PX, HAIR_PAD_PX, HANG_GAP_PX, LANE_PX, MIN_SHAPE_PX, MORE_FADE_PX, MORE_GAP_PX, NAME_INSET_PX, OPEN_PX, OVER_YIELDS_SCREENS, PHONE_PX, SPAN_YIELDS_SCREENS, TOUCHABLE, UNKNOWN_FADE_PX } from "./tuning";
+import { ARRIVES_EARLY, DOT_PX, FADE_ZOOM, FROM_DOT_PX, GAP_PX, HAIR_PAD_PX, HANG_GAP_PX, LANE_PX, MIN_SHAPE_PX, MORE_FADE_PX, MORE_GAP_PX, NAME_INSET_PX, NAME_TALL_PX, OPEN_PX, OVER_YIELDS_SCREENS, PHONE_PX, SPAN_YIELDS_SCREENS, TOUCHABLE, UNKNOWN_FADE_PX } from "./tuning";
 
 export interface ShapeStop {
   readonly x: number;
@@ -207,9 +208,11 @@ export function layout(prepared: Prepared, view: View, now: Moment, rise = 0): L
   }
   const moreWidth = MORE_DIGITS * prepared.digitWidth;
   const more = hiddenCount === 0 ? null : { count: hiddenCount, width: moreWidth, left: width - rows.moreFromRight - moreWidth, y: rows.more, opacity: hiddenWeight };
-  if (more) besideWords(marks, ownFrom, rows.own.length - 1, { px: more.width + MORE_GAP_PX + rows.moreFromRight, opacity: more.opacity }, width, dotX);
+  const isInLane = rows.more < 0;
+  if (more && isInLane) besideWords(marks, ownFrom, rows.own.length - 1, { px: more.width + MORE_GAP_PX + rows.moreFromRight, opacity: more.opacity }, width, dotX);
 
-  const stacks = rows.pictures && prepared.pictures ? stacksAt(prepared.pictures, view, rows.pictures) : [];
+  const lying = rows.pictures && prepared.pictures ? stacksAt(prepared.pictures, view, rows.pictures) : [];
+  const stacks = more && !isInLane ? namesClearOf(lying, { left: more.left, right: width, top: more.y - NAME_TALL_PX, bottom: more.y }, more.opacity) : lying;
   const hangs = hangsAt(prepared, view, now, stacks);
   return {
     marks: marks.filter(({ opacity }) => opacity >= FAINT),

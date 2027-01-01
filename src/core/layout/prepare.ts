@@ -96,7 +96,7 @@ export interface Rows {
   readonly names: readonly number[];
   /** The middle of the photos' row, how tall a picture is, and the baseline of the names under them. Null when there is no such row. */
   readonly pictures: { readonly y: number; readonly size: number; readonly name: number } | null;
-  /** For the words that say how many more spans there are: a baseline, level with the names in the last lane, and how far in from the right. */
+  /** For the words that say how many more spans there are: a baseline, level with the names in the last lane, or at the foot of the lowest screens, and how far in from the right. */
   readonly more: number;
   readonly moreFromRight: number;
 }
@@ -122,7 +122,8 @@ function rowsFor({ height, top, bottom, side = 0 }: Room, hasPhotos: boolean): R
     highest: from + (history - 1) * LANE_PX,
     life: (label - NAME_TALL_PX - from) / 2,
     pictures: hasPhotos && size >= LEAST_PICTURE_PX ? { y: foot - size / 2, size, name: foot + PICTURE_NAME_PX } : null,
-    more: own[own.length - 1] - NAME_RISE_PX,
+    // Where the lane reaches up to the words at the top, they would stand under the way back, and are in the corner at the foot.
+    more: isSideways && own[0] - NAME_RISE_PX - NAME_TALL_PX < top - height / 2 ? foot + PICTURE_NAME_PX : own[own.length - 1] - NAME_RISE_PX,
     moreFromRight: Math.max(NAME_INSET_PX, side),
   };
 }
@@ -423,7 +424,7 @@ export function prepare(
       .filter((e) => e.place !== null),
     digitWidth: measure("0"),
     // No room is kept for lanes that nothing is in, and the words for how many more there are stand level with the last one.
-    rows: { ...rows, own: rows.own.slice(0, used), more: rows.own[used - 1] - NAME_RISE_PX },
+    rows: { ...rows, own: rows.own.slice(0, used), more: rows.more > 0 ? rows.more : rows.own[used - 1] - NAME_RISE_PX },
   };
 }
 

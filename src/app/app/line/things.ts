@@ -399,8 +399,13 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     const ownOpacity = 1 - ownAway;
     const mine = ownLayout(view, now, elapsed);
     let world = past && historyOpacity > 0 ? layout(past, view, now, mine.rise) : NO_LAYOUT;
-    if (world.marks.some(({ y, name }) => name && height / 2 + y - topOf(name.size) < roomTop)) {
-      world = { ...world, marks: clearOf(world.marks, events.header().map((box) => fromLine(box, height))) };
+    /** On low screens the names over the line can meet the words at the top. */
+    const isHigh = ({ y, name }: Mark) => name !== null && height / 2 + y - topOf(name.size) < roomTop;
+    let { marks } = mine;
+    if (world.marks.some(isHigh) || marks.some(isHigh)) {
+      const header = events.header().map((box) => fromLine(box, height));
+      world = { ...world, marks: clearOf(world.marks, header) };
+      marks = clearOf(marks, header);
     }
     lying = mine.stacks;
     const stacks = noteShown > 0 && noteBox ? namesClearOf(mine.stacks, fromLine(noteBox, height), noteShown) : mine.stacks;
@@ -408,12 +413,12 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     // What is over the line stays there, dimmed, while words are under it. While adding, the line stands too near the top for it.
     const overLine = 1 - worldAway;
     const shown: Layout = {
-      marks: [...fade(world.marks, historyOpacity), ...fade(mine.marks, overLine)].map((mark) => (messageShown > 0 && isUnderMessage(mark) ? { ...mark, opacity: mark.opacity * (1 - messageShown) } : mark)),
+      marks: [...fade(world.marks, historyOpacity), ...fade(marks, overLine)].map((mark) => (messageShown > 0 && isUnderMessage(mark) ? { ...mark, opacity: mark.opacity * (1 - messageShown) } : mark)),
       life: mine.life && { ...mine.life, opacity: mine.life.opacity * overLine },
       hangs: fade(mine.hangs, ownOpacity),
       stacks: photosAway === 0 ? stacks : photosAway === 1 ? [] : stacks.map((stack) => ({ ...stack, passing: stack.passing || photosAway > 0.7, counted: stack.counted * (1 - photosAway), hair: stack.hair * ownOpacity, name: stack.name && { ...stack.name, opacity: stack.name.opacity * ownOpacity }, sheets: fade(stack.sheets, 1 - photosAway) })),
       specks: fade(mine.specks, overLine),
-      more: mine.more && { ...mine.more, opacity: mine.more.opacity * overLine * (height / 2 + mine.more.y - LABEL_PX < message.bottom ? 1 - messageShown : 1) },
+      more: mine.more && { ...mine.more, opacity: mine.more.opacity * (mine.more.y > 0 ? ownOpacity : overLine) * (height / 2 + mine.more.y - LABEL_PX < message.bottom ? 1 - messageShown : 1) },
       rise: mine.rise,
     };
     const isResized = last !== null && last.view.width !== view.width;

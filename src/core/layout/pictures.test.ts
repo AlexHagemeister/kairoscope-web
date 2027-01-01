@@ -408,7 +408,7 @@ describe("a moment and its picture", () => {
     }
   });
   // Smaller pictures part sooner, and then the names under them meet.
-  test.each([[ROOM, false], [ROOMS[310], true]] as const)("two names come in as their pictures part, never touch, and grow, and where they would meet one stays", (room, meet) => {
+  test.each([[ROOM, false], [{ ...ROOMS[375], bottom: 44 }, true]] as const)("two names come in as their pictures part, never touch, and grow, and where they would meet one stays", (room, meet) => {
     const walk = event("Another long walk by the lake", on(2026, 12, 14));
     const long = { ...lunch, name: "A very long lunch by the lake" };
     const some = [photo(long, at), photo(walk, new Date(Date.UTC(2026, 11, 14, 20)))];

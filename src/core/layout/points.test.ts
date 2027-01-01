@@ -168,7 +168,8 @@ test("down from the line: the ticks, the names, the photos with theirs, all on t
     expect(history[0]).toBe(own[0]);
     // Held sideways it reaches up beside the words there, and its names keep clear of them.
     if (history.length > 1) expect(-history.at(-1)! + 18).toBeLessThanOrEqual(room.height / 2 - room.top + 1e-6);
-    expect(more).toBe(own.at(-1)! - 7);
+    // On the lowest screens the way back stands where the last lane ends, so the words are at the foot.
+    expect(more).toBe(room.height < 375 ? pictures!.name : own.at(-1)! - 7);
   }
 });
 

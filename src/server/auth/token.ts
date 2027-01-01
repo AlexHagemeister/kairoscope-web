@@ -18,11 +18,11 @@ export const signToken = async (token: string, secret: string) => `${token}.${aw
  * that scripts can read.
  */
 export async function headersForToken(auth: Auth, headers: Headers): Promise<Headers | null> {
-  const sent = /^bearer(?: +(.*))?$/i.exec(headers.get("authorization") ?? "");
-  if (!sent) return null;
+  const sent = headers.get("authorization") ?? "";
+  if (!/^bearer(\s|$)/i.test(sent)) return null;
   const { name } = (await auth.$context).authCookies.sessionToken;
   const asked = new Headers(headers);
   asked.delete("authorization");
-  asked.set("cookie", `${name}=${encodeURIComponent(sent[1] ?? "")}`);
+  asked.set("cookie", `${name}=${encodeURIComponent(sent.slice("bearer".length).trim())}`);
   return asked;
 }

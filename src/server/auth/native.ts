@@ -105,13 +105,13 @@ export async function backToApp(auth: Auth, request: Request, response: Response
 
   // Better Auth has opened a session for this browser. Its cookie is not passed
   // on, so the browser stays as it was, and the session goes: the app gets its own.
+  const [token] = response.headers.getSetCookie().flatMap((cookie) => /^[^=]*session_token=(\w+)/.exec(cookie)?.[1] ?? []);
+  if (!token) return toApp(asked.state, { error: "not_finished" });
   try {
-    const context = await auth.$context;
-    const { name } = context.authCookies.sessionToken;
-    const cookie = response.headers.getSetCookie().find((one) => one.startsWith(`${name}=`))?.split(";")[0];
-    const opened = cookie && (await auth.api.getSession({ headers: new Headers({ cookie }), query: { disableRefresh: true } }));
+    const { internalAdapter } = await auth.$context;
+    // It goes whether or not it could be read, and before anything else can fail.
+    const opened = await internalAdapter.findSession(token).finally(() => internalAdapter.deleteSession(token));
     if (!opened) return toApp(asked.state, { error: "not_finished" });
-    await context.internalAdapter.deleteSession(opened.session.token);
     return await giveCode(auth, opened.user.id, asked);
   } catch (error) {
     logFailure(error);

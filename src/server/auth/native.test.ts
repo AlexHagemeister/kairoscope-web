@@ -73,7 +73,8 @@ function begin() {
 interface Person { email: string; verified?: boolean; googleId?: string }
 
 /** Google's part: the person picks an account, and Google sends the browser back. Only its token server is replaced. */
-async function pickAt(google: string, browser: string, { email, verified = true, googleId = `google-${email}` }: Person) {
+async function pickAt(google: string, browser: string, { email, verified = true, googleId = `google-${email}` }: Person,
+  at = (pathname: string, headers: Record<string, string>) => call("GET", pathname, headers)) {
   const claims = Buffer.from(JSON.stringify({ sub: googleId, email, email_verified: verified, name: "Test" })).toString("base64url");
   const tokens = spyOn(globalThis, "fetch").mockImplementation((async () =>
     Response.json({
@@ -81,7 +82,7 @@ async function pickAt(google: string, browser: string, { email, verified = true,
       id_token: `${Buffer.from('{"alg":"RS256"}').toString("base64url")}.${claims}.c2ln`,
     })) as unknown as typeof fetch);
   try {
-    return await call("GET", `/callback/google?code=c&state=${new URL(google).searchParams.get("state")}`, { cookie: browser });
+    return await at(`/callback/google?code=c&state=${new URL(google).searchParams.get("state")}`, { cookie: browser });
   } finally {
     tokens.mockRestore();
   }
@@ -212,6 +213,36 @@ describe("signing in from the app", () => {
   });
 });
 
+test("works where the site's address is not set, as in development", async () => {
+  delete env.BETTER_AUTH_URL;
+  auth = createAuth(db, LIVE.BETTER_AUTH_SECRET!);
+  const at = (pathname: string, headers = {}) =>
+    handleAuthRequest(new Request(`http://localhost:3163/api/auth${pathname}`, { headers: { host: "localhost:3163", ...headers } }), () => auth);
+  const app = begin();
+  const start = await at(app.start);
+  const google = start.headers.get("location")!;
+  expect(new URL(google).searchParams.get("redirect_uri")).toBe("http://localhost:3163/api/auth/callback/google");
+  const { code } = inApp(await pickAt(google, cookies(start), { email: "ada@example.com" }, at));
+  expect(await db.select().from(sessions)).toEqual([]);
+  // The trade needs no address.
+  expect((await trade(code, app.verifier)).status).toBe(200);
+});
+
+test.each(["findSession", "createVerificationValue"] as const)("leaves no session behind when %s fails on the way back", async (step) => {
+  const app = begin();
+  const start = await call("GET", app.start);
+  const failing = spyOn((await auth.$context).internalAdapter, step).mockRejectedValue(new Error("no database"));
+  try {
+    const back = await pickAt(start.headers.get("location")!, cookies(start), { email: "ada@example.com" });
+    expect(inApp(back)).toEqual({ error: "unavailable", state: app.state });
+    expect(failing).toHaveBeenCalled();
+  } finally {
+    failing.mockRestore();
+  }
+  expect(await db.select().from(users)).toHaveLength(1);
+  expect(await db.select().from(sessions)).toEqual([]);
+});
+
 describe("a code", () => {
   const codeFor = async (app: ReturnType<typeof begin>) => (await throughGoogle(app, { email: "ada@example.com" })).code;
 
@@ -282,6 +313,16 @@ describe("a link someone was led to", () => {
     for (const end of ["/native/return", "/native/return/"]) {
       expect((await call("GET", `${end}?${app.start.split("?")[1]}`, { cookie })).status).toBe(404);
     }
+  });
+
+  test("on another page is refused, and leaves a sign-in on the web alone", async () => {
+    const { start } = begin();
+    for (const site of ["cross-site", "same-site", "same-origin"]) {
+      const response = await call("GET", start, { "sec-fetch-site": site });
+      expect([response.status, response.headers.has("location"), response.headers.has("set-cookie")]).toEqual([403, false, false]);
+    }
+    expect(await db.select().from(verifications)).toEqual([]);
+    expect((await call("GET", start, { "sec-fetch-site": "none" })).status).toBe(302);
   });
 
   test("to Google's page, begun in another browser, gives no code", async () => {
@@ -370,7 +411,7 @@ describe("the token", () => {
       (await whoIs(headers))?.user.email ?? null, (await currentUser(new Headers(headers), () => auth))?.email ?? null,
     ];
     expect(await who({ cookie, ...bearer(token) })).toEqual(["grace@example.com", "grace@example.com"]);
-    for (const authorization of ["Bearer nonsense", "Bearer", "bearer "]) {
+    for (const authorization of ["Bearer nonsense", "Bearer", "bearer ", "Bearer\tnonsense", "bearer \t nonsense"]) {
       expect(await who({ cookie, authorization })).toEqual([null, null]);
     }
     await call("POST", "/sign-out", { cookie, ...bearer("nonsense") });

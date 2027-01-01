@@ -51,6 +51,10 @@ export async function handleAuthRequest(
 async function respond(auth: Auth, request: Request, pathname: string): Promise<Response> {
   if (pathname === TRADE) return tradeCode(auth, request);
   if (pathname === START) {
+    // The app's sheet opens this address directly. A page that sends someone here
+    // could otherwise upset a sign-in on the web that is under way. As in dev-login.ts,
+    // but a browser too old to say is let through.
+    if ((request.headers.get("sec-fetch-site") ?? "none") !== "none") return answer(403, { error: "another_site" });
     const asked = readAsked(new URL(request.url).searchParams);
     return asked ? startForApp(auth, request, asked) : answer(400, { error: "invalid_request" });
   }

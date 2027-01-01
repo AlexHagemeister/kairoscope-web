@@ -396,7 +396,8 @@ test("a failing database answers 503, and what the person wrote is not in the lo
 
 test("API.md lists every error, with its status", () => {
   const doc = readFileSync(path.join(import.meta.dir, "../../app/api/v1/API.md"), "utf8");
-  const listed = [...doc.matchAll(/^\| (\d{3}) \| `(\w+)`/gm)].map(([, status, code]) => `${code} ${status}`);
+  // Signing in has a table of its own, for addresses outside this API.
+  const listed = [...doc.slice(doc.indexOf("\n## Errors")).matchAll(/^\| (\d{3}) \| `(\w+)`/gm)].map(([, status, code]) => `${code} ${status}`);
   const real = [
     ...Object.entries(API_ERRORS).map(([code, [status]]) => `${code} ${status}`),
     ...Object.keys({ ...ENTRY_PROBLEMS, ...PHOTO_PROBLEMS }).map((code) => `${code} ${code === "invalid_request" ? 400 : 422}`),

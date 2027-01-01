@@ -5,8 +5,8 @@ import ImageIO
 // The store, the way from the shutter to the library, and what is taken over from the small test. "Killed" is an error thrown
 // between two steps: nothing after it is done, and the store is opened anew from what is on the disk.
 
-private struct Killed: Error {}
-private let files = FileManager.default
+struct Killed: Error {}
+let files = FileManager.default
 
 /// A library that is made up: what it has, and what goes wrong in it.
 private final class FakeShelf: Shelf, @unchecked Sendable {
@@ -40,7 +40,7 @@ private final class FakeShelf: Shelf, @unchecked Sendable {
     func libraryIds(_ assets: [String]) async -> [String: String] { clouds.filter { assets.contains($0.key) } }
 }
 
-private final class Place {
+final class Place {
     let root = files.temporaryDirectory.appending(path: "kairoscope-checks-\(UUID().uuidString)")
     var folder: URL { root.appending(path: "Kairoscope") }
     var old: URL { root.appending(path: "Line") }
@@ -51,14 +51,14 @@ private final class Place {
     deinit { try? files.removeItem(at: root) }
 }
 /// Counts down, and says when it is there.
-private final class Left: @unchecked Sendable {
+final class Left: @unchecked Sendable {
     private var n: Int
     init(_ n: Int) { self.n = n }
     func next() -> Bool { n -= 1; return n == 0 }
 }
 
-private let timing = #"{"end":null,"start":{"about":false,"from":{"day":1,"hour":2,"minute":56,"month":1,"year":2027},"v":1}}"#
-private func jpeg(_ width: Int = 1200, _ height: Int = 1600, turned: Bool = false) -> Data {
+let timing = #"{"end":null,"start":{"about":false,"from":{"day":1,"hour":2,"minute":56,"month":1,"year":2027},"v":1}}"#
+func jpeg(_ width: Int = 1200, _ height: Int = 1600, turned: Bool = false) -> Data {
     let drawing = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
     drawing.setFillColor(CGColor(srgbRed: 0.4, green: 0.5, blue: 0.3, alpha: 1))
     drawing.fill(CGRect(x: 0, y: 0, width: width, height: height))
@@ -68,14 +68,15 @@ private func jpeg(_ width: Int = 1200, _ height: Int = 1600, turned: Bool = fals
     CGImageDestinationFinalize(out)
     return data as Data
 }
-private func newID() -> String { UUID().uuidString.lowercased() }
-private func contents(_ folder: URL, _ name: String) -> [String] { ((try? files.contentsOfDirectory(atPath: folder.appending(path: name).path)) ?? []).sorted() }
+func newID() -> String { UUID().uuidString.lowercased() }
+func contents(_ folder: URL, _ name: String) -> [String] { ((try? files.contentsOfDirectory(atPath: folder.appending(path: name).path)) ?? []).sorted() }
 
 @MainActor
 func keepingChecks() async throws {
     try ids()
     try store()
     try puttingAside()
+    try await notRead()
     try await racing()
     try await shots()
     try await takingOver()
@@ -188,6 +189,42 @@ private func store() throws {
 }
 
 /// A file that cannot be read goes aside with all that belongs to it, wherever the phone stops the app in between.
+/// "Could not be read" is never "is not there".
+private func notRead() async throws {
+    let place = Place()
+    var store = try place.open()
+    let (entry, id, shot) = (newID(), newID(), newID())
+    try store.put(Entry(id: entry, timing: timing), Photo(id: id, entry: entry, ratio: 1, asset: "in the library"))
+    expect(try store.copy(of: id) == nil, "a photo with no small copy has none")
+    try Data("half a file".utf8).write(to: place.folder.appending(path: "Copies/\(id).jpg"))
+    let isRead = (try? store.copy(of: id)) != nil
+    expect(try !isRead && store.hasCopy(of: id), "one that cannot be read is said to be there, and not that there is none")
+
+    let waiting = place.folder.appending(path: "Waiting")
+    let file = waiting.appending(path: "\(shot).photo")
+    try jpeg().write(to: file)
+    let taken = Date(timeIntervalSince1970: 1_700_000_000)
+    try files.setAttributes([.modificationDate: taken], ofItemAtPath: file.path)
+    // Its name can be read, and nothing else about it.
+    try files.setAttributes([.posixPermissions: 0o400], ofItemAtPath: waiting.path)
+    store = try place.open()
+    let before = store.waiting()
+    try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: waiting.path)
+    store = try place.open()
+    expect(before.isEmpty && store.waiting().first?.at == taken, "a shot whose time cannot be read gets no other, and its own once it can")
+
+    let other = try Database(place.folder.appending(path: "line.sqlite"))
+    try other.script("ALTER TABLE links RENAME TO away")
+    let shelf = FakeShelf()
+    shelf.has["in the library"] = jpeg()
+    let keeper = await Keeper(store: store, shelf: shelf)
+    var isTold = false
+    do { _ = try await keeper.known("in the library") } catch { isTold = true }
+    try other.script("ALTER TABLE away RENAME TO links")
+    let known = try await keeper.known("in the library")
+    expect(isTold && known?.id == id, "whether a photo is on the line already is never guessed")
+}
+
 private func puttingAside() throws {
     /// A line with one photo, its small copy, and a shot on its way, and then its file is damaged. Gives the photo.
     func fill(_ place: Place, _ damage: UInt8) throws -> String {
@@ -303,7 +340,7 @@ private func shots() async throws {
         return (after.store, after, shelf, photo, went)
     }
     func isWhole(_ store: Store, _ shelf: FakeShelf, _ photo: String) -> Bool {
-        store.waiting().isEmpty && shelf.has.count == 1 && store.photo(photo)?.asset == shelf.has.keys.first && store.copy(of: photo) != nil && contents(places.last!.folder, "Waiting").isEmpty
+        store.waiting().isEmpty && shelf.has.count == 1 && store.photo(photo)?.asset == shelf.has.keys.first && (try? store.copy(of: photo)) != nil && contents(places.last!.folder, "Waiting").isEmpty
     }
 
     var (store, keeper, shelf, photo, went) = try await shoot("")
@@ -403,16 +440,25 @@ private func shots() async throws {
     try store.put(Entry(id: id, timing: timing), Photo(id: id, entry: id, ratio: 1, asset: asset))
     shelf.edited[asset] = jpeg(800, 800)
     await keeper.lookUp()
-    expect(store.copy(of: id).map { $0.width == $0.height } == true && store.photo(id)?.ratio == 1, "an edited photo is shown as it looks now")
+    expect((try? store.copy(of: id)).map { $0.width == $0.height } == true && store.photo(id)?.ratio == 1, "an edited photo is shown as it looks now")
     shelf.clouds[asset] = "cloud"
     expect(store.withoutLibraryId().isEmpty && store.withoutLibraryId(at: Date().addingTimeInterval(90_000)).count == 2, "a name in iCloud that was not there is asked for again a day later")
     try store.put(libraryIds: [id: "cloud"])
     shelf.has["new"] = shelf.has.removeValue(forKey: asset)
     shelf.clouds = ["new": "cloud"]
-    let known = await keeper.known("new")
+    let known = try await keeper.known("new")
     let other = newID()
     try store.put(Entry(id: other, name: "other", timing: timing), Photo(id: other, entry: other, ratio: 1, asset: "new"))
-    let (here, there, nowhere) = (await keeper.known("new", on: id), await keeper.known("new", on: other), await keeper.known("new", on: "a third"))
+    // One from the account: this library knows it by its name in iCloud only.
+    let (theirs, server) = (Photo(id: newID(), entry: id, ratio: 1, libraryId: "elsewhere"), shelf)
+    server.has["here"] = jpeg()
+    server.clouds["here"] = "elsewhere"
+    try store.put(theirs)
+    let itsName = await keeper.find(theirs)
+    let missing = await keeper.find(Photo(id: theirs.id, entry: id, ratio: 1, libraryId: "nowhere"))
+    expect(itsName == "here" && store.photo(theirs.id)?.asset == "here" && missing == nil, "a link from the account is found in this library by its name in iCloud, or is not there")
+    try store.remove(photo: theirs.id)
+    let (here, there, nowhere) = (try await keeper.known("new", on: id), try await keeper.known("new", on: other), try await keeper.known("new", on: "a third"))
     expect(here?.id == id && there?.id == other && nowhere == nil, "one that is on two moments is known on each, and may go on a third")
     let found = await keeper.find(store.photo(id)!)
     expect(known?.id == id && found == "new" && store.photo(id)?.asset == "new", "on another phone it is found by its name in iCloud")
@@ -493,7 +539,7 @@ private func takingOver() async throws {
     expect(store.unread().count == 5, "it is known that the files of the test's photos were not read, and that one is not finished")
     await keeper.lookUp()
     let named = try store.photos(of: ids["named"]!)[0].id
-    expect(store.copy(of: named).map { max($0.width, $0.height) } == 640 && !store.unread().contains { $0.id == named }, "and are made anew from the library")
+    expect((try? store.copy(of: named)).map { max($0.width, $0.height) } == 640 && !store.unread().contains { $0.id == named }, "and are made anew from the library")
     store = try place.open()
     expect(try store.entries().count == 5, "and it is taken over only once")
 

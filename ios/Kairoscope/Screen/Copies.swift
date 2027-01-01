@@ -8,6 +8,10 @@ final class Copies: @unchecked Sendable {
     private let lock = NSLock()
     private var all: [String: CGImage] = [:]
     private var asked: Set<String> = []
+    /// Those that are not on this phone, and when the line last wanted each.
+    private var missing: [String: Double] = [:]
+    /// One was wanted that is not here. Comes from any thread.
+    var onMissing: @Sendable () -> Void = {}
     private let reading = DispatchQueue(label: "copies", qos: .userInitiated)
     /// In px. On the line none is drawn larger than about 90 points.
     private static let longest = 360
@@ -29,13 +33,37 @@ final class Copies: @unchecked Sendable {
         return gone
     }
 
+    /// For how long one that is not wanted any more counts as on the screen, in seconds. The line wants what it shows in every frame.
+    private static let lately = 0.5
+    /// Those that the line shows now, or is about to, and that are not here.
+    func wanted() -> [String] {
+        let now = Core.clock() / 1000
+        return lock.withLock { missing.filter { now - $0.value < Copies.lately }.keys.sorted() }
+    }
+    /// Nobody has it, for now.
+    func giveUp(_ ids: [String]) { lock.withLock { for id in ids { missing[id] = nil } } }
+
     /// Nothing while there is none, and then it is on its way.
     func size(_ id: String) -> (Int, Int) {
-        let (image, isNew) = lock.withLock { (all[id], asked.insert(id).inserted) }
+        let now = Core.clock() / 1000
+        let (image, isNew, isBack) = lock.withLock {
+            let last = missing[id]
+            if last != nil { missing[id] = now }
+            return (all[id], asked.insert(id).inserted, last.map { now - $0 >= Copies.lately } ?? false)
+        }
         if let image { return (image.width, image.height) }
+        if isBack { onMissing() }
         if isNew {
             reading.async { [self] in
-                guard let image = store.copy(of: id, longest: Copies.longest).map(Copies.calm) else { return }
+                let image: CGImage
+                do {
+                    guard let one = try store.copy(of: id, longest: Copies.longest) else {
+                        lock.withLock { missing[id] = Core.clock() / 1000 }
+                        return onMissing()
+                    }
+                    image = Copies.calm(one)
+                    store.touch(copyOf: id)
+                } catch { return NSLog("A small copy could not be read just now") }
                 // One that came from the camera meanwhile is newer.
                 lock.withLock { if all[id] == nil && asked.contains(id) { all[id] = image } }
             }
@@ -46,6 +74,7 @@ final class Copies: @unchecked Sendable {
         let calm = Copies.calm(image)
         lock.withLock {
             all[id] = calm
+            missing[id] = nil
             _ = asked.insert(id)
         }
     }
@@ -54,6 +83,7 @@ final class Copies: @unchecked Sendable {
             for id in ids {
                 all[id] = nil
                 asked.remove(id)
+                missing[id] = nil
             }
         }
     }

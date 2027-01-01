@@ -176,14 +176,21 @@ final class Keeper {
     /// One that was chosen out of the library. What its file says comes next (read).
     func add(_ entry: Entry, _ photo: Photo, from note: String? = nil) -> Bool { (try? store.put(entry, photo, from: note)) != nil }
     /// The one that this is, if it is on the line already, or on that moment. On another phone than before it has another name here, and the same in iCloud.
-    func known(_ asset: String, on entry: String? = nil) async -> Photo? {
+    /// Throws when that cannot be told just now. Taken for a no, it would be put there twice.
+    func known(_ asset: String, on entry: String? = nil) async throws -> Photo? {
         let isIt = { (photo: Photo) in entry == nil || photo.entry == entry }
-        if let photo = store.photos(inLibrary: asset, nil).first(where: isIt) { return photo }
+        if let photo = try store.photos(inLibrary: asset, nil).first(where: isIt) { return photo }
         guard shelf.isAllowed, let name = await shelf.libraryIds([asset])[asset] else { return nil }
-        return store.photos(inLibrary: asset, name).first(where: isIt)
+        return try store.photos(inLibrary: asset, name).first(where: isIt)
     }
     /// What the library calls it here. That changes with the phone, and its name in iCloud does not.
     func find(_ photo: Photo) async -> String? {
+        // One from the account may be in this library too. Whether they let Kairoscope look is asked when they open it.
+        if photo.asset == nil, let name = photo.libraryId {
+            guard await shelf.ask(), let asset = await shelf.asset(of: name) else { return nil }
+            do { try store.put(asset: asset, of: photo.id) } catch { NSLog("What the library calls a photo could not be written down: \(error)") }
+            return asset
+        }
         guard let asset = photo.asset, shelf.isAllowed, !shelf.has(asset), let name = photo.libraryId, let new = await shelf.asset(of: name) else { return photo.asset }
         do { try store.put(asset: new, of: photo.id) } catch { NSLog("What the library calls a photo now could not be written down: \(error)") }
         return new

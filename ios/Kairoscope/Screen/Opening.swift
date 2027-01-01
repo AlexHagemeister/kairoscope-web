@@ -5,9 +5,11 @@ import UIKit
 final class Opening {
     private let line: LineView
     private let keeper: Keeper
+    private let fetching: Fetching
     private var store: Store { keeper.store }
     private var viewer: Viewer?
-    var isOpen: Bool { viewer != nil }
+    private var choosing: Choosing?
+    var isOpen: Bool { viewer != nil || choosing != nil }
 
     /// They want to say anew when it was.
     var onWhen: (_ entry: String) -> Void = { _ in }
@@ -20,12 +22,12 @@ final class Opening {
     /// Also to erase something takes a little room.
     static let stillThere = "That could not be taken off. It is still on the line. This phone may have no room left."
 
-    init(line: LineView, keeper: Keeper) { (self.line, self.keeper) = (line, keeper) }
+    init(line: LineView, keeper: Keeper, fetching: Fetching) { (self.line, self.keeper, self.fetching) = (line, keeper, fetching) }
 
     func open(_ about: String, in view: UIView) {
         guard viewer == nil, let opened = try? JSONDecoder().decode(Core.Opened.self, from: Data(about.utf8)), !opened.pages.isEmpty,
               opened.pages.allSatisfy({ store.entry($0.entry) != nil }) else { return }
-        let viewer = Viewer(opened, keeper: keeper) { [line] in line.core.call("when", $0)?.toString() ?? "" }
+        let viewer = Viewer(opened, keeper: keeper, fetching: fetching) { [line] in line.core.call("when", $0)?.toString() ?? "" }
         viewer.frame = view.bounds
         viewer.onClose = { [weak self] in self?.close() }
         viewer.onSay = { [weak self] in self?.say($0, $1, $2) ?? true }
@@ -45,7 +47,28 @@ final class Opening {
         let from = viewer.photo.flatMap(line.lies) ?? viewer.pictureFrame.insetBy(dx: 40, dy: 40)
         Flight.move(viewer.pictureShown, from: from, to: viewer.pictureFrame, in: view) { viewer.hidePicture(false) }
     }
-    func layout(_ bounds: CGRect) { viewer?.frame = bounds }
+    /// Several names, and a tap on one opens it.
+    func choose(_ about: String, in view: UIView, under top: CGFloat) {
+        guard !isOpen, let all = try? JSONDecoder().decode([Core.Choice].self, from: Data(about.utf8)), !all.isEmpty else { return }
+        let choosing = Choosing(all, under: top) { [weak self] entry in
+            self?.leaveChoosing()
+            if let entry { self?.line.core.call("pick", entry) }
+        }
+        choosing.frame = view.bounds
+        choosing.alpha = 0
+        self.choosing = choosing
+        view.addSubview(choosing)
+        choosing.fade(to: 1, 0.45)
+        UIAccessibility.post(notification: .screenChanged, argument: choosing)
+    }
+    private func leaveChoosing() {
+        guard let choosing else { return }
+        self.choosing = nil
+        choosing.isUserInteractionEnabled = false
+        choosing.fade(to: 0, 0.3)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { choosing.removeFromSuperview() }
+    }
+    func layout(_ bounds: CGRect) { for one in [viewer, choosing] as [UIView?] { one?.frame = bounds } }
     /// The app may be gone after this, and what is being written with it.
     func left() { viewer?.keep() }
 
@@ -67,13 +90,27 @@ final class Opening {
         viewer.hidePicture(true)
         Flight.move(got.image, from: view.convert(got.from, from: nil), to: viewer.pictureFrame, in: view) { viewer.hidePicture(false) }
     }
+    /// The small copy of one from the account is here now.
+    func came(_ copy: CGImage, of photo: String) { viewer?.came(UIImage(cgImage: copy), of: photo) }
     func lookAgain(at photo: String) {
         guard let viewer else { return }
         if store.photo(photo) != nil { viewer.lookAgain(at: photo) } else if !viewer.drop(photo) { close(toTheLine: false) }
     }
 
+    /// Someone else is about to be here. It goes at once, whosever it is, and what was written in it is kept.
+    func putAway() {
+        choosing?.removeFromSuperview()
+        choosing = nil
+        guard let viewer else { return }
+        viewer.endEditing(true)
+        fetching.stopFull()
+        self.viewer = nil
+        line.isCovered = false
+        viewer.removeFromSuperview()
+    }
     private func close(toTheLine: Bool = true) {
         guard let viewer, let view = viewer.superview else { return }
+        fetching.stopFull()
         self.viewer = nil
         viewer.endEditing(true)
         line.isCovered = false

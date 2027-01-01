@@ -127,6 +127,28 @@ describe("the core of the iPhone app", () => {
     expect(logged).toEqual([]);
   });
 
+  test("what the web has is said as the web says it, and a date from a newer Kairoscope breaks nothing", () => {
+    const { core, run, last, tap, logged } = phone();
+    const year = (of: number, about = false) => ({ v: 1, from: { year: of }, about });
+    core.have(JSON.stringify({
+      entries: [
+        { id: "span", name: "The bakery", timing: { start: year(2012, true), end: year(2016, true) } },
+        { id: "on", name: "The cello", timing: { start: year(2019), end: "ongoing" } },
+        { id: "until", name: "The sea", timing: { start: "unknown", end: year(2010) } },
+        { id: "new", name: "From a newer one", timing: { start: { v: 2, somewhere: "else" }, end: null } },
+      ],
+      photos: [{ id: "p", entryId: "new", place: 1, ratio: 1 }],
+    }));
+    run(2000);
+    expect([core.when("span"), core.when("on"), core.when("until"), core.when("new")]).toEqual(["around 2012 to around 2016", "since 2019", "until 2010", ""]);
+    expect(logged).toEqual(["A moment has a date that cannot be read."]);
+    // A span lies over the line, in a lane of its own.
+    core.visit("span", "");
+    run(6000);
+    for (let y = LINE - 60; y > 190 && !last("open"); y -= 12) tap(WIDTH / 2, y);
+    expect(JSON.parse(last("open") ?? "{}").pages).toContainEqual({ entry: "span" });
+  });
+
   test("a moment of two photos opens with both, in their order, and one of words alone with none", () => {
     const { core, run, last, tap, drag, copies, logged } = phone();
     for (const id of ["p1", "p2"]) copies.add(id);
@@ -320,5 +342,80 @@ describe("the core of the iPhone app", () => {
     expect(reads("  ", " ")).toEqual({ name: "" });
     expect(reads("a".repeat(201), "")).toEqual({ name: "", words: "a".repeat(201) });
     expect(reads("a".repeat(201), "more")).toEqual({ problem: "That name is too long." });
+  });
+
+  describe("someone's life has just come", () => {
+    const hoursAgo = (hours: number) => {
+      const at = new Date(Date.now() - hours * 3_600_000);
+      return { start: { v: 1, from: { year: at.getFullYear(), month: at.getMonth() + 1, day: at.getDate(), hour: at.getHours(), minute: at.getMinutes() }, about: false }, end: null };
+    };
+    const life = (...ages: number[]) => JSON.stringify({
+      entries: ages.map((age, i) => ({ id: `e${i}`, name: `Thing ${i}`, timing: hoursAgo(age) })),
+      photos: ages.map((_, i) => ({ id: `p${i}`, entryId: `e${i}`, place: 1, ratio: 1 })).filter((_, i) => i % 2 === 0),
+    });
+
+    test("the line eases out once until the newest are in view, and now stays in the middle", () => {
+      const { core, run, last } = phone();
+      core.have(life(900, 90, 70, 50, 30, 40, 80));
+      run(200);
+      const before = last("caption");
+      core.easeOut();
+      run(4000);
+      expect(last("caption")).not.toBe(before);
+      expect(last("away")).not.toBe("yes");
+      expect(core.onDot(WIDTH / 2)).toBe(true);
+      expect(core.newest()).toEqual(["p4", "p2", "p6", "p0"]);
+      const caption = last("caption");
+      core.easeOut();
+      run(2000);
+      expect(last("caption")?.split(" at ")[0]).toBe(caption!.split(" at ")[0]);
+    });
+
+    test("a touch stops it, and adds nothing", () => {
+      const { core, run, told, last, tap } = phone();
+      core.have(life(90_000, 80_000, 70_000, 60_000, 50_000));
+      run(200);
+      core.easeOut();
+      run(150);
+      tap(100);
+      const caption = last("caption");
+      run(3000);
+      expect(told.some(([what]) => what === "began")).toBe(false);
+      expect(last("caption")?.slice(0, 6)).toBe(caption!.slice(0, 6));
+    });
+
+    test("several that one tap may mean are told by their names, and the chosen one opens", () => {
+      const { core, run, last, tap } = phone();
+      // More spans than there are lanes for.
+      core.have(JSON.stringify({ entries: Array.from({ length: 14 }, (_, i) => ({ id: `e${i}`, name: `Thing ${i}`, timing: { ...hoursAgo(50 + i), end: "ongoing" } })), photos: [] }));
+      core.easeOut();
+      run(4000);
+      for (let y = 190; y < HEIGHT - 100 && !last("choose"); y += 10) if (Math.abs(y - LINE) > 90) tap(WIDTH - 40, y);
+      const all = JSON.parse(last("choose")!) as { entry: string; name: string; when: string }[];
+      expect(all.length).toBeGreaterThan(1);
+      expect(all[0].name).toStartWith("Thing");
+      expect(all[0].when).not.toBe("");
+      core.pick(all[0].entry);
+      expect(JSON.parse(last("open")!)).toEqual({ pages: [{ entry: all[0].entry }], at: 0 });
+    });
+  });
+
+  test("as long as the present is in the middle, the caption says now, however far out", () => {
+    const { core, run, last, drag } = phone();
+    core.have('{"entries":[],"photos":[]}');
+    run(100);
+    for (let i = 0; i < 2; i++) {
+      drag(700, 250);
+      run(600);
+    }
+    const today = last("caption");
+    // A little to the side, which is less than what counts as leaving.
+    for (const [kind, x] of [[0, 200], [1, 230], [1, 198.5], [2, 198.5]]) {
+      core.touch(kind, 1, x, 700, performance.now(), true, false);
+      run(100);
+    }
+    run(1000);
+    expect(last("away")).not.toBe("yes");
+    expect(last("caption")).toBe(today);
   });
 });

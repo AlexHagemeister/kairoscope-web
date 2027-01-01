@@ -32,11 +32,13 @@ final class Catching {
     var onBack: (_ got: Got?, _ known: String?) -> Void = { _, _ in }
     /// Something else is known of a photo: it is in the library, or is not and will not be yet, or was lost.
     var onNews: (_ photo: String) -> Void = { _ in }
+    /// More may be known of photos than before, such as what their files are.
+    var onLookedUp: () -> Void = {}
     /// Something that has to be said, wherever they are by now.
     var onProblem: (_ words: String, _ inSettings: Bool) -> Void = { _, _ in }
 
     static let noRoom = "That could not be kept. This phone may have no room left."
-    private static let draft = "draft"
+    private static let draft = Store.draft
 
     init(line: LineView, keeper: Keeper, shelf: Shelf) {
         (self.line, self.keeper, self.shelf) = (line, keeper, shelf)
@@ -145,6 +147,13 @@ final class Catching {
         line.isUserInteractionEnabled = true
         offer.isHidden = false
         if isBack { onBack(got, known) }
+    }
+    /// Someone else is about to be here. What is written and what was caught is kept with who did it, and the rest goes.
+    func putAway() {
+        offer.leave()
+        if offer.isThere { offer.leave(keeping: false) }
+        flying = [:]
+        if !isIdle { close() }
     }
     func left() {
         offer.leave()
@@ -284,7 +293,7 @@ final class Catching {
     /// New moments on their way to the line, each by its photo. They are written down already, and the line has not got them yet.
     private var flying: [String: String] = [:]
     /// The photos and their moments.
-    private var inTheAir: Set<String> { Set(flying.keys).union(flying.values) }
+    var inTheAir: Set<String> { Set(flying.keys).union(flying.values) }
 
     private func shoot() {
         guard isTaking, panel.shows == .camera else { return }
@@ -344,6 +353,7 @@ final class Catching {
             case .kept:
                 onNews(id)
                 await keeper.lookUp()
+                onLookedUp()
             case .later where !isAllowed && moment != nil: onNews(id)
             case .later where !isAllowed: leaveWaiting(id, small, over: seen)
             case .later(let isForbidden):
@@ -391,7 +401,8 @@ final class Catching {
     private func keep(_ small: CGImage?, for id: String) {
         guard let small, line.copies[id] == nil, store.photo(id) != nil else { return }
         line.copies.show(small, for: id)
-        if store.copy(of: id, longest: 16) == nil { try? store.put(copy: small, of: id) }
+        // One that is there, or may be, is the better one.
+        if (try? store.hasCopy(of: id)) == false { try? store.put(copy: small, of: id) }
     }
     private func hasCopy(_ id: String, _ copy: CGImage) {
         line.copies.show(copy, for: id)
@@ -455,7 +466,14 @@ final class Catching {
                 // After each wait: they may have gone on to something else (letGoOfBringing).
                 guard self.bringing == adding else { return }
                 // One that is there already is not put there twice.
-                let known = await self.keeper.known(asset, on: self.joined)
+                let known: Photo?
+                do { known = try await self.keeper.known(asset, on: self.joined) } catch {
+                    guard self.bringing == adding else { return }
+                    self.bringing = nil
+                    self.panel.brings(false)
+                    self.panel.reach = .all
+                    return self.onProblem("That photo could not be read.", false)
+                }
                 guard self.bringing == adding else { return }
                 if known == nil && small != nil {
                     // To open it again later, it has to be allowed to see it. Without that, its small copy is on the line all the same.
@@ -502,6 +520,7 @@ final class Catching {
         // The library gives its original, and this is how it looks now. Where Kairoscope may not see it, this is all there is.
         await keeper.read(data, of: photo.id, asItStays: !shelf.has(asset))
         await keeper.lookUp()
+        onLookedUp()
     }
     /// It is on the line, or on the moment that was to get it.
     private func go(to photo: Photo) {
@@ -546,6 +565,7 @@ final class Catching {
             if brought.isRefused { onProblem("That photo is not in your library yet. Kairoscope cannot put photos there.", true) }
             if brought.later > 0 { onProblem("That photo is not in your library yet. Kairoscope tries again when you come back to it.", false) }
             await keeper.lookUp()
+            onLookedUp()
         }
     }
     private func tellLost(_ lost: Keeper.Lost) {

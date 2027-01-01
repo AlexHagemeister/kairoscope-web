@@ -85,6 +85,8 @@ final class Database: @unchecked Sendable {
         try step(sql, values) { all.append(try each($0)) }
         return all
     }
+    /// How many rows were ever written, for telling whether anything was.
+    func changes() throws -> Int { lock.withLock { Int(sqlite3_total_changes64(connection)) } }
     /// Several statements, with nothing to fill in.
     func script(_ sql: String) throws {
         try lock.withLock {

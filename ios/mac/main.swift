@@ -9,4 +9,5 @@ setbuf(stdout, nil)
 let arguments = CommandLine.arguments
 let (script, fonts, out) = (URL(fileURLWithPath: arguments[1]), URL(fileURLWithPath: arguments[2]), URL(fileURLWithPath: arguments[3]))
 try await keepingChecks()
+try await accountChecks()
 try checks(script: script, fonts: fonts, out: out)

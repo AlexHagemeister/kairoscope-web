@@ -22,8 +22,6 @@ const SINCE_SECONDS = 12 * YEAR_SECONDS;
 const FROM_DOT_PX = 120;
 const JUST_SECONDS = 600;
 const MINUTE_SECONDS = 60;
-/** The line stops a moment after the tap. */
-const RESTED_PX = 30;
 
 /**
  * Where to look once it is on the line. Something from the last minutes would be out of sight at the
@@ -42,12 +40,12 @@ export function lookAtPlaced(timing: EntryTiming, view: View, zones: Zones, now:
   return lookAtShown(timing, view, zones, now);
 }
 /**
- * The same once the line held still for it while it was added. `rested` is what the line may still rest on, for someone
- * who came from the present. If it does, they are at the present again, exactly: a second off is nothing from far out,
+ * The same once the line held still for it while it was added. `rested` are the times the line stopped at by itself: where
+ * the present was, or what was added. If one is still in the middle, they are at the present again, exactly: a second off is nothing from far out,
  * and closer in the dot would be gone.
  */
 export function lookAtPut(timing: EntryTiming, view: View, zones: Zones, now: Moment, rested: readonly Moment[]): Gaze | null {
-  if (!rested.some((at) => Math.abs(xOf(at, view) - view.width / 2) < RESTED_PX)) return lookAtPlaced(timing, view, zones, now);
+  if (!rested.some((at) => Math.abs(xOf(at, view) - view.width / 2) < 1)) return lookAtPlaced(timing, view, zones, now);
   const home = { ...HOME, secPerPx: view.secPerPx };
   return lookAtPlaced(timing, viewOf(home, now, view.width), zones, now) ?? home;
 }

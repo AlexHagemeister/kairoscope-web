@@ -290,6 +290,7 @@ describe("where to look", () => {
     const present = { day: 0, sec: 0 };
     // What just happened stands beside it, from far out nothing seems to move, and what is in view stays so.
     expect(put("just now", home.secPerPx)).toEqual(lookAtPlaced(begin().timing, { ...home, center: later }, zones, later));
+    expect(put("just now", 1 / 600)).toEqual(put("just now", home.secPerPx));
     expect(put("just now", 3600)).toEqual({ offset: present, secPerPx: 3600 });
     expect(put("12 minutes ago", 10)).toEqual({ offset: present, secPerPx: 10 });
     // Someone who has gone elsewhere meanwhile stays there.

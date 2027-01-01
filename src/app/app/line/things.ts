@@ -219,6 +219,8 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   /** The date the pin is for. It stays with that, however long ago it is by now. */
   let pinned = "";
   let holding = false;
+  /** The present, when the line last stood at it while adding. That is where it stopped, unless someone has moved it since. */
+  let stopped: Moment | null = null;
   let last: { view: View; now: Moment; time: number; height: number; layout: Layout } | null = null;
   /** Where the stacks lie, also while they are away. */
   let lying: readonly Stack[] = [];
@@ -387,6 +389,8 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     }
 
     const pointing = held !== null;
+    const heading = composing ? events.heading() : null;
+    if (heading && isHome(heading)) stopped = view.center;
     // Under a finger on the dot it is always now.
     if (!composing && (held ?? touched)?.isNow) pin = now;
     hearTicks(view, time);
@@ -639,6 +643,8 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
         pinned = "";
       }
       if (!last || !here) return;
+      // The line may hold from the next frame on.
+      stopped = isHome(here) ? last.now : null;
       if (on) cameFrom = { gaze: here, now: last.now };
       else if (cameFrom) {
         // Near the Big Bang they were looking at a time, and elsewhere at so long ago.
@@ -667,7 +673,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     },
     /** It is saved, and will be among the entries at once. `all` is what there is to see, when it was one of several. */
     place(id: string, timing: EntryTiming, all = timing, isOneOfMany = false) {
-      const rested = cameFrom && isHome(cameFrom.gaze) ? [cameFrom.now, ...(pin ? [pin] : [])] : [];
+      const rested = stopped ? [stopped, ...(pin ? [pin] : [])] : [];
       cameFrom = null;
       holding = false;
       justAdded = id;

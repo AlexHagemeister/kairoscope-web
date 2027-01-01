@@ -449,20 +449,24 @@ final class Catching {
                 #if targetEnvironment(simulator)
                 try? await Task.sleep(for: .seconds(StandIn.bringing))
                 #endif
-                guard self.bringing == adding, self.isTaking else { return }
-                self.bringing = nil
-                self.panel.brings(false)
+                // After each wait: they may have gone on to something else (letGoOfBringing).
+                guard self.bringing == adding else { return }
                 // One that is there already is not put there twice.
                 let known = await self.keeper.known(asset, on: self.joined)
-                guard self.isTaking else { return }
+                guard self.bringing == adding else { return }
+                if known == nil && small != nil {
+                    // To open it again later, it has to be allowed to see it. Without that, its small copy is on the line all the same.
+                    _ = await self.shelf.ask()
+                    guard self.bringing == adding else { return }
+                }
+                self.bringing = nil
+                self.panel.brings(false)
                 if let known { return self.go(to: known) }
                 guard let data, let small else {
                     self.panel.reach = .all
                     return self.onProblem("That photo could not be read.", false)
                 }
-                // To open it again later, it has to be allowed to see it. Without that, its small copy is on the line all the same.
-                _ = await self.shelf.ask()
-                guard self.isTaking, let when = self.core.when("chose", said.when, said.fraction, said.offset) else { return }
+                guard let when = self.core.when("chose", said.when, said.fraction, said.offset) else { return }
                 await self.chose(data, small, asset, when)
             }
         }

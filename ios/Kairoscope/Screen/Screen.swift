@@ -75,16 +75,28 @@ final class Screen: UIViewController {
         opening.layout(view.bounds)
     }
 
+    /// One after another, since UIKit shows none over one that has another over it already.
+    private var tellings: [UIAlertController] = []
+    private func tellNext() { if let next = tellings.first { (presentedViewController ?? self).present(next, animated: true) } }
     /// Something that has to be said, wherever they are by now.
     private func tell(_ words: String, inSettings: Bool = false, then: @escaping () -> Void = {}) {
         let alert = UIAlertController(title: nil, message: words, preferredStyle: .alert)
+        let isOver = { [weak self] in
+            self?.tellings.removeFirst()
+            self?.tellNext()
+        }
         if inSettings {
             alert.addAction(UIAlertAction(title: "Settings", style: .default) { _ in
                 if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                isOver()
             })
         }
-        alert.addAction(UIAlertAction(title: "OK", style: .cancel) { _ in then() })
-        (presentedViewController ?? self).present(alert, animated: true)
+        alert.addAction(UIAlertAction(title: "OK", style: .cancel) { _ in
+            then()
+            isOver()
+        })
+        tellings.append(alert)
+        if tellings.count == 1 { tellNext() }
     }
 
     @objc private func left() {

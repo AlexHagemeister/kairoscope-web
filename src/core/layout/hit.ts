@@ -1,6 +1,7 @@
 import type { Hang, Layout, Mark } from "./frame";
 import type { Stack } from "./pictures";
 import { FINGER_PX, LANE_PX, NAME_TALL_PX, nameRise, TOUCHABLE } from "./tuning";
+import { footOf } from "./words";
 
 export type Hit = { readonly mark: Mark } | { readonly hang: Hang } | { readonly life: true } | { readonly stack: Stack } | { readonly more: true };
 
@@ -46,7 +47,7 @@ export function hits({ marks, life, hangs, stacks, more }: Layout, x: number, y:
     const shape = left > right ? Infinity : awayFrom(left, right, name ? top : mark.y, mark.y);
     consider({ mark }, name ? Math.min(shape, awayFrom(name.left, name.left + name.width, top, mark.y)) : shape);
   }
-  for (const hang of hangs) if (hang.opacity >= TOUCHABLE) consider({ hang }, awayFrom(hang.left, hang.left + hang.width, hang.y - NAME_TALL_PX * hang.size, hang.y));
+  for (const hang of hangs) if (hang.opacity >= TOUCHABLE) consider({ hang }, awayFrom(hang.left, hang.left + hang.width, hang.y - NAME_TALL_PX * hang.size, footOf(hang)));
   if (life && life.opacity >= TOUCHABLE) consider({ life: true }, awayFrom(life.left, life.right, life.y, life.y));
   // Backwards, because the one that lies over another comes after it.
   for (const stack of stacks.toReversed()) {
@@ -59,7 +60,7 @@ export function hits({ marks, life, hangs, stacks, more }: Layout, x: number, y:
     if (!holder) continue;
     consider({ stack: holder }, awayFrom(stack.x - width / 2, stack.x + width / 2, stack.y - stack.size / 2, stack.y + stack.size / 2));
     const { name } = stack;
-    if (name && name.opacity >= TOUCHABLE) consider({ stack: holder }, awayFrom(name.left, name.left + name.width, name.y - NAME_TALL_PX * name.size, name.y));
+    if (name && name.opacity >= TOUCHABLE) consider({ stack: holder }, awayFrom(name.left, name.left + name.width, name.y - NAME_TALL_PX * name.size, footOf(name)));
   }
   if (more && more.opacity >= TOUCHABLE) consider({ more: true }, awayFrom(more.left, more.left + more.width, more.y - LANE_PX / 2, more.y));
 

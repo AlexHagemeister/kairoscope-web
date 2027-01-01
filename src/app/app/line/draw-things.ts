@@ -1,6 +1,6 @@
 // Draws what is on the line. Where everything goes is worked out in core/layout.
 
-import { NAME_TALL_PX, nameRise, SPECK_PX, type Hang, type Layout, type Mark, type ShapeStop, type Speck, type Stack } from "@/core/layout";
+import { linesOf, NAME_TALL_PX, nameRise, SPECK_PX, type Hang, type Layout, type Mark, type ShapeStop, type Speck, type Stack, type Written } from "@/core/layout";
 import type { Beginning } from "./beginning";
 import { BIG_BANG_ID } from "./describe";
 import { litFrom, write } from "./draw";
@@ -41,6 +41,10 @@ export function drawMark({ ctx, cy, beginning }: Brush, mark: Mark, opacity: num
   ctx.fillStyle = litFrom(lit > 0.5 && mark.item.kind === "own" ? GOLD_BRIGHT : look.name, beginning.litAt(left + width / 2));
   ctx.textAlign = "left";
   write(ctx, text, left, y - nameRise(size), size);
+}
+
+function writeLines(ctx: CanvasRenderingContext2D, name: Written, cy: number) {
+  for (const { text, left, y } of linesOf(name)) write(ctx, text, left, cy + y, name.size);
 }
 
 const GLOW_PX = [14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3];
@@ -212,12 +216,13 @@ const HAIR = [0.8, 0.3];
 const HAIR_GAP_PX = 3;
 
 /** The name of a moment, and the hair it hangs from. */
-export function drawHang({ ctx, cy, beginning }: Brush, { x, text, left, width, y, size, opacity, hair }: Hang, strength: number, lit: number) {
+export function drawHang({ ctx, cy, beginning }: Brush, hang: Hang, strength: number, lit: number) {
+  const { x, left, width, y, size, opacity, hair } = hang;
   drawHair(ctx, cy, x, y - NAME_TALL_PX * size - HAIR_GAP_PX, strength * opacity * hair);
   ctx.textAlign = "left";
   ctx.globalAlpha = strength * opacity * (LOOKS.own.strength + (1 - LOOKS.own.strength) * lit);
   ctx.fillStyle = litFrom(GOLD_BRIGHT, beginning.litAt(left + width / 2));
-  write(ctx, text, left, cy + y, size);
+  writeLines(ctx, hang, cy);
 }
 
 export const drawStackHair = ({ ctx, cy }: Brush, { x, y, size, hair }: Stack, opacity: number) => drawHair(ctx, cy, x, y - size / 2 - HAIR_GAP_PX, opacity * hair);
@@ -304,7 +309,7 @@ export function drawPhotoName({ ctx, cy, beginning }: Brush, { name }: Stack, op
   ctx.textAlign = "left";
   ctx.globalAlpha = opacity * name.opacity * (LOOKS.own.strength + (1 - LOOKS.own.strength) * lit);
   ctx.fillStyle = litFrom(lit > 0.5 ? GOLD_BRIGHT : LOOKS.own.name, beginning.litAt(name.left + name.width / 2));
-  write(ctx, name.text, name.left, cy + name.y, name.size);
+  writeLines(ctx, name, cy);
 }
 
 /** How many photos lie there. */

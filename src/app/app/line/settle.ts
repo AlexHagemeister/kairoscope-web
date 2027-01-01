@@ -35,8 +35,8 @@ export function between(from: Layout, to: Layout, t: number, placed: string | nu
     const was = hung.get(hang.item.id);
     if (!was || Math.abs(was.x - hang.x) > SAME_PX) return placed !== null && (hang.item.id === placed || hang.also.some(({ id }) => id === placed)) ? { ...fade(hang, lateFrom(t)), y: hang.y * t } : fade(hang, t);
     hung.delete(hang.item.id);
-    const [left, y, size, width, opacity] = (["left", "y", "size", "width", "opacity"] as const).map((key) => mix(was[key], hang[key], t));
-    return { ...hang, left, y, size, width, opacity };
+    const [left, y, size, width, align, opacity] = (["left", "y", "size", "width", "align", "opacity"] as const).map((key) => mix(was[key], hang[key], t));
+    return { ...hang, left, y, size, width, align, opacity };
   });
 
   const lying = [...from.stacks];

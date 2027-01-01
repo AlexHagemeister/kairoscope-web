@@ -8,6 +8,7 @@ import { overPicture, stacksAt, type Stack } from "./pictures";
 import { riseAt, specksAt, type Speck } from "./points";
 import { countsFor, isOnlyNow, isTitle, lasting, MORE_DIGITS, type Entry, type Item, type Prepared } from "./prepare";
 import { SEEN, type Profile } from "./profile";
+import { alignTo, type Written } from "./words";
 import { passesFrom, ramp, sizeAt, sizesOf, stays } from "./size";
 import { ARRIVES_EARLY, DOT_PX, FADE_ZOOM, FROM_DOT_PX, GAP_PX, HAIR_PAD_PX, HAND_ZOOM, HANG_GAP_PX, LANE_PX, MIN_SHAPE_PX, MORE_FADE_PX, MORE_GAP_PX, NAME_INSET_PX, NAME_TALL_PX, OPEN_PX, OVER_YIELDS_SCREENS, PHONE_PX, SPAN_YIELDS_SCREENS, TOUCHABLE, UNKNOWN_FADE_PX } from "./tuning";
 
@@ -56,20 +57,13 @@ export interface Mark {
 }
 
 /** The name of a moment, hanging from its point on the line. */
-export interface Hang {
+export interface Hang extends Written {
   readonly item: Item;
   /** At the same time: the name speaks for these too. */
   readonly also: readonly Item[];
   readonly depth: number;
   /** Its point. */
   readonly x: number;
-  readonly text: string;
-  readonly left: number;
-  /** At its size. */
-  readonly width: number;
-  /** The baseline. */
-  readonly y: number;
-  readonly size: number;
   readonly opacity: number;
   /** Of its hair, as a share of that. Less for a time that is loose, since a hair says "here". */
   readonly hair: number;
@@ -244,7 +238,7 @@ function hangsAt({ own, rows, pictures }: Prepared, { center, secPerPx: zoom, wi
   const hangs: (Hang & { home: number })[] = [];
   for (let i = 0; i < own.length; i++) {
     const entry = own[i];
-    const { item, also, place, anchor, text, nameWidth, from, to, pictured } = entry;
+    const { item, also, place, anchor, text, widths, nameWidth, from, to, pictured } = entry;
     if (isSpan(entry) || !place?.name || zoom >= place.name.widest || zoom <= place.name.closest) continue;
     const x = Math.min(dotX, xOf(anchor));
     const begin = Math.min(dotX, xOf(from));
@@ -261,9 +255,10 @@ function hangsAt({ own, rows, pictures }: Prepared, { center, secPerPx: zoom, wi
     const opacity = strength(place.name, zoom, pictured !== null) * (1 - (named.get(item.id) ?? 0)) * seen;
     if (opacity < FAINT) continue;
     const open = clamp((end - begin - MIN_SHAPE_PX) / (OPEN_PX - MIN_SHAPE_PX), 0, 1);
-    hangs.push({ item, also, depth: place.lane, x, text, left, width, y: rows.names[place.lane], size, opacity, hair: pictured === null ? 1 - open : 1, home });
+    hangs.push({ item, also, depth: place.lane, x, text, widths, left, width, align: alignTo(x, left, width), y: rows.names[place.lane], size, opacity, hair: pictured === null ? 1 - open : 1, home });
   }
   // Only names in their own places are sure to be clear of each other. Of two, the one that has moved further gives way.
+  const lastDepth = ({ depth, widths }: Hang) => depth + (widths.length > 1 ? rows.takes : 1) - 1;
   const movedBy = ({ left, home }: (typeof hangs)[number]) => Math.abs(left - home);
   return hangs.map(({ home, ...hang }) => {
     const moved = Math.abs(hang.left - home);
@@ -271,11 +266,11 @@ function hangsAt({ own, rows, pictures }: Prepared, { center, secPerPx: zoom, wi
     const beside = hangs.reduce((least, other) => {
       if (other.item === hang.item) return least;
       const clear = (from: number, to: number, pad: number) => 1 - other.opacity * clamp(1 - Math.max(from - hang.left - hang.width, hang.left - to) / pad, 0, 1);
-      if (other.depth === hang.depth) return movedBy(other) > moved ? least : Math.min(least, clear(other.left, other.left + other.width, HANG_GAP_PX));
+      if (other.depth <= lastDepth(hang) && hang.depth <= lastDepth(other)) return movedBy(other) > moved ? least : Math.min(least, clear(other.left, other.left + other.width, HANG_GAP_PX));
       return other.depth > hang.depth && other.hair > 0 ? Math.min(least, clear(other.x, other.x, HAIR_PAD_PX)) : least;
     }, 1);
     // Nor does it come to stand over a picture that is not its own.
-    const free = !rows.pictures || !isTitle(rows, hang.y) ? beside : stacks.reduce((least, { x, ranges, sheets: [top] }) => {
+    const free = !rows.pictures || !isTitle(rows, rows.names[lastDepth(hang)]) ? beside : stacks.reduce((least, { x, ranges, sheets: [top] }) => {
       const clearAt = (left: number) => clamp((Math.abs(left + hang.width / 2 - x) - overPicture(rows.pictures!.size)) / NAME_INSET_PX + 1, 0, 1);
       const over = top.opacity * (clearAt(home) - clearAt(hang.left));
       return over <= 0 || ranges.some(([first, end]) => pictures!.placed.slice(first, end).some(({ picture }) => picture.entryId === hang.item.id)) ? least : Math.min(least, 1 - over);

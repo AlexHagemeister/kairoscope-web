@@ -18,7 +18,7 @@ export interface Packed {
   readonly digitWidth: number;
   /** ENTRY numbers for each entry. */
   readonly entries: Float64Array<ArrayBuffer>;
-  /** The names that were cut short, by the entry's index. */
+  /** The names that are not written as they were given, cut short or on two lines, by the entry's index. */
   readonly cut: ReadonlyMap<number, string>;
   /** The other entries that one speaks for, by its index, as indexes of the items. */
   readonly also: ReadonlyMap<number, readonly number[]>;
@@ -26,7 +26,7 @@ export interface Packed {
   readonly pictures: { readonly placed: Float64Array<ArrayBuffer>; readonly tree: Float64Array<ArrayBuffer> } | null;
 }
 
-const ENTRY = 17; // item, from, to, and anchor in days and seconds, length, name width, lane, shape's closest and widest, name's closest and widest, pictured, where it gives its lane and takes it
+const ENTRY = 18; // item, from, to, and anchor in days and seconds, length, width of its name and of the second line of that, lane, shape's closest and widest, name's closest and widest, pictured, where it gives its lane and takes it
 const PICTURE = 8; // photo, anchor in days and seconds, closest, first and last in days and seconds
 const NODE = 7; // first, end, center in days and seconds, joins, and the indexes of its two parts
 const NONE = -1;
@@ -36,10 +36,10 @@ export function pack({ rows, gathers, life, digitWidth, own, pictures }: Prepare
   const entries = new Float64Array(own.length * ENTRY);
   const cut = new Map<number, string>();
   const spoken = new Map<number, number[]>();
-  own.forEach(({ item, from, to, anchor, length, nameWidth, text, place, also, pictured }, i) => {
+  own.forEach(({ item, from, to, anchor, length, widths: [width, second], text, place, also, pictured }, i) => {
     const { shape, name } = place ?? { shape: null, name: null };
     entries.set([
-      indexOf.get(item)!, from.day, from.sec, to.day, to.sec, anchor.day, anchor.sec, length, nameWidth, place?.lane ?? NONE,
+      indexOf.get(item)!, from.day, from.sec, to.day, to.sec, anchor.day, anchor.sec, length, width, second ?? NONE, place?.lane ?? NONE,
       shape?.closest ?? NONE, shape?.widest ?? NONE, name?.closest ?? NONE, name?.widest ?? NONE, pictured ?? NONE, place?.gives ?? NONE, place?.takes ?? NONE,
     ], i * ENTRY);
     if (text !== item.name) cut.set(i, text);
@@ -66,7 +66,8 @@ export function unpack({ rows, gathers, life, digitWidth, entries, cut, also, pi
   const own = Array.from({ length: entries.length / ENTRY }, (_, i): Entry => {
     const at = i * ENTRY;
     const item = items[entries[at]];
-    const shape = window(at + 10);
+    const shape = window(at + 11);
+    const widths = entries[at + 9] === NONE ? [entries[at + 8]] : [entries[at + 8], entries[at + 9]];
     let profile: Profile | null = null;
     return {
       item,
@@ -77,11 +78,12 @@ export function unpack({ rows, gathers, life, digitWidth, entries, cut, also, pi
       to: moment(at + 3),
       anchor: moment(at + 5),
       length: entries[at + 7],
-      nameWidth: entries[at + 8],
+      widths,
+      nameWidth: Math.max(...widths),
       text: cut.get(i) ?? item.name,
       also: also.get(i)?.map((one) => items[one]) ?? [],
-      pictured: entries[at + 14] === NONE ? null : entries[at + 14],
-      place: shape && { lane: entries[at + 9], shape, name: window(at + 12), ...(entries[at + 15] !== NONE && { gives: entries[at + 15] }), ...(entries[at + 16] !== NONE && { takes: entries[at + 16] }) },
+      pictured: entries[at + 15] === NONE ? null : entries[at + 15],
+      place: shape && { lane: entries[at + 10], shape, name: window(at + 13), ...(entries[at + 16] !== NONE && { gives: entries[at + 16] }), ...(entries[at + 17] !== NONE && { takes: entries[at + 17] }) },
     };
   });
   const stacks = pictures && unpackPictures(pictures, own, photos);

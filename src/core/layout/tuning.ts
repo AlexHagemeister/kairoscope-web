@@ -23,6 +23,15 @@ export const MOST_HISTORY_GAP_PX = 40;
 export const NAMES_PX = 17;
 export const SIDEWAYS_NAMES_PX = 15;
 export const DEPTH_PX = 24;
+/** And as much deeper again, where both depths have two lines and there is room. Less, and two names of one date read as one text. */
+export const APART_PX = 6;
+/** Names of moments longer than this go on to a second line, between two words, and none of their lines is wider than the next. Smaller, and short names are broken that need not be. Larger, and fewer stand side by side. */
+export const WRAPS_PX = 110;
+export const MAX_LINE_PX = 140;
+/** A break that leaves more than this of the width is not worth a second line. */
+export const LEAST_NARROWER = 0.75;
+/** From one line of a name to the next, at a size of 1. */
+export const LINE_PX = 15;
 /** Clear space between two names, and from a name to a hair that passes it. */
 export const HANG_GAP_PX = 12;
 export const HAIR_PAD_PX = 6;
@@ -34,22 +43,24 @@ export const UNTRUE_PX = 10;
 /** History rises out of the way of a person's spans before they come, while the zoom changes by this factor. Less, and it hops. */
 export const RISE_ZOOM = 2;
 
-/** The row for the names of moments, under their photos. Its letters end 2 px above the end of it. */
+/** The row for the names of moments, under their photos, where they have one line. Its letters end 2 px above the end of it. */
 export const MORE_ROW_PX = 22;
 /** From the deepest names to a picture, at least. */
 export const OVER_PICTURE_PX = 12;
 
-/** Names whose baseline is nearer to the pictures than this read as their titles, and hang over no picture that is not of their moment. Larger, and upright screens of ordinary height have fewer names. */
-export const TITLE_PX = 30;
+/** Names whose last baseline is nearer to the pictures than this read as their titles, and hang over no picture that is not of their moment. Larger, and upright screens of ordinary height have fewer names. */
+export const TITLE_PX = 25;
 
 /** A person's photos stand in a row of their own, at the foot of the screen. They grow up to MOST. Where they would be under LEAST there is no such row. */
 export const LEAST_PICTURE_PX = 36;
 export const MOST_PICTURE_PX = 87;
+/** Names have a second line where the pictures are still this tall beside it: on upright screens from about 650 tall. Larger, and common phones in a browser have one line. Smaller, and the pictures of the lowest of them shrink to 67. */
+export const WORTH_A_LINE_PX = 74;
 /** The baseline of a moment's name, this far under its picture. */
 export const PICTURE_NAME_PX = 17;
-/** A longer one is cut short. Then nearly every name fits as soon as its picture stands apart from the next. */
+/** Where there is one line, a longer one is cut short. Then nearly every name fits as soon as its picture stands apart from the next. */
 export const MAX_PICTURE_NAME_PX = 130;
-/** One that speaks for others at the same time is cut here, before "and 2 more". */
+/** One that speaks for others at the same time is cut here, before "and 2 more" on the same line. */
 export const MAX_SHARED_NAME_PX = 100;
 /** Clear space around such a name, to other names and numbers, and to the pictures beside its own. It swells over the next px of it, and what its letters grow by. */
 export const PICTURE_NAME_GAP_PX = 14;
@@ -92,8 +103,11 @@ export const MIN_SHAPE_PX = 6;
 export const OPEN_PX = 3 * MIN_SHAPE_PX;
 /** Clear space between two neighbors in a lane. */
 export const GAP_PX = 14;
-/** A longer name is cut short with "…". */
+/** A longer name on one line is cut short with "…". */
 export const MAX_NAME_PX = 170;
+/** Held sideways over photos there is no second line, and width to spare. So a name there is as long as two lines are elsewhere, and this long before "and 2 more". */
+export const SIDEWAYS_NAME_PX = 270;
+export const SIDEWAYS_SHARED_NAME_PX = 200;
 /** A name stays this far from the left edge while its shape runs off it. */
 export const NAME_INSET_PX = 16;
 /** How far a span fades out past an end that nobody knows. The same at every zoom, so it claims no length. */

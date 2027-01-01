@@ -6,7 +6,7 @@ import type { Range } from "./groups";
 import type { Window } from "./lanes";
 import { strengthAt, type PlacedPicture } from "./pictures";
 import { countsFor, type Entry } from "./prepare";
-import { EVENT_LEAVES_SCREENS, FADE_ZOOM, LANE_PX, LOOSE_SECONDS, MIN_SHAPE_PX, OPEN_PX, OVER_YIELDS_SCREENS, PASSED_SCREENS, PHONE_PX, PICTURE_LEAVES_SCREENS, RISE_ZOOM, SPAN_YIELDS_SCREENS, SPECK_PX } from "./tuning";
+import { EVENT_LEAVES_SCREENS, FADE_ZOOM, LANE_PX, MIN_SHAPE_PX, OPEN_PX, OVER_YIELDS_SCREENS, PHONE_PX, PICTURE_LEAVES_SCREENS, RISE_ZOOM, SPAN_YIELDS_SCREENS, SPECK_PX } from "./tuning";
 
 export interface Point {
   readonly entryId: string;
@@ -21,8 +21,8 @@ export interface Point {
   readonly closest: number;
 }
 
-/** How near one can go to a moment before it leaves. */
-const leavesAt = ({ length }: Entry) => length / ((length > LOOSE_SECONDS ? EVENT_LEAVES_SCREENS : PASSED_SCREENS) * PHONE_PX);
+/** How near one can go to a moment before its stretch leaves the line. The name of one dated to the day stays longer. */
+const leavesAt = ({ length }: Entry) => length / (EVENT_LEAVES_SCREENS * PHONE_PX);
 
 /** In time order, as `own` and `placed` are. A moment and its first photo are one point. */
 export function pointsOf(own: readonly Entry[], placed: readonly PlacedPicture[]): Point[] {
@@ -110,7 +110,7 @@ export function specksAt(points: readonly Point[], { center, secPerPx: zoom, wid
     return low;
   };
   // The widest there is reaches this far from where it stands, which can be at one end of it.
-  const reach = Math.max(PICTURE_LEAVES_SCREENS, PASSED_SCREENS) * PHONE_PX;
+  const reach = Math.max(PICTURE_LEAVES_SCREENS, EVENT_LEAVES_SCREENS) * PHONE_PX;
   const stretches: Speck[] = [];
   const specks: { x: number; weight: number; opacity: number; moment: number; range: [number, number]; key: number }[] = [];
   const near = 2 * DENSE_PX;

@@ -114,7 +114,11 @@ function check(l: Layout, view: View, now: Moment) {
   for (const { item, x, left, width, y, opacity, hair } of l.hangs) {
     if (x > dot + 1e-6 || left + width > dot + 6 + 1e-6) throw new Error("a name past the dot");
     put(item.id, y, left, left + width, opacity);
-    for (const over of l.hangs) if (hair * opacity > 0 && over.y < y && over.opacity * hair * opacity > 0.26 && x > over.left - 5 && x < over.left + over.width + 5) throw new Error(`the hair of ${item.name} runs through ${over.text}`);
+    for (const over of l.hangs) {
+      // One that has moved in at the edge of the screen fades as a hair comes near it.
+      const pad = Math.abs(over.left + over.width / 2 - over.x) < 0.01 ? 5 : 0;
+      if (hair * opacity > 0 && over.y < y && over.opacity * hair * opacity > 0.26 && x > over.left - pad && x < over.left + over.width + pad) throw new Error(`the hair of ${item.name} runs through ${over.text}`);
+    }
   }
   for (const { x, hair } of l.stacks) for (const { left, width, opacity, text } of l.hangs) {
     if (hair > 0 && opacity > 0.5 && x > left && x < left + width) throw new Error(`the hair of a photo runs through ${text}`);

@@ -72,9 +72,6 @@ function passing(zoom: number, passes: number): number {
   return Math.exp(gone * (LAST_RATE + ((PASS_RATE - LAST_RATE) * gone) / (2 * Math.log(PASS_ZOOM))));
 }
 
-/** The most anything is ever drawn at, just before one has gone through it. */
-export const LARGEST_OF_ALL = LARGEST * passing(1, PASS_ZOOM);
-
 /**
  * Its size as it is drawn. From `passes` on one goes through it, and it grows past its most. Of a stretch of time the growing
  * is spread over all the way to `until`, where that is further than usual.

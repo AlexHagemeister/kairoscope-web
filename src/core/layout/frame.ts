@@ -235,33 +235,36 @@ function hangsAt({ own, rows }: Prepared, { center, secPerPx: zoom, width: scree
   for (const { naming, sheets: [{ picture }] } of stacks) if (naming > 0) named.set(picture.entryId, Math.max(naming, named.get(picture.entryId) ?? 0));
   const xOf = (at: Moment) => screen / 2 + diffSeconds(at, center) / zoom;
   const dotX = xOf(now);
-  const hangs: (Hang & { moved: boolean })[] = [];
+  const hangs: (Hang & { /** Px from its own place. */ moved: number })[] = [];
   for (let i = 0; i < own.length; i++) {
     const entry = own[i];
     const { item, also, place, anchor, text, nameWidth, from, to, pictured } = entry;
     if (isSpan(entry) || !place?.name || zoom >= place.name.widest || zoom <= place.name.closest) continue;
     const x = Math.min(dotX, xOf(anchor));
-    const begin = xOf(from);
+    const begin = Math.min(dotX, xOf(from));
     const end = Math.min(dotX, xOf(to));
-    if (end < -screen || begin > 2 * screen) continue;
+    // It goes as the last of its time leaves the screen.
+    const seen = clamp(1 + Math.min(end, screen - begin) / NAME_INSET_PX, 0, 1);
+    if (seen === 0) continue;
     const size = sizeAt(zoom, place.name.widest, sizesOf(item), { passes: 0, until: 0 });
     const width = nameWidth * size;
     const home = Math.min(x - width / 2, dotX + DOT_PX - width);
-    // All the screen can be inside a day, and then its name stays in sight as far as that day reaches.
-    const left = end - begin > width ? clamp(clamp(home, NAME_INSET_PX, screen - NAME_INSET_PX - width), Math.min(begin, home), Math.max(end - width, home)) : home;
-    if (left + width < 0 || left > screen) continue;
-    const opacity = strength(place.name, zoom, pictured !== null) * (1 - (named.get(item.id) ?? 0));
+    // At the edge of the screen it moves in, as far as its point or the time around that reaches.
+    const inside = clamp(home, NAME_INSET_PX, screen - NAME_INSET_PX - width);
+    const left = Math.min(clamp(inside, Math.min(begin, x - width + HAIR_PAD_PX), Math.max(end - width, x - HAIR_PAD_PX)), dotX + DOT_PX - width);
+    const opacity = strength(place.name, zoom, pictured !== null) * (1 - (named.get(item.id) ?? 0)) * seen;
     if (opacity < FAINT) continue;
     const open = clamp((end - begin - MIN_SHAPE_PX) / (OPEN_PX - MIN_SHAPE_PX), 0, 1);
-    hangs.push({ item, also, depth: place.lane, x, text, left, width, y: rows.names[place.lane], size, opacity, hair: pictured === null ? 1 - open : 1, moved: left !== home });
+    hangs.push({ item, also, depth: place.lane, x, text, left, width, y: rows.names[place.lane], size, opacity, hair: pictured === null ? 1 - open : 1, moved: Math.abs(left - home) });
   }
-  // Only names in their own places are sure to be clear of each other.
+  // Only names in their own places are sure to be clear of each other. Of two, the one that has moved further gives way.
   return hangs.map(({ moved, ...hang }) => {
-    if (!moved) return hang;
+    if (moved === 0) return hang;
     const free = hangs.reduce((least, other) => {
-      if (other.text === hang.text && other.x === hang.x) return least;
-      const near = other.depth === hang.depth ? { left: other.left, right: other.left + other.width } : other.depth > hang.depth && other.hair > 0 ? { left: other.x, right: other.x } : null;
-      return near ? Math.min(least, 1 - other.opacity * clamp(1 - (Math.max(near.left - hang.left - hang.width, hang.left - near.right) - HAIR_PAD_PX) / HANG_GAP_PX, 0, 1)) : least;
+      if (other.item === hang.item) return least;
+      const clear = (from: number, to: number, pad: number) => 1 - other.opacity * clamp(1 - Math.max(from - hang.left - hang.width, hang.left - to) / pad, 0, 1);
+      if (other.depth === hang.depth) return other.moved > moved ? least : Math.min(least, clear(other.left, other.left + other.width, HANG_GAP_PX));
+      return other.depth > hang.depth && other.hair > 0 ? Math.min(least, clear(other.x, other.x, HAIR_PAD_PX)) : least;
     }, 1);
     return { ...hang, opacity: hang.opacity * free };
   }).filter(({ opacity }) => opacity >= FAINT);

@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { add, diffSeconds, earliest, labelBaseline, tickReach, type View } from "../time";
 import { hits, layout, moreItems, prepare, riseAt, type Item, type Picture, type Prepared, type Room } from "./index";
-import { event, historyItems, inventedLife, measure, NOW, on, random, ROOMS, span, zones } from "./invented-life.fixture";
+import { around, event, historyItems, inventedLife, measure, NOW, on, random, ROOMS, span, zones } from "./invented-life.fixture";
 import { DOT_PX, LARGEST } from "./tuning";
 
 const YEAR = 31_556_952;
@@ -154,6 +154,85 @@ test("no name runs into another or has a hair through it, at any zoom, and none 
     }
     expect(pairs).toBeGreaterThan(100);
   }
+});
+
+test("a date later today, or from a clock that ran fast, stands at the dot with its name, however close one looks", () => {
+  for (const item of [event("Tonight", on(2026, 12, 27, 23)), event("In a quarter of an hour", on(2026, 12, 27, 18, 45)), event("Landed in Auckland", on(2026, 12, 28))]) {
+    const prepared = make([item]);
+    for (const zoom of [500, 100, 40, 20, 5, 1]) {
+      const { hangs, specks } = layout(prepared, viewAt(zoom), NOW);
+      expect([item.name, zoom, hangs.map(({ x, opacity, left, width }) => [x, opacity, left + width <= 195 + DOT_PX + 1e-6]), specks.map(({ x }) => x)]).toEqual([item.name, zoom, [[195, 1, true]], [195]]);
+    }
+  }
+});
+
+test("something dated to the day is no gold bar from edge to edge: its stretch leaves at two screens wide, and its name stays", () => {
+  const prepared = make([event("Snow", on(2026, 12, 20))]);
+  for (const [screens, isThere] of [[1, true], [2.1, false], [8, false]] as const) {
+    const zoom = 86400 / (390 * screens);
+    const { specks, hangs } = layout(prepared, { center: prepared.own[0].anchor, secPerPx: zoom, width: 390 }, NOW);
+    expect([screens, specks.length > 0, hangs.length]).toEqual([screens, isThere, 1]);
+  }
+});
+
+test("at the edge of the screen a name moves in while its point is on it, leaves with it, and nothing pops under a drag", () => {
+  for (const [room, width] of [[ROOMS[844], 390], [ROOMS[402], 874], [ROOMS[568], 320]] as const) {
+    const prepared = make(life, room, photos);
+    let moved = 0;
+    for (const zoom of [YEAR / 390, YEAR / 40, YEAR / 2000]) {
+      let before = new Map<string, number>();
+      for (let back = 100; back < 900; back += 2) {
+        const { hangs } = layout(prepared, viewAt(zoom, back, width), NOW);
+        const after = new Map(hangs.map(({ item, opacity }) => [item.id, opacity]));
+        for (const { item, x, left, width: wide } of hangs) {
+          if (x < 24 || x > width - 24) continue;
+          if (left < 15.99 || left + wide > width - 15.99) throw new Error(`${item.name} is cut, at ${left} with its point at ${x}`);
+          moved += Number(Math.abs(left + wide / 2 - x) > 1);
+        }
+        if (back > 100) for (const id of new Set([...before.keys(), ...after.keys()])) {
+          const [was, is] = [before.get(id) ?? 0, after.get(id) ?? 0];
+          if (Math.abs(was - is) > 0.35) throw new Error(`${id} pops from ${was} to ${is} at ${zoom}, ${back}`);
+        }
+        before = after;
+      }
+    }
+    expect(moved).toBeGreaterThan(20);
+  }
+});
+
+/** Lives in which most is dated to a year, a month, or about a day, and so are its photos. */
+const looseLife = (seed: number, count = 60) => {
+  const next = random(seed);
+  const pick = (k: number) => Math.floor(next() * k);
+  const items = Array.from({ length: count }, (_, i) => {
+    const [y, m, d] = [1990 + pick(36), 1 + pick(12), 1 + pick(27)];
+    return event(`Thing ${i}`, [on(y), around(on(y)), on(y, m), around(on(y, m)), on(y, m, d), around(on(y, m, d)), on(y, m, d, pick(20))][pick(7)]);
+  });
+  return { items, photos: Array.from({ length: 50 }, (_, i): Picture => ({ id: `q${i}`, entryId: items[pick(items.length)].id, place: i, ratio: 1 })) };
+};
+
+test("with loose photos too a name is never there twice, and no hair to a picture blinks on or off", () => {
+  let seen = 0;
+  for (const seed of [1, 2, 3, 4]) {
+    const { items, photos: theirs } = looseLife(seed);
+    const prepared = make(items, ROOMS[844], theirs);
+    for (const { anchor } of prepared.pictures!.placed.filter((_, i) => i % 5 === 0)) {
+      let before: ReturnType<typeof layout>["stacks"] = [];
+      for (let zoom = 1e7; zoom > 50; zoom /= 1.01) {
+        const { hangs, stacks } = layout(prepared, { center: anchor, secPerPx: zoom, width: 390 }, NOW);
+        const named = new Set(stacks.flatMap(({ name, sheets: [top] }) => (name ? [top.picture.entryId] : [])));
+        seen += named.size;
+        for (const { item, opacity } of hangs) if (named.has(item.id)) throw new Error(`${seed}: ${item.name} is there twice at ${zoom}, at ${opacity}`);
+        for (const { sheets: [top], x, hair } of stacks) {
+          const was = before.find((one) => one.sheets[0].picture === top.picture && Math.abs(one.x - x) < 3);
+          // A name beside it can hide it, and not faster than that name comes.
+          if (was && x >= 0 && x <= 390 && Math.abs(was.hair - hair) > 0.5) throw new Error(`${seed}: the hair to ${top.picture.id} goes from ${was.hair} to ${hair} at ${zoom}`);
+        }
+        before = stacks;
+      }
+    }
+  }
+  expect(seen).toBeGreaterThan(1000);
 });
 
 test("down from the line: the ticks, the names, the photos with theirs, all on the screen. Up: the dates, the spans, history", () => {

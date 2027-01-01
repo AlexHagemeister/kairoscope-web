@@ -341,13 +341,18 @@ export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { cent
       picture: { left: x - wide / 2, right: x + wide / 2, opacity: Math.min(1, weights[range![1]] - weights[range![0]]) },
     };
   });
-  /** How much of a name can show at `mine` beside all the others. It comes in over that many px of clear space. */
-  const roomFor = (i: number, mine: Edges, places: readonly Edges[], over: number, before: readonly number[], early = 0) => {
+  /**
+   * How much of a name can show at `mine` beside all the others. It comes in over that many px of clear space, or as what is too near
+   * fades, and has let go of its hair before either: that is the same with `letsGo`.
+   */
+  const roomFor = (i: number, mine: Edges, places: readonly Edges[], over: number, before: readonly number[], letsGo = false) => {
     const { x, entryId, rank } = named[i];
+    const early = letsGo ? LETS_GO_PX : 0;
+    const inTheWay = (opacity: number) => (letsGo ? clamp((opacity - 1 + LETS_GO) / LETS_GO, 0, 1) : Math.min(1, opacity / (1 - LETS_GO)));
     let room = 1;
     named.forEach((other, k) => {
       if (k === i) return;
-      room = Math.min(room, besides(mine, other.picture, over, NAME_TO_PICTURE_PX - early));
+      room = Math.min(room, besides(mine, { ...other.picture, opacity: inTheWay(other.picture.opacity) }, over, NAME_TO_PICTURE_PX - early));
       if (other.strength > 0 && other.entryId === entryId) {
         // One moment, seen twice. The one that the other goes under keeps the name.
         const apart = clamp((Math.abs(other.x - x) - NAMED_AGAIN_PX) / over, 0, 1);
@@ -355,7 +360,7 @@ export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { cent
         return;
       }
       // One of the two keeps its name, and always the same one.
-      if (other.text !== "" && other.rank < rank) room = Math.min(room, besides(mine, { ...places[k], opacity: other.strength }, over, PICTURE_NAME_GAP_PX - early));
+      if (other.text !== "" && other.rank < rank) room = Math.min(room, besides(mine, { ...places[k], opacity: inTheWay(other.strength) }, over, PICTURE_NAME_GAP_PX - early));
     });
     return room;
   };
@@ -368,7 +373,7 @@ export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { cent
   named.forEach(({ x, width: whole }, i) => {
     const least = whole * swelling(0, UNDER_PICTURES);
     shares.push(roomFor(i, around(x, least), homes, PICTURE_NAME_FADE_PX + (whole - least) / 2, shares));
-    lets.push(roomFor(i, around(x, least), homes, LETS_GO_PX, shares, LETS_GO_PX));
+    lets.push(roomFor(i, around(x, least), homes, LETS_GO_PX, shares, true));
   });
   // Then where it is. At the edge of the screen it moves in, as far as its picture reaches, and goes as that leaves or as it meets another there.
   const placeIn = ({ x, wide }: (typeof named)[number], nameWidth: number): Edges => {
@@ -387,26 +392,29 @@ export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { cent
     opacities.push(one.text ? Math.min((one.strength - LETS_GO) / (1 - LETS_GO), shares[i], roomFor(i, at, whole, PICTURE_NAME_FADE_PX, opacities)) * seen : 0);
     names.push({ ...at, size: one.size * share, opacity: opacities[i] });
   });
-  /** How far the photos of a stack are from where it stands, and how loose the time of the one on top is. */
-  const hairOf = (x: number, range: Range, top: Picture, slid: number) => {
+  /** By how far the photos of a stack are from where it stands, each as much as it shows, and how loose the time of the one on top is. */
+  const hairOf = (x: number, range: Range, top: Picture) => {
     const xOf = (at: Moment) => width / 2 + diffSeconds(at, center) / zoom;
-    let away = 0;
-    for (let i = range[0]; i < range[1] && away < UNTRUE_PX; i++) {
+    let hair = 1;
+    for (let i = range[0]; i < range[1] && hair > 0; i++) {
       if (shown[i] < FAINT) continue;
-      away = Math.max(away, Math.abs(xOf(placed[i].anchor) - x));
-      if (placed[i].picture === top) away = Math.max(away, (diffSeconds(placed[i].last, placed[i].first) / zoom - MIN_SHAPE_PX) / 2);
+      const loose = placed[i].picture === top ? (diffSeconds(placed[i].last, placed[i].first) / zoom - MIN_SHAPE_PX) / 2 : 0;
+      const away = Math.max(loose, Math.abs(xOf(placed[i].anchor) - x));
+      hair = Math.min(hair, 1 - shown[i] * clamp((away - TRUE_PX) / (UNTRUE_PX - TRUE_PX), 0, 1));
     }
-    return clamp((UNTRUE_PX - away) / (UNTRUE_PX - TRUE_PX), 0, 1) * (1 - slid);
+    return hair;
   };
+  /** How much of what it slides under is there. */
+  const coverOf = (into: Pile | null) => (into?.range ? Math.min(1, weights[into.range[1]] - weights[into.range[0]]) : 0);
   // Turned around, so that the ones that lie under others come first.
-  return standing.flatMap(({ x, sheets, cover, range, ranges, count, sure, slid }, i): Stack[] => {
+  return standing.flatMap(({ x, sheets, cover, range, ranges, count, sure, slid, into }, i): Stack[] => {
     const { text } = named[i];
     const { left, right, size: nameSize } = names[i];
     const { opacity } = names[i];
     if (sheets.length === 0 || Math.max(x + size, right) < 0 || Math.min(x - size, left) > width) return [];
     return [{
       count, passing: count === 0, x, y, size, sheets, cover, ranges,
-      hair: hairOf(x, range!, sheets[0].picture, slid) * sheets[0].opacity, naming: text ? Math.min(named[i].strength / LETS_GO, lets[i]) : 0,
+      hair: hairOf(x, range!, sheets[0].picture) * (1 - slid * coverOf(into)) * sheets[0].opacity, naming: text ? Math.min(named[i].strength / LETS_GO, lets[i]) : 0,
       name: opacity < FAINT ? null : { text, left, width: right - left, y: nameY + NAME_TALL_PX * (Math.min(nameSize, RISES_TO) - 1), opacity, size: nameSize },
       // Gone before the larger one is over it.
       counted: clamp(sure - 1, 0, 1) * clamp(1 - 4 * slid, 0, 1),

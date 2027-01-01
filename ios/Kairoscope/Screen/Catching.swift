@@ -546,6 +546,8 @@ final class Catching {
         guard let data, let small else { return comesNot("That photo could not be read.") }
         // To open it again later, it has to be allowed to see it. Without that, its small copy is on the line all the same.
         _ = await shelf.ask()
+        // It lands with what they say about when, so not while they are still at it, or while that cannot be kept.
+        while wanted(), panel.when.isTyping || panel.when.beside.waits { try? await Task.sleep(for: .seconds(0.2)) }
         guard wanted() else { return }
         let dated = core.dated(said)
         // It is never put at just now without a word.
@@ -553,9 +555,9 @@ final class Catching {
             comesNot()
             return ask(asset, small, isAhead: dated.isAhead)
         }
+        guard let when = core.when("chose", said.when, said.fraction, said.offset) else { return comesNot() }
         coming = nil
         panel.brings(false)
-        guard let when = core.when("chose", said.when, said.fraction, said.offset) else { return }
         await chose(data, small, asset, when)
     }
     private func chose(_ data: Data, _ small: CGImage, _ asset: String, _ when: Core.When) async {

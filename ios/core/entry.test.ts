@@ -280,11 +280,11 @@ describe("the core of the iPhone app", () => {
     expect(last("when")).toContain("2019");
   });
 
+  const type = (core: Calls, words: string) => {
+    for (let i = 1; i <= words.length; i++) core.type(words.slice(0, i));
+  };
   describe("typing when", () => {
     const beside = (text?: string) => JSON.parse(text!) as { note: string; ends: string[] | null; side: string; whole: string | null; isSaid: boolean; waits: boolean };
-    const type = (core: Calls, words: string) => {
-      for (let i = 1; i <= words.length; i++) core.type(words.slice(0, i));
-    };
 
     test("loose words stay loose, and the disc turns to them without changing them", () => {
       const { core, run, last } = phone();
@@ -385,6 +385,87 @@ describe("the core of the iPhone app", () => {
       expect(JSON.parse(core.dated("", "", ""))).toEqual({ timing: null, taken: null, isAhead: false });
       expect(JSON.parse(core.dated("2150:01:01 00:00:00", "", ""))).toEqual({ timing: null, taken: null, isAhead: true });
     });
+    test("a place that was tapped is for those without a date, and never counts as said", () => {
+      const { core, run, last, tap, drag } = phone();
+      const own = () => JSON.parse(core.chose("2014:02:01 10:00:00", "", "")).timing.start.from.year;
+      const isSaid = () => JSON.parse(core.chosen()) as { hasPlace: boolean; isSaid: boolean };
+      drag(600, 240);
+      run(1000);
+      tap(100);
+      run(1000);
+      expect([last("began"), isSaid()]).toMatchObject(["then", { hasPlace: true, isSaid: false }]);
+      // Looked at on the disc and done with, it is still only tapped. So is another place that is tapped then.
+      core.openDisc(353, 310, 3);
+      run(1000);
+      tap(160);
+      run(1000);
+      core.said("");
+      core.closeDisc();
+      expect(isSaid()).toMatchObject({ hasPlace: true, isSaid: false });
+      // Nor do words that were taken back, whatever came between.
+      for (const words of ["May", "birthday"]) {
+        core.openDisc(353, 310, 3);
+        core.startTyping();
+        type(core, words);
+        run(300);
+        core.type("");
+        core.stopTyping();
+        run(3000);
+        core.closeDisc();
+        expect(isSaid()).toMatchObject({ hasPlace: true, isSaid: false });
+      }
+      core.startTyping();
+      core.typeMore();
+      core.type("");
+      core.stopTyping();
+      expect(isSaid()).toMatchObject({ isSaid: false });
+      expect(own()).toBe(2014);
+      // One that did not go up in the end leaves its date as little.
+      expect(isSaid()).toMatchObject({ isSaid: false });
+      core.startTyping();
+      type(core, "2009");
+      core.stopTyping();
+      expect([isSaid().isSaid, own()]).toEqual([true, 2009]);
+      core.close();
+      tap(160);
+      run(1000);
+      expect([isSaid().isSaid, own()]).toEqual([false, 2014]);
+    });
+    test("done while the disc still turns, it is what it turns to", () => {
+      const { core, run } = phone();
+      core.ask();
+      core.startTyping();
+      type(core, "2010");
+      core.stopTyping();
+      core.openDisc(353, 310, 3);
+      run(1500);
+      let turned = 0;
+      for (const x of [60, 90, 120, 240, 270, 300]) {
+        core.turn(0, 1, x, 90, 0);
+        core.turn(2, 1, x, 90, 20);
+        run(100);
+        core.said("photos");
+        const said = JSON.parse(core.wrote()).timing;
+        run(4000);
+        expect(JSON.parse(core.wrote()).timing).toEqual(said);
+        if (said.start.from.year !== 2010) turned++;
+      }
+      expect(turned).toBeGreaterThan(0);
+    });
+    test("one that comes late waits while what is said cannot be kept", () => {
+      const { core } = phone();
+      core.addNow();
+      core.startTyping();
+      type(core, "2003 to 2007");
+      core.stopTyping();
+      core.startTyping();
+      type(core, "2012");
+      expect(core.chose("2014:02:01 10:00:00", "", "")).toBe("");
+      core.stopTyping();
+      core.startTyping();
+      type(core, "2004");
+      expect(JSON.parse(core.chose("2014:02:01 10:00:00", "", "")).timing).toMatchObject({ start: { from: { year: 2004 } }, end: { from: { year: 2007 } } });
+    });
     test("one photo that is dated in the future does not take the line there", () => {
       const { core } = phone();
       core.addNow();
@@ -415,6 +496,27 @@ describe("the core of the iPhone app", () => {
       core.startTyping();
       core.type("June 2015");
       expect(new Date(core.near()!).toISOString().slice(0, 7)).toBe("2015-06");
+    });
+    test("it opens at the point that was tapped, also where the date is a whole decade", () => {
+      const { core, last, tap, drag } = phone();
+      const year = () => new Date(core.near()!).getUTCFullYear();
+      for (let i = 0; i < 12 && !/^the \d{3}0s$/.test(last("when") ?? ""); i++) {
+        core.close();
+        drag(600, 420);
+        tap(120);
+      }
+      expect(last("when")).toMatch(/^the \d{3}0s$/);
+      const years: Record<string, number[]> = {};
+      for (let x = 60; x < 190; x += 3) {
+        core.close();
+        tap(x);
+        if (/^the \d{3}0s$/.test(last("when")!)) (years[last("when")!] ??= []).push(year());
+      }
+      for (const [decade, all] of Object.entries(years)) {
+        const from = Number(decade.slice(4, 8));
+        expect([all.every((one) => one >= from && one <= from + 10), all]).toEqual([true, [...all].sort()]);
+      }
+      expect(Math.max(...Object.values(years).map((all) => new Set(all).size))).toBeGreaterThan(2);
     });
     test("those without a date are asked about, and just now is an answer", () => {
       const { core, last } = phone();

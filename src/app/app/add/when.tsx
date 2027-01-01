@@ -150,8 +150,8 @@ export function OnDisc({ giving, context, live, canBeNow, onSetAside, onChange: 
         giving={giving}
         context={context}
         canBeNow={canBeNow}
-        onReading={(date) => live.set(date && turnedTo(giving, date))}
-        onSay={(date) => (date ? onChange(turnedTo(giving, date)) : letGo(saidNothing(giving, context)))}
+        onReading={(date) => live.set(date && turnedTo(giving, date, context))}
+        onSay={(date) => (date ? onChange(turnedTo(giving, date, context)) : letGo(saidNothing(giving, context)))}
       />
     </>
   );

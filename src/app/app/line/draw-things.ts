@@ -3,7 +3,7 @@
 import { linesOf, NAME_TALL_PX, nameRise, SPECK_PX, type Hang, type Layout, type Mark, type ShapeStop, type Speck, type Stack, type Written } from "@/core/layout";
 import type { Beginning } from "./beginning";
 import { BIG_BANG_ID } from "./describe";
-import { litFrom } from "./draw";
+import { litFrom, write } from "./draw";
 import type { Shown } from "./pictures";
 
 /** How names are drawn at a size of 1, and so how they must be measured. */
@@ -41,19 +41,6 @@ export function drawMark({ ctx, cy, beginning }: Brush, mark: Mark, opacity: num
   ctx.fillStyle = litFrom(lit > 0.5 && mark.item.kind === "own" ? GOLD_BRIGHT : look.name, beginning.litAt(left + width / 2));
   ctx.textAlign = "left";
   write(ctx, text, left, y - nameRise(size), size);
-}
-
-/** Safari puts the foot of level letters on a whole pixel, and in a slow zoom they would hop from one to the next. Turned by a hundredth of a px over a name, they do not. */
-const NOT_QUITE_LEVEL = 1e-4;
-
-/** Letters at a share of their size. They are drawn as shapes at that size, and so stay sharp, and are exactly that much wider. */
-function write(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, size: number) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(size, size);
-  ctx.rotate(NOT_QUITE_LEVEL);
-  ctx.fillText(text, 0, 0);
-  ctx.restore();
 }
 
 function writeLines(ctx: CanvasRenderingContext2D, name: Written, cy: number) {

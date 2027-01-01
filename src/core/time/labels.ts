@@ -8,7 +8,7 @@
 // read differently on two devices ("Sun 27", "27 Sun"): each carries its own language data.
 
 import { civilFromDays, dayInDateRange, type LocalTime } from "./civil";
-import { bigNumber, bigNumberStep, grouped, MILLION, YEAR_SECONDS, yearsOnTick, type Form } from "./numbers";
+import { bigNumber, bigNumberStep, grouped, MILLION, YEAR_SECONDS, yearsOnTick } from "./numbers";
 import { atTheBigBang, countsFromBigBang, sinceCaption } from "./since";
 import { FIELDS, localBounds, precisionOf, type GivenDate, type PartialDate, type Precision } from "./given-date";
 import { wholeMs, type Moment } from "./moment";
@@ -29,18 +29,16 @@ const inYears = (count: number) => `in ${bigNumber(count)} years`;
 /**
  * Labels the tick `index` steps of `step` years from year 0, which is `year`. From a million years on
  * it is only the number, because two have to fit: "66 million", "65,999,900". Only the widest view has
- * the room to say "10 billion years ago". `every` is how many ticks there are to a label.
+ * the room to say "10 billion years ago".
  */
-export function yearTickLabel(index: number, step: number, year: number, form: Form, every: number): string {
+export function yearTickLabel(index: number, step: number, year: number): string {
   const deep = step >= MILLION;
-  // Year 0 sits within 2 px of the dot at any zoom that labels these ticks.
-  if (deep && index === 0) return "now";
   const count = deep ? Math.abs(index) * step : year > 0 ? year : 1 - year;
   if (count < MILLION) return yearLabel(year);
   const ahead = deep ? index > 0 : year > 0;
   if (step === 1e10) return ahead ? inYears(count) : yearsAgo(count);
-  const number = yearsOnTick(count, step * every, form);
-  return ahead && form === "full" ? `in ${number}` : number;
+  const number = yearsOnTick(count, step);
+  return ahead ? `in ${number}` : number;
 }
 
 /**

@@ -72,5 +72,7 @@ export { caption, formatGiven, yearAlone, yearLabel } from "./labels";
 export { YEAR_SECONDS } from "./numbers";
 export { atTheBigBang, BIG_BANG, BIG_BANG_YEARS_AGO, countsFromBigBang, isNearBigBang, secondsSince, sinceWords } from "./since";
 export { isSinceDate, type HistoryDate, type LineTiming, type SinceDate } from "./since-date";
+export { LABEL_PX } from "./label-size";
+export type { RulerLabel } from "./label-row";
 export { finenessOf, labelBaseline, tickReach, ticks, ticksPassed, type Ruler, type Tick, type View } from "./ticks";
 export { formatTiming } from "./timing-words";

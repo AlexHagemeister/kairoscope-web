@@ -19,23 +19,15 @@ export function bigNumber(count: number): string {
 export const bigNumberStep = (count: number) => (count >= BILLION ? BILLION : MILLION) / 1000;
 
 /**
- * How a tick says a count of years, from the best to the last resort. "plain" leaves out the words
- * around the number, which the caption says. "tight" writes millions in digits, which are narrower
- * than "100.012 million", and gives billions a fourth decimal. "ends" gives only the last six digits
- * of a number of billions.
+ * How a tick says a count of years, the same way all along a tier, whose ticks stand `step` years apart: in words
+ * as far as three decimals go, then in digits. In the billions digits are too long for two to fit on a phone. There it
+ * takes a fourth decimal, "4.5405 billion", and closer in gives only the last six digits, "…890,400", which come again
+ * a million years on. That is off the screen.
  */
-export const FORMS = ["full", "plain", "tight", "ends"] as const;
-export type Form = (typeof FORMS)[number];
-
-/** The number itself, the same way all along a ruler whose labels stand `step` years apart. */
-export function yearsOnTick(count: number, step: number, form: Form): string {
+export function yearsOnTick(count: number, step: number): string {
   const digits = grouped.format(count);
   if (count < MILLION) return digits;
-  const billions = count >= BILLION;
-  const inWords = step >= bigNumberStep(count) || count % BILLION === 0;
-  if (inWords && (billions || form === "full" || form === "plain")) return bigNumber(count);
-  if (billions && form === "tight" && step >= BILLION / 10_000) return `${fourDecimals.format(count / BILLION)} billion`;
-  // The same six digits come again a million years on. With labels this close, that is off the screen.
-  if (billions && form === "ends" && step <= 200_000) return `…${digits.slice(-7)}`;
-  return digits;
+  if (step >= bigNumberStep(count) || count % BILLION === 0) return bigNumber(count);
+  if (count < BILLION) return digits;
+  return step >= BILLION / 10_000 ? `${fourDecimals.format(count / BILLION)} billion` : `…${digits.slice(-7)}`;
 }

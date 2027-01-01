@@ -93,22 +93,21 @@ const CENTERS = ["2026-01-15T20:00:05.123Z", "2026-07-15T03:41:17.500Z", "1926-0
 
 // What differs on purpose. Each is left out by name, and only where it applies. Weeks are the one
 // difference patched into the prototype instead (localWeeks), so everything near them compares too.
+// Labels are not compared at all: its own switch from one set to another, all of one size, and ours grow
+// (label-row.ts). Only the place of their row is the same, as far over the line as its was under it.
 
 /** Ticks go on past millennia. Once one of the new tiers is live, the others rank lower. */
 const deepTiersAreLive = (zoom: number) => (10_000 * YEAR) / zoom < 40_000;
 /** The clock offset is the one in force at each tick, so past a clock change they part by an hour. */
 const clockChangePx = (zoom: number) => (zoom * W > 40 * 86_400 ? 3600 / zoom : 0);
-/** Where its labels stand too far apart for two to be sure of a place on the screen, ours are others. */
-const tooFewLabels = (labels: Label[]) => labels.length < 2 || 2 * (labels[1].x - labels[0].x) + 50 > W;
 /** Ticks run further past the screen's edge, so labels slide off. Compare what is on the screen. */
 const onScreen = ({ x }: { x: number }) => x > 6 && x < W;
 
 const byX = (a: { x: number }, b: { x: number }) => a.x - b.x;
 
 describe("the ruler matches the prototype", () => {
-  test("every tick and label, over the prototype's whole zoom range", () => {
+  test("every tick, over the prototype's whole zoom range", () => {
     let compared = 0;
-    let labelsCompared = 0;
     inLosAngeles(() => {
       for (const iso of CENTERS) {
         const ms = Date.parse(iso);
@@ -118,21 +117,9 @@ describe("the ruler matches the prototype", () => {
           const theirs = localWeeks(ms / 1000, zoom);
           const ours = ticks({ center: fromUnixMs(ms), secPerPx: zoom, width: W }, deviceZone, "en-US");
 
-          const labels = ours.ticks.filter((t) => t.label !== null).filter(onScreen).sort(byX);
-          const theirLabels = theirs.labels.filter(onScreen).sort(byX);
-          // Date cuts to the millisecond below, so the prototype's finest labels can read 1 ms low.
-          const text = (label: string | null) => (zoom < 0.0001 ? "" : label);
-          if (!tooFewLabels(theirs.labels)) {
-            expect([where, ...labels.map((t) => text(t.label))]).toEqual([where, ...theirLabels.map((l) => text(l.text))]);
-            labels.forEach((t, i) => expect(Math.abs(t.x - theirLabels[i].x)).toBeLessThan(near));
-            labelsCompared += labels.length;
-          }
-          if (!deepTiersAreLive(zoom) && labels.length > 0 && theirLabels.length > 0) {
-            expect(H / 2 + tickReach(ours.topRank, H) + 24).toBeCloseTo(theirLabels[0].y, 6);
-            expect(Math.min(1, labels[0].rowOpacity) * 0.95).toBeCloseTo(theirLabels[0].opacity, 6);
-          }
+          if (!deepTiersAreLive(zoom) && theirs.labels.length > 0) expect(H / 2 + tickReach(ours.topRank, H) + 24).toBeCloseTo(theirs.labels[0].y, 6);
 
-          const strokes = ours.ticks.filter((t) => t.drawn).filter(onScreen).sort(byX);
+          const strokes = ours.ticks.filter(onScreen).sort(byX);
           const theirStrokes = theirs.strokes.filter(onScreen).sort(byX);
           expect([where, strokes.length]).toEqual([where, theirStrokes.length]);
           strokes.forEach((t, i) => {
@@ -149,7 +136,6 @@ describe("the ruler matches the prototype", () => {
       }
     });
     expect(compared).toBeGreaterThan(9000);
-    expect(labelsCompared).toBeGreaterThan(300);
   });
 
   test("the caption", () => {
@@ -170,8 +156,8 @@ describe("where they part, the prototype was wrong", () => {
       const center = moment(daysFromCivil(-1000, 1, 1), 0);
       const theirs = prototype(toUnixMs(center) / 1000, YEAR).labels.map((l) => l.text);
       expect(theirs).toContain("1001 BC");
-      const ours = ticks({ center, secPerPx: YEAR, width: W }, namedZone(LA)!, "en-US").ticks;
-      expect(ours.map((t) => t.label)).toContain("1000 BC");
+      const ours = ticks({ center, secPerPx: YEAR, width: W }, namedZone(LA)!, "en-US").labels;
+      expect(ours.map(({ text }) => text)).toContain("1000 BC");
     });
   });
 
@@ -180,8 +166,8 @@ describe("where they part, the prototype was wrong", () => {
       const ms = Date.parse(CENTERS[0]);
       const theirs = prototype(ms / 1000, 5000).labels;
       expect(theirs.map((l) => l.text)).toContain("Jan 14");
-      const ours = ticks({ center: fromUnixMs(ms), secPerPx: 5000, width: W }, deviceZone, "en-US").ticks;
-      expect(ours.map((t) => t.label)).toContain("Jan 15");
+      const ours = ticks({ center: fromUnixMs(ms), secPerPx: 5000, width: W }, deviceZone, "en-US").labels;
+      expect(ours.map(({ text }) => text)).toContain("Jan 15");
     });
   });
 });

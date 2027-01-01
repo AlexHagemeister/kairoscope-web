@@ -39,11 +39,22 @@ Before any work, orient from the record:
 
 ## The path: web now, native soon
 
-Alex, 2026-12-27: a real iPhone app is a couple of months away, and the web version comes first because it is the fastest way to work out the details. The native app rebuilds the screens and keeps everything under them.
+Alex, 2026-12-27: a real iPhone app is a couple of months away, and the web version comes first because it is the fastest way to work out the details. The native app rebuilds the screens and keeps everything under them. It was begun on 2027-01-01 (below).
 
 - **Disposable:** screens, layout, gestures, and the code that draws the line. Try things freely here and don't polish the code past what trying needs.
 - **Built to last:** the database and everyone's entries, the core layer (time, loose dates, zoom, overlap), accounts, photo storage, and the API. The careful work goes here.
 - **When Alex settles how something looks or feels, write it in DESIGN.md.** That is how the native app inherits it, since the screen code is not coming along.
+
+## The iPhone app
+
+Alex chose Swift on 2027-01-01 ("Let's go swift"). The app is in `ios/`, and the web stays its spec.
+
+- **Swift and what the phone brings along.** No package without a reason in the PR.
+- **Shared with the web:** `src/core`, and for now the line's drawing, gestures and disc from `src/app`, run as they are in JavaScriptCore (`ios/core/entry.ts`). `bun run test` bundles and runs them, so a change on the web that breaks the app fails CI.
+- **Photos are links there.** They stay in the person's own library (rule 9). A shot is written to a file first and erased only once the library has it.
+- **What could not be read is never taken for what is not there.** Nothing is erased unless the store was read and says so (`ios/Kairoscope/Keeping`).
+- **Build:** copy `ios/Local.example.xcconfig` to `Local.xcconfig`, then open `ios/Kairoscope.xcodeproj`, or `xcodebuild` the scheme `Kairoscope`. **Check:** `ios/mac/check.sh <folder>` runs the storage and the drawing on the Mac, and `ios/ship.sh --check` does a release build and sends nothing. Then walk it in the simulator, with no sound. The switches that make the camera or the library fail there are in `ios/Kairoscope/Photos/StandIn.swift`.
+- It takes the small test's bundle id, so that it installs over the test and takes over what is on its line.
 
 ## Stack
 

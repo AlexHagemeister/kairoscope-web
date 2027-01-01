@@ -1,6 +1,6 @@
 # Kairoscope: design
 
-How Kairoscope looks, sounds, and moves, and why. The screens in `src/app` will be thrown away when the native app comes. This file and `src/core` are what it inherits, so together they have to be enough to build the same thing.
+How Kairoscope looks, sounds, and moves, and why. The screens in `src/app` will be thrown away when the native app in `ios` has taken over. This file and `src/core` are what it inherits, so together they have to be enough to build the same thing.
 
 **Every behavior is marked.**
 
@@ -347,6 +347,16 @@ How dates are read, said on the disc, and pointed at is in `src/core/when`. How 
 - **What someone adds before it is known who is signed in waits for its owner** *(to judge; the other answer: nothing can be added until then)*. Photos wait as empty frames, with a sentence saying why. If the phone knows who was signed in last, the words are theirs. If it does not, the next person to sign in is asked "Is it yours?", with when it was written and not a word of it, on each visit until someone says yes. Someone who signs in straight from the words comes back to them.
 - **Photos stand in a row under the words,** as small copies in the order they were picked *(to judge; the other answer: in the order they were taken)*. When they do not all fit, the row fades where it goes on and says how many there are. One opened fills the screen, and only then does the full-size file load. It cannot be pinched into.
 - **A photo that stays on the person's phone is a link,** and the line has only its small copy (Alex, 2027-01-01). Everywhere on the line it is like any other. Opened on the web it is as large as fits, and never larger than the small copy is, 640 px at most, so only a very tall one leaves room at the sides of a phone. Under when it was taken stands one quiet line, "The photo itself is on your phone." It makes way for the question while deleting is asked about. How large it stands and the line are *to judge; the other answers: it fills the screen and is soft on a large one, and no line*.
+
+### On the iPhone
+
+*Alex's words for it:* "I want to be able to tap the line, snap a photo, optionally say something about it, and have it pinned there. Super frictionless."
+
+- **A tap on the line opens the camera under it.** The shutter goes off as the finger comes down, the photo flies to its point, and for 8 s one may say something or take it back. At a time that is over the library comes first, with the camera one tap away. The pen at the top left is for words alone.
+- **An opened moment is its photo, and under it what was said.** All of it can be changed there. Several photos lie side by side and are swiped.
+- **The sign for photos stands right under the words,** as when adding on the web. The photo comes from the camera or the library, goes onto that moment, and never changes its date. A moment of the last 12 hours begins with the camera, and an older one with the library *(to judge; the other answer: always the camera)*.
+- **"Take it off the line" means the photo in view while there are several,** and the moment once it is the last *(to judge; the other answer: a sign of its own for each photo)*. It asks once, with what becomes of the photo.
+- **A photo that is on the line already is not put there twice.** Choosing it goes to its moment.
 
 ## Sound
 

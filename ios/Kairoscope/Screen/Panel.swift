@@ -304,6 +304,7 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
         picker.overrideUserInterfaceStyle = .dark
         picker.view.tintColor = Look.gold
         host?.addChild(picker)
+        picker.view.frame = libraryBox.bounds
         libraryBox.addSubview(picker.view)
         picker.didMove(toParent: host)
         self.picker = picker

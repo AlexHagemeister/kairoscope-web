@@ -339,7 +339,9 @@ export function prepare(
   const urgent = new Set<Draft>();
   const byRank = (a: Draft, b: Draft) => Number(urgent.has(b)) - Number(urgent.has(a)) || Number(isUnnamed(a)) - Number(isUnnamed(b)) || looseness(b) - looseness(a)
     || (alone.get(a) === alone.get(b) ? 0 : alone.get(b)! - alone.get(a)!) || Number(isJustAdded(b)) - Number(isJustAdded(a)) || byName(a, b) || byId(a, b);
-  const textOf = ([d, ...rest]: readonly Draft[]): Words => (rest.length === 0 ? d : wrapShared(d.item.name, rest.length, measure, rows.lines > 1 ? null : isSideways ? SIDEWAYS_SHARED_NAME_PX : MAX_SHARED_NAME_PX));
+  /** Where two lines take both depths, one with others has one line: two things of one time can then still hang one under the other. */
+  const sharedOn = isSideways && pictures ? SIDEWAYS_SHARED_NAME_PX : rows.lines === 1 || rows.takes > 1 ? MAX_SHARED_NAME_PX : null;
+  const textOf = ([d, ...rest]: readonly Draft[]): Words => (rest.length === 0 ? d : wrapShared(d.item.name, rest.length, measure, sharedOn));
   const hangAs = (all: readonly Draft[]): Request => {
     const [d] = all;
     const from = picturedFrom.get(d.item.id);

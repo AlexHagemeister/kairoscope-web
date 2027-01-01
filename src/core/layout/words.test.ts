@@ -98,6 +98,27 @@ describe.each(SCREENS)("%d px tall", (height, width) => {
       expect(wrapped > 100).toBe(rows.lines === 2);
     });
 
+    test("every moment is named or spoken for, several of one date too, and what was just added has its own name there", () => {
+      const date = on(2019, 6);
+      const trio = ["Made bread", "Read a book", "A long walk by the river", "Told Lee about the job", "Snow"].map((name) => event(name, date));
+      for (const count of [2, 3, 5]) for (const others of [[], items]) for (const added of trio.slice(0, count)) {
+        const all = [...others, ...trio.slice(0, count), event("Graduated", on(2013, 6, 14))];
+        const own = prepare(all, { zones, now: NOW, room, measure, photos: theirs.length > 0 ? [{ id: "g", entryId: all.at(-1)!.id, place: 0, ratio: 1 }, ...(others.length > 0 ? theirs : [])] : [], justAdded: added.id }).own;
+        const said = new Set(own.flatMap(({ item, also, place, pictured }) => (place ? [item.id, ...also.map(({ id }) => id)] : pictured !== null ? [item.id] : [])));
+        expect(all.filter(({ id }) => !said.has(id)).map(({ name }) => name)).toEqual([]);
+        expect(own.find(({ item }) => item.id === added.id)!.place).not.toBeNull();
+      }
+    });
+
+    test("in a slow zoom none jumps", () => {
+      let before = new Map<string, number>();
+      for (let secPerPx = YEAR / 4; secPerPx > 60; secPerPx /= 1.004) {
+        const after: typeof before = new Map(layout(prepared, { center: add(NOW, -2 * YEAR), secPerPx, width }, NOW).hangs.filter(({ left, width: wide }) => left > 0 && left + wide < width).map(({ item, opacity }) => [item.id, opacity]));
+        for (const [id, is] of after) if (Math.abs((before.get(id) ?? is) - is) > 0.13) throw new Error(`${id} jumped at ${secPerPx}, ${before.get(id)} to ${is}`);
+        before = after;
+      }
+    });
+
     test("it breaks in one place, at every zoom and wherever one looks from", () => {
       const said = new Map<string, string>();
       for (const view of views(width)) {

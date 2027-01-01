@@ -279,8 +279,10 @@ final class Catching {
     // MARK: a photo from the camera
 
     private static func newID() -> String { UUID().uuidString.lowercased() }
-    /// New moments and their photos on their way to the line. They are written down already, and the line has not got them yet.
-    private var inTheAir: Set<String> = []
+    /// New moments on their way to the line, each by its photo. They are written down already, and the line has not got them yet.
+    private var flying: [String: String] = [:]
+    /// The photos and their moments.
+    private var inTheAir: Set<String> { Set(flying.keys).union(flying.values) }
 
     private func shoot() {
         guard isTaking, panel.shows == .camera else { return }
@@ -310,7 +312,7 @@ final class Catching {
         let isOnLine = keeper.began(id, at: now, entry, photo, from: said.from)
         if isOnLine {
             if said.from != nil { wereTaken() }
-            if let entry, moment == nil { inTheAir.formUnion([id, entry.id]) }
+            if let entry, moment == nil { flying[id] = entry.id }
         } else {
             panel.reach = .all
             onProblem("That photo could not be put on the line. It goes into your library.", false)
@@ -355,12 +357,11 @@ final class Catching {
         line.copies.forget([photo])
         onNews(photo)
         if offer.id == entry && store.entry(entry) == nil { offer.leave(keeping: false) }
-        // In the air, it finds that out as it lands.
-        if !inTheAir.contains(photo) { line.show(without: inTheAir) }
-        else if state == .adding && !shelf.isAllowed {
-            inTheAir.subtract([photo, entry])
-            close()
-        }
+        // In the air, it finds that out as it lands. Nothing flies while it may not go into the library.
+        if flying[photo] != nil && shelf.isAllowed { return }
+        let wasWaiting = arrived(photo)
+        line.show(without: inTheAir)
+        if wasWaiting && state == .adding { close() }
     }
     /// After those that are there.
     private func next(on entry: String) -> Double { (((try? store.photos(of: entry)) ?? []).map(\.place).max() ?? 0) + 1 }
@@ -391,15 +392,12 @@ final class Catching {
     }
     private func hasCopy(_ id: String, _ copy: CGImage) {
         line.copies.show(copy, for: id)
-        if !inTheAir.contains(id), let photo = store.photo(id) { core.call("put", photo.forCore) }
+        if flying[id] == nil, let photo = store.photo(id) { core.call("put", photo.forCore) }
         onNews(id)
     }
     /// False when it was not in the air any more.
     @discardableResult
-    private func arrived(_ id: String) -> Bool {
-        if let photo = store.photo(id) { inTheAir.remove(photo.entry) }
-        return inTheAir.remove(id) != nil
-    }
+    private func arrived(_ id: String) -> Bool { flying.removeValue(forKey: id) != nil }
 
     private func land(_ id: String, _ small: CGImage?) {
         guard arrived(id) else { return }
@@ -474,10 +472,10 @@ final class Catching {
         let words = moment == nil ? wordsToTake() : (name: "", words: nil, from: nil)
         let entry = moment ?? Entry(id: Catching.newID(), name: words.name, words: words.words, timing: when.timing)
         let photo = Photo(id: Catching.newID(), entry: entry.id, place: next(on: entry.id), taken: when.taken, ratio: Double(small.width) / Double(small.height), asset: asset)
-        if moment == nil { inTheAir.formUnion([photo.id, entry.id]) }
+        if moment == nil { flying[photo.id] = entry.id }
         panel.reach = .nothing
         guard keeper.add(entry, photo, from: words.from), let view = panel.superview else {
-            inTheAir.subtract([photo.id, entry.id])
+            arrived(photo.id)
             panel.reach = .all
             return onProblem(Catching.noRoom, false)
         }

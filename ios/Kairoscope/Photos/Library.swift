@@ -1,35 +1,28 @@
-import ImageIO
 import Photos
 import UIKit
 
-/// The person's own photo library. Photos live there, and here only until it has them (Store): this is how one goes in, and how it is found again.
-enum Library {
-    enum Problem: Error {
-        /// Kairoscope may not.
-        case notAllowed
-        case failed
-    }
-
+/// The person's own photo library. Photos live there, and here only until it has them (Keeper): this is how one goes in, and how
+/// it is found again.
+struct Library: Shelf {
     static var status: PHAuthorizationStatus { PHPhotoLibrary.authorizationStatus(for: .readWrite) }
-    static var isAllowed: Bool { status == .authorized || status == .limited }
-
-    /// Asks once, the first time. "Limited" is enough, since the phone adds what an app saves to what it may see.
-    static func ask() async -> Bool {
-        if status == .notDetermined { _ = await PHPhotoLibrary.requestAuthorization(for: .readWrite) }
+    /// "Limited" is enough, since the phone adds what an app saves to what it may see.
+    var isAllowed: Bool { Library.status == .authorized || Library.status == .limited }
+    var wasAsked: Bool { Library.status != .notDetermined }
+    func ask() async -> Bool {
+        if !wasAsked { _ = await PHPhotoLibrary.requestAuthorization(for: .readWrite) }
         return isAllowed
     }
 
-    static func has(_ id: String) -> Bool { PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).count > 0 }
+    private static func asset(_ id: String) -> PHAsset? { PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject }
+    func has(_ asset: String) -> Bool { Library.asset(asset) != nil }
 
-    /// The file as it came from the camera. Gives what the library knows it by, and writes that to `note` before it is in there:
-    /// if the app is gone in between, the next start can see that it has it.
-    static func keep(_ shot: Shot, note: URL) async throws -> String {
-        guard isAllowed else { throw Problem.notAllowed }
-        do { return try await put(shot, as: shot.isProxy ? .photoProxy : .photo, note) }
+    /// The file as it came from the camera.
+    func keep(_ shot: Shot, named: @escaping @Sendable (String) -> Void) async throws -> String {
+        do { return try await put(shot, as: shot.isProxy ? .photoProxy : .photo, named) }
         // The phone clears away what it needs to finish one, if that waits for long. What there is of it is a photo too.
-        catch let error as PHPhotosError where shot.isProxy && error.code == .invalidResource { return try await put(shot, as: .photo, note) }
+        catch let error as PHPhotosError where shot.isProxy && error.code == .invalidResource { return try await put(shot, as: .photo, named) }
     }
-    private static func put(_ shot: Shot, as kind: PHAssetResourceType, _ note: URL) async throws -> String {
+    private func put(_ shot: Shot, as kind: PHAssetResourceType, _ named: @escaping @Sendable (String) -> Void) async throws -> String {
         var id: String?
         #if targetEnvironment(simulator)
         try await StandIn.slowLibrary()
@@ -39,11 +32,31 @@ enum Library {
             request.addResource(with: kind, data: shot.data, options: nil)
             request.creationDate = shot.at
             id = request.placeholderForCreatedAsset?.localIdentifier
-            try? id?.write(to: note, atomically: true, encoding: .utf8)
+            if let id { named(id) }
         }
-        guard let id else { throw Problem.failed }
+        guard let id else { throw ShelfProblem.failed }
         return id
     }
+
+    func file(_ id: String) async -> Data? {
+        // The phone is still working on it (deferred photo delivery), and this is not the file yet.
+        guard let asset = Library.asset(id), !PHAssetResource.assetResources(for: asset).contains(where: { $0.type == .photoProxy }) else { return nil }
+        let options = PHImageRequestOptions()
+        options.isNetworkAccessAllowed = false
+        options.version = .current
+        options.deliveryMode = .highQualityFormat
+        return await withCheckedContinuation { done in
+            PHImageManager.default().requestImageDataAndOrientation(for: asset, options: options) { data, _, _, _ in done.resume(returning: data) }
+        }
+    }
+
+    func cloudNames(_ ids: [String]) async -> [String: String] {
+        await Task.detached(priority: .utility) {
+            PHPhotoLibrary.shared().cloudIdentifierMappings(forLocalIdentifiers: ids).compactMapValues { try? $0.get().archivalStringValue }
+        }.value
+    }
+
+    // MARK: opening one
 
     enum Found {
         /// The best there is so far. The last one is the photo itself.
@@ -65,7 +78,7 @@ enum Library {
             Task { @MainActor in found(.hidden) }
             return nil
         }
-        guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject else {
+        guard let asset = asset(id) else {
             // With only some photos allowed, one that was chosen and is not among them looks the same as one that is gone.
             let isHidden = status == .limited
             Task { @MainActor in found(isHidden ? .hidden : .gone) }
@@ -82,31 +95,5 @@ enum Library {
                 else if info?[PHImageErrorKey] != nil { found(.unreached) }
             }
         }
-    }
-
-    // MARK: what a file says of itself
-
-    struct Said {
-        var when = ""
-        var fraction = ""
-        var offset = ""
-    }
-    static func said(by data: Data) -> Said {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let all = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-              let exif = all[kCGImagePropertyExifDictionary] as? [CFString: Any] else { return Said() }
-        return Said(when: exif[kCGImagePropertyExifDateTimeOriginal] as? String ?? "",
-                    fraction: (exif[kCGImagePropertyExifSubsecTimeOriginal] as? String) ?? "",
-                    offset: exif[kCGImagePropertyExifOffsetTimeOriginal] as? String ?? "")
-    }
-
-    /// The tiny copy for the line, and all that is kept here once the library has the photo.
-    static func small(_ data: Data, longest: Int = 360) -> CGImage? {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-        return CGImageSourceCreateThumbnailAtIndex(source, 0, [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: longest,
-        ] as CFDictionary)
     }
 }

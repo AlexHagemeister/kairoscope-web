@@ -1,0 +1,440 @@
+import UIKit
+import UniformTypeIdentifiers
+
+/// A moment is caught: a tap on the line, and the camera is there. A photo flies to its point, a few words go up, or one is
+/// chosen out of the library for a time that is over. Saying anew when something was happens here too, since it takes the disc.
+@MainActor
+final class Catching {
+    private enum State: Equatable { case idle, adding, changing(String) }
+    private var state = State.idle
+    var isIdle: Bool { state == .idle }
+
+    private let line: LineView
+    private let keeper: Keeper
+    private let shelf: Shelf
+    private var store: Store { keeper.store }
+    private var core: Core { line.core }
+    private let eye = makeEye()
+    private let feel: Feel
+    let panel: Panel
+    let offer = Offer()
+    /// Takes something off the line.
+    var onUndo: (_ entry: String) -> Void = { _ in }
+    var onSay: (_ entry: String, _ title: String) -> Void = { _, _ in }
+    /// Something that has to be said, wherever they are by now.
+    var onProblem: (_ words: String, _ inSettings: Bool) -> Void = { _, _ in }
+
+    static let noRoom = "That could not be kept. This phone may have no room left."
+    private static let draft = "draft"
+
+    init(line: LineView, keeper: Keeper, shelf: Shelf) {
+        (self.line, self.keeper, self.shelf) = (line, keeper, shelf)
+        let core = line.core
+        feel = Feel { ring in core.call("jewel", ring)?.toArray().map { ($0 as? NSNumber)?.floatValue ?? 0 } ?? [] }
+        panel = Panel(eye: eye, disc: Canvas(crew: Crew(4, typefaces: Look.typefaces) { _ in nil }, ground: 0, aside: true))
+        core.onClick = { [weak self] ring, loud, late in MainActor.assumeIsolated { self?.feel.click(ring, loud, late) } }
+        keeper.onCopy = { [weak self] in self?.hasCopy($0, $1) }
+        line.onReady = { [weak self] in self?.getReady($0) }
+
+        panel.disc.onTouch = { [weak self] kind, id, at, time, _ in
+            guard let self else { return }
+            self.line.wasTouched()
+            let here = panel.disc.convert(at, from: nil)
+            core.call("turn", kind, id, here.x, here.y, time)
+        }
+        panel.onShutter = { [weak self] in self?.shoot() }
+        panel.onClose = { [weak self] in self?.close() }
+        panel.onFlip = { [weak self] in
+            guard let self, eye.flip() else { return }
+            panel.resetZoom()
+        }
+        panel.onShows = { [weak self] in self?.shows($0) }
+        panel.onPicked = { [weak self] in self?.picked($0, $1) }
+        panel.onSaid = { [weak self] in self?.saidWhen() }
+        panel.onUnsay = { core.call("unsay") }
+        panel.writing.onPutUp = { [weak self] in self?.putUp() }
+        eye.onSees = { [weak self] in self?.panel.sees($0) }
+        eye.onCannot = { [weak self] in self?.panel.cannot($0, inSettings: $1) }
+        offer.onName = { [weak self] in self?.onSay($0, $1) }
+        offer.onUndo = { [weak self] in self?.onUndo($0) }
+        offer.onLeave = { [weak self] in self?.line.isFootTaken = false }
+        // So that the first tap finds it ready. It looks at nothing until then.
+        eye.prepare()
+        feel.prepare()
+    }
+
+    // MARK: beginning and ending
+
+    /// A finger is on the dot. The camera starts now, and not when it is known that they want it.
+    private func getReady(_ isWanted: Bool) {
+        if isWanted {
+            feel.ready()
+            eye.open(mayAsk: false)
+        } else if isIdle { eye.close() }
+    }
+    func hear(_ what: String, _ about: String) {
+        switch what {
+        case "pointed": if !about.isEmpty { feel.ready() }
+        case "touched": feel.touch()
+        case "began": begin(inThePast: about == "then")
+        case "when": panel.say(when: about)
+        case "alone": if state == .adding && panel.reach == .nothing { panel.reach = .signs }
+        case "settled": if state == .adding { panel.reach = .all }
+        case "taken back": wentHome()
+        default: break
+        }
+    }
+    private func begin(inThePast: Bool) {
+        offer.leave()
+        state = .adding
+        feel.ready()
+        // What was written and not put up is still there.
+        panel.writing.draft = store.note(Catching.draft).flatMap { try? JSONDecoder().decode(Writing.Draft.self, from: Data($0.utf8)) } ?? Writing.Draft()
+        panel.open(inThePast: inThePast, changing: false)
+        line.raise(true, soon: true)
+    }
+    /// Something that is on the line gets another date.
+    func change(_ entry: String) {
+        state = .changing(entry)
+        core.call("edit", entry)
+        panel.open(inThePast: true, changing: true)
+        panel.reach = .all
+        line.raise(true)
+    }
+    /// Everything goes back to how it was before the tap.
+    private func close() {
+        core.call("close")
+        wentHome()
+    }
+    private func wentHome() {
+        letGoOfBringing()
+        keepDraft()
+        state = .idle
+        line.disc = nil
+        panel.leave()
+        eye.close()
+        line.raise(false)
+    }
+    func left() {
+        offer.leave()
+        keepDraft()
+        eye.close()
+        feel.rest()
+    }
+    func cameBack() { if state == .adding && panel.shows == .camera { shows(.camera) } }
+
+    private func shows(_ what: Panel.Shows) {
+        if what == .disc {
+            panel.superview?.layoutIfNeeded()
+            panel.layoutIfNeeded()
+            let size = panel.discSize
+            core.call("openDisc", size.width, size.height, panel.traitCollection.displayScale)
+            line.disc = panel.disc
+            feel.ready()
+            // One that is still coming lands when it is there, and the disc can be turned until then.
+            if bringing != nil { panel.reach = .all }
+        } else {
+            core.call("closeDisc")
+            line.disc = nil
+        }
+        if what == .camera || what == .words { letGoOfBringing() }
+        if what == .words {
+            // A second tap does not take it back any more.
+            core.call("meant")
+            panel.reach = .all
+        }
+        guard what == .camera else { return eye.close() }
+        // Before the photo and not after it, where it can be known.
+        if shelf.wasAsked && !shelf.isAllowed {
+            // A finger on the dot may have opened it, and a picture would take the words away.
+            eye.close()
+            return panel.cannot("Kairoscope may not put photos into your library, so it could not keep any.", inSettings: true)
+        }
+        // It opens without a zoom.
+        panel.resetZoom()
+        eye.open(mayAsk: true)
+    }
+    private func saidWhen() {
+        guard case .changing(let id) = state else { return panel.showUnder() }
+        if let timing = core.call("keep")?.toString(), !timing.isEmpty, var entry = store.entry(id) {
+            entry.timing = timing
+            do { try store.put(entry) } catch {
+                onProblem(Catching.noRoom, false)
+                line.show(without: inTheAir)
+            }
+        }
+        feel.land()
+        wentHome()
+    }
+
+    // MARK: words
+
+    /// Written down when they leave it, so that nothing typed is lost.
+    private func keepDraft() {
+        guard state == .adding else { return }
+        let draft = panel.writing.draft
+        try? store.note(Catching.draft, draft.isNothing ? nil : (try? JSONEncoder().encode(draft)).flatMap { String(data: $0, encoding: .utf8) })
+    }
+    /// What was written this time goes with the photo. A photo never waits for it: what is too long for a title is more.
+    private func takeWords() -> (name: String, words: String?) {
+        let draft = panel.writing.draft
+        guard panel.hasWritten, !draft.isNothing else { return ("", nil) }
+        var reads = core.reads(draft.title, draft.more)
+        if reads.problem != nil { reads = core.reads("", draft.title + "\n" + draft.more) }
+        // Then it is still there, to be written shorter.
+        if reads.problem != nil { return ("", nil) }
+        panel.writing.draft = Writing.Draft()
+        keepDraft()
+        return (reads.name ?? "", reads.words)
+    }
+    /// With no photo.
+    private func putUp() {
+        guard state == .adding, panel.shows == .words else { return }
+        let draft = panel.writing.draft
+        let reads = core.reads(draft.title, draft.more)
+        if let problem = reads.problem { return panel.writing.say(wrong: problem) }
+        guard !reads.isNothing, let when = core.when("wrote") else { return }
+        let entry = Entry(id: Catching.newID(), name: reads.name ?? "", words: reads.words, timing: when.timing)
+        do { try store.put(entry) } catch { return panel.writing.say(wrong: Catching.noRoom) }
+        panel.writing.draft = Writing.Draft()
+        feel.land()
+        core.land(entry, nil)
+        wentHome()
+    }
+
+    // MARK: a photo from the camera
+
+    private static func newID() -> String { UUID().uuidString.lowercased() }
+    /// Photos on their way to the line. They are written down already, and the line has not got them yet.
+    private var inTheAir: Set<String> = []
+
+    private func shoot() {
+        guard state == .adding, panel.shows == .camera else { return }
+        // Set off before anything else, so that nothing lies between the thumb and the photo.
+        let id = Catching.newID()
+        var hasCome = false
+        var waits: CheckedContinuation<Void, Never>?
+        guard let seen = eye.shoot({ result in
+            Task { @MainActor in
+                // Before anything is asked of the library, or of them.
+                if case .success(let shot) = result { await self.keeper.came(id, shot) }
+                hasCome = true
+                waits?.resume()
+            }
+        }) else { return }
+        let now = Date()
+        feel.shutter()
+        core.call("meant")
+        panel.reach = .nothing
+        panel.blink()
+        let when = core.when("took", now.timeIntervalSince1970 * 1000)
+        let said = when == nil ? ("", nil) : takeWords()
+        let entry = when.map { Entry(id: Catching.newID(), name: said.0, words: said.1, timing: $0.timing) }
+        let photo = entry.map { Photo(id: id, entry: $0.id, taken: when?.taken, ratio: seen.size.width / seen.size.height) }
+        let small = Catching.small(seen)
+        let isOnLine = keeper.began(id, at: now, entry, photo)
+        if isOnLine { inTheAir.insert(id) } else {
+            panel.reach = .all
+            onProblem("That photo could not be put on the line. It goes into your library.", false)
+        }
+
+        // iOS gives it a little more time to finish if they leave right away.
+        let time = MoreTime()
+        Task {
+            defer { time.end() }
+            if !shelf.wasAsked {
+                // Only the first time. The photo is there while they are asked about it.
+                let still = hold(seen)
+                _ = await shelf.ask()
+                still.removeFromSuperview()
+            }
+            let isAllowed = shelf.isAllowed
+            if isAllowed, isOnLine, let when, let view = panel.superview {
+                panel.fade(to: 0, 0.28)
+                Flight.toss(seen, from: panel.box.convert(panel.box.bounds, to: view), to: CGPoint(x: when.x, y: line.raisedTo), in: view, above: panel) { self.land(id, small) }
+            }
+            if !hasCome { await withCheckedContinuation { waits = $0 } }
+            switch await keeper.keep(id) {
+            case .kept: await keeper.lookUp()
+            case .later where !isAllowed: leaveWaiting(id, small, over: seen)
+            case .later(let isForbidden):
+                onProblem(isForbidden ? "That photo is not in your library yet. Kairoscope may not put photos there." : "That photo is not in your library yet. Kairoscope tries again when you come back to it.", isForbidden)
+            case .lost:
+                if let entry { lost(entry.id, photo: id) }
+                onProblem("That photo was not kept. Something went wrong as it was taken.", false)
+            }
+        }
+    }
+    /// What was written with it stays.
+    private func lost(_ entry: String, photo: String) {
+        line.copies.forget([photo])
+        if offer.id == entry && store.entry(entry) == nil { offer.leave(keeping: false) }
+        // In the air, it finds that out as it lands.
+        if !inTheAir.contains(photo) { line.show(without: inTheAir) }
+        else if state == .adding && !shelf.isAllowed {
+            inTheAir.remove(photo)
+            close()
+        }
+    }
+    /// Kairoscope may not put it into the library. It is on the line, and its file stays here until the library may have it.
+    private func leaveWaiting(_ id: String, _ small: CGImage?, over seen: UIImage) {
+        inTheAir.remove(id)
+        keep(small, for: id)
+        line.show(without: inTheAir)
+        guard state == .adding else { return }
+        panel.reach = .all
+        eye.close()
+        panel.cannot("This photo is not in your library yet. Kairoscope may not put photos there.", inSettings: true, over: seen)
+    }
+    /// What the camera showed is its copy until the photo itself has come.
+    private func keep(_ small: CGImage?, for id: String) {
+        guard let small, line.copies[id] == nil, store.photo(id) != nil else { return }
+        line.copies.show(small, for: id)
+        if store.copy(of: id, longest: 16) == nil { try? store.put(copy: small, of: id) }
+    }
+    private func hasCopy(_ id: String, _ copy: CGImage) {
+        line.copies.show(copy, for: id)
+        if !inTheAir.contains(id), let photo = store.photo(id) { core.call("put", photo.forCore) }
+    }
+
+    private func land(_ id: String, _ small: CGImage?) {
+        guard inTheAir.remove(id) != nil else { return }
+        // It may have been lost meanwhile.
+        guard let photo = store.photo(id), let entry = store.entry(photo.entry) else {
+            line.show(without: inTheAir)
+            return close()
+        }
+        keep(small, for: id)
+        feel.land()
+        core.land(entry, photo)
+        wentHome()
+        // Something is said already.
+        guard entry.isBare else { return }
+        offer.show(for: entry.id)
+        line.isFootTaken = true
+    }
+
+    private func hold(_ image: UIImage) -> UIView {
+        let still = UIImageView(image: image)
+        still.contentMode = .scaleAspectFill
+        still.clipsToBounds = true
+        still.frame = panel.box.bounds
+        panel.box.addSubview(still)
+        return still
+    }
+    private static func small(_ image: UIImage) -> CGImage? {
+        let scale = min(1, CGFloat(PhotoFile.longest) / max(image.size.width, image.size.height))
+        let size = CGSize(width: (image.size.width * scale).rounded(), height: (image.size.height * scale).rounded())
+        let format = UIGraphicsImageRendererFormat()
+        (format.scale, format.opaque) = (1, true)
+        return UIGraphicsImageRenderer(size: size, format: format).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }.cgImage
+    }
+
+    // MARK: a photo from the library
+
+    private var bringing: UUID?
+    private var bringingIt: Progress?
+
+    private func picked(_ provider: NSItemProvider, _ asset: String?) {
+        guard state == .adding, let asset else { return onProblem("That photo could not be read.", false) }
+        panel.reach = .signs
+        let type = provider.registeredTypeIdentifiers.first { UTType($0)?.conforms(to: .image) == true } ?? UTType.image.identifier
+        let adding = UUID()
+        bringing = adding
+        panel.brings(true)
+        bringingIt = provider.loadDataRepresentation(forTypeIdentifier: type) { data, _ in
+            // Off the main thread already.
+            let small = data.flatMap { PhotoFile.small($0) }
+            let said = data.map { PhotoFile.said(by: $0) } ?? PhotoFile.Said()
+            Task { @MainActor in
+                #if targetEnvironment(simulator)
+                try? await Task.sleep(for: .seconds(StandIn.bringing))
+                #endif
+                guard self.bringing == adding, self.state == .adding else { return }
+                self.bringing = nil
+                self.panel.brings(false)
+                guard let data, let small else {
+                    self.panel.reach = .all
+                    return self.onProblem("That photo could not be read.", false)
+                }
+                // To open it again later, it has to be allowed to see it. Without that, its small copy is on the line all the same.
+                _ = await self.shelf.ask()
+                guard self.state == .adding, let when = self.core.when("chose", said.when, said.fraction, said.offset) else { return }
+                await self.chose(data, small, asset, when)
+            }
+        }
+    }
+    private func chose(_ data: Data, _ small: CGImage, _ asset: String, _ when: Core.When) async {
+        let words = takeWords()
+        let entry = Entry(id: Catching.newID(), name: words.name, words: words.words, timing: when.timing)
+        let photo = Photo(id: Catching.newID(), entry: entry.id, taken: when.taken, ratio: Double(small.width) / Double(small.height), asset: asset)
+        inTheAir.insert(photo.id)
+        panel.reach = .nothing
+        guard keeper.add(entry, photo), let view = panel.superview else {
+            inTheAir.remove(photo.id)
+            panel.reach = .all
+            return onProblem(Catching.noRoom, false)
+        }
+        // It sets out from the middle of the library, as large as it would be in the hand.
+        let middle = panel.convert(CGPoint(x: panel.bounds.midX, y: panel.bounds.midY), to: view)
+        let width = view.bounds.width * 0.5
+        let from = CGRect(x: middle.x - width / 2, y: middle.y - width / 2 / photo.ratio, width: width, height: width / photo.ratio)
+        panel.fade(to: 0, 0.28)
+        Flight.toss(UIImage(cgImage: small), from: from, to: CGPoint(x: when.x, y: line.raisedTo), in: view, above: panel) { self.land(photo.id, small) }
+        await keeper.read(data, of: photo.id, asItStays: true)
+        await keeper.lookUp()
+    }
+    /// They went on to something else.
+    private func letGoOfBringing() {
+        guard bringing != nil else { return }
+        bringing = nil
+        bringingIt?.cancel()
+        panel.brings(false)
+        panel.reach = .all
+    }
+
+    // MARK: what was left from the last time
+
+    /// Before the line is shown. What is said of it comes later (bringIn), when there is a screen to say it on.
+    func findLost() { lostAtStart += keeper.findLost() }
+    private var lostAtStart = 0
+
+    /// Shots go into the library, and what is not known yet of its photos is looked up.
+    func bringIn() {
+        findLost()
+        tellLost(lostAtStart)
+        if lostAtStart > 0 { line.show(without: inTheAir) }
+        lostAtStart = 0
+        let time = MoreTime()
+        Task {
+            defer { time.end() }
+            let brought = await keeper.bringIn()
+            if brought.lost > 0 {
+                line.show(without: inTheAir)
+                tellLost(brought.lost)
+            }
+            if brought.isRefused { onProblem("That photo is not in your library yet. Kairoscope may not put photos there.", true) }
+            if brought.later > 0 { onProblem("That photo is not in your library yet. Kairoscope tries again when you come back to it.", false) }
+            await keeper.lookUp()
+        }
+    }
+    private func tellLost(_ lost: Int) {
+        guard lost > 0 else { return }
+        onProblem(lost == 1 ? "A photo was lost. Kairoscope was closed before the camera had finished it." : "\(lost) photos were lost. Kairoscope was closed before the camera had finished them.", false)
+    }
+}
+
+/// More time from iOS after they leave. It is given back when it is done with, or when iOS wants it, and only once.
+@MainActor
+private final class MoreTime {
+    private var task = UIBackgroundTaskIdentifier.invalid
+    init() {
+        // What is not done by then has its file, and is done on the next start.
+        task = UIApplication.shared.beginBackgroundTask { MainActor.assumeIsolated { self.end() } }
+    }
+    func end() {
+        guard task != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(task)
+        task = .invalid
+    }
+}

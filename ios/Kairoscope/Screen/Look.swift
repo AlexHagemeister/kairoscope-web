@@ -22,7 +22,7 @@ enum Look {
         return NSAttributedString(string: text, attributes: all)
     }
 
-    enum Sign { case close, check, photos, camera, flip, back }
+    enum Sign { case close, check, photos, camera, flip, back, pen, up }
 
     /// Drawn in 24 by 24, in lines 1.3 thick with round ends.
     static func sign(_ sign: Sign, _ size: CGFloat = 26, _ color: UIColor = label) -> UIImage {
@@ -50,6 +50,12 @@ enum Look {
                 box(3.5, 7.5, 17, 11.5, 1.8)
                 line((8.4, 7.5), (9.8, 5), (14.2, 5), (15.6, 7.5))
                 c.addEllipse(in: CGRect(x: 8.7, y: 9.9, width: 6.6, height: 6.6))
+            case .pen:
+                line((4.5, 19.5), (5.7, 15.1), (15.9, 4.9), (19.1, 8.1), (8.9, 18.3), (4.5, 19.5))
+                line((13.4, 7.4), (16.6, 10.6))
+            case .up:
+                line((12, 19.5), (12, 5))
+                line((6.4, 10.6), (12, 5), (17.6, 10.6))
             case .flip:
                 c.addArc(center: CGPoint(x: 12, y: 12), radius: 7, startAngle: .pi * 1.08, endAngle: .pi * 1.85, clockwise: false)
                 c.strokePath()

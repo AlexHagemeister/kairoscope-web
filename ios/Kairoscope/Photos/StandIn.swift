@@ -21,7 +21,7 @@ final class StandIn: Eye {
     static func slowLibrary() async throws {
         if fails > 0 {
             fails -= 1
-            throw Library.Problem.failed
+            throw ShelfProblem.failed
         }
         try await Task.sleep(for: .seconds(library))
     }

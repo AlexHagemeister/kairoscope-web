@@ -79,6 +79,7 @@ final class Database: @unchecked Sendable {
     }
 
     func run(_ sql: String, _ values: Value...) throws { try step(sql, values) { _ in } }
+    @discardableResult
     func rows<T>(_ sql: String, _ values: Value..., each: (Row) throws -> T) throws -> [T] {
         var all: [T] = []
         try step(sql, values) { all.append(try each($0)) }

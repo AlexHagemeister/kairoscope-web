@@ -37,9 +37,9 @@ final class Core {
     }
 
     @discardableResult
-    func call(_ name: String, _ arguments: Any...) -> JSValue? {
-        calls.invokeMethod(name, withArguments: arguments)
-    }
+    func call(_ name: String, _ arguments: Any...) -> JSValue? { call(name, with: arguments) }
+    @discardableResult
+    func call(_ name: String, with arguments: [Any]) -> JSValue? { calls.invokeMethod(name, withArguments: arguments) }
 
     /// What there is to draw: 1 the line, 2 the disc.
     func frame(at time: Double) -> Int { Int(call("frame", time)?.toInt32() ?? 0) }

@@ -151,16 +151,12 @@ final class Keeper {
 
     // MARK: what its file says
 
-    /// One that was chosen out of the library.
-    func add(_ entry: Entry, _ photo: Photo, _ data: Data) async -> Bool {
-        do { try store.put(entry, photo) } catch { return false }
-        await read(data, of: photo.id, asItStays: true)
-        return true
-    }
+    /// One that was chosen out of the library. What its file says comes next (read).
+    func add(_ entry: Entry, _ photo: Photo) -> Bool { (try? store.put(entry, photo)) != nil }
 
     /// Makes the small copy, and writes down what the photo's ID is made from while the file is at hand. What the phone is still
     /// working on will be another file, and is read again when it is done (lookUp).
-    private func read(_ data: Data, of id: String, asItStays: Bool) async {
+    func read(_ data: Data, of id: String, asItStays: Bool) async {
         let copy = await Task.detached(priority: .userInitiated) { [store] () -> CGImage? in
             let small = PhotoFile.small(data)
             do {

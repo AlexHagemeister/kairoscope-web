@@ -1,15 +1,17 @@
 import PhotosUI
 import UIKit
 
-/// What stands under the line while something is being added: when, and the camera, the library, or the disc.
+/// What stands under the line while something is being added: when, and the camera, the library, a place to write, or the disc.
 @MainActor
 final class Panel: UIView, PHPickerViewControllerDelegate {
-    enum Shows { case camera, library, disc }
+    enum Shows { case camera, library, words, disc }
     /// What a finger may touch: nothing while a second tap may still come, then what stands far from the first, then all of it.
     enum Reach { case nothing, signs, all }
     var reach = Reach.nothing
     private(set) var shows = Shows.camera
     private var under = Shows.camera
+    /// Where the picture comes from, when one goes back from writing.
+    private var source = Shows.camera
 
     var onShutter: () -> Void = {}
     var onClose: () -> Void = {}
@@ -23,6 +25,9 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
 
     let eye: Eye
     let disc: Canvas
+    let writing = Writing()
+    /// They looked at what is written, so it goes with the photo that comes next. What was left from another time does not.
+    private(set) var hasWritten = false
     /// Where the camera's picture is.
     let box = UIView()
     private let when = Chip(saying: "when") {}
@@ -39,6 +44,11 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
     private lazy var other = Chip(sign: .camera, color: Look.bright, saying: "camera") { [weak self] in
         guard let self else { return }
         show(shows == .library ? .camera : .library)
+    }
+    /// To a few words, and from there back to where the picture comes from.
+    private lazy var pen = Chip(sign: .pen, saying: "write") { [weak self] in
+        guard let self else { return }
+        show(shows == .words ? source : .words)
     }
     private lazy var check = Chip(sign: .check, color: Look.bright, saying: "done") { [weak self] in self?.onSaid() }
     private lazy var now = Chip(saying: "just now") { [weak self] in self?.onUnsay() }
@@ -67,12 +77,14 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
         discBox.addSubview(disc)
         coming.attributedText = Look.words("it is on its way", Look.cormorant(21, 500, italic: true), Look.bright)
         coming.alpha = 0
-        for view in [box, libraryBox, coming, discBox, message, shutter, flip, other, check, now, when, close] { addSubview(view) }
+        for view in [box, libraryBox, coming, writing, discBox, message, shutter, flip, other, check, now, pen, when, close] { addSubview(view) }
         now.say(Look.words("just now", Look.jost(13), Look.label, spacing: 0.06, underlined: true))
         when.addAction(UIAction { [weak self] _ in
             guard let self else { return }
             if shows == .disc { onSaid() } else { show(.disc) }
         }, for: .touchUpInside)
+        writing.alpha = 0
+        writing.onChange = { [weak self] in self?.showPen() }
         // At once as the finger comes down: the best photo is the one they saw.
         shutter.addAction(UIAction { [weak self] _ in self?.onShutter() }, for: .touchDown)
         let fades = CAGradientLayer()
@@ -87,16 +99,19 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
 
     func open(inThePast: Bool, changing: Bool) {
         (isPast, changes) = (inThePast, changing)
+        hasWritten = false
         reach = .nothing
         message.isHidden = true
         factor = 1
         under = inThePast ? .library : .camera
+        source = under
         show(changing ? .disc : under, isFirst: true)
         // Above it the line glides, and it comes as the line makes room.
         fade(to: 1, 0.3, after: changing ? 0 : 0.16)
     }
     func leave() {
         reach = .nothing
+        writing.endEditing(true)
         brings(false)
         fade(to: 0, 0.2)
         picker?.willMove(toParent: nil)
@@ -108,15 +123,21 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
     func show(_ next: Shows, isFirst: Bool = false) {
         if next != .disc { under = next }
         shows = next
+        if next == .camera || next == .library { source = next }
+        if next == .words { hasWritten = true }
         if next == .library && picker == nil { addPicker() }
         let seconds = isFirst ? 0 : 0.25
         box.fade(to: next == .camera ? 1 : 0, seconds)
         libraryBox.fade(to: next == .library ? 1 : 0, seconds)
+        writing.fade(to: next == .words ? 1 : 0, seconds)
+        pen.fade(to: next == .disc ? 0 : 1, seconds)
+        showPen()
+        if next == .words { writing.begin() } else { writing.endEditing(true) }
         for view in [discBox, check] { view.fade(to: next == .disc ? 1 : 0, seconds) }
         now.fade(to: next == .disc && !changes ? 1 : 0, seconds)
         for view in [shutter, flip] { view.fade(to: next == .camera && message.isHidden ? 1 : 0, seconds) }
-        other.fade(to: isPast && next != .disc ? 1 : 0, seconds)
-        if next != .disc {
+        other.fade(to: isPast && (next == .camera || next == .library) ? 1 : 0, seconds)
+        if next == .camera || next == .library {
             let isLibrary = next == .library
             other.setImage(Look.sign(isLibrary ? .camera : .photos, 26, Look.bright), for: .normal)
             other.accessibilityLabel = isLibrary ? "camera" : "photos"
@@ -126,6 +147,19 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
         setNeedsLayout()
         onShows(next)
     }
+    /// The pen is lit while something is written, so that it is not forgotten there.
+    private func showPen() {
+        if shows == .words {
+            pen.setImage(Look.sign(source == .library ? .photos : .camera), for: .normal)
+            pen.accessibilityLabel = source == .library ? "photos" : "camera"
+        } else {
+            pen.setImage(Look.sign(.pen, 26, writing.draft.isNothing ? Look.label : Look.bright), for: .normal)
+            pen.accessibilityLabel = "write"
+        }
+    }
+    /// How much of the screen the keyboard has.
+    var typed: CGFloat = 0 { didSet { setNeedsLayout() } }
+
     /// Back from the disc to what was there.
     func showUnder() { show(under) }
 
@@ -242,6 +276,8 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
         when.frame.size = CGSize(width: min(w - 120, when.frame.width), height: 44)
         when.center = CGPoint(x: w / 2, y: 22)
         close.frame = CGRect(x: w - 54, y: 0, width: 44, height: 44)
+        pen.frame = CGRect(x: 10, y: 0, width: 44, height: 44)
+        writing.frame = CGRect(x: 0, y: 48, width: w, height: max(140, bounds.height - 48 - max(typed, safe)))
         now.sizeToFit()
         now.frame = CGRect(x: 20, y: 0, width: now.frame.width, height: 44)
         // The day may need the room that the sign at the left has.

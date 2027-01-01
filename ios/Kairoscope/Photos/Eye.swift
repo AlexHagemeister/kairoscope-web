@@ -1,14 +1,5 @@
 import UIKit
 
-/// A photo as it came from the camera: the file, untouched, and what the phone has to do with it.
-struct Shot {
-    let data: Data
-    /// The phone goes on working on it in the library (deferred photo delivery).
-    let isProxy: Bool
-    /// From the shutter.
-    let at: Date
-}
-
 /// What looks: the camera, or on a simulator, which has none, a drawing in its place.
 @MainActor
 protocol Eye: AnyObject {

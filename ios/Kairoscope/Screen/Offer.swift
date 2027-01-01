@@ -5,6 +5,8 @@ import UIKit
 final class Offer: UIView, UITextFieldDelegate {
     var onName: (_ id: String, _ name: String) -> Void = { _, _ in }
     var onUndo: (_ id: String) -> Void = { _ in }
+    var onLeave: () -> Void = {}
+    /// The entry it is about.
     private(set) var id: String?
     private let field = UITextField()
     private let line = UIView()
@@ -55,6 +57,7 @@ final class Offer: UIView, UITextFieldDelegate {
         if keeping && !text.isEmpty { onName(id, text) }
         field.resignFirstResponder()
         fade(to: 0)
+        onLeave()
     }
     var isTyping: Bool { field.isFirstResponder }
 

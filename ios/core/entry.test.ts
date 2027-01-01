@@ -132,6 +132,59 @@ describe("the core of the iPhone app", () => {
     expect(logged).toEqual([]);
   });
 
+  test("another photo stays on its moment, whatever its own date, and each goes by itself", () => {
+    const { core, run, last, tap, drag } = phone();
+    const then = at(day(2019, 6, 3));
+    core.have(JSON.stringify({ entries: [{ id: "e", name: "A day", timing: then }], photos: [] }));
+    run(200);
+    expect(core.isLately("e")).toBe(false);
+    core.edit("e");
+    expect(last("when")).toContain("2019");
+    const chosen = JSON.parse(core.chose("2014:02:01 10:00:00", "", ""));
+    expect([chosen.timing, chosen.taken.from.year]).toEqual([then, 2014]);
+    const taken = JSON.parse(core.took(Date.now()));
+    expect([taken.timing, taken.taken.from.year]).toEqual([then, new Date().getFullYear()]);
+    core.close();
+    for (const [i, id] of ["p1", "p2"].entries()) core.join(JSON.stringify({ id, entryId: "e", place: i + 1, ratio: 1 }));
+    core.join(JSON.stringify({ id: "stray", entryId: "nobody", place: 1, ratio: 1 }));
+    core.returnToNow();
+    run(1000);
+    const opened = () => {
+      for (let i = 0; i < 12 && !core.lies("p1") && !core.lies("p2"); i++) drag(600, 300);
+      const lies = (core.lies("p1") ?? core.lies("p2"))!;
+      tap(lies.x, lies.y);
+      return JSON.parse(last("open")!).pages;
+    };
+    expect(opened()).toEqual([{ entry: "e", photo: "p1" }, { entry: "e", photo: "p2" }]);
+    core.part("p1");
+    run(600);
+    expect(opened()).toEqual([{ entry: "e", photo: "p2" }]);
+  });
+
+  test("small copies that left the screen go, and are asked for again when they are back", () => {
+    const { core, run, copies, drag } = phone();
+    for (const id of ["old", "new"]) copies.add(id);
+    core.have(JSON.stringify({
+      entries: [{ id: "a", name: "", timing: at(day(1990, 6, 3)) }, { id: "b", name: "", timing: at(day(2026, 6, 3)) }],
+      photos: [{ id: "old", entryId: "a", place: 1, ratio: 1 }, { id: "new", entryId: "b", place: 1, ratio: 1 }],
+    }));
+    run(300);
+    for (let i = 0; i < 20 && !(core.lies("old") && core.lies("new")); i++) drag(600, 300);
+    run(500);
+    expect(core.thin(0)).toEqual([]);
+    for (let i = 0; i < 20 && core.lies("old"); i++) drag(300, 600);
+    expect(core.lies("old")).toBeNull();
+    expect(core.thin(2)).toEqual([]);
+    expect(core.thin(1)).toContain("old");
+    expect(core.thin(0)).not.toContain("old");
+    for (let i = 0; i < 20 && !core.lies("old"); i++) drag(600, 300);
+    run(500);
+    // Nothing is known of it until it is asked for, so it was.
+    drag(300, 600);
+    for (let i = 0; i < 20 && core.lies("old"); i++) drag(300, 600);
+    expect(core.thin(0)).toContain("old");
+  });
+
   test("something in the past is from when it was pointed at, or from when its photo was taken", () => {
     const { core, last, tap, drag } = phone();
     core.have('{"entries":[],"photos":[]}');

@@ -4,7 +4,7 @@
 
 import { hide, motion, resize, screen, tick } from "./shim";
 import { Drawing, letGo, strings } from "./recorder";
-import { forget } from "./no-pictures";
+import { forget, thin } from "./no-pictures";
 import { createFaces } from "@/app/app/add/disc/faces";
 import { createWheel, type Wheel } from "@/app/app/add/disc/wheel";
 import { startInstrument } from "@/app/app/line/instrument";
@@ -250,6 +250,7 @@ function drawDisc(time: number) {
   if (!isAwake) before = 0;
 }
 
+const LATELY_S = 12 * 3600;
 const KINDS = ["down", "move", "up", "cancel"] as const;
 
 const calls = {
@@ -365,6 +366,25 @@ const calls = {
     forget(photo.id);
     photos.set(photo.id, photo);
     lay();
+  },
+  /** A moment that is there gets another photo, and stays where it is. */
+  join(one: string) {
+    const photo = JSON.parse(one) as Photo;
+    if (!entries.has(photo.entryId)) return;
+    photos.set(photo.id, photo);
+    lay();
+  },
+  /** One photo goes, and its moment stays. */
+  part(id: string) {
+    forget(id);
+    if (photos.delete(id)) lay();
+  },
+  /** Small copies that are off the screen go, until there are no more than `most`. Gives which. */
+  thin,
+  /** Whether it was so lately that another photo of it is likely taken now, and not one that is there already. */
+  isLately(id: string): boolean {
+    const start = entries.get(id)?.timing.start;
+    return !!start && start !== "unknown" && diffSeconds(present(), extent(start, intlZones, present()).from) < LATELY_S;
   },
   /** Nobody says when any more. */
   unsay() {

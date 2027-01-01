@@ -15,7 +15,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Kairoscope uses the camera to take photos that go on your line and into your own photo library.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Photos you take here go into your own library. The line keeps a small copy and opens the real one from there. If you agree to it, a small copy also goes to your Kairoscope account.</string>
+	<string>Photos you take here go into your library, and the line opens them from there. If you agree to it, a small copy also goes to your Kairoscope account.</string>
 	<key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

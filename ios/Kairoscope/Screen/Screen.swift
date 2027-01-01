@@ -81,6 +81,7 @@ final class Screen: UIViewController {
             self?.opening.putAway()
         }
         account.onBeforeOut = { [sending] in await sending.finish(within: 6) }
+        opening.onSettings = { [wheel] in wheel.open() }
         // Whatever is new or changed here goes from here, wherever it was done.
         store.onUnsent = { [weak self] in Task { @MainActor in self?.tidy() } }
         sending.onLine = account.onLine
@@ -88,6 +89,7 @@ final class Screen: UIViewController {
         opening.onLine = account.onLine
         wheel.sends = { [store, account] in account.member.flatMap { try? store.mayGo(for: $0.id) } }
         wheel.isStuck = { [sending] in sending.isStuck }
+        wheel.onStuck = { [weak self] in self?.openStuck() }
         wheel.onSends = { [weak self] in self?.agree($0) }
         account.onPerson = { [weak self] in self?.isSomeoneElse() }
         account.onRead = { [weak self] in
@@ -172,26 +174,41 @@ final class Screen: UIViewController {
     /// The line shows something that is not so any more.
     private var isStale = false
     private var tidying: Task<Void, Never>?
-    /// Shows what is new, and what is there twice once. It waits while something is added or looked at, or can still be taken back:
-    /// those go by the IDs of moments, and nothing moves under a finger.
+    /// Nothing but what is opened goes by the ID of a moment, and that hears of a new one (Opening.rename).
+    private var mayRename: Bool { !catching.hasMoment && catching.inTheAir.isEmpty && !catching.offer.isThere && !opening.isChoosing }
+    /// What is here gets the IDs that the account knows it by, or will. True when there is more of that to do.
+    private func getReady() -> Bool {
+        func rename(_ ids: [String: String]) {
+            guard !ids.isEmpty else { return }
+            line.copies.rename(ids)
+            opening.rename(ids)
+            isStale = true
+        }
+        do {
+            let (isNew, renamed) = try store.joinTwins()
+            if isNew { isStale = true }
+            rename(renamed)
+        } catch { NSLog("What is there twice could not be told: \(type(of: error))") }
+        do {
+            let (renamed, hasMore) = try store.getReady()
+            rename(renamed)
+            return hasMore
+        } catch {
+            // It may have got as far as the rows.
+            isStale = true
+            NSLog("What is to be sent could not be got ready: \(type(of: error))")
+            return false
+        }
+    }
+    /// Shows what is new, and what is there twice once, and lets it go. It waits while something is added, or can still be taken back:
+    /// those go by the IDs of moments, and nothing moves under a finger. Under a moment that is open it does not wait.
     private func tidy() {
         guard tidying == nil else { return }
         tidying = Task { [weak self] in
-            while let self, !isResting { try? await Task.sleep(for: .seconds(0.5)) }
+            while let self, !catching.isIdle || !mayRename { try? await Task.sleep(for: .seconds(0.5)) }
             guard let self else { return }
             tidying = nil
-            do { if try store.joinTwins() { isStale = true } } catch { NSLog("What is there twice could not be told: \(type(of: error))") }
-            var hasMore = false
-            do {
-                let (renamed, more) = try store.getReady()
-                line.copies.rename(renamed)
-                if !renamed.isEmpty { isStale = true }
-                hasMore = more
-            } catch {
-                // It may have got as far as the rows.
-                isStale = true
-                NSLog("What is to be sent could not be got ready: \(type(of: error))")
-            }
+            let hasMore = getReady()
             if isStale { isStale = !line.show() }
             if isStale {
                 // Left as it was, and tried again.
@@ -200,8 +217,10 @@ final class Screen: UIViewController {
             }
             if isToEaseOut == .now {
                 isToEaseOut = .no
-                line.wasTouched()
-                line.core.call("easeOut")
+                if isResting {
+                    line.wasTouched()
+                    line.core.call("easeOut")
+                }
             }
             fetching.fetchAhead()
             sending.wake()
@@ -211,6 +230,15 @@ final class Screen: UIViewController {
     }
 
     // MARK: whether anything goes from here
+
+    /// It opens, or the list of names where there are several.
+    private func openStuck() {
+        // An end that the account refused has nothing to open.
+        let all = Set(sending.stuck.compactMap { store.entry($0)?.id ?? store.photo($0)?.entry }).sorted()
+        guard !all.isEmpty, catching.isIdle, !opening.isOpen else { return }
+        wheel.close()
+        line.core.call("pickOf", all)
+    }
 
     private var asking: Asking?
     private var asksSoon: Task<Void, Never>?
@@ -223,7 +251,7 @@ final class Screen: UIViewController {
             defer { self?.asksSoon = nil }
             try? await Task.sleep(for: .seconds(4))
             while let self, mayAsk, !wasPutAway {
-                if isResting, !wheel.isOpen, line.isUntouched(since: CACurrentMediaTime() - 3), presentedViewController == nil { return ask() }
+                if isResting, !wheel.isOpen, line.isUntouched(since: CACurrentMediaTime() - 3), presentedViewController == nil, account.says == nil { return ask() }
                 try? await Task.sleep(for: .seconds(1))
             }
         }
@@ -239,6 +267,7 @@ final class Screen: UIViewController {
             self?.putAwayAsking()
         }
         self.asking = asking
+        line.core.call("asks", true)
         view.insertSubview(asking, belowSubview: wheel)
         view.setNeedsLayout()
         asking.fade(to: 1, 0.45)
@@ -247,6 +276,7 @@ final class Screen: UIViewController {
     private func putAwayAsking() {
         guard let asking else { return }
         (self.asking, wasPutAway) = (nil, true)
+        line.core.call("asks", false)
         asking.isUserInteractionEnabled = false
         asking.fade(to: 0, 0.3)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { asking.removeFromSuperview() }
@@ -327,16 +357,30 @@ final class Screen: UIViewController {
     }
 
     @objc private func left() {
+        // Before anything else, since iOS stops the app as soon as this is over and nobody asked for more.
+        let time = MoreTime()
         opening.left()
         catching.left()
         line.rest(true)
-        guard !sending.isQuiet else { return }
-        // What is on its way may arrive. What does not goes the next time.
-        let time = MoreTime()
+        // What was just caught goes now. What does not get there goes the next time.
         Task {
-            await sending.finish(within: 20)
-            time.end()
+            defer { time.end() }
+            guard account.member != nil, (try? store.sends()) == true else { return }
+            await sending.finishAll(within: 25, isAtWork: { self.keeper.isAtWork }) { await self.getReadyAway() }
         }
+    }
+    /// False while something is still in the air.
+    private func getReadyAway() async -> Bool {
+        // They are back, and it goes on as always (tidy).
+        guard UIApplication.shared.applicationState == .background else { return true }
+        // What landed after they left cannot be taken back any more.
+        catching.offer.leave()
+        guard !catching.hasMoment else { return true }
+        guard mayRename else { return false }
+        await keeper.lookUp()
+        while getReady() {}
+        if isStale { isStale = !line.show() }
+        return true
     }
     @objc private func cameBack() {
         catching.bringIn()

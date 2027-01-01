@@ -1,3 +1,4 @@
+import CoreText
 import Foundation
 
 // Where the phone and the web cross each other: what one does in the middle of what the other does. Each of these once lost something,
@@ -415,6 +416,21 @@ private func putAway() async throws {
     try phone.ready()
     await phone.sending.finish(within: 5)
     expect(phone.life.entries.values.contains { $0.words == "More." }, "also when it was asleep over another thing")
+}
+
+/// Both answers to the one question are on the screen, on every phone that the app runs on.
+func questionChecks(_ fonts: URL) {
+    let faces = Typefaces(folder: fonts)
+    for (phone, width, height, foot, isLow) in [("SE", 375, 667, 0, true), ("13 mini", 375, 812, 34, true), ("17e", 390, 844, 34, false), ("18 Pro Max", 440, 956, 34, false)] as [(String, CGFloat, CGFloat, CGFloat, Bool)] {
+        let w = Question.width(in: width), lines = { (text: String, size: CGFloat, weight: Int) -> Int in
+            let words = CTFramesetterCreateWithAttributedString(NSAttributedString(string: text, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): faces.font("Cormorant", size, weight: weight)]))
+            let frame = CTFramesetterCreateFrame(words, CFRange(), CGPath(rect: CGRect(x: 0, y: 0, width: w, height: 1000), transform: nil), nil)
+            return CFArrayGetCount(CTFrameGetLines(frame))
+        }
+        // Where the line ends (LineView.underHome), and what the phone keeps at its foot.
+        let room = height / 2 - (7 + min(65, height * 0.087)) - 24 - foot, plan = Question.fitting(room, lines)
+        expect(plan.height(lines) <= room && plan.answer >= 44 && (plan.answer == 48) != isLow, "on an iPhone \(phone) both answers are in sight: \(plan.height(lines)) of \(room)")
+    }
 }
 
 // MARK: everything at once

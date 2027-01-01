@@ -7,11 +7,14 @@ import UIKit
 final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
     var onClose: () -> Void = {}
     /// False when it could not be kept.
-    var onSay: (_ entry: String, _ title: String, _ more: String, _ was: Entry?) -> (isKept: Bool, now: Entry?) = { _, _, _, _ in (true, nil) }
+    var onSay: (_ entry: String, _ title: String, _ more: String, _ was: Entry?) -> (isKept: Bool, now: Entry?, isMore: Bool) = { _, _, _, _ in (true, nil, false) }
     var onWhen: (_ entry: String) -> Void = { _ in }
     var onAdd: (_ entry: String) -> Void = { _ in }
-    /// The moment, or only the one photo of it. `stays` is what they were told: what goes from here stays in their library.
-    var onRemove: (_ entry: String, _ only: String?, _ stays: Bool) -> Void = { _, _, _ in }
+    /// The moment as they saw it, or only the one photo of it. `stays` is what they were told: what goes from here stays in their library,
+    /// or may.
+    var onRemove: (_ seen: Seen, _ only: String?, _ stays: Bool) -> Void = { _, _, _ in }
+    /// They want to let things go to their account, so that this can be changed.
+    var onSettings: () -> Void = {}
 
     private var all: [Core.Page]
     private let keeper: Keeper
@@ -36,6 +39,12 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
     }
     private lazy var remove = Chip(saying: "take it off the line") { [weak self] in self?.removes() }
     private lazy var close = Chip(sign: .close, saying: "close") { [weak self] in self?.leave() }
+    /// Said when they try to change what cannot be changed here.
+    private lazy var why = Chip(saying: Viewer.why) { [weak self] in
+        guard let self, isTheirs else { return }
+        onSettings()
+    }
+    private static let why = "To change this here, let what you catch go to your account."
     private let words = UIView()
     /// Which one of how many.
     private let which = UILabel()
@@ -67,9 +76,17 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         more.onEnd = { [weak self] in self?.keep() }
         says.numberOfLines = 0
         settings.say(Look.words("open Settings", Look.jost(13), Look.gold, spacing: 0.06, underlined: true))
-        when.addAction(UIAction { [weak self] _ in if let self, !isTheirs, rests() { onWhen(self.entry) } }, for: .touchUpInside)
+        when.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            if isTheirs { sayWhy() } else if rests() { onWhen(self.entry) }
+        }, for: .touchUpInside)
+        for one in [remove, why] {
+            one.titleLabel?.numberOfLines = 0
+            one.titleLabel?.textAlignment = .center
+        }
+        why.say(Look.words(Viewer.why, Look.jost(13), Look.gold, spacing: 0.02, lineHeight: 19, underlined: true))
         words.backgroundColor = Look.ground
-        for view in [name, when, more, add, says, settings, remove] { words.addSubview(view) }
+        for view in [name, more, when, add, says, settings, remove, why] { words.addSubview(view) }
         for view in [pages, words, which, close] { addSubview(view) }
         let pull = UIPanGestureRecognizer(target: self, action: #selector(pulled))
         pull.delegate = self
@@ -98,6 +115,7 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         when.say(Look.words(whenOf(self.entry), Look.jost(13), Look.label, spacing: 0.08, underlined: !isTheirs))
         when.accessibilityTraits = isTheirs ? .staticText : .button
         for one in [add, remove] { one.isHidden = isTheirs }
+        why.isHidden = true
         remove.say(Look.words("take it off the line", Look.jost(13), Look.label, spacing: 0.02, underlined: true))
         which.attributedText = all.count > 1 ? Look.words("\(at + 1) of \(all.count)", Look.jost(13), Look.label, spacing: 0.08) : nil
         says.attributedText = nil
@@ -105,6 +123,14 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         page?.tellAgain()
         openFull()
         setNeedsLayout()
+    }
+    private func sayWhy() {
+        guard why.isHidden else { return }
+        why.isHidden = false
+        why.alpha = 0
+        why.fade(to: 1, 0.35)
+        setNeedsLayout()
+        UIAccessibility.post(notification: .layoutChanged, argument: why)
     }
     /// What is in view is the account's, and nothing may go there from here. So nothing looks as if it could be changed.
     private var isTheirs = false
@@ -141,18 +167,19 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
 
     /// Asked first, with what becomes of it, and asked again if that is not true any more.
     private func removes() {
-        guard !isTheirs else { return }
+        guard !isTheirs, rests() else { return }
         // What they are told has to be true.
-        guard let all = try? store.photos(of: entry) else { return }
+        guard let all = try? store.photos(of: entry), let kept = store.entry(entry), let seen else { return }
+        // They cannot mean what came from the account since this was opened. It is shown first.
+        if let new = all.first(where: { one in !self.all.contains { $0.photo == one.id } }) { return add(new.id) }
+        if !Content(kept).saysTheSame(as: Content(seen)) { return tell() }
         // One of several goes by itself. With the last one goes the moment.
         let only = all.count > 1 ? photo : nil
-        let photos = all.filter { only == nil || $0.id == only }
-        // What they took out of their library since is only here.
-        let stays = !photos.isEmpty && page?.isGone != true && photos.allSatisfy { $0.asset != nil || $0.isFromAccount && !$0.fullKept || store.waiting($0.id)?.asset != nil || keeper.working.contains($0.id) }
-        let asks = !stays ? "it is nowhere else. erase it?" : only != nil || (name.text + more.text).isEmpty ? "it stays in your photos. take it off?" : "the photo stays, your words go. take it off?"
+        let its = all.first { only == nil || $0.id == only }.map(keeper.whereabouts)
+        let asks = Viewer.asks(its, hasWords: only == nil && !kept.isBare, isOnAccount: kept.isFromAccount)
         guard said == asks else {
             said = asks
-            remove.say(Look.words(asks, Look.jost(13), Look.gold, spacing: 0.02, underlined: true))
+            remove.say(Look.words(asks, Look.jost(13), Look.gold, spacing: 0.02, lineHeight: 19, underlined: true))
             // The second of a double-tap is no answer (DESIGN.md).
             answersFrom = CACurrentMediaTime() + Viewer.waits
             remove.alpha = 0.2
@@ -160,7 +187,19 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
             return setNeedsLayout()
         }
         guard CACurrentMediaTime() >= answersFrom else { return }
-        onRemove(entry, only, stays)
+        onRemove(Seen(entry: kept, photos: Set(all.map(\.id))), only, its != .nowhereElse)
+    }
+    /// What becomes of the photo, what of the account's, and then the question. `its` is nil where there is no photo.
+    private static func asks(_ its: Keeper.Whereabouts?, hasWords: Bool, isOnAccount: Bool) -> String {
+        let photo: String? = switch its {
+        case .library: hasWords ? "the photo stays, your words go." : "it stays in your photos."
+        case .nowhereElse: isOnAccount ? "it is not in your photos." : "it is nowhere else."
+        case .notKnown: isOnAccount ? "it may not be in your photos." : "it may be nowhere else."
+        case nil: isOnAccount ? nil : "it is nowhere else."
+        }
+        let ask = its == .library || its == nil && isOnAccount ? "take it off?" : "erase it?"
+        guard isOnAccount else { return photo! + " " + ask }
+        return (photo.map { $0 + "\n" } ?? "") + "it goes from your account too. " + ask
     }
     private var answersFrom = 0.0
     private static let waits = 0.6
@@ -182,7 +221,7 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         guard w > 0 else { return }
         for i in max(0, at - 1)...min(all.count - 1, at + 1) {
             guard let id = all[i].photo, made[id] == nil else { continue }
-            let page = Page(small: (try? store.copy(of: id)).map { UIImage(cgImage: $0) }) { [weak self] in self?.found($0, of: id) }
+            let page = Page(id, small: (try? store.copy(of: id)).map { UIImage(cgImage: $0) }) { [weak self] in self?.found($0, of: $1) }
             page.fallsBack = store.photo(id).map { $0.isFromAccount && $0.fullKept } ?? false
             pages.addSubview(page)
             made[id] = page
@@ -280,6 +319,28 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         hasMoved()
         return true
     }
+    /// It has other IDs from now on. What is being written stays as it is.
+    func rename(_ ids: [String: String]) {
+        guard all.contains(where: { ids[$0.entry] != nil || $0.photo.flatMap { ids[$0] } != nil }) else { return }
+        let inView = photo
+        var new: [Core.Page] = []
+        for one in all {
+            let page = Core.Page(entry: ids[one.entry] ?? one.entry, photo: one.photo.map { ids[$0] ?? $0 })
+            // The same photo twice on one moment became one.
+            if page.photo == nil || !new.contains(page) { new.append(page) }
+        }
+        all = new
+        at = inView.flatMap { old in all.firstIndex { $0.photo == ids[old] ?? old } } ?? min(at, all.count - 1)
+        for (old, new) in ids {
+            if let words = unkept.removeValue(forKey: old) { unkept[new] = words }
+            guard let page = made.removeValue(forKey: old) else { continue }
+            if made[new] == nil { (made[new], page.id) = (page, new) } else { page.removeFromSuperview() }
+        }
+        if let was = seen, let id = ids[was.id] { seen = Entry(id: id, name: was.name, words: was.words, timing: was.timing, isFromAccount: store.entry(id)?.isFromAccount == true) }
+        which.attributedText = all.count > 1 ? Look.words("\(at + 1) of \(all.count)", Look.jost(13), Look.label, spacing: 0.08) : nil
+        laid = .zero
+        setNeedsLayout()
+    }
     private func hasMoved() {
         laid = .zero
         tell()
@@ -340,7 +401,8 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         let y: CGFloat = isAlone && typed == 0 ? room * 0.16 : 10
         name.frame = CGRect(x: 28, y: y, width: w - 56, height: Title.low + long)
         when.sizeToFit()
-        when.frame = CGRect(x: (w - when.frame.width) / 2, y: y + 40 + long, width: when.frame.width, height: 30)
+        // As high as a thumb needs, so it reaches a little over the words above and below.
+        when.frame = CGRect(x: (w - when.frame.width) / 2, y: y + 33 + long, width: when.frame.width, height: 44)
         more.frame = CGRect(x: 32, y: y + 74 + long, width: w - 64, height: words)
         // Right under the words, where they write.
         add.frame = CGRect(x: w / 2 - 32, y: y + 74 + long + words, width: 64, height: 44)
@@ -348,8 +410,10 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         add.alpha = typed > 0 ? 0 : 1
         says.frame = CGRect(x: 36, y: add.isHidden ? add.frame.minY : add.frame.maxY, width: w - 72, height: high)
         settings.frame = CGRect(x: w / 2 - 70, y: says.frame.maxY + 4, width: 140, height: 44)
-        remove.sizeToFit()
-        remove.frame = CGRect(x: (w - remove.frame.width) / 2, y: foot - under - 44, width: remove.frame.width, height: 44)
+        for one in [remove, why] {
+            let size = one.titleLabel?.attributedText?.boundingRect(with: CGSize(width: w - 56, height: .infinity), options: .usesLineFragmentOrigin, context: nil).size ?? .zero
+            one.frame = CGRect(x: (w - ceil(size.width) - 8) / 2, y: foot - under - 44, width: ceil(size.width) + 8, height: 44)
+        }
         remove.alpha = typed > 0 && isAlone ? 0 : 1
     }
 
@@ -357,6 +421,7 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
 
     @objc private func tapped(_ tap: UITapGestureRecognizer) {
         let at = tap.location(in: words)
+        if isTheirs, name.frame.contains(at) || !more.isHidden && more.frame.contains(at) { return sayWhy() }
         if name.isFirstResponder || more.isFirstResponder, !name.frame.contains(at), !more.frame.contains(at) { endEditing(true) }
     }
     override func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
@@ -397,10 +462,16 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         guard !isTheirs, name.isEditable else { return }
         let words = (name: name.text ?? "", more: more.text ?? "")
         guard words != shown else { return unkept[entry] = nil }
-        let (isKept, now) = onSay(entry, words.name, words.more, seen)
+        let (isKept, now, isMore) = onSay(entry, words.name, words.more, seen)
         guard isKept else { return unkept[entry] = words }
         unkept[entry] = nil
         (seen, shown) = (now ?? seen, words)
+        // They go on from all that it says, and see it.
+        guard isMore, let now, now.id == entry else { return }
+        shown = (now.name, now.words ?? "")
+        name.say(shown.name)
+        more.say(shown.more)
+        setNeedsLayout()
     }
 
     /// Where the picture stands, to come from the line to it and go back.
@@ -411,14 +482,15 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
     /// One photo, which can be pinched into.
     private final class Page: UIScrollView, UIScrollViewDelegate {
         let picture = UIImageView()
-        private let onFound: (Library.Found) -> Void
+        var id: String
+        private let onFound: (Library.Found, String) -> Void
         private var asset: String?
         private var last: Library.Found?
         private var request: PHImageRequestID?
         private var laid = CGSize.zero
 
-        init(small: UIImage?, found: @escaping (Library.Found) -> Void) {
-            onFound = found
+        init(_ id: String, small: UIImage?, found: @escaping (_ what: Library.Found, _ photo: String) -> Void) {
+            (self.id, onFound) = (id, found)
             super.init(frame: .zero)
             (minimumZoomScale, maximumZoomScale) = (1, 5)
             showsVerticalScrollIndicator = false
@@ -463,7 +535,7 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
                 if zoomScale == 1 { place() }
             }
             last = what
-            onFound(what)
+            onFound(what, id)
         }
         /// Its small copy is asked of the server.
         var isFetching = false
@@ -474,8 +546,7 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
             place()
         }
         required init?(coder: NSCoder) { fatalError() }
-        var isGone: Bool { if case .gone = last { true } else { false } }
-        func tellAgain() { if let last { onFound(last) } }
+        func tellAgain() { if let last { onFound(last, id) } }
         override func removeFromSuperview() {
             if let request { PHImageManager.default().cancelImageRequest(request) }
             super.removeFromSuperview()

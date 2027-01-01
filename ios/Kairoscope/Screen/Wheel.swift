@@ -15,13 +15,21 @@ final class Wheel: UIView {
     private let caught = UILabel()
     private let goes = UILabel()
     private let ruleUnder = UIView()
-    private let stays = UILabel()
+    /// What would go, while nothing does.
+    private let would = UILabel()
+    /// What does not go by itself. A tap opens it.
+    private lazy var stuck = Chip(saying: Wheel.stuckWords) { [weak self] in
+        guard let self, isOpen, !isTooSoon else { return }
+        onStuck()
+    }
+    private static let stuckWords = "Something here could not go to your account. It is still on this phone."
     /// Whether what is caught here goes to the account. Nil until they were asked.
     var sends: () -> Bool? = { nil }
     var onSends: (Bool) -> Void = { _ in }
-    /// Something was refused there, and does not go by itself.
+    /// Something does not go by itself (Sending).
     var isStuck: () -> Bool = { false }
-    private lazy var turn = Chip(saying: "send it") { [weak self] in
+    var onStuck: () -> Void = {}
+    private lazy var turn = Chip(saying: "start") { [weak self] in
         guard let self, isOpen, !isTooSoon, !account.isBusy else { return }
         onSends(sends() != true)
         show()
@@ -62,9 +70,15 @@ final class Wheel: UIView {
         for one in [rule, ruleUnder] { one.backgroundColor = Look.dim }
         caught.attributedText = Wheel.left("What you catch here", Look.jost(15), Look.label, spacing: 0.02)
         signIn.say(Look.words("Sign in", Look.jost(12), Look.label, spacing: 0.06, underlined: true))
-        for one in [stays, said, saidOut] { one.numberOfLines = 0 }
+        for one in [would, said, saidOut] { one.numberOfLines = 0 }
+        would.attributedText = Wheel.left(Question.would, Look.cormorant(17, 500, italic: true), Look.label, lineHeight: 22)
+        stuck.titleLabel?.numberOfLines = 0
+        stuck.contentHorizontalAlignment = .left
+        let words = NSMutableAttributedString(attributedString: Wheel.left(Wheel.stuckWords, Look.cormorant(17, 500, italic: true), Look.gold, lineHeight: 22))
+        words.addAttributes([.underlineStyle: NSUnderlineStyle.single.rawValue, .underlineColor: Look.dim], range: NSRange(location: 0, length: words.length))
+        stuck.say(words)
         licenses.say(Look.words("Font licenses", Look.jost(12), Look.label, spacing: 0.06, underlined: true))
-        for one in [heading, name, address, rule, press, caught, goes, turn, ruleUnder, stays, said, licenses] { page.addSubview(one) }
+        for one in [heading, name, address, rule, press, caught, goes, turn, ruleUnder, would, stuck, said, licenses] { page.addSubview(one) }
         for one in [signIn, page, saidOut, button] { addSubview(one) }
         show()
     }
@@ -90,11 +104,11 @@ final class Wheel: UIView {
         press.say(Look.words(member == nil ? "sign in" : "sign out", Look.jost(15), account.isBusy ? Look.label : Look.gold, spacing: 0.02))
         let goesThere = sends() == true
         goes.attributedText = Wheel.left(goesThere ? "goes to your account" : "stays on this phone", Look.jost(12), Look.label.withAlphaComponent(0.85), spacing: 0.02)
-        turn.say(Look.words(goesThere ? "stop" : "send it", Look.jost(15), account.isBusy ? Look.label : Look.gold, spacing: 0.02))
+        turn.say(Look.words(goesThere ? "stop" : "start", Look.jost(15), account.isBusy ? Look.label : Look.gold, spacing: 0.02))
         turn.accessibilityLabel = goesThere ? "stop sending what you catch here" : "send what you catch here to your account"
         for one in [caught, goes, turn, ruleUnder] { one.isHidden = member == nil }
-        let about = goesThere && isStuck() ? "Something here could not go to your account. It is still on this phone." : goesThere ? Asking.what : Asking.would
-        stays.attributedText = member == nil ? nil : Wheel.left(about, Look.cormorant(17, 500, italic: true), Look.label, lineHeight: 22)
+        would.isHidden = member == nil || goesThere
+        stuck.isHidden = member == nil || !goesThere || !isStuck()
         let text = account.says?.rawValue
         said.attributedText = text.map { Wheel.left($0, Look.cormorant(19, 500), Look.label, lineHeight: 26) }
         saidOut.attributedText = text.map { Look.words($0, Look.cormorant(19, 500), Look.label, lineHeight: 26) }
@@ -128,6 +142,7 @@ final class Wheel: UIView {
         swing(open: !isOpen)
     }
     func close() { if isOpen { swing(open: false) } }
+    func open() { if !isOpen { swing(open: true) } }
     private func swing(open: Bool) {
         changed = CACurrentMediaTime()
         isOpen = open
@@ -152,7 +167,7 @@ final class Wheel: UIView {
     @objc private func tapped(_ tap: UITapGestureRecognizer) {
         // A slip beside the row's words is meant for them.
         let y = tap.location(in: page).y
-        if isOpen, !(rule.frame.minY - 62...(ruleUnder.isHidden ? rule : ruleUnder).frame.maxY).contains(y) { toggle() }
+        if isOpen, !(name.frame.minY - 14...(ruleUnder.isHidden ? rule : ruleUnder).frame.maxY).contains(y) { toggle() }
     }
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         let found = super.hitTest(point, with: event)
@@ -191,15 +206,19 @@ final class Wheel: UIView {
         let isTwo = address.attributedText != nil
         name.frame = CGRect(x: 28, y: row.minY + (isTwo ? 8 : 17), width: 120, height: 22)
         address.frame = CGRect(x: 28, y: row.minY + 30, width: press.frame.minX - 28 - 20, height: 18)
-        rule.frame = CGRect(x: 28, y: row.maxY, width: row.width, height: 1)
         let high = { (label: UILabel, width: CGFloat) in label.attributedText == nil ? 0 : ceil(label.sizeThatFits(CGSize(width: width, height: .infinity)).height) }
+        // What is said of the account stands in its row, and the next one begins under that.
+        said.frame = CGRect(x: 28, y: row.maxY, width: row.width, height: high(said, row.width))
+        let under = said.attributedText == nil ? row.maxY : said.frame.maxY + 14
+        rule.frame = CGRect(x: 28, y: under, width: row.width, height: 1)
         turn.sizeToFit()
-        turn.frame = CGRect(x: row.maxX - turn.frame.width, y: row.maxY, width: turn.frame.width, height: row.height)
-        caught.frame = CGRect(x: 28, y: row.maxY + 8, width: 200, height: 22)
-        goes.frame = CGRect(x: 28, y: row.maxY + 30, width: turn.frame.minX - 28 - 20, height: 18)
+        turn.frame = CGRect(x: row.maxX - turn.frame.width, y: under, width: turn.frame.width, height: row.height)
+        caught.frame = CGRect(x: 28, y: under + 8, width: 200, height: 22)
+        goes.frame = CGRect(x: 28, y: under + 30, width: turn.frame.minX - 28 - 20, height: 18)
         ruleUnder.frame = rule.frame.offsetBy(dx: 0, dy: row.height)
-        stays.frame = CGRect(x: 28, y: ruleUnder.frame.maxY + 12, width: row.width, height: high(stays, row.width))
-        said.frame = CGRect(x: 28, y: (stays.attributedText == nil ? rule : stays).frame.maxY + 12, width: row.width, height: high(said, row.width))
+        would.frame = CGRect(x: 28, y: ruleUnder.frame.maxY + 12, width: row.width, height: high(would, row.width))
+        let size = stuck.titleLabel?.attributedText?.boundingRect(with: CGSize(width: row.width, height: .infinity), options: .usesLineFragmentOrigin, context: nil).size ?? .zero
+        stuck.frame = CGRect(x: 28, y: ruleUnder.frame.maxY + 6, width: row.width, height: max(44, ceil(size.height) + 12))
         licenses.sizeToFit()
         licenses.center = CGPoint(x: 28 + licenses.bounds.width / 2, y: bounds.height - max(bounds.height * 0.05, safeAreaInsets.bottom + 24) - 9)
         saidOut.frame = CGRect(x: 24, y: top + 76, width: w - 48, height: high(saidOut, w - 48))

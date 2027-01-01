@@ -12,6 +12,7 @@ try await keepingChecks()
 try await accountChecks()
 try await sendingChecks()
 if let base = ProcessInfo.processInfo.environment["KAIROSCOPE_TRY"].flatMap(URL.init(string:)) { try await liveChecks(at: base) }
+questionChecks(fonts)
 try backupChecks()
 try licenseChecks(fonts)
 try checks(script: script, fonts: fonts, out: out)

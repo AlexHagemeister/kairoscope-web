@@ -425,6 +425,12 @@ const calls = {
   forget(ids: readonly string[]) {
     ids.forEach(forget);
   },
+  /** Opens it, or gives the names of several to choose from. */
+  pickOf(ids: readonly string[]) {
+    const all = ids.filter((id) => entries.has(id));
+    if (all.length > 1) choose(all);
+    else if (all.length === 1) open(pagesOf(all[0]));
+  },
   /** Opens the one that was chosen. */
   pick(id: string) {
     if (entries.has(id)) open(pagesOf(id));

@@ -10,6 +10,7 @@ final class Opening {
     private var viewer: Viewer?
     private var choosing: Choosing?
     var isOpen: Bool { viewer != nil || choosing != nil }
+    var isChoosing: Bool { choosing != nil }
 
     /// They want to say anew when it was.
     var onWhen: (_ entry: String) -> Void = { _ in }
@@ -18,6 +19,8 @@ final class Opening {
     /// Something is off the line, and can be had back until that is over.
     var onTakenOff: (_ undo: @escaping () -> Void, _ over: @escaping () -> Void) -> Void = { _, _ in }
     var onProblem: (String) -> Void = { _ in }
+    /// They want to let things go to their account, so that this can be changed.
+    var onSettings: () -> Void = {}
     /// Something became another moment than the line knows of.
     var onLine: () -> Void = {}
 
@@ -32,8 +35,12 @@ final class Opening {
         let viewer = Viewer(opened, keeper: keeper, fetching: fetching) { [line] in line.core.call("when", $0)?.toString() ?? "" }
         viewer.frame = view.bounds
         viewer.onClose = { [weak self] in self?.close() }
-        viewer.onSay = { [weak self] in self?.write($0, $1, $2, was: $3) ?? (true, nil) }
+        viewer.onSay = { [weak self] in self?.write($0, $1, $2, was: $3) ?? (true, nil, false) }
         viewer.onRemove = { [weak self] in self?.remove($0, only: $1, staying: $2) }
+        viewer.onSettings = { [weak self] in
+            self?.close()
+            self?.onSettings()
+        }
         viewer.onWhen = { [weak self] entry in
             self?.close(toTheLine: false)
             self?.onWhen(entry)
@@ -72,7 +79,13 @@ final class Opening {
     }
     func layout(_ bounds: CGRect) { for one in [viewer, choosing] as [UIView?] { one?.frame = bounds } }
     /// The app may be gone after this, and what is being written with it.
-    func left() { viewer?.keep() }
+    func left() {
+        viewer?.keep()
+        // It goes by IDs that may be others when they are back.
+        leaveChoosing()
+    }
+    /// What is open goes by the ID that the account will know it by, from now on.
+    func rename(_ ids: [String: String]) { viewer?.rename(ids) }
 
     /// It waits unseen while another photo is taken or chosen for it.
     private func stepAside(for entry: String) {
@@ -127,19 +140,19 @@ final class Opening {
 
     /// Other words for something that is there. False when they could not be kept, which they are told. `was` is what they saw.
     func say(_ id: String, _ title: String, _ more: String) -> Bool { write(id, title, more, was: nil).isKept }
-    /// Gives what it says as far as they know: what they wrote, as it was kept.
-    private func write(_ id: String, _ title: String, _ more: String, was: Entry?) -> (isKept: Bool, now: Entry?) {
+    /// Gives what it says now, and whether that is more than they wrote, since something had come from the account.
+    private func write(_ id: String, _ title: String, _ more: String, was: Entry?) -> (isKept: Bool, now: Entry?, isMore: Bool) {
         let reads = line.core.reads(title, more)
         if let problem = reads.problem {
             onProblem(problem)
-            return (false, nil)
+            return (false, nil, false)
         }
         do {
-            guard var was = try was ?? store.read(entry: id) else { return (true, nil) }
+            guard var was = try was ?? store.read(entry: id) else { return (true, nil, false) }
             let (name, words) = (reads.name ?? "", reads.words)
-            guard name != was.name || words != was.words else { return (true, was) }
+            guard name != was.name || words != was.words else { return (true, was, false) }
             // All that a moment without a photo has is its words, and taking it off the line is another thing.
-            guard try !reads.isNothing || !store.photos(of: id).isEmpty else { return (true, was) }
+            guard try !reads.isNothing || !store.photos(of: id).isEmpty else { return (true, was, false) }
             // Only the words are theirs to change here.
             was.timing = try store.read(entry: id)?.timing ?? was.timing
             let now = try store.say(name, words, of: was)
@@ -148,27 +161,34 @@ final class Opening {
                 onLine()
                 DispatchQueue.main.async { self.close(toTheLine: false) }
             }
-            (was.name, was.words) = (name, words)
-            return (true, was)
+            let isMore = now.name != name || now.words != words
+            // What did not fit in stands by itself, and the line does not have it.
+            if isMore { onLine() }
+            return (true, now, isMore)
         } catch {
             onProblem(Catching.noRoom)
-            return (false, nil)
+            return (false, nil, false)
         }
     }
 
     /// Off the line: the moment, or one photo of it while there are others. It is erased only once that cannot be taken back any more
     /// (Offer). Until then all of it is where it was, and the line does not show it, so whenever the app is gone it is whole, or gone.
-    private func remove(_ id: String, only photo: String?, staying: Bool) {
+    /// `seen` is what they had before them: what comes from the account until then was not meant.
+    private func remove(_ seen: Seen, only photo: String?, staying: Bool) {
         close(toTheLine: false)
-        hide(id, only: photo)
-        onTakenOff({ [line] in line.show() }, { [weak self] in self?.erase(id, only: photo, staying: staying) })
+        hide(seen.entry.id, only: photo)
+        onTakenOff({ [line] in line.show() }, { [weak self] in self?.erase(seen, only: photo, staying: staying) })
     }
     private func hide(_ id: String, only photo: String?) { if let photo { line.core.call("part", photo) } else { line.core.call("remove", id) } }
     /// What is nowhere else goes altogether, if that is what they were told.
-    private func erase(_ id: String, only photo: String?, staying: Bool) {
+    private func erase(_ seen: Seen, only photo: String?, staying: Bool) {
+        let id = seen.entry.id
         do {
             let photos = try store.photos(of: id).filter { photo == nil || $0.id == photo }
-            if let photo { try store.remove(photo: photo) } else { try store.remove(entry: id) }
+            if let photo { try store.remove(photo: photo) } else if try !store.remove(entry: id, seen: seen) {
+                line.show()
+                return
+            }
             // The line may have been read anew meanwhile, and then it is there again.
             hide(id, only: photo)
             line.copies.forget(photos.map(\.id))

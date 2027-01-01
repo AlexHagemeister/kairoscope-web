@@ -4,11 +4,6 @@ import UIKit
 /// which goes on above it, and the first touch there puts it away until the app is opened again. So it is in the way of nothing.
 @MainActor
 final class Asking: UIView {
-    static let question = "Keep what you catch here in your account too?"
-    /// True as it stands: what goes is what Keeping/Ours.swift sends.
-    static let what = "Your words and dates go to Kairoscope, with a small copy of each photo. The photos themselves stay in your library."
-    /// The same, while nothing goes.
-    static let would = "Your words and dates would go to Kairoscope, with a small copy of each photo. The photos themselves stay in your library."
     private let words = UILabel(), more = UILabel()
     private var chips: [Chip] = []
     /// The second of a double-tap is no answer (DESIGN.md).
@@ -21,32 +16,37 @@ final class Asking: UIView {
             one.numberOfLines = 0
             addSubview(one)
         }
-        words.attributedText = Look.words(Asking.question, Look.cormorant(24, 600), Look.gold, lineHeight: 29)
-        more.attributedText = Look.words(Asking.what, Look.cormorant(19, 500), Look.label, lineHeight: 26)
-        chips = [("yes", true, Look.gold), ("no, only here", false, Look.label)].map { text, mayGo, color in
+        chips = Question.answers.map { text, mayGo in
             let chip = Chip(saying: text) { [weak self] in if let self, CACurrentMediaTime() >= answersFrom { onAnswer(mayGo) } }
-            chip.say(Look.words(text, Look.jost(16), color, spacing: 0.04, underlined: true))
+            chip.say(Look.words(text, Look.jost(16), mayGo ? Look.gold : Look.label, spacing: 0.04, underlined: true))
             addSubview(chip)
             return chip
         }
         alpha = 0
     }
     required init?(coder: NSCoder) { fatalError() }
+    override func safeAreaInsetsDidChange() { setNeedsLayout() }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let w = min(bounds.width - 64, 420), x = (bounds.width - w) / 2
-        var y: CGFloat = 20
+        let w = Question.width(in: bounds.width), x = (bounds.width - w) / 2
+        let high = { (label: UILabel) in ceil(label.sizeThatFits(CGSize(width: w, height: .infinity)).height) }
+        let plan = Question.fitting(bounds.height - safeAreaInsets.bottom) { [words] text, size, weight in
+            words.attributedText = Look.words(text, Look.cormorant(size, weight), Look.gold, lineHeight: 20)
+            return Int((high(words) / 20).rounded())
+        }
+        words.attributedText = Look.words(Question.asks, Look.cormorant(plan.asks.size, 600), Look.gold, lineHeight: plan.asks.line)
+        more.attributedText = Look.words(Question.what, Look.cormorant(plan.what.size, 500), Look.label, lineHeight: plan.what.line)
+        var y = plan.top
         for one in [words, more] {
-            let high = ceil(one.sizeThatFits(CGSize(width: w, height: .infinity)).height)
-            one.frame = CGRect(x: x, y: y, width: w, height: high)
-            y += high + 12
+            one.frame = CGRect(x: x, y: y, width: w, height: high(one))
+            y += one.frame.height + plan.gap
         }
         // One under the other, so that a thumb never takes one for the other.
         for chip in chips {
             chip.sizeToFit()
-            chip.frame = CGRect(x: (bounds.width - chip.frame.width) / 2, y: y, width: chip.frame.width, height: 48)
-            y += 52
+            chip.frame = CGRect(x: (bounds.width - chip.frame.width) / 2, y: y, width: chip.frame.width, height: plan.answer)
+            y += plan.answer + plan.between
         }
     }
 }

@@ -18,7 +18,7 @@
  * changes as you travel, and nothing ever moves to another lane. Two neighbors in a lane touch at
  * one exact zoom, which is where the lesser one's window ends. Its name has a window of its own
  * inside that one, so names go before shapes. Everything fades inside its window and is gone at the
- * edge, so nothing pops, and nothing overlaps even while it fades.
+ * edge, so nothing pops, and nothing overlaps even while it fades (but see ONE LANE).
  *
  * Adding or deleting an entry is new data, and can move others to new lanes. So can preparing again days later. Whoever draws can ease it.
  *
@@ -26,13 +26,18 @@
  * knows it that closely. A moment and its first photo are one point. Points say that something is here, so nothing below the line is ever counted.
  *
  * HAIRS. A moment's name hangs centered under its point on a hair, at one of two depths, or at one held sideways over photos. It has a
- * window of zooms too. A hair is in the way of the names it passes (`hangNames`), so none ever runs through one. What is loose has no
- * hair once it is a stretch, since a hair says "here". Moments at the very same time share one name, "Snow and 2 more", since no zoom
- * parts them, and so does one that would have no room at any zoom with the nearest one that has.
+ * window of zooms too. A hair is in the way of the names it passes (`Hooks`), so none ever runs through one. What is loose has no
+ * hair once it is a stretch, since a hair says "here", and so two of one date can hang one under the other. One that finds no room at any
+ * zoom shares the name of the nearest that has, "Snow and 2 more", if the two may have been at one time. Names hang one after the other and
+ * once each, and only if one finds neither room nor a name to share do all hang again, with that one first. A name close over the
+ * pictures keeps clear of those that are not its own, since it would read as their title.
  *
  * WHO GOES FIRST. Spans, longest first, wherever they are seen whole and their name fits. Closer in, what is still going keeps to the
  * half of the lanes nearest the line, and one chapter at the present goes only where another stands. Then any span moves to where more of the free room is.
- * Moments: the named, then the loosest, and next the ones that stand most alone. History goes by importance, and the older first between equals.
+ * Moments: the named, then the loosest, and next the ones that stand most alone. Between those at one time, what was just added, and then by name. History goes by importance, and the older first between equals.
+ *
+ * ONE LANE. Two that touch at one zoom are both too faint to read around it. With more lanes another stands there. With one (`handOver`), the
+ * one that can be read stays until the next has grown, unseen, and then one goes exactly as the other comes.
  *
  * COUNTED. A span in view with no lane there, or none at that zoom, is in `more`, however short it is, and gets its lane closer in. One
  * is not counted once you are far inside it (`missed` in frame.ts says how far). So at every zoom a span is shown, or counted once, or is

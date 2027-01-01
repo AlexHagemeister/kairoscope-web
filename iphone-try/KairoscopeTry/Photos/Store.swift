@@ -94,6 +94,11 @@ final class Store {
         for name in (try? FileManager.default.contentsOfDirectory(atPath: shots.path)) ?? [] where name.hasSuffix(".json") {
             let id = String(name.dropLast(5))
             guard let data = try? Data(contentsOf: shot(id, "json")), let one = try? JSONDecoder().decode(Waiting.self, from: data) else { continue }
+            guard entries[id]?.asset == nil else {
+                // The library has it, and only this was left to erase.
+                erase(id)
+                continue
+            }
             waiting[id] = one
             guard FileManager.default.fileExists(atPath: shot(id, "photo").path) else {
                 lost += 1
@@ -101,8 +106,7 @@ final class Store {
                 try? FileManager.default.removeItem(at: copy(id))
                 continue
             }
-            // With an asset it was in the library already, and only this was left to erase.
-            if let entry = one.entry, entries[id]?.asset == nil { entries[id] = entry }
+            if let entry = one.entry { entries[id] = entry }
         }
     }
     func waits(_ id: String, _ entry: Entry?, at: Date? = nil, isProxy: Bool? = nil) {

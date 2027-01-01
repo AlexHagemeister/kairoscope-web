@@ -6,11 +6,12 @@
 #
 # It needs two files that git leaves alone: Local.xcconfig (team and bundle id) and ship.env (the key). Each has an
 # example beside it. At Apple, once and by hand: the bundle id is registered (developer.apple.com, Identifiers), and there
-# is an app with it in App Store Connect. The key needs the role Admin, since Apple then also keeps the certificate that
-# signs, and none has to be on this Mac.
+# is an app with it in App Store Connect. The key gets the role Admin: an Admin may sign with the certificate that Apple
+# keeps itself ("cloud-managed certificates" in Apple's account help), and then none has to be on this Mac.
 #
 # What is archived is not signed. The export signs it for the App Store. An archive that is signed would first need a
-# development profile, and Apple makes none for a team that has no phone registered.
+# development profile, and for that Apple asks for a registered phone. This way has not met a real account yet. If the
+# upload fails over the signature, take CODE_SIGNING_ALLOWED=NO out below and give the archive the four flags of the export.
 set -euo pipefail
 cd "$(dirname "$0")"
 

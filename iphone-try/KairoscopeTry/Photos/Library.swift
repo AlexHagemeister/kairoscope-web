@@ -2,7 +2,7 @@ import ImageIO
 import Photos
 import UIKit
 
-/// The person's own photo library. Photos live there and nowhere else: here is how one goes in, and how it is found again.
+/// The person's own photo library. Photos live there, and here only until it has them (Store): this is how one goes in, and how it is found again.
 enum Library {
     enum Problem: Error {
         /// Kairoscope may not.
@@ -97,7 +97,7 @@ enum Library {
                     offset: exif[kCGImagePropertyExifOffsetTimeOriginal] as? String ?? "")
     }
 
-    /// The tiny copy for the line, and the only thing that is kept of a photo.
+    /// The tiny copy for the line, and all that is kept here once the library has the photo.
     static func small(_ data: Data, longest: Int = 360) -> CGImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         return CGImageSourceCreateThumbnailAtIndex(source, 0, [

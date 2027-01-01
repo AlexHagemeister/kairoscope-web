@@ -28,6 +28,25 @@ private func times(_ bench: Bench, _ what: String) {
     expect(median(bench.drawMs) < 9 && median(bench.discMs) < 15, "that is quick enough")
 }
 
+/// From now to all of time and back, slowly enough that every zoom is drawn, in a line of its own each time, so that nothing is known yet.
+private func pace(script: URL, fonts: URL, life: String, photos: [String: CGImage]) throws {
+    let f = { (n: Double) in String(format: "%.2f", n) }
+    for (what, all) in [("nothing of one's own", #"{"entries":[],"photos":[]}"#), ("300 photos and 42 spans", life)] {
+        let bench = try Bench(script: script, fonts: fonts)
+        bench.photos = photos
+        bench.core.call("have", all)
+        bench.run(0.3)
+        let first = bench.coreMs.max() ?? 0
+        for isOut in [true, false] {
+            bench.clearTimes()
+            bench.zoomThroughTime(out: isOut)
+            let all = bench.frameMs.sorted()
+            print("       all of time \(isOut ? "out" : "in "), \(what): \(all.count) frames, median \(f(median(all))) ms, 99% \(f(worst(all))), most \(all.suffix(3).map(f).joined(separator: " ")). core \(f(median(bench.coreMs))), most \(f(bench.coreMs.max() ?? 0)).\(isOut ? " Its first frame: \(f(first))" : "")")
+            expect(median(all) < 8, "that is quick enough")
+        }
+    }
+}
+
 /// What a painter that has drawn `before` makes of `ops`.
 private func painted(_ ops: [Double], after before: [Double] = [], strings: [String], _ typefaces: Typefaces) -> Data {
     let painter = Painter(typefaces: typefaces)
@@ -152,6 +171,7 @@ func checks(script: URL, fonts: URL, out: URL) throws {
     times(bench, "300 photos and 42 spans, zooming")
     for one in bench.compared() { print(String(format: "       %d strips: %.2f ms, 99%% %.2f, %d frames differ, by %d of 255 at most", one.count, one.ms, one.slowest, one.differs, one.most), bench.rows[one.count]?.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" }.joined(separator: " ") ?? "") }
     bench.write("10-a-life", to: out)
+    try pace(script: script, fonts: fonts, life: text(["entries": life.map(\.entry) + spans, "photos": life.map(\.photo)]), photos: bench.photos)
     print(failed == 0 ? "All well." : "\(failed) failed.")
     if failed > 0 { exit(1) }
 }

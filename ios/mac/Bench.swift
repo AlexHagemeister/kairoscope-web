@@ -46,6 +46,8 @@ final class Bench {
     private final class Held: @unchecked Sendable { var photos: [String: CGImage] = [:] }
     private(set) var coreMs: [Double] = []
     private(set) var drawMs: [Double] = []
+    /// Both together, for each frame that drew something.
+    private(set) var frameMs: [Double] = []
     let context: CGContext
     private(set) var discContext: CGContext?
 
@@ -83,6 +85,7 @@ final class Bench {
                     drawOthers(numbers, length)
                 }
                 drawMs.append(drew - asked)
+                frameMs.append(drew - began)
             }
             if has & 2 != 0 { drawDisc() }
             each?()
@@ -126,8 +129,26 @@ final class Bench {
         put(2, to)
     }
 
+    /// Two fingers, over and over, until all of time is there, or back to the second.
+    func zoomThroughTime(out: Bool) {
+        for _ in 0..<(out ? 12 : 14) {
+            let (x, y, near, far) = (size.width / 2, size.height * 0.7, 20.0, 190.0)
+            let put = { (kind: Int, apart: Double) in
+                for (id, side) in [(1, -1.0), (2, 1.0)] { self.touch(kind, x + side * apart, y, id: id, first: id == 1) }
+            }
+            put(0, out ? far : near)
+            let began = Core.clock()
+            run(0.45) {
+                let t = min(1, (Core.clock() - began) / 450)
+                put(1, (out ? far : near) * pow(out ? near / far : far / near, t))
+            }
+            put(2, out ? near : far)
+            run(0.1)
+        }
+    }
+
     func last(_ what: String) -> String? { told.last { $0.0 == what }?.1 }
-    func clearTimes() { (coreMs, drawMs, discMs) = ([], [], []) }
+    func clearTimes() { (coreMs, drawMs, discMs, frameMs) = ([], [], [], []) }
 
     func write(_ name: String, to folder: URL, disc: Bool = false) {
         guard let image = (disc ? discContext! : context).makeImage(),

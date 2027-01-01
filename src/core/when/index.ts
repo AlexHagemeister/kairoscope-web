@@ -13,7 +13,7 @@ export { justNow, type WhenContext } from "./build";
 export { isOnTheDot, pointedAt } from "./point";
 export { inTheirWords, readWhen, type Reading, type Unread } from "./read";
 export { canBeAround } from "./steps";
-export { lookAt, lookAtPlaced, lookAtShown } from "./look";
+export { lookAt, lookAtPin, lookAtPlaced, lookAtShown, pinOf } from "./look";
 export { holds, notice, type Noticed } from "./notice";
 export {
   covers, current, given, goOn, leaveOpen, place, reshape, say, saidNothing, takeName, toggleAround, told, turnedTo, turnTo, unsaid, wordsFor, type Giving, type Side,

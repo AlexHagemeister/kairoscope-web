@@ -84,6 +84,8 @@ export interface Things {
   holdMove(x: number, y: number): void;
   holdEnd(): void;
   holdCancel(): void;
+  /** The line rests on the time it is at, and the present moves on. */
+  holds(): boolean;
 }
 
 export interface Instrument {
@@ -200,7 +202,7 @@ export function startInstrument(canvas: HTMLCanvasElement, returnText: HTMLEleme
   }
 
   function goBack() {
-    if (found && lastNow) gaze = rest(found.gaze, found.now, lastNow);
+    if (found && lastNow) gaze = rest(found.gaze, found.now, lastNow, things.holds());
   }
 
   const gestures = createGestures({
@@ -342,9 +344,10 @@ export function startInstrument(canvas: HTMLCanvasElement, returnText: HTMLEleme
 
   function render() {
     const now = present();
-    if (lastNow && (!returning || returning.by === "dissolve")) gaze = rest(gaze, lastNow, now);
+    const holds = things.holds();
+    if (lastNow && (!returning || returning.by === "dissolve")) gaze = rest(gaze, lastNow, now, holds);
     // The clock runs during a flight too, and near the Big Bang its ends are times and not distances from now.
-    if (lastNow && going) going = { ...going, from: rest(going.from, lastNow, now), to: rest(going.to, lastNow, now) };
+    if (lastNow && going) going = { ...going, from: rest(going.from, lastNow, now, holds), to: rest(going.to, lastNow, now, holds) };
     lastNow = now;
     gaze = limit(gaze, now, width);
     const view = viewOf(givingBack ? limit(shown(), now, width) : gaze, now, width);

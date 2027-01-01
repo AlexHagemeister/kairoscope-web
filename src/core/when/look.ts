@@ -1,7 +1,7 @@
 // Where to look so that a date can be seen on the line, or null when it can be already. A line that
 // moves with every answer is hard to follow, so it moves only when it must.
 
-import { add, diffSeconds, extent, hasPlace, isNearBigBang, spanReach, YEAR_SECONDS, type EntryTiming, type LineTiming, type Moment, type View, type Zones } from "../time";
+import { add, compare, diffSeconds, extent, hasPlace, isNearBigBang, moment, spanReach, YEAR_SECONDS, type EntryTiming, type LineTiming, type Moment, type View, type Zones } from "../time";
 import { gazeOver, HOME, xOf, type Gaze } from "../view";
 
 /** Seen well enough: at least this wide, and at most this share of the screen. */
@@ -21,22 +21,43 @@ const SINCE_SECONDS = 12 * YEAR_SECONDS;
 /** Something that just happened stands this far from the dot, so that it is seen beside it. */
 const FROM_DOT_PX = 120;
 const JUST_SECONDS = 600;
+const MINUTE_SECONDS = 60;
 
 /**
  * Where to look once it is on the line. Something from the last minutes would be out of sight at the
  * zoom the line opens at, so the line draws back a little, and the present stays where it is.
  */
-export function lookAtPlaced(timing: EntryTiming, view: View, zones: Zones, now: Moment): Gaze | null {
+export function lookAtPlaced(timing: EntryTiming, view: View, zones: Zones, now: Moment, wasHome = false): Gaze | null {
   const { start, end } = timing;
-  if (end === null && start !== "unknown" && Math.abs(xOf(now, view) - view.width / 2) < 1) {
+  const isHere = Math.abs(xOf(now, view) - view.width / 2) < 1;
+  if (end === null && start !== "unknown" && (isHere || wasHome)) {
     const { from, softFrom } = extent(start, zones, now);
     if (diffSeconds(now, from) < JUST_SECONDS) {
       // All of a loose one. Closer in one is inside it, and it is faint.
       const reach = diffSeconds(now, softFrom);
-      return reach / view.secPerPx > FROM_DOT_PX ? { ...HOME, secPerPx: reach / FROM_DOT_PX } : null;
+      if (reach / view.secPerPx > FROM_DOT_PX) return { ...HOME, secPerPx: reach / FROM_DOT_PX };
+      return isHere ? null : { ...HOME, secPerPx: view.secPerPx };
     }
   }
   return lookAtShown(timing, view, zones, now);
+}
+
+/**
+ * Where something stands that is being added just now: at the very time it was begun, which is known, though what is
+ * kept is only the minute. When the date is a later one that is still going or has only just gone, as for a photo
+ * taken meanwhile, it stands at the last of that. Null for any other date, which shows as loosely as it was given.
+ */
+export function pinOf({ start, end }: EntryTiming, began: Moment, zones: Zones, now: Moment): Moment | null {
+  if (end !== null || !hasPlace({ start, end })) return null;
+  const { from, to } = spanReach(start, "unknown", zones, now);
+  if (diffSeconds(to, from) > MINUTE_SECONDS) return null;
+  if (compare(began, from) >= 0 && compare(began, to) <= 0) return began;
+  return compare(from, began) > 0 && diffSeconds(now, to) < MINUTE_SECONDS ? to : null;
+}
+/** The zoom stays, and the line moves only when the pin cannot be seen. */
+export function lookAtPin(pin: Moment, view: View, now: Moment): Gaze | null {
+  const x = xOf(pin, view);
+  return x >= EDGE_PX && x <= view.width - EDGE_PX ? null : { offset: moment(pin.day - now.day, pin.sec - now.sec), secPerPx: view.secPerPx };
 }
 
 /** Where to look so that something that is on the line shows there. `named` are the zooms at which it has its name there, in seconds a px. */

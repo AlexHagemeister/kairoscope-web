@@ -91,11 +91,11 @@ export function limit(gaze: Gaze, now: Moment, width: number): Gaze {
 /**
  * Run it every frame, with the last frame's now. Looking back, the past flows by as now moves on. But
  * where time is counted from the Big Bang, the gaze rests on the time it is at: "one second after"
- * would otherwise be gone a second later.
+ * would otherwise be gone a second later. So it does everywhere while it `holds`, such as on what is being added.
  */
-export function rest(gaze: Gaze, before: Moment, now: Moment): Gaze {
+export function rest(gaze: Gaze, before: Moment, now: Moment, holds = false): Gaze {
   const center = moment(before.day + gaze.offset.day, before.sec + gaze.offset.sec);
-  if (!countsFromBigBang(center, gaze.secPerPx)) return gaze;
+  if (!holds && !countsFromBigBang(center, gaze.secPerPx)) return gaze;
   return { ...gaze, offset: moment(center.day - now.day, center.sec - now.sec) };
 }
 

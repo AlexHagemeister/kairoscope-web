@@ -58,6 +58,12 @@ describe("as now moves on", () => {
     }
   });
 
+  test("it rests anywhere while it holds on to something, and the present moves on", () => {
+    const held = viewOf(rest(HOME, NOW, later, true), later, W);
+    expect(xOf(NOW, held)).toBeCloseTo(W / 2, 6);
+    expect(xOf(later, held)).toBeCloseTo(W / 2 + diffSeconds(later, NOW) * 60, 3);
+  });
+
   test("anywhere else the past flows by, and the present stays the present", () => {
     expect(rest(HOME, NOW, later)).toBe(HOME);
     const past = lookingBack(66e6, 40);

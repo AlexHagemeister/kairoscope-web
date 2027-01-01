@@ -22,6 +22,8 @@ final class Canvas: UIView {
     #if DEBUG
     /// Ms that the last drawing took.
     private(set) var spent = 0.0
+    /// And what the light cost the main thread, or 0 while there is none.
+    private(set) var lit = 0.0
     #endif
     /// A finger: 0 came down, 1 moved, 2 lifted, 3 was taken away. Where it is in the window, and whether it is the first.
     var onTouch: ((_ kind: Int, _ id: Int, _ at: CGPoint, _ time: Double, _ isFirst: Bool) -> Void)?
@@ -114,8 +116,15 @@ final class Canvas: UIView {
             // Its memory goes with it. The ground is a part of what is drawn again.
             light?.layer.removeFromSuperlayer()
             (light, isStale) = (nil, true)
+            #if DEBUG
+            lit = 0
+            #endif
             return
         }
+        #if DEBUG
+        let began = CACurrentMediaTime()
+        defer { lit = (CACurrentMediaTime() - began) * 1000 }
+        #endif
         if light == nil {
             let under = CAMetalLayer()
             under.device = kit.device

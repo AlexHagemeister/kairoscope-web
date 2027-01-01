@@ -299,7 +299,7 @@ final class LineView: UIView {
         frames += 1
         if frames % 120 == 0, copies.bytes > Copies.most { thin(to: Copies.most) }
         #if DEBUG
-        if !times.isHidden { times.count(link, core: asked - began, line: canvas.spent, disc: disc?.spent ?? 0) }
+        if !times.isHidden { times.count(link, core: asked - began, line: canvas.spent, light: canvas.lit, disc: disc?.spent ?? 0) }
         #endif
     }
     #if DEBUG
@@ -411,7 +411,7 @@ private final class Times: UILabel {
         last = (0, 0, 0, CACurrentMediaTime())
     }
     /// `core` in seconds, the others in ms.
-    func count(_ link: CADisplayLink, core: Double, line: Double, disc: Double) {
+    func count(_ link: CADisplayLink, core: Double, line: Double, light: Double, disc: Double) {
         let now = CACurrentMediaTime()
         coreMs += core * 1000
         (mostCore, mostDrawn) = (max(mostCore, core * 1000), max(mostDrawn, line))
@@ -420,8 +420,8 @@ private final class Times: UILabel {
         if last.target > 0, link.timestamp - last.target > step / 2 { last.dropped += Int(((link.timestamp - last.target) / step).rounded()) }
         last.target = link.targetTimestamp
         guard now - last.since > 0.5 else { return }
-        let text = String(format: "%.0f frames a second, %d dropped\ncore %.1f ms, most %.1f\nline %.1f ms, most %.1f. disc %.1f ms", Double(last.frames) / (now - last.since), last.dropped,
-                          coreMs / Double(last.frames), mostCore, line, mostDrawn, disc)
+        let text = String(format: "%.0f frames a second, %d dropped\ncore %.1f ms, most %.1f\nline %.1f ms, most %.1f. light %.1f, disc %.1f ms", Double(last.frames) / (now - last.since), last.dropped,
+                          coreMs / Double(last.frames), mostCore, line, mostDrawn, light, disc)
         attributedText = Look.words(text, Look.jost(12, evenDigits: true), Look.label)
         last = (last.target, 0, 0, now)
         (coreMs, mostCore, mostDrawn) = (0, 0, 0)

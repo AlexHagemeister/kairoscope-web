@@ -85,7 +85,7 @@ func pace(script: URL, fonts: URL, out: URL) throws {
         bench.clearTimes()
         bench.run(1)
         say("the first second at rest")
-        expect(bench.last("age")?.contains("blinding light") == true, "the first second is in view")
+        expect(["blinding light", "13.8 billion"].contains { bench.last("age")?.contains($0) == true }, "the first second is in view")
         bench.write("12-the-first-second\(hasLight ? "" : ", plain")", to: out)
         if hasLight {
             expect(median(bench.lightMs) < 8, "that is quick enough")

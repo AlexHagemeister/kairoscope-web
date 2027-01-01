@@ -274,7 +274,14 @@ describe("the core of the iPhone app", () => {
     run(3000);
     expect(clicks.length).toBeGreaterThan(2);
     expect(last("when")).not.toContain("2019");
-    expect(JSON.parse(core.keep()).start.from.year).not.toBe(2019);
+    const timing = JSON.parse(core.keep());
+    expect(timing.start.from.year).not.toBe(2019);
+    // It moves once it is written down, and stays if it cannot be.
+    expect(core.when("e")).toContain("2019");
+    core.close();
+    expect(core.when("e")).toContain("2019");
+    core.land(JSON.stringify({ entry: { id: "e", name: "A day", timing } }));
+    expect(core.when("e")).not.toContain("2019");
   });
 
   test("the disc loses no word when its painters are too busy for some of its frames", () => {

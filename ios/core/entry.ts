@@ -422,17 +422,10 @@ const calls = {
     const entry = entries.get(id);
     if (entry && !adding) begin({ giving: given(entry.timing, true), began: null, isSaid: true, changes: id, context: contextNow() });
   },
-  /** Gives the date it has now. */
+  /** Gives the date it has now. On the line it stays where it was until that is written down (land). */
   keep(): string {
     closeDisc();
-    const entry = adding?.changes ? entries.get(adding.changes) : undefined;
-    if (!adding || !entry) return "";
-    const changed = { ...entry, timing: adding.giving.timing };
-    entries.set(entry.id, changed);
-    things.place(entry.id, changed.timing);
-    lay();
-    end();
-    return JSON.stringify(changed.timing);
+    return adding?.changes && entries.has(adding.changes) ? JSON.stringify(adding.giving.timing) : "";
   },
   close: end,
   /** Something else is said about it now. */

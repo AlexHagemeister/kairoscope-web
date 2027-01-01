@@ -188,15 +188,13 @@ final class Catching {
     private func saidWhen() {
         guard case .changing(let id) = state else { return panel.showUnder() }
         do {
-            // Read before the line moves it. What cannot be read stays where it was.
+            // The line moves it only once it is written down. What cannot be kept stays where it was.
             if var entry = try store.read(entry: id), let timing = core.call("keep")?.toString(), !timing.isEmpty {
                 entry.timing = timing
                 try store.put(entry)
+                core.land(entry, nil)
             }
-        } catch {
-            onProblem(Catching.noRoom, false)
-            line.show(without: inTheAir)
-        }
+        } catch { onProblem(Catching.noRoom, false) }
         core.call("close")
         feel.land()
         wentHome()

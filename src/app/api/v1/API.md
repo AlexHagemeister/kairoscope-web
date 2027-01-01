@@ -2,11 +2,98 @@
 
 Everything an app reads or saves goes through here. Base address: `https://kairoscope.alexhagemeister.dev/api/v1`. All bodies are JSON.
 
-- **Who is asking.** Every request needs a signed-in person. Today that is the session cookie from `/api/auth`. A person can reach only their own entries and photos.
-- **Signing in from a native app is not built.** There is no way yet for one to sign a person in or to get a token. The cookie comes from the web sign-in and is all this version accepts.
-- **Only `GET /api/auth/get-session` renews a session.** A session ends 60 days after it was last renewed, and no request to this API renews it, however often the app is used. So ask `get-session` each time the app opens or comes back to the front. At most once a day the answer carries a new `Set-Cookie`: keep it in place of the old one. `null` means nobody is signed in. After `signed_out`, have the person sign in again, and keep everything they typed that is not saved.
+- **Who is asking.** Every request needs a signed-in person: the web sends its session cookie, and a native app sends `Authorization: Bearer` with its token. Both are answered the same. A person can reach only their own entries and photos.
+- **A request has one or the other.** With a token, the cookie is not read, not even when the token is no good.
+- **Only `GET /api/auth/get-session` renews a session.** A session ends 60 days after it was last renewed, and no request to this API renews it, however often the app is used. So ask `get-session` each time the app opens or comes back to the front. At most once a day that renews it. For the web the answer then carries a new `Set-Cookie`. A token stays the same. `null` means nobody is signed in. After `signed_out`, have the person sign in again, and keep everything they typed that is not saved.
 - **Who you think is asking.** Send the person's user ID in a `Kairoscope-User` header (`user.id` in the answer of `/api/auth/get-session`). If someone else has signed in since, you get `another_person` and nothing is read or saved. Without it, a page left open could put one person's words in another's account. An app whose token belongs to one person can leave it out.
 - **Changes to this version** only add things. Ignore fields and error codes you don't know. Anything else gets a new version in the address.
+
+## Signing in from a native app
+
+The app opens one address in the system's sign-in sheet, the person picks their Google account there, and the sheet hands the app a code. The app trades the code for a token. There is no Google library and no Google client of the app's own.
+
+These addresses are beside the API, not under `/v1`: `https://kairoscope.alexhagemeister.dev/api/auth/…`.
+
+### 1. Make two secrets
+
+New ones for every try, each 32 random bytes from `SecRandomCopyBytes`, written in base64url with no `=` (43 characters):
+
+- `verifier` stays in the app.
+- `state` comes back unchanged, so that the app knows the answer is to its own question.
+
+Then `challenge` is the SHA-256 of the verifier's 43 ASCII characters (not of the 32 bytes), in base64url with no `=`.
+
+```swift
+func base64url(_ data: Data) -> String {
+  data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+}
+let challenge = base64url(Data(SHA256.hash(data: Data(verifier.utf8))))
+```
+
+To check yours: the verifier `dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk` gives `E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM`.
+
+### 2. Open the sheet
+
+`ASWebAuthenticationSession` with
+
+- the address `/api/auth/native/start?challenge=…&state=…`
+- the callback scheme `dev.alexhagemeister.kairoscope`
+- `prefersEphemeralWebBrowserSession` left `false`, so that Google knows the accounts that are in Safari already
+
+The sheet has to open the address itself. Reached from a page, it answers 403.
+
+**Do not register that scheme in `Info.plist`.** The sheet does not need it, and without it no link from outside can open the app with a code.
+
+The person sees only Google's pages. Google asks for the account every time, whoever is signed in to Kairoscope in Safari, and that stays as it was.
+
+### 3. Read what comes back
+
+The sheet closes with `dev.alexhagemeister.kairoscope:/signed-in?code=…&state=…`, or with `error=…` in place of `code`. **If `state` is not the one you made, drop the answer.**
+
+| `error` | What happened | What the web says |
+|---|---|---|
+| `cancelled` | They pressed Cancel at Google. | nothing |
+| `not_invited` | The account is not on the list. | "Kairoscope is not open to this account yet." |
+| `different_google_account` | The address belongs to another Google account here. | the same |
+| `not_finished` | It took too long, or Google's answer was no good. | "Signing in did not finish. You can try again." |
+| `unavailable` | Something failed on the server, or there were too many tries at once. Wait a few seconds before the next. | "Signing in is not working right now." |
+
+Treat a code you don't know as `not_finished`. A person can also close the sheet themselves (`canceledLogin`), which needs no words. In rare cases, after more than ten minutes at Google or when the database is down, the sheet shows the web app instead of closing. Closing it is then all there is to do.
+
+### 4. Trade the code
+
+Right away: a code lasts one minute and works once.
+
+`POST /api/auth/native/token`, `Content-Type: application/json`:
+
+```json
+{ "code": "…", "verifier": "…" }
+```
+
+```json
+{ "token": "…", "user": { "id": "…", "name": "…", "email": "…" } }
+```
+
+| Status | `error` | |
+|---|---|---|
+| 400 | `invalid_code` | Unknown, used, too old, or not for this verifier. A wrong verifier uses the code up. Begin again at 1. |
+| 400 | `invalid_request` | The body is not as above. |
+| 403 | `not_invited` | They were taken off the list in between. |
+| 503 | `unavailable` | It did not work. Wait a few seconds, then begin again at 1. |
+
+Errors here hold only `error`, with no `message`. If no answer comes, begin again at 1: the code may be used.
+
+### 5. Use the token
+
+Send `Authorization: Bearer <token>` with every request, exactly as you got it. Keep it in the Keychain and nowhere else (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`), and never in a log or an address. Use a `URLSession` with `httpCookieStorage = nil`. No answer to a token sets a cookie.
+
+- **Who is signed in, and renewing:** `GET /api/auth/get-session` answers `{ "session": { "expiresAt": "…", … }, "user": { "id", "name", "email", … } }`, or `null` with status 200 when the token is no longer good. Use nothing else in it. **Only 200 with `null` means signed out.** No answer, or any other status, says nothing about it: keep the token and ask again later. 429 is too many requests in a few seconds, here and when signing out.
+- **Signing out:** `POST /api/auth/sign-out` with no body. On 200 the session is over on the server: delete the token. Anything else means it may still work, so say so and keep the token to try again. The web stays signed in.
+- The token also ends after 60 days without renewing, and as soon as the person is off the list.
+
+### In development
+
+`next dev` has no Google. Open `http://localhost:<port>/api/dev/login?as=<slug>&challenge=…&state=…` in the sheet in place of the address in 2, where `<slug>` is your own test user (1 to 24 lowercase letters, digits, and inner dashes). That is for the Simulator only, since on a phone `localhost` is the phone. It comes back with a code at once, and everything else is the same. It exists nowhere else.
 
 ## An entry
 

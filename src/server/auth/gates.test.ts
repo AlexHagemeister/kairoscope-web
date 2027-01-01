@@ -72,13 +72,16 @@ describe("the dev login", () => {
     const response = await handleDevLogin(open("?as=pr8", "none"), env);
     expect(response.status).toBe(404);
     expect(response.headers.has("set-cookie")).toBe(false);
+    // Nor does it give the iPhone app a code.
+    const forApp = await handleDevLogin(open(`?as=pr8&challenge=${"c".repeat(43)}&state=${"s".repeat(43)}`, "none"), env);
+    expect([forApp.status, forApp.headers.has("location")]).toEqual([404, false]);
   });
 
   test("answers only an address opened directly, with a good slug", async () => {
     for (const site of [undefined, "cross-site", "same-site", "same-origin"]) {
       expect((await handleDevLogin(open("?as=pr8", site), dev)).status).toBe(403);
     }
-    for (const as of ["", "?as=", "?as=Bad!", "?as=-a", `?as=${"a".repeat(25)}`]) {
+    for (const as of ["", "?as=", "?as=Bad!", "?as=-a", `?as=${"a".repeat(25)}`, "?as=pr8&challenge=short&state=short", `?as=pr8&state=${"s".repeat(43)}`]) {
       expect((await handleDevLogin(open(as, "none"), dev)).status).toBe(400);
     }
   });

@@ -113,7 +113,10 @@ extension Store {
                         try database.run("UPDATE unsent SET id = ? WHERE kind = 'entry' AND id = ?", .text(home), .text(id))
                     }
                     try database.run("UPDATE entries SET is_ready = 1 WHERE id = ?", .text(home))
-                    if home != id { renamed[id] = home }
+                    if home != id {
+                        renamed[id] = home
+                        try follow(id, to: home)
+                    }
                 }
                 for photo in photos {
                     var new = photo.id

@@ -97,6 +97,7 @@ final class Screen: UIViewController {
             guard let self else { return }
             // Once is now or never: nothing moves under someone who is busy.
             if isToEaseOut == .soon { isToEaseOut = isResting && line.isUntouched(since: cameAt) ? .now : .no }
+            catching.goOn(onlyEarly: true)
             tidy()
         }
         fetching.all = { line.core.call("newest")?.toArray() as? [String] ?? [] }
@@ -289,7 +290,7 @@ final class Screen: UIViewController {
     private func agree(_ mayGo: Bool) {
         guard let member = account.member else { return }
         do { try store.agree(member.id, mayGo) } catch { return tell(Catching.noRoom) }
-        if !mayGo { sending.forget() }
+        if mayGo { catching.goOn(onlyEarly: true) } else { sending.forget() }
         wheel.show()
         tidy()
     }

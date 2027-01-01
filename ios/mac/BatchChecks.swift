@@ -6,7 +6,7 @@ import ImageIO
 // lost or there twice, wherever the app is stopped.
 
 /// A photo that no other is like. It says when it was taken, as a camera writes it, or says nothing.
-private func shot(_ n: Int, taken: String? = nil) -> Data {
+func shot(_ n: Int, taken: String? = nil) -> Data {
     let data = NSMutableData()
     let out = CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil)!
     let source = CGImageSourceCreateWithData(jpeg(400, 300) as CFData, nil)!
@@ -16,15 +16,15 @@ private func shot(_ n: Int, taken: String? = nil) -> Data {
     CGImageDestinationFinalize(out)
     return data as Data
 }
-private func at(_ year: Int) -> String { #"{"end":null,"start":{"about":false,"from":{"year":\#(year)},"v":1}}"# }
+func at(_ year: Int) -> String { #"{"end":null,"start":{"about":false,"from":{"year":\#(year)},"v":1}}"# }
 /// As the core does, as far as it matters here.
-private func when(_ said: PhotoFile.Said) -> Keeper.Dated {
+func when(_ said: PhotoFile.Said) -> Keeper.Dated {
     guard let year = Int(said.when.prefix(4)) else { return (nil, nil, false) }
     return year > 2100 ? (nil, nil, true) : (at(year), #"{"about":false,"from":{"year":\#(year)},"v":1}"#, false)
 }
-private func batch(_ assets: [String], from: Double = 1) -> Batch { Batch(left: assets.enumerated().map { .init(asset: $1, place: from + Double($0)) }, timing: timing) }
+func batch(_ assets: [String], from: Double = 1) -> Batch { Batch(left: assets.enumerated().map { .init(asset: $1, place: from + Double($0)) }, timing: timing) }
 
-private extension Keeper {
+extension Keeper {
     /// All of it, as the app does. What was picked is there only until the app ends.
     @discardableResult @MainActor
     func bringAll(_ id: String, picked: [String: Data] = [:]) async throws -> [Came] {

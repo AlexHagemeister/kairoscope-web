@@ -44,7 +44,10 @@ final class FakeShelf: Shelf, @unchecked Sendable {
     var edited: [String: Data] = [:]
     /// How long one takes to come from iCloud, in seconds.
     var fetches = 0.0
+    /// They are there, and cannot be had just now.
+    var unreached: Set<String> = []
     func file(_ asset: String, mayFetch: Bool) async -> InLibrary? {
+        if unreached.contains(asset) { return nil }
         if inCloud.contains(asset) {
             guard mayFetch else { return nil }
             if fetches > 0 { try? await Task.sleep(for: .seconds(fetches)) }

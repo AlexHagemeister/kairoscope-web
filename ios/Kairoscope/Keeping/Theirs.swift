@@ -93,6 +93,7 @@ extension Store {
                              .text(member.id), .text(member.email), .number(Date().timeIntervalSince1970))
             try between("before they are signed in")
             for table in ["entries", "gone"] { try database.run("UPDATE \(table) SET owner = ? WHERE owner IS NULL", .text(member.id)) }
+            try takeBatches(for: member.id)
         }
         try between("before what was another's is swept")
         if last != member.id { sweepCopies() }
@@ -310,6 +311,7 @@ extension Store {
                 try database.run("UPDATE entries SET id = ?, name = ?, words = ?, version = NULL, changed_at = NULL, base = NULL, tried = NULL, is_ready = 0, seen = 1 WHERE id = ?",
                                  .text(new), .text(says ? mine.name : ""), .init(says ? mine.words : nil), .text(id))
                 try database.run("UPDATE photos SET entry_id = ?, is_ready = 0, sent = 0 WHERE entry_id = ?", .text(new), .text(id))
+                try follow(id, to: new)
                 try unsent("entry", new)
             } else { try database.run("DELETE FROM entries WHERE id = ?", .text(id)) }
         }
@@ -419,6 +421,7 @@ extension Store {
             // The server never heard of it, so there is nothing to tell.
             try database.run("DELETE FROM photos WHERE id = ?", .text(photo))
             try database.run("DELETE FROM entries WHERE id = ?", .text(entry))
+            try follow(entry, to: other.entry)
             try database.run("DELETE FROM unsent WHERE id IN (?, ?)", .text(photo), .text(entry))
             try between("while one becomes the account's")
             return true

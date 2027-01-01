@@ -289,6 +289,14 @@ final class Store: Sendable {
             if let note { try self.note(note, nil) }
         }
     }
+    /// The same for one out of the library, unless it was put there meanwhile, such as with several others. Then it gives that one.
+    func putOnce(_ entry: Entry, _ photo: Photo, asset: String, on moment: String?, from note: String? = nil) throws -> Photo? {
+        try database.change {
+            if let there = try self.photo(asset, on: moment) { return there }
+            try put(entry, photo, from: note)
+            return nil
+        }
+    }
     /// What the library calls it now.
     func put(asset: String, of photo: String) throws { try link(photo, asset: asset, libraryId: nil) }
     func link(_ photo: String, asset: String?, libraryId: String?) throws {
@@ -321,6 +329,7 @@ final class Store: Sendable {
         if now?.isFromAccount == true, try !sends() { throw Store.notHere }
         let photos = try self.photos(of: id).map(\.id)
         if let now, let seen, !Content(now).saysTheSame(as: Content(seen.entry)) || !seen.photos.isSuperset(of: photos) { return nil }
+        try letGo(of: id)
         // An upload of this phone's that is not finished would hold up the end of its entry (API.md).
         let begun = Set(try database.rows("SELECT id FROM photos WHERE entry_id = ? AND version IS NULL AND sent > 0", .text(id)) { $0.text(0)! })
         let known = try known(of: id)
@@ -347,7 +356,7 @@ final class Store: Sendable {
     }
     /// Nil only when there is none.
     func read(photo id: String) throws -> Photo? { try database.rows(Store.photo + " WHERE p.id = ?", .text(id), each: Store.photo).first }
-    private func forget(_ kind: String, _ id: String, with entry: String? = nil) throws {
+    func forget(_ kind: String, _ id: String, with entry: String? = nil) throws {
         if kind == "photo" { try takeOffTwin(of: id) }
         // What it never was asked to take, the account need not be told of.
         let isKnown = try !database.rows(kind == "entry" ? "SELECT 1 FROM entries WHERE id = ? AND (version IS NOT NULL OR tried IS NOT NULL)" : "SELECT 1 FROM photos WHERE id = ? AND (version IS NOT NULL OR sent > 0)", .text(id)) { _ in }.isEmpty

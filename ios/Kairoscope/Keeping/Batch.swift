@@ -31,6 +31,9 @@ struct Batch: Codable, Equatable {
     var dated: Double?
     /// Whose it is, and nobody's where nobody ever signed in.
     var owner: String?
+    /// One that is on the line is not put there twice, or not on the same moment. Words make a moment of their own of whatever they are
+    /// written for.
+    var isOnce: Bool { moment == nil || isJoining }
 }
 
 extension Store {
@@ -57,9 +60,21 @@ extension Store {
         try database.rows("SELECT name FROM notes WHERE name LIKE 'batch %' ORDER BY rowid") { $0.text(0)! }.compactMap { try batch(String($0.dropFirst(Store.batch.count))) }
     }
 
-    /// One of them goes on the line, whole: its small copy, its row, and with the first of a moment the moment. Nil when they do not
-    /// want it any more. `own` is when it was taken, as the line has it.
-    func bring(_ one: Batch.One, of id: String, own: String?, taken: String?, copy image: CGImage, file: PhotoFile?) throws -> (entry: Entry, photo: Photo)? {
+    /// What came of one.
+    enum Brought {
+        case put(Entry, Photo)
+        /// It was put there meanwhile by something else, such as another batch.
+        case known(Photo)
+        /// They do not want it any more.
+        case over
+        /// The moment that gets it is not here yet, or they were not asked yet whether it may change. It waits.
+        case early
+        /// The moment is the account's, and nothing may go there.
+        case refused
+    }
+    /// One of them goes on the line, whole: its small copy, its row, and with the first of a moment the moment. `own` is when it was
+    /// taken, as the line has it.
+    func bring(_ one: Batch.One, of id: String, own: String?, taken: String?, copy image: CGImage, file: PhotoFile?) throws -> Brought {
         let new = UUID().uuidString.lowercased()
         // The copy first. One that no row knows is swept away, and a row without one would stay empty where the library may not be read.
         guard let data = PhotoFile.jpeg(image) else { throw CocoaError(.fileWriteUnknown) }
@@ -67,18 +82,25 @@ extension Store {
         // Killed here, the next start sweeps it.
         try between("before one of several is on the line")
         do {
-            guard let came = try database.change({ try row(one, new, of: id, own: own, taken: taken, image, file) }) else {
-                erase(copyOf: new)
-                return nil
-            }
+            let came = try database.change { try row(one, new, of: id, own: own, taken: taken, image, file) }
+            if case .put = came {} else { erase(copyOf: new) }
             return came
         } catch {
             erase(copyOf: new)
             throw error
         }
     }
-    private func row(_ one: Batch.One, _ new: String, of id: String, own: String?, taken: String?, _ image: CGImage, _ file: PhotoFile?) throws -> (entry: Entry, photo: Photo)? {
-        guard var batch = try batch(id), batch.left.contains(one) else { return nil }
+    private func row(_ one: Batch.One, _ new: String, of id: String, own: String?, taken: String?, _ image: CGImage, _ file: PhotoFile?) throws -> Brought {
+        guard var batch = try batch(id), batch.left.contains(one) else { return .over }
+        if batch.isOnce, let there = try photo(one.asset, on: batch.moment) {
+            try leave([one], of: id)
+            return .known(there)
+        }
+        if let shut = try shut(batch) {
+            if case .over = shut { try note(Store.batch + id, nil) }
+            if case .refused = shut { try leave([one], of: id) }
+            return shut
+        }
         batch.left.removeAll { $0 == one }
         var entry: Entry
         if let moment = batch.moment {
@@ -91,12 +113,7 @@ extension Store {
                 }
                 entry = there
             } else {
-                // It was taken off meanwhile, and they went with it.
-                guard !batch.isJoining, !batch.isBegun else {
-                    try note(Store.batch + id, nil)
-                    return nil
-                }
-                if !batch.isSaid, let own { (batch.timing, batch.dated) = (own, one.place) }
+                if !batch.isJoining, !batch.isSaid, let own { (batch.timing, batch.dated) = (own, one.place) }
                 entry = Entry(id: moment, name: batch.name, words: batch.words, timing: batch.timing)
                 batch.isBegun = true
                 try put(entry)
@@ -114,14 +131,45 @@ extension Store {
             try put(ratio: photo.ratio, of: new)
         }
         try put(batch)
-        return (entry, photo)
+        return .put(entry, photo)
     }
-    /// These are not waited for any more: they are on the line already, cannot be read, or are not wanted.
-    func leave(_ ones: [Batch.One], of id: String) throws {
+    /// One that is there by this name, on that moment if there is one.
+    func photo(_ asset: String, on moment: String?) throws -> Photo? { try photos(inLibrary: asset, nil).first { moment == nil || $0.entry == moment } }
+    /// Why its moment cannot get one now. Nil when it can, or is still to be made.
+    func shut(_ batch: Batch) throws -> Brought? {
+        guard let moment = batch.moment else { return nil }
+        if let there = try read(entry: moment) {
+            guard there.isFromAccount, try !sends() else { return nil }
+            return try owner().flatMap(mayGo(for:)) == false ? .refused : .early
+        }
+        // It was taken off meanwhile, and they went with it.
+        if try isGone(.entry, moment) { return .over }
+        // Signing out takes what the account has off this phone, and it comes back with the person. What does not come then was lost
+        // there and not deleted, and is made anew with these.
+        return try (batch.isJoining || batch.isBegun) && !hasRead() ? .early : nil
+    }
+    /// Its moment goes by another ID now.
+    func follow(_ moment: String, to new: String) throws {
+        try database.run("UPDATE notes SET text = json_set(text, '$.moment', ?) WHERE name LIKE 'batch %' AND json_extract(text, '$.moment') = ?", .text(new), .text(moment))
+    }
+    /// They took it off the line, and what was still to come goes with it.
+    func letGo(of moment: String) throws { try database.run("DELETE FROM notes WHERE name LIKE 'batch %' AND json_extract(text, '$.moment') = ?", .text(moment)) }
+    /// What was chosen before anyone was ever signed in is of the first who is.
+    func takeBatches(for person: String) throws { try database.run("UPDATE notes SET text = json_set(text, '$.owner', ?) WHERE name LIKE 'batch %' AND json_extract(text, '$.owner') IS NULL", .text(person)) }
+
+    /// These are not waited for any more: they are on the line already, cannot be read, or are not wanted. When none of them came, the
+    /// words that were written for them go on the line without, and this gives them.
+    @discardableResult
+    func leave(_ ones: [Batch.One], of id: String) throws -> Entry? {
         try database.change {
-            guard var batch = try batch(id) else { return }
+            guard var batch = try batch(id) else { return nil }
             batch.left.removeAll(where: ones.contains)
             try put(batch)
+            guard batch.left.isEmpty, let moment = batch.moment, !batch.isJoining, !batch.isBegun else { return nil }
+            let words = Entry(id: moment, name: batch.name, words: batch.words, timing: batch.timing)
+            guard !words.isBare else { return nil }
+            try put(words)
+            return words
         }
     }
     /// They said when those were that have no date. They go on as some of their own, since what is left of the others has dates.
@@ -136,15 +184,36 @@ extension Store {
             return said
         }
     }
-    /// All that came of them goes from the line, and nothing more comes. All of it in one change. `note` is where their words go back to.
-    func takeBack(_ id: String, _ entries: [String], into note: (name: String, text: String)? = nil) throws {
+    /// All that came of them goes from the line, and nothing more comes: whole moments, and `photos` that went on one that was there. All
+    /// of it in one change. `note` is where their words go back to, and `again` is what waits again for an answer.
+    func takeBack(_ id: String, _ entries: [String], photos some: [String] = [], into note: (name: String, text: String)? = nil, again: Batch? = nil) throws {
         let photos = try database.change {
             try self.note(Store.batch + id, nil)
             let photos = try entries.flatMap { try takeOff($0) ?? [] }
+            for photo in some where try read(photo: photo) != nil { try forget("photo", photo) }
             if let note { try self.note(note.name, note.text) }
-            return photos
+            if let again { try chose(again) }
+            return photos + some
         }
         photos.forEach(erase(copyOf:))
         erased()
     }
+
+    /// Of what came a moment ago, what is still so, as it is now. It may have been taken off, or have another ID by now, and then the
+    /// line has it that way already.
+    func still(_ some: [Landed]) -> [Landed] {
+        some.compactMap { one in
+            do {
+                guard let entry = try read(entry: one.entry.id) else { return nil }
+                if let photo = one.photo, try read(photo: photo.id)?.entry != entry.id { return nil }
+                return Landed(entry: entry, photo: one.photo, copy: one.copy)
+            } catch { return one }
+        }
+    }
+}
+/// What is on the line now, and was not before. Without a photo it is words that lost theirs.
+struct Landed {
+    let entry: Entry
+    var photo: Photo?
+    var copy: CGImage?
 }

@@ -205,11 +205,14 @@ final class Screen: UIViewController {
     private func tidy() {
         guard tidying == nil else { return }
         tidying = Task { [weak self] in
-            while let self, !catching.isIdle || !mayRename { try? await Task.sleep(for: .seconds(0.5)) }
+            while let self, !catching.isIdle || !mayRename || !opening.isOpen && !line.isUntouched(since: CACurrentMediaTime() - 0.5) { try? await Task.sleep(for: .seconds(0.5)) }
             guard let self else { return }
             tidying = nil
             let hasMore = getReady()
-            if isStale { isStale = !line.show() }
+            if isStale {
+                isStale = !line.show()
+                opening.hasNews()
+            }
             if isStale {
                 // Left as it was, and tried again.
                 try? await Task.sleep(for: .seconds(5))
@@ -303,6 +306,7 @@ final class Screen: UIViewController {
             guard catching.isIdle else { return }
             catching.offer.leave()
             opening.open(about, in: view)
+            account.lookAgain()
         } else if what == "choose" {
             guard catching.isIdle else { return }
             catching.offer.leave()
@@ -366,7 +370,7 @@ final class Screen: UIViewController {
         Task {
             defer { time.end() }
             guard account.member != nil, (try? store.sends()) == true else { return }
-            await sending.finishAll(within: 25, isAtWork: { self.keeper.isAtWork }) { await self.getReadyAway() }
+            await sending.finishAll(within: 25, isAtWork: { self.keeper.isAtWork }, getReady: { await self.getReadyAway() }, fetch: { await self.keeper.lookUp() })
         }
     }
     /// False while something is still in the air.
@@ -377,7 +381,7 @@ final class Screen: UIViewController {
         catching.offer.leave()
         guard !catching.hasMoment else { return true }
         guard mayRename else { return false }
-        await keeper.lookUp()
+        await keeper.lookUp(mayWait: false)
         while getReady() {}
         if isStale { isStale = !line.show() }
         return true

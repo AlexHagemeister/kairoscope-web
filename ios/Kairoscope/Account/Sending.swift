@@ -100,13 +100,20 @@ final class Sending {
 
     /// The app is put away, and the phone gives it a little longer. A shot may still be on its way into the library, and only once it was
     /// read there it gets its ID (`getReady`, which is false while something is still to come). So that comes first, and all of it can
-    /// be over before this had anything to send.
-    func finishAll(within seconds: Double, isAtWork: () -> Bool, getReady: () async -> Bool) async {
+    /// be over before this had anything to send. `fetch` is what has to come from elsewhere first, such as an original from iCloud. It may
+    /// take longer than there is time, so it comes after all that is ready has gone, and then goes too if it got here.
+    func finishAll(within seconds: Double, isAtWork: () -> Bool, getReady: () async -> Bool, fetch: () async -> Void = {}) async {
         let end = Time.now + .seconds(seconds)
-        while Time.now < end {
-            if !isAtWork(), await getReady(), !isAtWork() { return await finish(within: Time.now.duration(to: end) / .seconds(1)) }
-            try? await Task.sleep(for: .seconds(0.05))
+        func all() async {
+            while Time.now < end {
+                if !isAtWork(), await getReady(), !isAtWork() { return await finish(within: Time.now.duration(to: end) / .seconds(1)) }
+                try? await Task.sleep(for: .seconds(0.05))
+            }
         }
+        await all()
+        guard Time.now < end else { return }
+        await fetch()
+        await all()
     }
 
     private func run() async {

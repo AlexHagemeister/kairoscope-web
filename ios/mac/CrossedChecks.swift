@@ -25,6 +25,8 @@ func crossedChecks() async throws {
     try await unanswered()
     try await whereItIs()
     try await putAway()
+    try await putAwayBesideICloud()
+    try await opened()
     try await manyAtOnce()
 }
 
@@ -457,6 +459,58 @@ private func putAway() async throws {
     try phone.ready()
     await phone.sending.finish(within: 5)
     expect(phone.life.entries.values.contains { $0.words == "More." }, "also when it was asleep over another thing")
+}
+
+/// The original of one is only in iCloud, and takes longer than the phone gives.
+@MainActor
+private func putAwayBesideICloud() async throws {
+    for isAtItAlready in [false, true] {
+        let phone = try Phone(), shelf = FakeShelf(), keeper = Keeper(store: phone.store, shelf: shelf), away = newID(), start = ContinuousClock.now
+        try await phone.signIn()
+        (keeper.isFree, shelf.fetches, shelf.inCloud, shelf.has) = (true, 1.5, ["away"], ["away": jpeg(940, 1200), "here": jpeg(941, 1200)])
+        for (asset, entry) in [("away", away), ("here", newID())] {
+            let photo = newID()
+            try phone.store.put(Entry(id: entry, timing: then), Photo(id: photo, entry: entry, taken: taken, ratio: 0.75, asset: asset))
+            try phone.store.put(copy: PhotoFile.small(shelf.has[asset]!)!, of: photo)
+        }
+        if isAtItAlready {
+            Task { await keeper.lookUp() }
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        var wentAt: Duration?
+        phone.server.beforeChange = { if $0.hasPrefix("save"), wentAt == nil { wentAt = ContinuousClock.now - start } }
+        await phone.sending.finishAll(within: 10, isAtWork: { keeper.isAtWork }, getReady: {
+            await keeper.lookUp(mayWait: false)
+            do { try phone.ready() } catch { return false }
+            return true
+        }, fetch: { await keeper.lookUp() })
+        expect(wentAt.map { $0 < .seconds(1) } == true, "put away, what is ready goes before an original from iCloud is waited for\(isAtItAlready ? ", also when that had begun" : "")")
+        if !isAtItAlready { expect(try phone.isOne() && phone.life.photos.count == 2, "and the one from iCloud goes after it, if there is still time") }
+    }
+}
+
+/// What is new is read when a moment is opened.
+@MainActor
+private func opened() async throws {
+    let phone = try Phone(), (server, account) = (phone.server, phone.account), id = server.put("ada", name: "N", words: "One.", timing: then)
+    try await phone.signIn()
+    _ = server.put("ada", id, name: "N", words: "Two.", timing: then)
+    let before = server.count("entry")
+    account.lookAgain()
+    try await settle(account)
+    expect(server.count("entry") == before && phone.store.entry(id)?.words == "One.", "a moment that is opened right after a reading is not read again")
+    try await Task.sleep(for: .milliseconds(250))
+    for _ in 0..<5 { account.lookAgain(after: 0.2) }
+    try await settle(account)
+    expect(server.count("entry") == before + 1 && phone.store.entry(id)?.words == "Two.", "and later it is, once")
+    server.problem = .unreached
+    try await Task.sleep(for: .milliseconds(250))
+    let asked = server.count("entry")
+    for _ in 0..<5 {
+        account.lookAgain(after: 0.2)
+        try await settle(account)
+    }
+    expect(server.count("entry") == asked + 1, "also without a connection it is asked no more often")
 }
 
 /// Both answers to the one question are on the screen, on every phone that the app runs on.

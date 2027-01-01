@@ -52,6 +52,8 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
     private let which = UILabel()
     /// What was said of it when it was first tapped. Nil while nothing is asked.
     private var said: String?
+    /// Once the next field has the keyboard, if they went on to that.
+    private func hasNewsSoon() { DispatchQueue.main.async { [weak self] in self?.hasNews() } }
     /// How much of the screen the keyboard has.
     private var typed: CGFloat = 0
     private var entry: String { all[at].entry }
@@ -74,11 +76,15 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         name.onEnd = { [weak self] in
             self?.keep()
             self?.setNeedsLayout()
+            self?.hasNewsSoon()
         }
         // Once the keyboard is done with the key (Writing).
         name.onReturn = { [weak self] in DispatchQueue.main.async { _ = self?.more.becomeFirstResponder() } }
         more.onChange = { [weak self] in self?.setNeedsLayout() }
-        more.onEnd = { [weak self] in self?.keep() }
+        more.onEnd = { [weak self] in
+            self?.keep()
+            self?.hasNewsSoon()
+        }
         says.numberOfLines = 0
         settings.say(Look.words("open Settings", Look.jost(13), Look.gold, spacing: 0.06, underlined: true))
         when.addAction(UIAction { [weak self] _ in
@@ -131,6 +137,13 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         page?.tellAgain()
         openFull()
         setNeedsLayout()
+    }
+    /// What came from the account while it is open is shown. But not while they write, are asked something, or have a finger on it: what
+    /// they write is put together with it (keep), and the rest they see when they are done.
+    func hasNews() {
+        guard said == nil, unkept[entry] == nil, !name.isFirstResponder, !more.isFirstResponder, !more.isTracking, !more.isDecelerating, !pages.isTracking, !pages.isDecelerating,
+              pages.transform.isIdentity, (page?.zoomScale ?? 1) == 1, let seen, let now = store.entry(entry), Content(now) != Content(seen) else { return }
+        tell()
     }
     private func sayWhy() {
         guard why.isHidden else { return }

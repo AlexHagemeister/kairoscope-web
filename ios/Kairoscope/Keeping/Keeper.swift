@@ -126,7 +126,7 @@ final class Keeper {
         // By its name in iCloud it may be there still, and with only some photos allowed it is not said what the others are.
         return waiting != nil || shelf.seesAll && photo.libraryId == nil ? .nowhereElse : .notKnown
     }
-    /// A shot is on its way into the library, or something is being looked up there.
+    /// A shot is on its way into the library, or something is being looked up there. Waiting for iCloud is not work of this phone.
     var isAtWork: Bool { !working.isEmpty || isLooking }
 
     /// They want it nowhere. False while it is on its way into the library, which cannot be stopped.
@@ -246,19 +246,32 @@ final class Keeper {
 
     /// The connection costs nothing by how much is sent, so an original may come from iCloud to be read.
     var isFree = false
-    private var isLooking = false
-    /// Quietly, beside everything else: what is not known yet of photos that the library has.
-    func lookUp() async {
+    private var isLooking = false, isFetching = false
+    /// Quietly, beside everything else: what is not known yet of photos that the library has. First of all that are on this phone, and
+    /// only then of those that iCloud has, which may take any time. Without `mayWait` those are left for later.
+    func lookUp(mayWait: Bool = true) async {
         guard shelf.isAllowed, !isLooking else { return }
+        let away = await lookUpHere()
+        guard mayWait, isFree, !isFetching else { return }
+        isFetching = true
+        defer { isFetching = false }
+        for photo in away where isFree && store.unread().contains(where: { $0.id == photo.id }) {
+            guard let asset = photo.asset, let file = await shelf.file(asset, mayFetch: true) else { continue }
+            await read(file.original, of: photo.id, asItStays: true, edited: file.edited)
+        }
+    }
+    /// Gives those that are not on this phone.
+    private func lookUpHere() async -> [Photo] {
         isLooking = true
         defer { isLooking = false }
+        var away: [Photo] = []
         for photo in store.unread() where !working.contains(photo.id) {
             guard let asset = photo.asset else { continue }
-            if let file = await shelf.file(asset, mayFetch: isFree) { await read(file.original, of: photo.id, asItStays: true, edited: file.edited) }
+            if let file = await shelf.file(asset, mayFetch: false) { await read(file.original, of: photo.id, asItStays: true, edited: file.edited) }
             // They deleted it before it was ever read.
             else if shelf.seesAll, !shelf.has(asset), await isGone(photo) {
                 do { try store.isOnlyCopy(photo.id) } catch { NSLog("What is left of a photo could not be written down: \(error)") }
-            }
+            } else { away.append(photo) }
         }
         let photos = store.withoutLibraryId()
         // Looking many up is slow (PHCloudIdentifier.h), so a few at a time, and each only until it is known.
@@ -269,5 +282,6 @@ final class Keeper {
             if !known.isEmpty { try? store.put(libraryIds: known) }
             try? store.asked(some.map(\.id).filter { known[$0] == nil })
         }
+        return away
     }
 }

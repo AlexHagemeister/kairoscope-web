@@ -154,6 +154,13 @@ final class Account {
         }
         return member != nil && isFresh()
     }
+    /// When it was last asked for, however that went.
+    private var beganAt: ContinuousClock.Instant?
+    /// They opened a moment, and it may say more elsewhere by now. Not when that was asked just now, as by going from one to the next.
+    func lookAgain(after seconds: Double = 5) {
+        guard !isReading, beganAt.map({ $0 + .seconds(seconds) <= .now }) ?? true else { return }
+        refresh()
+    }
     private var isWanted = false
     private var failures = 0
     private var again: Task<Void, Never>?
@@ -178,6 +185,7 @@ final class Account {
 
     private func readOnce() async {
         guard let member else { return }
+        beganAt = .now
         let mine = turn
         let slow = Task {
             try await Task.sleep(for: .seconds(Account.slow))

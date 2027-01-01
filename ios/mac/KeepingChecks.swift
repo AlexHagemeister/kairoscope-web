@@ -42,7 +42,15 @@ final class FakeShelf: Shelf, @unchecked Sendable {
     var takes = 0.0
     private func forever() async throws { try await Task.sleep(for: .seconds(3600)) }
     var edited: [String: Data] = [:]
-    func file(_ asset: String, mayFetch: Bool) async -> InLibrary? { inCloud.contains(asset) && !mayFetch ? nil : has[asset].map { InLibrary(original: $0, edited: edited[asset]) } }
+    /// How long one takes to come from iCloud, in seconds.
+    var fetches = 0.0
+    func file(_ asset: String, mayFetch: Bool) async -> InLibrary? {
+        if inCloud.contains(asset) {
+            guard mayFetch else { return nil }
+            if fetches > 0 { try? await Task.sleep(for: .seconds(fetches)) }
+        }
+        return has[asset].map { InLibrary(original: $0, edited: edited[asset]) }
+    }
     func asset(of libraryId: String) async throws -> String? {
         if isDumb { throw ShelfProblem.failed }
         return clouds.first { $0.value == libraryId && has[$0.key] != nil }?.key

@@ -29,7 +29,7 @@ func checks(script: URL, fonts: URL, out: URL) throws {
     let bench = try Bench(script: script, fonts: fonts)
     let core = bench.core
     let middle = CGPoint(x: bench.size.width / 2, y: bench.size.height / 2)
-    core.call("have", "[]")
+    core.call("have", #"{"entries":[],"photos":[]}"#)
     bench.run(0.5)
     bench.write("1-home", to: out)
     expect(bench.last("caption")?.contains(":") == true, "the caption says \(bench.last("caption") ?? "nothing")")
@@ -51,7 +51,7 @@ func checks(script: URL, fonts: URL, out: URL) throws {
     let took = json(core.call("took", Date().timeIntervalSince1970 * 1000)?.toString())
     let x = took["x"] as? Double ?? -1
     expect(x > 0 && x < bench.size.width, "its point is on the screen, at \(x)")
-    core.call("land", text(["id": "a", "name": "", "timing": took["timing"]!, "taken": took["taken"]!, "ratio": 0.75]))
+    core.call("land", text(["entry": ["id": "e", "name": "", "timing": took["timing"]!], "photo": ["id": "a", "entryId": "e", "place": 1, "taken": took["taken"]!, "ratio": 0.75]]))
     bench.run(0.35)
     bench.write("3-landing", to: out)
     bench.run(2)
@@ -59,7 +59,7 @@ func checks(script: URL, fonts: URL, out: URL) throws {
     let lies = core.call("lies", "a")!
     expect(lies.isObject, "its picture is on the line, \(lies.isObject ? lies.toDictionary()! : [:])")
     expect(abs((bench.last("away") == "yes" ? 1 : 0)) == 0, "and the present is in the middle again")
-    core.call("rename", "a", "First light over the bay")
+    core.call("say", "e", "First light over the bay", "")
     bench.run(1)
     bench.write("5-named", to: out)
 
@@ -67,7 +67,7 @@ func checks(script: URL, fonts: URL, out: URL) throws {
     if let spot = lies.toDictionary(), let px = spot["x"] as? Double, let py = spot["y"] as? Double {
         bench.tap(px, py)
         bench.run(0.5)
-        expect(json(bench.last("open"))["at"] as? String == "a", "a tap on the picture opens it")
+        expect((json(bench.last("open"))["pages"] as? [[String: String]])?.first?["photo"] == "a", "a tap on the picture opens it")
     }
 
     // Two taps take it back.
@@ -111,13 +111,12 @@ func checks(script: URL, fonts: URL, out: URL) throws {
     bench.run(1.5)
 
     // A life of photos.
-    let pictures = (0..<300).map { i -> [String: Any] in
-        let id = "p\(i)"
-        bench.photos[id] = photo(CGFloat(i % 10) / 10)
+    let life = (0..<300).map { i -> (entry: [String: Any], photo: [String: Any]) in
+        bench.photos["p\(i)"] = photo(CGFloat(i % 10) / 10)
         let day: [String: Any] = ["v": 1, "from": ["year": 1990 + (i * 7) % 36, "month": 1 + (i * 5) % 12, "day": 1 + (i * 11) % 28, "hour": 12, "minute": 5], "about": false]
-        return ["id": id, "name": i % 3 == 0 ? "Thing \(i)" : "", "timing": ["start": day, "end": NSNull()], "taken": day, "ratio": 0.75]
+        return (["id": "e\(i)", "name": i % 3 == 0 ? "Thing \(i)" : "", "timing": ["start": day, "end": NSNull()]], ["id": "p\(i)", "entryId": "e\(i)", "place": 1, "taken": day, "ratio": 0.75])
     }
-    core.call("have", text(pictures))
+    core.call("have", text(["entries": life.map(\.entry), "photos": life.map(\.photo)]))
     bench.run(1.5)
     bench.clearTimes()
     for _ in 0..<2 {

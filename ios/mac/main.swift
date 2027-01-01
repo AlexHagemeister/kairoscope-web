@@ -1,5 +1,5 @@
-// Runs the line on a Mac without a window, and writes pictures of it. Build and use it with mac/check.sh.
-// It draws with the very files of the app, so what is wrong here is wrong there.
+// Runs the app's own files on a Mac, without a phone or a window: how things are kept, and how the line is drawn, of which it
+// writes pictures. What is wrong here is wrong there. Build and use it with mac/check.sh.
 
 import CoreGraphics
 import Foundation
@@ -7,4 +7,5 @@ import ImageIO
 
 let arguments = CommandLine.arguments
 let (script, fonts, out) = (URL(fileURLWithPath: arguments[1]), URL(fileURLWithPath: arguments[2]), URL(fileURLWithPath: arguments[3]))
+try await keepingChecks()
 try checks(script: script, fonts: fonts, out: out)

@@ -12,7 +12,7 @@ import type { Entry, Rows } from "./prepare";
 import { fittedAt, slowestFor, swelling, UNDER_PICTURES } from "./size";
 import {
   EVENT_LEAVES_SCREENS, FADE_ZOOM, LEAST_LIFE_YEARS, LIFE_GATHERS, LOOSE_SECONDS, MIN_SHAPE_PX, NAME_INSET_PX, NAME_TO_PICTURE_PX, NAMED_AGAIN_PX, NARROWEST_PICTURE, PHONE_PX, PICTURE_GAP_PX, PICTURE_LEAVES_SCREENS,
-  PICTURE_NAME_FADE_PX, PICTURE_NAME_GAP_PX, NAME_TALL_PX, RISES_TO, SHEETS, TRUE_PX, UNTRUE_PX, WIDEST_PICTURE,
+  LETS_GO_PX, PICTURE_NAME_FADE_PX, PICTURE_NAME_GAP_PX, NAME_TALL_PX, RISES_TO, SHEETS, TRUE_PX, UNTRUE_PX, WIDEST_PICTURE,
 } from "./tuning";
 
 /** A photo of one of the person's entries. */
@@ -85,7 +85,7 @@ export interface Stack {
   readonly counted: number;
   /** 0 to 1: how true a hair from the line to its picture is. A hair says "here", and the middle of photos from a whole year is no photo's time. */
   readonly hair: number;
-  /** 0 to 1: how far the name of its moment has come in under it, wherever on the screen it is. */
+  /** 0 to 1: how far the name of its moment has let go of the line, to come in under it, wherever on the screen it is. */
   readonly naming: number;
   /** Under it, when all it shows is of one moment. Its middle is the picture's, but at the edge of the screen. */
   readonly name: { readonly text: string; readonly left: number; readonly width: number; readonly y: number; readonly opacity: number; readonly size: number } | null;
@@ -342,12 +342,12 @@ export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { cent
     };
   });
   /** How much of a name can show at `mine` beside all the others. It comes in over that many px of clear space. */
-  const roomFor = (i: number, mine: Edges, places: readonly Edges[], over: number, before: readonly number[]) => {
+  const roomFor = (i: number, mine: Edges, places: readonly Edges[], over: number, before: readonly number[], early = 0) => {
     const { x, entryId, rank } = named[i];
     let room = 1;
     named.forEach((other, k) => {
       if (k === i) return;
-      room = Math.min(room, besides(mine, other.picture, over, NAME_TO_PICTURE_PX));
+      room = Math.min(room, besides(mine, other.picture, over, NAME_TO_PICTURE_PX - early));
       if (other.strength > 0 && other.entryId === entryId) {
         // One moment, seen twice. The one that the other goes under keeps the name.
         const apart = clamp((Math.abs(other.x - x) - NAMED_AGAIN_PX) / over, 0, 1);
@@ -355,7 +355,7 @@ export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { cent
         return;
       }
       // One of the two keeps its name, and always the same one.
-      if (other.text !== "" && other.rank < rank) room = Math.min(room, besides(mine, { ...places[k], opacity: other.strength }, over));
+      if (other.text !== "" && other.rank < rank) room = Math.min(room, besides(mine, { ...places[k], opacity: other.strength }, over, PICTURE_NAME_GAP_PX - early));
     });
     return room;
   };
@@ -363,9 +363,12 @@ export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { cent
   // First how far each has swelled, all in the middle under their pictures: by the zoom, and not by where one looks from.
   const homes = named.map(({ x, width: whole }) => around(x, whole));
   const shares: number[] = [];
+  /** How far each has let go of its hair: all the way just before it begins to show under its picture. */
+  const lets: number[] = [];
   named.forEach(({ x, width: whole }, i) => {
     const least = whole * swelling(0, UNDER_PICTURES);
     shares.push(roomFor(i, around(x, least), homes, PICTURE_NAME_FADE_PX + (whole - least) / 2, shares));
+    lets.push(roomFor(i, around(x, least), homes, LETS_GO_PX, shares, LETS_GO_PX));
   });
   // Then where it is. At the edge of the screen it moves in, as far as its picture reaches, and goes as that leaves or as it meets another there.
   const placeIn = ({ x, wide }: (typeof named)[number], nameWidth: number): Edges => {
@@ -381,7 +384,7 @@ export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { cent
     const at = placeIn(one, one.width * share);
     const { x, wide } = one;
     const seen = clamp((Math.min(width, x + wide / 2) - Math.max(0, x - wide / 2)) / (wide / 2), 0, 1);
-    opacities.push(one.text ? Math.min(afterHanging(one.strength), afterHanging(shares[i]), roomFor(i, at, whole, PICTURE_NAME_FADE_PX, opacities)) * seen : 0);
+    opacities.push(one.text ? Math.min((one.strength - LETS_GO) / (1 - LETS_GO), shares[i], roomFor(i, at, whole, PICTURE_NAME_FADE_PX, opacities)) * seen : 0);
     names.push({ ...at, size: one.size * share, opacity: opacities[i] });
   });
   /** How far the photos of a stack are from where it stands, and how loose the time of the one on top is. */
@@ -403,7 +406,7 @@ export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { cent
     if (sheets.length === 0 || Math.max(x + size, right) < 0 || Math.min(x - size, left) > width) return [];
     return [{
       count, passing: count === 0, x, y, size, sheets, cover, ranges,
-      hair: hairOf(x, range!, sheets[0].picture, slid) * sheets[0].opacity, naming: text ? Math.min(named[i].strength, shares[i]) : 0,
+      hair: hairOf(x, range!, sheets[0].picture, slid) * sheets[0].opacity, naming: text ? Math.min(named[i].strength / LETS_GO, lets[i]) : 0,
       name: opacity < FAINT ? null : { text, left, width: right - left, y: nameY + NAME_TALL_PX * (Math.min(nameSize, RISES_TO) - 1), opacity, size: nameSize },
       // Gone before the larger one is over it.
       counted: clamp(sure - 1, 0, 1) * clamp(1 - 4 * slid, 0, 1),
@@ -411,11 +414,8 @@ export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { cent
   }).reverse();
 }
 
-/** Of the way a name comes in under its picture, the first part is for it to go from where it hangs. */
-const LETS_GO = 0.25;
-/** How much of a name still hangs from the line, and how much of it is under its picture. Never both. */
-export const stillHangs = (naming: number) => Math.max(0, 1 - naming / LETS_GO);
-const afterHanging = (share: number) => Math.max(0, (share - LETS_GO) / (1 - LETS_GO));
+/** Where a picture comes as it is nearer to its time, or goes, its name is under it only from this strength on. Until then it hangs from the line. */
+const LETS_GO = 0.4;
 
 interface Edges {
   readonly left: number;

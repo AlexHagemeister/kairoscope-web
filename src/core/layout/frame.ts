@@ -3,7 +3,7 @@
 
 import { diffSeconds, earliest, type Moment, type View } from "../time";
 import type { Window } from "./lanes";
-import { stacksAt, stillHangs, type Stack } from "./pictures";
+import { stacksAt, type Stack } from "./pictures";
 import { riseAt, specksAt, type Speck } from "./points";
 import { countsFor, isOnlyNow, lasting, MORE_DIGITS, type Entry, type Item, type Prepared } from "./prepare";
 import { SEEN, type Profile } from "./profile";
@@ -247,7 +247,7 @@ function hangsAt({ own, rows }: Prepared, { center, secPerPx: zoom, width: scree
     // All the screen can be inside a day, and then its name stays in sight as far as that day reaches.
     const left = end - begin > width ? clamp(clamp(home, NAME_INSET_PX, screen - NAME_INSET_PX - width), Math.min(begin, home), Math.max(end - width, home)) : home;
     if (left + width < 0 || left > screen) continue;
-    const opacity = strength(place.name, zoom, pictured !== null) * stillHangs(named.get(item.id) ?? 0);
+    const opacity = strength(place.name, zoom, pictured !== null) * (1 - (named.get(item.id) ?? 0));
     if (opacity < FAINT) continue;
     const open = clamp((end - begin - MIN_SHAPE_PX) / (OPEN_PX - MIN_SHAPE_PX), 0, 1);
     hangs.push({ item, also, depth: place.lane, x, text, left, width, y: rows.names[place.lane], size, opacity, hair: pictured === null ? 1 - open : 1, moved: left !== home });

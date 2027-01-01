@@ -51,7 +51,9 @@ export const MAX_SHARED_NAME_PX = 100;
 /** Clear space around such a name, to other names and numbers, and to the pictures beside its own. It swells over the next px of it, and what its letters grow by. */
 export const PICTURE_NAME_GAP_PX = 14;
 export const NAME_TO_PICTURE_PX = 4;
-export const PICTURE_NAME_FADE_PX = 40;
+export const PICTURE_NAME_FADE_PX = 32;
+/** Before that it lets go of the hair it hung from, over this much. Less, and it blinks from one place to the other. */
+export const LETS_GO_PX = 48;
 /** Two pictures of one moment that stand apart both have its name only when they are this far from each other. */
 export const NAMED_AGAIN_PX = 240;
 /** A picture's width over its height is kept to these, and what is past them is cut off. */

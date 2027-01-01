@@ -287,6 +287,7 @@ extension Store {
             // What the library calls it may have been found out meanwhile, or the one that was there has no name yet.
             if mine.libraryId == nil || theirs.libraryId != nil { try database.run("DELETE FROM unsent WHERE kind = 'photo' AND id = ?", .text(theirs.id)) }
         }
+        mark(copyOf: theirs.id)
     }
     /// The answer said that it was deleted.
     func takeOffNow(_ kind: Kind, _ id: String, at: String, of person: String) throws {

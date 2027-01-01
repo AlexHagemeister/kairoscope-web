@@ -37,6 +37,11 @@ final class Wheel: UIView {
         onTouch()
         begin()
     }
+    /// At the foot of the page, for whoever looks for it.
+    private lazy var licenses = Chip(saying: "font licenses") { [weak self] in
+        guard let self, isOpen, !isTooSoon else { return }
+        window?.rootViewController?.present(Licenses(), animated: true)
+    }
     private let sheet = SignInSheet()
     private(set) var isOpen = false
     /// Something else has the screen.
@@ -58,7 +63,8 @@ final class Wheel: UIView {
         caught.attributedText = Wheel.left("What you catch here", Look.jost(15), Look.label, spacing: 0.02)
         signIn.say(Look.words("Sign in", Look.jost(12), Look.label, spacing: 0.06, underlined: true))
         for one in [stays, said, saidOut] { one.numberOfLines = 0 }
-        for one in [heading, name, address, rule, press, caught, goes, turn, ruleUnder, stays, said] { page.addSubview(one) }
+        licenses.say(Look.words("Font licenses", Look.jost(12), Look.label, spacing: 0.06, underlined: true))
+        for one in [heading, name, address, rule, press, caught, goes, turn, ruleUnder, stays, said, licenses] { page.addSubview(one) }
         for one in [signIn, page, saidOut, button] { addSubview(one) }
         show()
     }
@@ -194,6 +200,8 @@ final class Wheel: UIView {
         ruleUnder.frame = rule.frame.offsetBy(dx: 0, dy: row.height)
         stays.frame = CGRect(x: 28, y: ruleUnder.frame.maxY + 12, width: row.width, height: high(stays, row.width))
         said.frame = CGRect(x: 28, y: (stays.attributedText == nil ? rule : stays).frame.maxY + 12, width: row.width, height: high(said, row.width))
+        licenses.sizeToFit()
+        licenses.center = CGPoint(x: 28 + licenses.bounds.width / 2, y: bounds.height - max(bounds.height * 0.05, safeAreaInsets.bottom + 24) - 9)
         saidOut.frame = CGRect(x: 24, y: top + 76, width: w - 48, height: high(saidOut, w - 48))
     }
     override func safeAreaInsetsDidChange() { setNeedsLayout() }

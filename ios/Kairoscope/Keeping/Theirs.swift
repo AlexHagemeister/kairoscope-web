@@ -169,7 +169,9 @@ extension Store {
         try takeIn(.entry, news, of: person) { try meet($0, of: person) } id: { $0.id }
     }
     func takeIn(_ news: News<TheirPhoto>, of person: String) throws -> Bool {
-        try takeIn(.photo, news, of: person) { one in
+        var arrived: [String] = []
+        defer { for id in arrived { mark(copyOf: id) } }
+        return try takeIn(.photo, news, of: person) { one in
             guard try read(entry: one.entry) != nil else {
                 // Its entry went first, and its own end is on its way. But if that was taken off here, they had not seen this photo.
                 if try isGone(.entry, one.entry) {
@@ -185,6 +187,7 @@ extension Store {
                 WHERE coalesce(version, 0) < excluded.version
                 """, .text(one.id), .text(one.entry), .number(one.place), .init(one.taken), .number(Double(one.width) / Double(max(1, one.height))), .text(one.type), .whole(one.bytes),
                              .whole(one.width), .whole(one.height), .whole(one.fullKept ? 1 : 0), .whole(one.version), .text(one.changedAt))
+            if isNews { arrived.append(one.id) }
             // One from here has arrived, or another phone was faster. All that may be left to say is what the library calls it.
             if isNews, try one.libraryId != nil || read(photo: one.id)?.libraryId == nil { try database.run("DELETE FROM unsent WHERE kind = 'photo' AND id = ?", .text(one.id)) }
             if let name = one.libraryId { try link(one.id, asset: nil, libraryId: name) }
@@ -383,7 +386,7 @@ extension Store {
             try between("while one becomes the account's")
             return true
         }
-        if !isThere { erase(copyOf: theirs) }
+        if isThere { mark(copyOf: theirs) } else { erase(copyOf: theirs) }
         try between("before the copy under its old name is erased")
         if isThere { erase(copyOf: photo) }
         return isThere
@@ -397,6 +400,7 @@ extension Store {
         try data.write(to: copy(id), options: .atomic)
         try database.run("UPDATE photos SET small = ? WHERE id = ?", .whole(max(image.width, image.height)), .text(id))
         if try read(photo: id) == nil { erase(copyOf: id) }
+        mark(copyOf: id)
     }
     /// Photos of the account whose small copy was never here. One that made room for others is fetched again only when it is looked at.
     func neverHere() throws -> Set<String> { Set(try database.rows("SELECT id FROM photos WHERE version IS NOT NULL AND small = 0") { $0.text(0)! }) }

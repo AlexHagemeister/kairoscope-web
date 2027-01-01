@@ -12,8 +12,10 @@ final class Canvas: UIView {
     private var surfaces: [IOSurface] = []
     private var turn = 0
     private var last: [Double] = []
+    #if DEBUG
     /// Ms that the last drawing took.
     private(set) var spent = 0.0
+    #endif
     /// A finger: 0 came down, 1 moved, 2 lifted, 3 was taken away. Where it is in the window, and whether it is the first.
     var onTouch: ((_ kind: Int, _ id: Int, _ at: CGPoint, _ time: Double, _ isFirst: Bool) -> Void)?
     private var fingers: [ObjectIdentifier: (id: Int, isFirst: Bool)] = [:]
@@ -52,23 +54,34 @@ final class Canvas: UIView {
             isBusy = true
             let mine = last
             queue.async { [crew, ground] in
+                #if DEBUG
                 let began = CACurrentMediaTime()
+                #endif
                 mine.withUnsafeBufferPointer { Canvas.paint($0.baseAddress!, length, crew, surface, scale, ground) }
+                #if DEBUG
                 let took = CACurrentMediaTime() - began
+                #endif
                 DispatchQueue.main.async {
                     self.isBusy = false
-                    self.show(surface, took)
+                    #if DEBUG
+                    self.spent = took * 1000
+                    #endif
+                    self.show(surface)
                 }
             }
         } else {
+            #if DEBUG
             let began = CACurrentMediaTime()
+            #endif
             Canvas.paint(numbers, length, crew, surface, scale, ground)
-            show(surface, CACurrentMediaTime() - began)
+            #if DEBUG
+            spent = (CACurrentMediaTime() - began) * 1000
+            #endif
+            show(surface)
         }
     }
 
-    private func show(_ surface: IOSurface, _ took: Double) {
-        spent = took * 1000
+    private func show(_ surface: IOSurface) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         layer.contents = surface

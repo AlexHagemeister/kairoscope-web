@@ -806,35 +806,36 @@ describe("where photos are on the line itself", () => {
   });
   /** Its radius as it is drawn: larger for more, and no larger past 32. */
   const sizeOf = ({ crowd }: { crowd: number }) => 1.8 + (0.8 * Math.min(5, Math.log2(Math.max(1, crowd)))) / 5;
-  test("travel only moves them, and nothing blinks or hops while one zooms", () => {
-    for (const [, items, some] of LIVES) {
-      const prepared = prepareAt(ROOM, items, some);
-      for (const zoom of [DAY / 100, 3 * DAY, 60 * DAY]) {
-        const seen = new Map<string, string>();
-        for (let back = 0; back < 1500; back += 7) for (const { x, width, crowd, opacity, range } of layout(prepared, viewAt(zoom, back), NOW).specks) {
-          if (x < 10 || x > WIDTH - 10) continue;
-          const is = JSON.stringify([(x - back).toFixed(3), width.toFixed(1), crowd.toFixed(4), opacity.toFixed(4)]);
-          const key = `${range[0]} ${width > 0}`;
-          if ((seen.get(key) ?? is) !== is) throw new Error(`${seen.get(key)} became ${is} at zoom ${zoom}`);
-          seen.set(key, is);
-        }
+  test.each(LIVES)("travel only moves them, %s", (_, items, some) => {
+    const prepared = prepareAt(ROOM, items, some);
+    for (const zoom of [DAY / 100, 3 * DAY, 60 * DAY]) {
+      const seen = new Map<string, string>();
+      for (let back = 0; back < 1500; back += 7) for (const { x, width, crowd, opacity, range } of layout(prepared, viewAt(zoom, back), NOW).specks) {
+        if (x < 10 || x > WIDTH - 10) continue;
+        const is = JSON.stringify([(x - back).toFixed(3), width.toFixed(1), crowd.toFixed(4), opacity.toFixed(4)]);
+        const key = `${range[0]} ${width > 0}`;
+        if ((seen.get(key) ?? is) !== is) throw new Error(`${seen.get(key)} became ${is} at zoom ${zoom}`);
+        seen.set(key, is);
       }
-      let before = new Map<string, { x: number; crowd: number; opacity: number; isNew: boolean }>();
-      for (const zoom of zooms(1.003, DAY, 40 * YEAR)) {
-        const after: typeof before = new Map();
-        for (const { x, width, crowd, opacity, range } of layout(prepared, viewAt(zoom, 100), NOW).specks) for (let i = range[0]; i < range[1]; i++) {
-          // Under 6 px it is a speck and nothing else, and only just so at first.
-          const { first, last } = prepared.points[i];
-          const wide = diffSeconds(last, first) / zoom;
-          if (width > 0 || wide < 6) after.set(`${i} ${width > 0}`, { x, crowd, opacity, isNew: width === 0 && wide > 5.9 });
-        }
-        for (const [id, is] of after) {
-          const was = before.get(id);
-          if (before.size === 0 || is.x < 5 || is.x > WIDTH - 5 || (!was && (is.isNew || is.opacity < 0.05))) continue;
-          if (!was || Math.abs(was.x - is.x) > 1.6 || Math.abs(was.opacity - is.opacity) > 0.05 || Math.abs(sizeOf(was) - sizeOf(is)) > 0.3) throw new Error(`${id} from ${JSON.stringify(was)} to ${JSON.stringify(is)} at zoom ${zoom}`);
-        }
-        before = after;
+    }
+  });
+  test.each(LIVES)("nothing blinks or hops while one zooms, %s", (_, items, some) => {
+    const prepared = prepareAt(ROOM, items, some);
+    let before = new Map<string, { x: number; crowd: number; opacity: number; isNew: boolean }>();
+    for (const zoom of zooms(1.003, DAY, 40 * YEAR)) {
+      const after: typeof before = new Map();
+      for (const { x, width, crowd, opacity, range } of layout(prepared, viewAt(zoom, 100), NOW).specks) for (let i = range[0]; i < range[1]; i++) {
+        // Under 6 px it is a speck and nothing else, and only just so at first.
+        const { first, last } = prepared.points[i];
+        const wide = diffSeconds(last, first) / zoom;
+        if (width > 0 || wide < 6) after.set(`${i} ${width > 0}`, { x, crowd, opacity, isNew: width === 0 && wide > 5.9 });
       }
+      for (const [id, is] of after) {
+        const was = before.get(id);
+        if (before.size === 0 || is.x < 5 || is.x > WIDTH - 5 || (!was && (is.isNew || is.opacity < 0.05))) continue;
+        if (!was || Math.abs(was.x - is.x) > 1.6 || Math.abs(was.opacity - is.opacity) > 0.05 || Math.abs(sizeOf(was) - sizeOf(is)) > 0.3) throw new Error(`${id} from ${JSON.stringify(was)} to ${JSON.stringify(is)} at zoom ${zoom}`);
+      }
+      before = after;
     }
   });
 });

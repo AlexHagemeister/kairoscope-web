@@ -25,6 +25,16 @@ private func times(_ bench: Bench, _ what: String) {
     print("       \(what): core \(f(median(bench.coreMs))) ms, 99% \(f(worst(bench.coreMs))). drawing \(f(median(bench.drawMs))) ms, 99% \(f(worst(bench.drawMs))). disc \(f(median(bench.discMs))) ms, 99% \(f(worst(bench.discMs)))")
 }
 
+/// What a painter that has drawn `before` makes of `ops`.
+private func painted(_ ops: [Double], after before: [Double] = [], strings: [String], _ typefaces: Typefaces) -> Data {
+    let painter = Painter(typefaces: typefaces)
+    painter.strings = strings
+    if !before.isEmpty { painter.draw(before, before.count, in: Painter.context(60, 30, CGColorSpace(name: CGColorSpace.sRGB)!)!) }
+    let context = Painter.context(60, 30, CGColorSpace(name: CGColorSpace.sRGB)!)!
+    painter.draw(ops, ops.count, in: context)
+    return Data(bytes: context.data!, count: context.bytesPerRow * context.height)
+}
+
 func checks(script: URL, fonts: URL, out: URL) throws {
     let bench = try Bench(script: script, fonts: fonts)
     let core = bench.core
@@ -109,6 +119,12 @@ func checks(script: URL, fonts: URL, out: URL) throws {
     expect(bench.last("when")?.contains("2019") == false, "and says another year: \(bench.last("when") ?? "")")
     core.call("close")
     bench.run(1.5)
+
+    // After many words, a font has a high number too.
+    var words = [String](repeating: "", count: 1100)
+    (words[2], words[3], words[1030]) = ("June", "July", "300 12px Jost")
+    let says = { (text: Double) -> [Double] in [8, text, 1030, 0, 5, 20, 1, 1, 1, 1] }
+    expect(painted(says(3), after: says(2), strings: words, bench.typefaces) == painted(says(3), strings: words, bench.typefaces), "a word is not taken for another one, however many there were")
 
     // A life of photos.
     let life = (0..<300).map { i -> (entry: [String: Any], photo: [String: Any]) in

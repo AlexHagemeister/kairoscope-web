@@ -12,7 +12,8 @@ final class Painter {
     private let typefaces: Typefaces
     private let space = CGColorSpace(name: CGColorSpace.sRGB)!
     private struct Words { let line: CTLine; let width: CGFloat }
-    private var words: [Int: Words] = [:]
+    private struct Key: Hashable { let text: Int; let face: Int }
+    private var words: [Key: Words] = [:]
     private var images: [Int: (image: CGImage, seen: Int)] = [:]
     private var frame = 0
 
@@ -149,7 +150,7 @@ final class Painter {
         let (text, face, isCentered) = (count(), count(), count() == 1)
         let (x, y) = (next(), next())
         context.setFillColor(solid())
-        let key = text << 10 | face
+        let key = Key(text: text, face: face)
         let shown: Words
         if let known = words[key] { shown = known } else {
             let line = Typefaces.line(strings[text], typefaces.font(css: strings[face]))

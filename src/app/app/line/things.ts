@@ -10,7 +10,7 @@ import {
 import { diffSeconds, earliest, finenessOf, hasPlace, labelBaseline, tickReach, ticks, ticksPassed, type EntryTiming, type GivenDate, type Moment, type View } from "@/core/time";
 import { deviceZone, intlZones } from "@/core/time/intl-zones";
 import { gazeOver, isHome, momentAt, rest, viewOf, xOf, type Gaze } from "@/core/view";
-import { isOnTheDot, lookAt, lookAtPin, lookAtPlaced, lookAtShown, pinOf, pointedAt } from "@/core/when";
+import { isOnTheDot, lookAt, lookAtPin, lookAtPut, lookAtShown, pinOf, pointedAt } from "@/core/when";
 import type { Beginning } from "./beginning";
 import { clearOfDot, drawFinger, drawHang, drawLife, drawMark, drawMarks, drawMore, drawPhotoCount, drawPhotoName, drawSpecks, drawStack, drawStackHair, drawTrace, nameFont, type Brush } from "./draw-things";
 import { createPictures, type LoadPicture } from "./pictures";
@@ -216,6 +216,9 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   /** When a finger on the dot began what is being added, and where that stands on the line by now. */
   let began: Moment | null = null;
   let pin: Moment | null = null;
+  /** The date the pin is for. It stays with that, however long ago it is by now. */
+  let pinned = "";
+  let holding = false;
   let last: { view: View; now: Moment; time: number; height: number; layout: Layout } | null = null;
   /** Where the stacks lie, also while they are away. */
   let lying: readonly Stack[] = [];
@@ -384,6 +387,8 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     }
 
     const pointing = held !== null;
+    // Under a finger on the dot it is always now.
+    if (!composing && (held ?? touched)?.isNow) pin = now;
     hearTicks(view, time);
     const isAdding = composing && time >= makesRoomAt;
     opened = ease(opened, isOpen() || isAdding || pointing ? 1 : 0);
@@ -580,7 +585,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   }
   function point(date: GivenDate | null, lifted: boolean) {
     if (!composing) {
-      pin = last && (held ? held.isNow : began) ? last.now : null;
+      if (held && !held.isNow) pin = null;
       setDraft(date && { start: date, end: null });
     }
     events.onPoint(date, lifted);
@@ -613,7 +618,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     },
     holdEnd() {
       const date = held?.date ?? null;
-      if (!composing) began = held?.isNow && last ? last.now : null;
+      if (!composing) began = pin = date && held?.isNow && last && events.canAdd() ? last.now : null;
       held = null;
       point(date, date !== null);
     },
@@ -623,20 +628,23 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     },
 
     /** The line stands still on what is being added, and the present moves on. Not before it has made room: a second tap may take it back. */
-    holds: () => composing && performance.now() >= makesRoomAt,
+    holds: () => holding && performance.now() >= makesRoomAt,
     /** Something is being added or changed: the rest steps back, and the line takes it in. */
     setComposing(on: boolean) {
       if (on === composing) return;
-      composing = on;
+      composing = holding = on;
       const here = events.heading();
-      if (!on) began = null;
+      if (!on) {
+        began = null;
+        pinned = "";
+      }
       if (!last || !here) return;
       if (on) cameFrom = { gaze: here, now: last.now };
       else if (cameFrom) {
         // Near the Big Bang they were looking at a time, and elsewhere at so long ago.
         const back = rest(cameFrom.gaze, cameFrom.now, last.now);
-        const moved = Math.abs(diffSeconds(here.offset, back.offset)) / back.secPerPx;
-        if (moved >= 1 || Math.abs(Math.log(here.secPerPx / back.secPerPx)) > 0.001) events.goTo(back);
+        // Also by less than a px, which is far once they are closer in.
+        if (here.secPerPx !== back.secPerPx || diffSeconds(here.offset, back.offset) !== 0) events.goTo(back);
         cameFrom = null;
       }
     },
@@ -644,7 +652,9 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     setDraft(timing: EntryTiming | null, each?: readonly EntryTiming[]) {
       setDraft(timing, each);
       drafted = timing;
-      if (timing) pin = began && last && pinOf(timing, began, intlZones, last.now);
+      const key = JSON.stringify(timing);
+      if (timing && !(pin && key === pinned)) pin = began && last && pinOf(timing, began, intlZones, last.now);
+      pinned = key;
       showDrafted();
     },
     /** Opens one of the person's own, wherever on the line it is. */
@@ -657,10 +667,11 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     },
     /** It is saved, and will be among the entries at once. `all` is what there is to see, when it was one of several. */
     place(id: string, timing: EntryTiming, all = timing, isOneOfMany = false) {
-      const wasHome = cameFrom !== null && isHome(cameFrom.gaze);
+      const rested = cameFrom && isHome(cameFrom.gaze) ? [cameFrom.now, ...(pin ? [pin] : [])] : [];
       cameFrom = null;
+      holding = false;
       justAdded = id;
-      const gaze = last && lookAtPlaced(all, last.view, intlZones, last.now, wasHome);
+      const gaze = last && lookAtPut(all, last.view, intlZones, last.now, rested);
       if (gaze) events.goTo(gaze);
       placed = { id, isOneOfMany, timing: JSON.stringify(timing), since: performance.now(), settledAt: null, lookFrom: events.heading() };
     },
@@ -673,7 +684,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
       touched = { x, date, isNow: isNow(x) };
       // What was just put up is still lit on its way to its lane.
       if (isPlacing()) return;
-      pin = touched.isNow ? last.now : null;
+      if (!touched.isNow) pin = null;
       setDraft({ start: date, end: null });
     },
     untouch,
@@ -698,7 +709,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
       if (composing || !last) return false;
       if (touched) {
         makesRoomAt = calm.matches ? Infinity : performance.now() + MAKE_ROOM_MS;
-        began = touched.isNow ? last.now : null;
+        began = pin = touched.isNow ? last.now : null;
         const isAdded = events.onAdd(touched.isNow ? null : touched.date);
         touched = null;
         if (isAdded) return true;

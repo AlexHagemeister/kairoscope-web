@@ -2,7 +2,7 @@
 // moves with every answer is hard to follow, so it moves only when it must.
 
 import { add, compare, diffSeconds, extent, hasPlace, isNearBigBang, moment, spanReach, YEAR_SECONDS, type EntryTiming, type LineTiming, type Moment, type View, type Zones } from "../time";
-import { gazeOver, HOME, xOf, type Gaze } from "../view";
+import { gazeOver, HOME, viewOf, xOf, type Gaze } from "../view";
 
 /** Seen well enough: at least this wide, and at most this share of the screen. */
 const LEAST_PX = 10;
@@ -22,24 +22,34 @@ const SINCE_SECONDS = 12 * YEAR_SECONDS;
 const FROM_DOT_PX = 120;
 const JUST_SECONDS = 600;
 const MINUTE_SECONDS = 60;
+/** The line stops a moment after the tap. */
+const RESTED_PX = 30;
 
 /**
  * Where to look once it is on the line. Something from the last minutes would be out of sight at the
  * zoom the line opens at, so the line draws back a little, and the present stays where it is.
  */
-export function lookAtPlaced(timing: EntryTiming, view: View, zones: Zones, now: Moment, wasHome = false): Gaze | null {
+export function lookAtPlaced(timing: EntryTiming, view: View, zones: Zones, now: Moment): Gaze | null {
   const { start, end } = timing;
-  const isHere = Math.abs(xOf(now, view) - view.width / 2) < 1;
-  if (end === null && start !== "unknown" && (isHere || wasHome)) {
+  if (end === null && start !== "unknown" && Math.abs(xOf(now, view) - view.width / 2) < 1) {
     const { from, softFrom } = extent(start, zones, now);
     if (diffSeconds(now, from) < JUST_SECONDS) {
       // All of a loose one. Closer in one is inside it, and it is faint.
       const reach = diffSeconds(now, softFrom);
-      if (reach / view.secPerPx > FROM_DOT_PX) return { ...HOME, secPerPx: reach / FROM_DOT_PX };
-      return isHere ? null : { ...HOME, secPerPx: view.secPerPx };
+      return reach / view.secPerPx > FROM_DOT_PX ? { ...HOME, secPerPx: reach / FROM_DOT_PX } : null;
     }
   }
   return lookAtShown(timing, view, zones, now);
+}
+/**
+ * The same once the line held still for it while it was added. `rested` is what the line may still rest on, for someone
+ * who came from the present. If it does, they are at the present again, exactly: a second off is nothing from far out,
+ * and closer in the dot would be gone.
+ */
+export function lookAtPut(timing: EntryTiming, view: View, zones: Zones, now: Moment, rested: readonly Moment[]): Gaze | null {
+  if (!rested.some((at) => Math.abs(xOf(at, view) - view.width / 2) < RESTED_PX)) return lookAtPlaced(timing, view, zones, now);
+  const home = { ...HOME, secPerPx: view.secPerPx };
+  return lookAtPlaced(timing, viewOf(home, now, view.width), zones, now) ?? home;
 }
 
 /**

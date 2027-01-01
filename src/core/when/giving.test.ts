@@ -3,7 +3,7 @@ import { formatTiming, fromUnixMs } from "../time";
 import { intlZones, namedZone } from "../time/intl-zones";
 import { layout, prepare } from "../layout";
 import { viewOf } from "../view";
-import { covers, current, dateAt, discAt, given, justNow, leaveOpen, limitsOf, lookAt, lookAtPin, lookAtPlaced, lookAtShown, loosen, markAt, pinOf, place, reshape, say, standing, takeName, tapped, toggleAround, told, turnTo, unsaid, type Giving, type WhenContext } from "./index";
+import { covers, current, dateAt, discAt, given, justNow, leaveOpen, limitsOf, lookAt, lookAtPin, lookAtPlaced, lookAtPut, lookAtShown, loosen, markAt, pinOf, place, reshape, say, standing, takeName, tapped, toggleAround, told, turnTo, unsaid, type Giving, type WhenContext } from "./index";
 
 const now = fromUnixMs(Date.parse("2026-12-27T20:00:05.400Z"));
 const zones = { viewer: namedZone("America/Los_Angeles")!, named: intlZones.named };
@@ -284,12 +284,17 @@ describe("where to look", () => {
     const gaze = lookAtPin(at(95), { ...home, center: began }, at(100))!;
     expect([gaze.offset.day * 86_400 + gaze.offset.sec, gaze.secPerPx]).toEqual([-5, home.secPerPx]);
   });
-  test("once it is put up the present is back in its place, for someone who came from there", () => {
+  test("once it is put up the present is exactly in its place again, for someone who came from there", () => {
     const later = { ...now, sec: now.sec + 50 };
-    const held = { ...home, center: now };
-    expect(lookAtPlaced(begin().timing, held, zones, later, true)).toEqual(lookAtPlaced(begin().timing, { ...home, center: later }, zones, later));
-    // Nearer than that would be inside of it, and from further out the zoom stays.
-    expect(lookAtPlaced(begin().timing, { ...held, secPerPx: 60 }, zones, { ...now, sec: now.sec + 300 }, true)).toEqual({ offset: { day: 0, sec: 0 }, secPerPx: 60 });
+    const put = (words: string, secPerPx: number, rested = [now]) => lookAtPut(say(begin(), words, context).timing, { ...home, secPerPx, center: now }, zones, later, rested);
+    const present = { day: 0, sec: 0 };
+    // What just happened stands beside it, from far out nothing seems to move, and what is in view stays so.
+    expect(put("just now", home.secPerPx)).toEqual(lookAtPlaced(begin().timing, { ...home, center: later }, zones, later));
+    expect(put("just now", 3600)).toEqual({ offset: present, secPerPx: 3600 });
+    expect(put("12 minutes ago", 5)).toEqual({ offset: present, secPerPx: 5 });
+    // Someone who has gone elsewhere meanwhile stays there.
+    expect(put("12 minutes ago", 5, [{ ...now, day: now.day - 1 }])).toBeNull();
+    expect(put("12 minutes ago", 5, [])).toBeNull();
   });
   test("draws back further for what was around now, so that one is not inside of it", () => {
     const at = { year: 2026, month: 12, day: 27, hour: 12, offsetMin: -480 };

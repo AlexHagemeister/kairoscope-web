@@ -449,6 +449,15 @@ private func shots() async throws {
     let known = try await keeper.known("new")
     let other = newID()
     try store.put(Entry(id: other, name: "other", timing: timing), Photo(id: other, entry: other, ratio: 1, asset: "new"))
+    // One from the account: this library knows it by its name in iCloud only.
+    let (theirs, server) = (Photo(id: newID(), entry: id, ratio: 1, libraryId: "elsewhere"), shelf)
+    server.has["here"] = jpeg()
+    server.clouds["here"] = "elsewhere"
+    try store.put(theirs)
+    let itsName = await keeper.find(theirs)
+    let missing = await keeper.find(Photo(id: theirs.id, entry: id, ratio: 1, libraryId: "nowhere"))
+    expect(itsName == "here" && store.photo(theirs.id)?.asset == "here" && missing == nil, "a link from the account is found in this library by its name in iCloud, or is not there")
+    try store.remove(photo: theirs.id)
     let (here, there, nowhere) = (try await keeper.known("new", on: id), try await keeper.known("new", on: other), try await keeper.known("new", on: "a third"))
     expect(here?.id == id && there?.id == other && nowhere == nil, "one that is on two moments is known on each, and may go on a third")
     let found = await keeper.find(store.photo(id)!)

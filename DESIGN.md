@@ -365,6 +365,11 @@ How dates are read, said on the disc, and pointed at is in `src/core/when`. How 
 - **Two hints, one after the other,** where the way back stands: "tap the dot to add now", until something begun there has landed, then "Pinch to see all of time", until the line was zoomed in any way *(to judge; the other answer: only a pinch counts)*. They come in this order since the line is empty at first and has no history yet.
 - **A photo that cannot go into the library is on the line all the same,** and that is said first. After that the camera takes no new ones, and the library can still be chosen from.
 - **A photo that is on the line already is not put there twice.** Choosing it goes to its moment.
+- **The wheel is there, and the way to one's account is behind it,** with the web's words. Nothing asks for it: the line works without an account, so there is no "Sign in" on the screen *(to judge; the other answer: as on the web, at the top left while nobody is signed in)*. Of the page there is only what works so far.
+- **Signed in, everything from the web is on the line,** next to what was caught on the phone, and is there without a connection too. One photo that is on both shows once. Where the phone's has words or a date of its own and the account's has none, the phone's is the one that shows.
+- **What came from the account cannot be changed on the phone yet.** That is said only when someone tries: "This came from your account. For now it can only be changed on the web." The page behind the wheel says that what is caught here stays on this phone for now. Both go once the phone sends.
+- **Signing out takes the account's moments off the phone at once, and leaves what was caught there.** Nothing would be lost, so nothing is asked. What one person caught waits unseen while another is signed in *(to judge; the other answer: it stays for whoever has the phone)*. What was caught while nobody was signed in belongs to the next who signs in.
+- **A photo opens out of this phone's library where it is there,** and else from the server if that has the whole of it. The small copy stands there until then, and alone where there is no more.
 
 ## Sound
 

@@ -127,6 +127,28 @@ describe("the core of the iPhone app", () => {
     expect(logged).toEqual([]);
   });
 
+  test("what the web has is said as the web says it, and a date from a newer Kairoscope breaks nothing", () => {
+    const { core, run, last, tap, logged } = phone();
+    const year = (of: number, about = false) => ({ v: 1, from: { year: of }, about });
+    core.have(JSON.stringify({
+      entries: [
+        { id: "span", name: "The bakery", timing: { start: year(2012, true), end: year(2016, true) } },
+        { id: "on", name: "The cello", timing: { start: year(2019), end: "ongoing" } },
+        { id: "until", name: "The sea", timing: { start: "unknown", end: year(2010) } },
+        { id: "new", name: "From a newer one", timing: { start: { v: 2, somewhere: "else" }, end: null } },
+      ],
+      photos: [{ id: "p", entryId: "new", place: 1, ratio: 1 }],
+    }));
+    run(2000);
+    expect([core.when("span"), core.when("on"), core.when("until"), core.when("new")]).toEqual(["around 2012 to around 2016", "since 2019", "until 2010", ""]);
+    expect(logged).toEqual(["A moment has a date that cannot be read."]);
+    // A span lies over the line, in a lane of its own.
+    core.visit("span", "");
+    run(6000);
+    for (let y = LINE - 60; y > 190 && !last("open"); y -= 12) tap(WIDTH / 2, y);
+    expect(JSON.parse(last("open") ?? "{}").pages).toContainEqual({ entry: "span" });
+  });
+
   test("a moment of two photos opens with both, in their order, and one of words alone with none", () => {
     const { core, run, last, tap, drag, copies, logged } = phone();
     for (const id of ["p1", "p2"]) copies.add(id);

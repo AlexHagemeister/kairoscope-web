@@ -118,6 +118,28 @@ func accountChecks() async throws {
     try await twins()
     try await whenItFails()
     try await fetching()
+    try quick()
+}
+
+/// How long a whole life takes to write down and to read.
+private func quick() throws {
+    let place = Place()
+    defer { withExtendedLifetime(place) {} }
+    let store = try place.open()
+    try store.signedIn(ada)
+    let long = String(repeating: "The light stayed long, and nobody wanted to go in. ", count: 900)
+    let entries = (0..<1000).map { TheirEntry(id: newID(), name: "Entry \($0)", words: $0 % 10 == 0 ? long : nil, timing: timing, version: $0 + 1) }
+    let photos = entries.enumerated().map { TheirPhoto(id: newID(), entry: $1.id, version: $0 + 1) }
+    let began = Date()
+    _ = try store.takeIn(News(items: entries, next: "1000"), of: "ada")
+    _ = try store.takeIn(News(items: photos, next: "1000"), of: "ada")
+    let written = Date()
+    let all = try (store.entries().count, store.photos().count)
+    let read = Date()
+    _ = try store.joinTwins()
+    print(String(format: "       1,000 moments and photos: written in %.0f ms, read in %.0f ms, looked through for what is there twice in %.0f ms",
+                 written.timeIntervalSince(began) * 1000, read.timeIntervalSince(written) * 1000, Date().timeIntervalSince(read) * 1000))
+    expect(all == (1000, 1000) && read.timeIntervalSince(began) < 3, "that is quick enough")
 }
 
 private func theWayIn() {

@@ -111,10 +111,11 @@ describe.each(SCREENS)("%d px tall", (height, width) => {
     });
 
     test("in a slow zoom none jumps", () => {
+      // One that moves in from the edge gives way to the others there, and sooner.
       let before = new Map<string, number>();
       for (let secPerPx = YEAR / 4; secPerPx > 60; secPerPx /= 1.004) {
-        const after: typeof before = new Map(layout(prepared, { center: add(NOW, -2 * YEAR), secPerPx, width }, NOW).hangs.filter(({ left, width: wide }) => left > 0 && left + wide < width).map(({ item, opacity }) => [item.id, opacity]));
-        for (const [id, is] of after) if (Math.abs((before.get(id) ?? is) - is) > 0.13) throw new Error(`${id} jumped at ${secPerPx}, ${before.get(id)} to ${is}`);
+        const after: typeof before = new Map(layout(prepared, { center: add(NOW, -2 * YEAR), secPerPx, width }, NOW).hangs.filter(({ align }) => Math.abs(align - 0.5) < 1e-6).map(({ item, opacity }) => [item.id, opacity]));
+        for (const [id, is] of after) if (Math.abs((before.get(id) ?? is) - is) > 0.12) throw new Error(`${id} jumped at ${secPerPx}, ${before.get(id)} to ${is}`);
         before = after;
       }
     });

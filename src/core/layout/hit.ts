@@ -1,8 +1,8 @@
-import type { Group, Layout, Mark } from "./frame";
+import type { Dash, Hang, Layout, Mark } from "./frame";
 import type { Stack } from "./pictures";
 import { FINGER_PX, LANE_PX, NAME_TALL_PX, nameRise, TOUCHABLE } from "./tuning";
 
-export type Hit = { readonly mark: Mark } | { readonly group: Group } | { readonly stack: Stack } | { readonly more: true };
+export type Hit = { readonly mark: Mark } | { readonly hang: Hang } | { readonly dash: Dash } | { readonly stack: Stack } | { readonly more: true };
 
 /** Fainter than this, and there is nothing to see. */
 const SEEN = 0.05;
@@ -11,24 +11,26 @@ const SEEN = 0.05;
 const UNSURE_PX = 8;
 
 /** Whether a finger there is clear of everything that can be seen, also of what is too faint to be meant by it. */
-export function isClear({ marks, groups, stacks, more }: Layout, x: number, y: number): boolean {
+export function isClear({ marks, dashes, hangs, stacks, more }: Layout, x: number, y: number): boolean {
   const seen = <T extends { readonly opacity: number }>(thing: T): T => ({ ...thing, opacity: thing.opacity < SEEN ? 0 : 1 });
   return hits({
     marks: marks.map((mark) => ({ ...seen(mark), name: mark.name && seen(mark.name) })),
-    groups: groups.map((group) => ({ ...seen(group), passing: false })),
+    dashes: dashes.map(seen),
+    hangs: hangs.map(seen),
     stacks: stacks.filter(({ sheets }) => sheets.some(({ opacity }) => opacity >= SEEN)).map((stack) => ({ ...stack, passing: false })),
     more: more && seen(more),
     specks: [],
+    rise: 0,
   }, x, y).length === 0;
 }
 
 /**
  * What a finger at `x`, `y` may mean, the nearest first. `y` is px from the line, negative above it.
  * Empty when nothing is within reach. One when it is clear: the finger is on it, or it is much the
- * nearest. Several only when they are marks, about equally near. A person's own goes before history
+ * nearest. Several only when they are names or shapes of one thing each, about equally near. A person's own goes before history
  * at the same distance.
  */
-export function hits({ marks, groups, stacks, more }: Layout, x: number, y: number): Hit[] {
+export function hits({ marks, dashes, hangs, stacks, more }: Layout, x: number, y: number): Hit[] {
   const near: { hit: Hit; away: number }[] = [];
   const awayFrom = (left: number, right: number, top: number, bottom: number) =>
     Math.hypot(Math.max(left - x, 0, x - right), Math.max(top - y, 0, y - bottom));
@@ -44,10 +46,8 @@ export function hits({ marks, groups, stacks, more }: Layout, x: number, y: numb
     const shape = left > right ? Infinity : awayFrom(left, right, name ? top : mark.y, mark.y);
     consider({ mark }, name ? Math.min(shape, awayFrom(name.left, name.left + name.width, top, mark.y)) : shape);
   }
-  for (const group of groups) {
-    if (group.passing || group.opacity < TOUCHABLE) continue;
-    consider({ group }, awayFrom(group.x - group.width / 2, group.x + group.width / 2, group.y - group.height / 2, group.y + group.height / 2));
-  }
+  for (const hang of hangs) if (hang.opacity >= TOUCHABLE) consider({ hang }, awayFrom(hang.left, hang.left + hang.width, hang.y - NAME_TALL_PX * hang.size, hang.y));
+  for (const dash of dashes) if (dash.opacity >= TOUCHABLE) consider({ dash }, awayFrom(dash.left, dash.right, dash.y, dash.y));
   // Backwards, because the one that lies over another comes after it.
   for (const stack of stacks.toReversed()) {
     // The one that shows most, since a faint one may lie on it.
@@ -66,6 +66,7 @@ export function hits({ marks, groups, stacks, more }: Layout, x: number, y: numb
   near.sort((a, b) => a.away - b.away);
   if (near.length === 0) return [];
   const [{ hit: best, away }] = near;
-  if (away === 0 || !("mark" in best)) return [best];
-  return near.filter((other) => "mark" in other.hit && other.away <= away + UNSURE_PX).map((other) => other.hit);
+  const isName = (hit: Hit) => "mark" in hit || "hang" in hit;
+  if (away === 0 || !isName(best)) return [best];
+  return near.filter((other) => isName(other.hit) && other.away <= away + UNSURE_PX).map((other) => other.hit);
 }

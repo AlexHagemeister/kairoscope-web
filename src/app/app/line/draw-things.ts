@@ -1,6 +1,6 @@
 // Draws what is on the line. Where everything goes is worked out in core/layout.
 
-import { nameRise, SPECK_PX, type Group, type Layout, type Mark, type ShapeStop, type Speck, type Stack } from "@/core/layout";
+import { NAME_TALL_PX, nameRise, SPECK_PX, type Dash, type Hang, type Layout, type Mark, type ShapeStop, type Speck, type Stack } from "@/core/layout";
 import type { Beginning } from "./beginning";
 import { BIG_BANG_ID } from "./describe";
 import { litFrom } from "./draw";
@@ -22,8 +22,6 @@ const LOOKS = {
 } as const;
 /** A loose event is a soft stretch, thicker than a span, since it is one thing somewhere in there. */
 const LOOSE_PX = 5;
-/** A whole life gets its stretch once that is this short. By then the names under it are gone. */
-const WHOLE_LIFE_PX = 50;
 export interface Brush {
   ctx: CanvasRenderingContext2D;
   /** The line's place, in px from the top. */
@@ -95,8 +93,12 @@ export function drawTrace(brush: Brush, trace: Mark, opacity: number, glows: boo
 
 /** The more photos there are in one place on the line, the larger its mark: from the first of these for one to both together for 32. */
 const [ONE_PX, MANY_PX] = [1.8, 2.4];
-/** On the line for good they stay a thin strand: any larger, and a year of many photos is a bar like a stretch of time. */
-const CROWD_PX = 0.8;
+/** On the line for good they stay small: a photo is this large and a moment that, and many in one place are larger by the next. */
+const [PHOTO_PX, MOMENT_PX, CROWD_PX] = [1.8, 3, 0.7];
+/** Where they stand close side by side each is only this large, so that a full year is a thin strand, and no bar like a stretch of time. */
+const STRAND_PX = 1.6;
+/** How close that is, as `Speck.dense` has it. */
+const [APART, CLOSE] = [0.8, 4];
 const shareOfMany = (count: number) => Math.min(1, Math.log2(Math.max(1, count)) / 5);
 /** Quieter than the dot of now, and solid, so that where two overlap they are one. It is bright when its picture is touched. */
 const SPECK = [208, 175, 94];
@@ -105,7 +107,7 @@ const SPECK_LIT = GOLD_BRIGHT.split(",").map(Number);
 const [UNDER_DOT_PX, BESIDE_DOT_PX] = [5, 10];
 const STRETCH_STRENGTH = 0.5;
 
-/** On the line itself: when each photo is. Beside the dot of now they get smaller, so that they never make it another shape. */
+/** On the line itself: when each moment and each photo is. Beside the dot of now they get smaller, so that they never make it another shape. */
 export function drawSpecks({ ctx, cy }: Brush, specks: readonly Speck[], nowX: number, opacity: number, lit: (speck: Speck) => number) {
   for (const speck of specks) {
     const { x, width, crowd } = speck;
@@ -116,9 +118,13 @@ export function drawSpecks({ ctx, cy }: Brush, specks: readonly Speck[], nowX: n
       ctx.fillRect(x - width / 2, cy - LOOSE_PX / 2, width, LOOSE_PX);
       continue;
     }
-    ctx.fillStyle = `rgb(${SPECK.map((from, i) => Math.round(from + (SPECK_LIT[i] - from) * light)).join()})`;
+    const { dense, moment } = speck;
+    const bright = Math.max(light, moment);
+    ctx.fillStyle = `rgb(${SPECK.map((from, i) => Math.round(from + (SPECK_LIT[i] - from) * bright)).join()})`;
+    const alone = PHOTO_PX + (MOMENT_PX - PHOTO_PX) * moment + CROWD_PX * shareOfMany(crowd);
+    const radius = alone + (Math.min(alone, STRAND_PX) - alone) * Math.min(1, Math.max(0, (dense - APART) / (CLOSE - APART)));
     const beside = Math.min(1, Math.max(0, (Math.abs(x - nowX) - UNDER_DOT_PX) / (BESIDE_DOT_PX - UNDER_DOT_PX)));
-    circle(ctx, x, cy, (ONE_PX + CROWD_PX * shareOfMany(crowd) + light * 0.8) * beside);
+    circle(ctx, x, cy, (radius + light * 0.8) * beside);
   }
 }
 /** Strongest in the middle and nothing at the ends, as a loose event is. */
@@ -204,38 +210,48 @@ function fillFor(ctx: CanvasRenderingContext2D, left: number, right: number, sto
   return fill;
 }
 
-export function drawCounts({ ctx, cy }: Brush, groups: readonly Group[], more: Layout["more"], total: number, isUnder: boolean, opacity: number) {
-  ctx.textAlign = "center";
-  for (const { count, x, y, width, height, left, right, size, opacity: strength } of groups) {
-    ctx.fillStyle = `rgb(${GOLD})`;
-    ctx.globalAlpha = opacity * strength * 0.85;
-    if (count === 1) {
-      circle(ctx, x, cy + y, 2.5 * size);
-      continue;
-    }
-    write(ctx, String(count), x, cy + y + 4.5 * size, size);
-    ctx.globalAlpha = opacity * strength;
-    ctx.strokeStyle = `rgb(${DIM})`;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.roundRect(x - width / 2, cy + y - height / 2, width, height, height / 2);
-    ctx.stroke();
-    if (count < total) continue;
-    // A whole life against the ages: how much of the line it is.
-    const long = Math.max(5, right - left);
-    const from = (left + right - long) / 2;
-    ctx.globalAlpha = opacity * strength * Math.min(1, Math.max(0, (WHOLE_LIFE_PX - (right - left)) / 15));
-    ctx.fillStyle = `rgb(${GOLD_BRIGHT})`;
-    ctx.beginPath();
-    ctx.roundRect(from, cy + y + (isUnder ? height / 2 + 1.5 : -height / 2 - 4.5), long, 3, 1.5);
-    ctx.fill();
+/** From a point on the line down to what hangs from it. */
+function drawHair(ctx: CanvasRenderingContext2D, cy: number, x: number, length: number, opacity: number) {
+  if (opacity <= 0 || length <= 0) return;
+  const fill = ctx.createLinearGradient(0, cy, 0, cy + length);
+  fill.addColorStop(0, `rgba(${GOLD_BRIGHT},${HAIR[0]})`);
+  fill.addColorStop(1, `rgba(${GOLD_BRIGHT},${HAIR[1]})`);
+  ctx.globalAlpha = opacity;
+  ctx.fillStyle = fill;
+  ctx.fillRect(x - 0.5, cy, 1, length);
+}
+const HAIR = [0.8, 0.3];
+/** Between a hair and what hangs from it. */
+const HAIR_GAP_PX = 3;
+
+/** The name of a moment, and the hair it hangs from. */
+export function drawHang({ ctx, cy, beginning }: Brush, { x, text, left, width, y, size, opacity, hair }: Hang, strength: number, lit: number) {
+  drawHair(ctx, cy, x, y - NAME_TALL_PX * size - HAIR_GAP_PX, strength * opacity * hair);
+  ctx.textAlign = "left";
+  ctx.globalAlpha = strength * opacity * (LOOKS.own.strength + (1 - LOOKS.own.strength) * lit);
+  ctx.fillStyle = litFrom(GOLD_BRIGHT, beginning.litAt(left + width / 2));
+  write(ctx, text, left, cy + y, size);
+}
+
+export const drawStackHair = ({ ctx, cy }: Brush, { x, y, size, hair }: Stack, opacity: number) => drawHair(ctx, cy, x, y - size / 2 - HAIR_GAP_PX, opacity * hair);
+
+/** Spans too short for a lane. */
+export function drawDash({ ctx, cy, beginning }: Brush, { y, parts }: Dash, opacity: number, lit: number) {
+  ctx.fillStyle = `rgb(${GOLD_BRIGHT})`;
+  for (const { left, right, opacity: strength } of parts) {
+    const from = Math.max(left, beginning.x);
+    ctx.globalAlpha = opacity * strength * (DASH_STRENGTH + (1 - DASH_STRENGTH) * lit);
+    ctx.fillRect(from, cy + y - DASH_PX / 2, Math.max(0, right - from), DASH_PX);
   }
-  if (more) {
-    ctx.textAlign = "left";
-    ctx.fillStyle = `rgb(${LABEL})`;
-    ctx.globalAlpha = opacity * more.opacity;
-    ctx.fillText(more.name === null ? `and ${more.count} more` : `and ${more.name}`, more.left, cy + more.y);
-  }
+}
+const DASH_PX = 1.5;
+const DASH_STRENGTH = 0.55;
+
+export function drawMore({ ctx, cy }: Brush, { count, left, y, opacity: strength }: NonNullable<Layout["more"]>, opacity: number) {
+  ctx.textAlign = "left";
+  ctx.fillStyle = `rgb(${LABEL})`;
+  ctx.globalAlpha = opacity * strength;
+  ctx.fillText(`and ${count} more`, left, cy + y);
 }
 
 const GROUND = "5,4,3";
@@ -309,7 +325,7 @@ export function drawPhotoName({ ctx, cy, beginning }: Brush, { name }: Stack, op
   write(ctx, name.text, name.left, cy + name.y, name.size);
 }
 
-/** How many photos lie there. Without the ring that a number of entries has. */
+/** How many photos lie there. */
 export function drawPhotoCount({ ctx, cy }: Brush, { x, y, size, sheets, count, counted }: Stack, opacity: number, family: string) {
   if (counted === 0) return;
   ctx.save();

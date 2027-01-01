@@ -12,7 +12,7 @@
 
 import { compare, diffSeconds, type Moment } from "../time";
 import { fittedAt } from "./size";
-import { GAP_PX, LEAST_WINDOW, MAX_NAME_PX, MIN_SHAPE_PX, LARGEST, SMALLEST } from "./tuning";
+import { DOT_PX, GAP_PX, HAIR_PAD_PX, HANG_GAP_PX, LEAST_WINDOW, MAX_NAME_PX, MIN_SHAPE_PX, LARGEST, SMALLEST } from "./tuning";
 
 /** Shows when closest < zoom <= widest. */
 export interface Window {
@@ -41,6 +41,8 @@ export interface Request {
   readonly most: number;
   /** Only lanes below this one. */
   readonly lanes: number;
+  /** Its name hangs centered under it. */
+  readonly hangs?: true;
 }
 
 export interface Place {
@@ -75,20 +77,37 @@ interface Need {
   readonly second: number;
 }
 
+/** All of these have to hold. */
+interface Needs { readonly shapes: readonly Need[]; readonly nameOfA: readonly Need[]; readonly nameOfB: readonly Need[]; readonly names: readonly Need[] }
+
 /**
  * What it takes for two items not to touch, `a` beginning no later than `b`: as they are, with the name of
  * one of them, and with both.
  * A name starts at its shape and runs to the right, but never past the dot, so close to now it
  * gets pushed left. Later on there is only more room, so an answer from an older `now` stays safe.
  */
-function needs(a: Request, b: Request, dot: Moment) {
+function needs(a: Request, b: Request, dot: Moment): Needs {
+  if (a.hangs) return needsHanging(a, b, dot);
   const left = LEFT + b.before;
   const right = RIGHT + a.after;
-  const shapes: Need = { gap: diffSeconds(b.from, a.to), pad: left + right, first: 0, second: 0 };
-  const nameOfA: Need = { gap: diffSeconds(b.from, a.nameFrom), pad: RIGHT + left, first: a.nameWidth, second: 0 };
-  const nameOfB: Need = { gap: diffSeconds(dot, a.to), pad: GAP_PX + right, first: 0, second: b.nameWidth };
-  const names: Need = { gap: diffSeconds(dot, a.nameFrom), pad: GAP_PX + RIGHT, first: a.nameWidth, second: b.nameWidth };
-  return { shapes, nameOfA, nameOfB, names };
+  return {
+    shapes: [{ gap: diffSeconds(b.from, a.to), pad: left + right, first: 0, second: 0 }],
+    nameOfA: [{ gap: diffSeconds(b.from, a.nameFrom), pad: RIGHT + left, first: a.nameWidth, second: 0 }],
+    nameOfB: [{ gap: diffSeconds(dot, a.to), pad: GAP_PX + right, first: 0, second: b.nameWidth }],
+    names: [{ gap: diffSeconds(dot, a.nameFrom), pad: GAP_PX + RIGHT, first: a.nameWidth, second: b.nameWidth }],
+  };
+}
+
+/** For names that hang centered on a hair, which is all there is of their shape. Hairs may be as near to each other as they like. */
+function needsHanging(a: Request, b: Request, dot: Moment): Needs {
+  const gap = diffSeconds(b.from, a.from);
+  const left = diffSeconds(dot, a.from);
+  return {
+    shapes: [],
+    nameOfA: [{ gap, pad: HAIR_PAD_PX, first: a.nameWidth / 2, second: 0 }],
+    nameOfB: [{ gap, pad: HAIR_PAD_PX, first: 0, second: b.nameWidth / 2 }, { gap: left, pad: HAIR_PAD_PX - DOT_PX, first: 0, second: b.nameWidth }],
+    names: [{ gap, pad: HANG_GAP_PX, first: a.nameWidth / 2, second: b.nameWidth / 2 }, { gap: left, pad: HANG_GAP_PX - DOT_PX, first: a.nameWidth / 2, second: b.nameWidth }],
+  };
 }
 
 type Size = (zoom: number) => number;
@@ -179,6 +198,7 @@ const largest = (windows: Window[]) =>
  * same zoom all show together just before it, so among them none overlap, and one order fits both ends.
  */
 export class Lane {
+  /** By how far out they come in. */
   private readonly tiers = new Map<number, Placed[]>();
 
   constructor(private readonly dot: Moment) {}
@@ -219,13 +239,13 @@ export class Lane {
         if (diffSeconds(b.from, a.to) >= other.shape.widest * (LEFT + RIGHT + GAP_PX + b.before + a.after + LARGEST * (a.nameWidth + b.nameWidth))) continue;
         const { shapes, nameOfA, nameOfB, names } = needs(a, b, this.dot);
         const [mine, its] = isSecond ? [nameOfB, nameOfA] : [nameOfA, nameOfB];
-        block(apartFrom([shapes], NO_NAME, NO_NAME, other.shape), other.shape);
-        keepClear(other.shape, [shapes, mine], !isSecond, NO_NAME);
+        block(apartFrom(shapes, NO_NAME, NO_NAME, other.shape), other.shape);
+        keepClear(other.shape, [...shapes, ...mine], !isSecond, NO_NAME);
         if (!other.name) continue;
         const { name: { widest }, request: { most: itsMost } } = other;
         const size: Size = (zoom) => fittedAt(zoom, widest, itsMost);
-        block(apartFrom([shapes, its], size, size, other.name), other.name);
-        keepClear(other.name, [shapes, nameOfA, nameOfB, names], !isSecond, size);
+        block(apartFrom([...shapes, ...its], size, size, other.name), other.name);
+        keepClear(other.name, [...shapes, ...nameOfA, ...nameOfB, ...names], !isSecond, size);
       }
     }
     return { shape, name };
@@ -281,6 +301,30 @@ export function assignLanes(
       }
     }
     if (best) lanes[best.lane].add(best);
+    return best;
+  });
+}
+
+/**
+ * Names that hang from the line, in the order given, each at one of `depths`. The hair of a deeper one passes between the names
+ * over it, so it takes a place there too.
+ */
+export function hangNames(requests: readonly Request[], depths: number, dot: Moment): (Placed | null)[] {
+  const lanes = Array.from({ length: depths }, () => new Lane(dot));
+  return requests.map((request): Placed | null => {
+    const hair = { ...request, nameWidth: 0 };
+    let best: (Placed & { shape: Window }) | null = null;
+    for (let lane = 0; lane < depths; lane++) {
+      const blocks = lanes[lane].blocks(request);
+      const passes = lanes.slice(0, lane).flatMap((over) => over.blocks(hair).shape);
+      for (const free of gaps(within(request.scale, request.limits), [...blocks.shape, ...passes])) {
+        const name = largest(nameGaps(free, blocks.name, request.most));
+        if (name && (!best || size(name) > size(best.shape) + 1e-9)) best = { request, lane, shape: { ...name }, name: { ...name } };
+      }
+    }
+    if (!best) return null;
+    lanes[best.lane].add(best);
+    for (const over of lanes.slice(0, best.lane)) over.add({ ...best, request: hair, name: null });
     return best;
   });
 }

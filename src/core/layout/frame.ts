@@ -2,14 +2,13 @@
 // decided. Every coordinate it gives is on the screen or a little past its edge.
 
 import { compare, diffSeconds, earliest, type Moment, type View } from "../time";
-import { gather, type Range } from "./groups";
 import type { Window } from "./lanes";
-import { stacksAt, strengthAt, type Stack, type Taken } from "./pictures";
-import { canBeCounted, isOnlyNow, lasting, MORE_DIGITS, type Entry, type Item, type Prepared } from "./prepare";
+import { stacksAt, type Stack } from "./pictures";
+import { riseAt, specksAt, type Speck } from "./points";
+import { isOnlyNow, lasting, MORE_DIGITS, type Entry, type Item, type Prepared } from "./prepare";
 import { SEEN, type Profile } from "./profile";
-import { specksAt, type Speck } from "./specks";
 import { mostOf, passesFrom, sizeAt } from "./size";
-import { ARRIVES_EARLY, MORE_FADE_PX, EVENT_LEAVES_SCREENS, FADE_ZOOM, GAP_PX, GROUP_SPACING_PX, LOOSE_SECONDS, MIN_SHAPE_PX, MORE_GAP_PX, NAME_INSET_PX, OPEN_PX, OVER_YIELDS_SCREENS, PHONE_PX, RING_PAD_PX, RING_PX, SPAN_YIELDS_SCREENS, THINS_LATE, TOUCHABLE, UNKNOWN_FADE_PX } from "./tuning";
+import { ARRIVES_EARLY, DASH_GAP_PX, DOT_PX, FADE_ZOOM, GAP_PX, HAIR_PAD_PX, HANG_GAP_PX, LANE_PX, MIN_SHAPE_PX, MORE_FADE_PX, MORE_GAP_PX, NAME_INSET_PX, OPEN_PX, OVER_YIELDS_SCREENS, PHONE_PX, SHORT_PX, SPAN_YIELDS_SCREENS, THINS_LATE, TOUCHABLE, UNKNOWN_FADE_PX } from "./tuning";
 
 export interface ShapeStop {
   readonly x: number;
@@ -21,7 +20,7 @@ export interface Mark {
   readonly item: Item;
   readonly span: boolean;
   readonly lane: number;
-  /** Px from the line: below it for a person's own, and negative, above it, for history. The name's baseline is `nameRise` of its size above it on either side. */
+  /** Px from the line, negative, since spans and history are above it. 0 on the line itself. The name's baseline is `nameRise` of its size above it. */
   readonly y: number;
   /** The shape's ends. */
   readonly left: number;
@@ -53,45 +52,57 @@ export interface Mark {
   } | null;
 }
 
-export interface Group {
-  /** The number to show. */
-  readonly count: number;
-  /** A faint number on its way out or in, for entries that a neighbor counts. It holds nothing itself. */
-  readonly passing: boolean;
-  /** The middle of the number, or of a plain dot when it holds one. */
+/** The name of a moment, hanging from its point on the line. */
+export interface Hang {
+  readonly item: Item;
+  /** At the same time: the name speaks for these too. */
+  readonly also: readonly Item[];
+  readonly depth: number;
+  /** Its point. */
   readonly x: number;
-  readonly y: number;
-  /** Of the ring around the number, or of the dot. */
+  readonly text: string;
+  readonly left: number;
+  /** At its size. */
   readonly width: number;
-  readonly height: number;
-  /** Of the digits, the ring, and the dot, as a share of what they are elsewhere. */
+  /** The baseline. */
+  readonly y: number;
   readonly size: number;
-  /** From the first to the last of what it holds. */
+  readonly opacity: number;
+  /** Of its hair, as a share of that. Less for a time that is loose, since a hair says "here". */
+  readonly hair: number;
+}
+
+/** Spans too short at this zoom for a lane, all that lie together. */
+export interface Dash {
   readonly left: number;
   readonly right: number;
+  readonly y: number;
+  /** How strong it is along its length. None of these overlap. */
+  readonly parts: readonly { readonly left: number; readonly right: number; readonly opacity: number }[];
   readonly opacity: number;
-  /** Its members, for `membersOf`: ranges of `Prepared.counted`. Empty when passing. */
-  readonly ranges: readonly Range[];
+  readonly entries: readonly Entry[];
 }
 
 export interface Layout {
+  /** A person's spans and history, above the line. */
   readonly marks: readonly Mark[];
-  readonly groups: readonly Group[];
+  readonly dashes: readonly Dash[];
+  readonly hangs: readonly Hang[];
   /** The person's photos, those that lie under others first. */
   readonly stacks: readonly Stack[];
-  /** On the line itself, where each of those photos is. */
+  /** On the line itself, where each moment and each photo is. */
   readonly specks: readonly Speck[];
-  /** How many of the person's own reach across this view with no lane left for them. */
+  /** How many of the person's spans reach across this view with no lane left for them. */
   readonly more: {
     readonly count: number;
-    /** When it is only one. */
-    readonly name: string | null;
     readonly left: number;
     /** About how wide the words for it are. */
     readonly width: number;
     readonly y: number;
     readonly opacity: number;
   } | null;
+  /** Px that the person's spans push history up. */
+  readonly rise: number;
 }
 
 /** Shapes are cut here, past the screen's edge. A canvas gradient fails on very large numbers. */
@@ -122,56 +133,38 @@ const passesAt = (entry: Entry) => {
   return place ? passesFrom({ closest: place.shape.closest, widest: (place.name ?? place.shape).widest }, lasting(entry)) : 0;
 };
 
-/** Where each own item is at a zoom. 0 when it shows, and otherwise one of these. */
-const IN_GROUP = 1;
-/** Hidden, and too long on the screen to stand at one place. */
+/** Where a span is at a zoom. 0 when it shows, and otherwise one of these. */
+const SHORT = 1;
+/** Hidden, and too long on the screen for a dash. */
 const ACROSS = 2;
 
 /**
- * How much an entry that is ACROSS has to be counted, 0 to 1: a person looking at its time would expect
+ * How much a span that is ACROSS has to be counted, 0 to 1: a person looking at its time would expect
  * it here. What is wide for that is hidden only while you are far inside it, and shows from further out.
- * An event that no lane has room for is counted in a group there.
  */
 function missed(entry: Entry, zoom: number): number {
-  const { item, place, profile, length, pictured } = entry;
+  const { item, place } = entry;
   const screens = lasting(entry) / (PHONE_PX * zoom);
-  // One dated to the day never leaves by itself, so where its picture has gone it is in its lane or counted, until one is far inside that day.
-  const isDay = pictured !== null && length <= LOOSE_SECONDS;
-  const most = !profile.span && !isDay ? (place || pictured !== null ? 1 : EVENT_LEAVES_SCREENS) : item.timing.end === "ongoing" ? SPAN_YIELDS_SCREENS : OVER_YIELDS_SCREENS;
+  const most = item.timing.end === "ongoing" ? SPAN_YIELDS_SCREENS : OVER_YIELDS_SCREENS;
   // Some find a lane only when one is inside them already (`nameWhilePassing`). Until then they are as far out of scale as the rest.
-  const comesLate = place !== null && profile.span && lasting(entry) > most * PHONE_PX * place.shape.widest;
+  const comesLate = place !== null && lasting(entry) > most * PHONE_PX * place.shape.widest;
   if (place && !comesLate && zoom > place.shape.closest * FADE_ZOOM) return 1;
   return ramp((most * FADE_ZOOM) / screens);
 }
 
-interface Whereabouts {
-  /** 0 to 1: how strongly it shows in its lane. */
-  readonly shown: Float64Array;
-  readonly state: Uint8Array;
-  /** 0 to 1: how fully it has arrived in its group or in `more`. It starts to be counted once it is half gone from its lane. */
-  readonly weight: Float64Array;
-}
+const isSpan = ({ item }: Entry) => item.timing.end !== null;
 
-function whereabouts(own: readonly Entry[], zoom: number, now: Moment): Whereabouts {
-  const shown = new Float64Array(own.length);
-  const state = new Uint8Array(own.length);
-  const weight = new Float64Array(own.length);
-  // A plain loop, here and in `layout`: with thousands of entries in every frame it is worth it.
-  for (let i = 0; i < own.length; i++) {
-    const { item, place, from, to, anchor, pictured } = own[i];
-    const passes = passesAt(own[i]);
-    shown[i] = strength(place && place.shape, zoom, pictured !== null, passes);
-    // What one goes through is around one, and not missing.
-    if (zoom < passes) continue;
-    const hidden = 2 * (1 - shown[i] - (pictured === null ? 0 : strengthAt(zoom, { closest: pictured }))) - 1;
-    if (hidden <= 0) continue;
-    // What stands at the dot leaves its group behind as now moves on.
-    const seconds = isOnlyNow(item) ? lasting(own[i]) : compare(from, now) < 0 ? diffSeconds(earliest(to, now), from) : diffSeconds(now, anchor);
-    const long = 2 * ramp(seconds / zoom / GROUP_SPACING_PX) - 1;
-    state[i] = long <= 0 ? IN_GROUP : ACROSS;
-    weight[i] = hidden * Math.min(1, 2 * Math.abs(long));
-  }
-  return { shown, state, weight };
+/** How strongly a span shows in its lane, and when it does not, how fully it is a dash or in `more`. It begins to be once it is half gone from its lane. */
+function whereabouts(entry: Entry, zoom: number, now: Moment): { shown: number; state: number; weight: number } {
+  const { item, place, from, to, anchor } = entry;
+  const passes = passesAt(entry);
+  const shown = strength(place && place.shape, zoom, false, passes);
+  const hidden = 1 - 2 * shown;
+  // What one goes through is around one, and not missing.
+  if (zoom < passes || hidden <= 0) return { shown, state: 0, weight: 0 };
+  const seconds = isOnlyNow(item) ? lasting(entry) : compare(from, now) < 0 ? diffSeconds(earliest(to, now), from) : diffSeconds(now, anchor);
+  const long = 2 * ramp(seconds / zoom / SHORT_PX) - 1;
+  return { shown, state: long <= 0 ? SHORT : ACROSS, weight: hidden * Math.min(1, 2 * Math.abs(long)) };
 }
 
 /** How much of the screen an own item covers. What stands at the dot counts as a little stretch before it. */
@@ -182,15 +175,17 @@ function pxOnScreen({ from, to }: Entry, { center, secPerPx, width }: View, now:
   return Math.min(right, width) - Math.max(left, 0);
 }
 
-export function layout(prepared: Prepared, view: View, now: Moment): Layout {
-  const { own, counted, history, rows } = prepared;
+/** `rise` is for history that stands over someone's spans, which are laid out apart. */
+export function layout(prepared: Prepared, view: View, now: Moment, rise = 0): Layout {
+  const { own, history, rows } = prepared;
   const { center, secPerPx: zoom, width } = view;
   const xOf = (at: Moment) => width / 2 + diffSeconds(at, center) / zoom;
   const dotX = xOf(now);
   const reach = (width / 2 + UNKNOWN_FADE_PX + EDGE_PX) * zoom;
+  const lift = riseAt(prepared.held, zoom);
 
   const marks: Mark[] = [];
-  const show = (entry: Entry, laneRows: readonly number[], opacity: number) => {
+  const show = (entry: Entry, laneRows: readonly number[], opacity: number, up = 0) => {
     const { place } = entry;
     if (!place || opacity < FAINT) return;
     const most = mostOf(entry.item);
@@ -205,79 +200,114 @@ export function layout(prepared: Prepared, view: View, now: Moment): Layout {
     const past = reach + entry.nameWidth * nameSize * zoom;
     if (diffSeconds(center, entry.to) > past || diffSeconds(earliest(entry.from, now), center) > past) return;
     // The mark's own strength is on it too. Both at once, and it would come in twice as fast.
-    const nameOpacity = Math.min(1, strength(place.name, zoom, entry.pictured !== null, place.name?.closest === place.shape.closest ? passes : 0) / opacity);
-    const mark = markOf(entry, xOf, dotX, width, opacity, place.lane, laneRows[place.lane], nameOpacity, sizeIn(place.shape), nameSize, swells * entry.nameWidth);
+    const nameOpacity = Math.min(1, strength(place.name, zoom, false, place.name?.closest === place.shape.closest ? passes : 0) / opacity);
+    const mark = markOf(entry, xOf, dotX, width, opacity, place.lane, laneRows[place.lane] - up, nameOpacity, sizeIn(place.shape), nameSize, swells * entry.nameWidth);
     if (mark) marks.push(mark);
   };
-  for (const entry of history) show(entry, rows.history, strength(entry.place && entry.place.shape, zoom, false, passesAt(entry)));
-  const { shown, state, weight: hidden } = whereabouts(own, zoom, now);
+  const risen = Math.max(lift, rise);
+  for (const entry of history) {
+    if (!entry.place) continue;
+    // The furthest lanes go as they rise to the words at the top.
+    const room = clamp(1 - (risen - rows.history[entry.place.lane] - rows.highest) / (LANE_PX / 2), 0, 1);
+    if (room > 0) show(entry, rows.history, room * strength(entry.place.shape, zoom, false, passesAt(entry)), risen);
+  }
   const ownFrom = marks.length;
-  for (let i = 0; i < own.length; i++) if (shown[i] >= FAINT) show(own[i], rows.own, shown[i]);
-
-  // Sums up to each of those a number can count, so that any run of them can be weighed at once.
-  const weights = new Float64Array(counted.length + 1);
-  const counts = new Uint32Array(counted.length + 1);
-  let k = 0;
+  const short: { entry: Entry; left: number; right: number; opacity: number }[] = [];
   let acrossCount = 0;
   let acrossWeight = 0;
-  let across: Entry | null = null;
+  // A plain loop: with thousands of entries in every frame it is worth it.
   for (let i = 0; i < own.length; i++) {
     const entry = own[i];
-    if (canBeCounted(entry)) {
-      weights[k + 1] = weights[k] + (state[i] === IN_GROUP ? hidden[i] : 0);
-      counts[k + 1] = counts[k] + Number(state[i] === IN_GROUP);
-      k++;
+    if (!isSpan(entry)) continue;
+    const { shown, state, weight } = whereabouts(entry, zoom, now);
+    if (shown >= FAINT) show(entry, rows.own, shown);
+    if (state === SHORT && weight >= FAINT) {
+      const on = markOf(entry, xOf, dotX, width, weight, -1, rows.dashes, 0);
+      if (on) short.push({ entry, left: on.left, right: on.right, opacity: weight });
     }
-    if (state[i] !== ACROSS) continue;
+    if (state !== ACROSS) continue;
     const px = pxOnScreen(entry, view, now);
     const counted = missed(entry, zoom);
     if (counted === 0 || px <= 0) continue;
     // As strong as the one that shows most, since two that come at once are no reason to hurry.
-    acrossWeight = Math.max(acrossWeight, hidden[i] * counted * Math.min(1, px / EDGE_PX));
+    acrossWeight = Math.max(acrossWeight, weight * counted * Math.min(1, px / EDGE_PX));
     acrossCount += 1;
-    across = entry;
   }
+  const moreWidth = MORE_DIGITS * prepared.digitWidth;
+  const more = acrossCount === 0 ? null : { count: acrossCount, width: moreWidth, left: width - rows.moreFromRight - moreWidth, y: rows.more, opacity: acrossWeight };
+  if (more) besideWords(marks, ownFrom, rows.own.length - 1, { px: more.width + MORE_GAP_PX + rows.moreFromRight, opacity: more.opacity }, width, dotX);
 
-  const countIn = (ranges: readonly Range[]) =>
-    ranges.reduce((sum, [first, end]) => sum + counts[end] - counts[first], 0);
-  const groups: Group[] = [];
-  const numbers: Taken[] = [];
-  const half = (width / 2 + EDGE_PX) * zoom;
-  const weight = (first: number, end: number) => weights[end] - weights[first];
-  for (const g of gather(prepared.tree, zoom, center, half, counted, weight)) {
-    const holds = countIn(g.ranges);
-    const count = holds || countIn(g.passing);
-    if (count === 0 || (holds === 0 && g.opacity < FAINT)) continue;
-    const groupWidth = count === 1 ? MIN_SHAPE_PX : g.size * Math.max(RING_PX, String(count).length * prepared.digitWidth + RING_PAD_PX);
-    const x = xOf(g.center);
-    const { opacity } = g;
-    numbers.push({ left: x - groupWidth / 2, right: x + groupWidth / 2, opacity });
-    if (x < -EDGE_PX || x > width + EDGE_PX) continue;
-    const [left, right] = reachOf(holds === 0 ? g.passing : g.ranges, counts).map((i) => xOf(counted[i].anchor));
-    groups.push({
-      left: Math.min(left, dotX), right: Math.min(right, dotX),
-      count, passing: holds === 0, x, y: rows.groups, width: groupWidth, height: count === 1 ? MIN_SHAPE_PX : g.size * RING_PX, size: g.size, opacity,
-      ranges: holds === 0 ? [] : g.ranges,
-    });
-  }
-
-  const more = across && moreAt(prepared, across, acrossCount, acrossWeight, width);
-  if (more && rows.moreFromRight !== null) besideWords(marks, ownFrom, rows.own.length - 1, { px: more.width + MORE_GAP_PX + rows.moreFromRight, opacity: more.opacity }, width, dotX);
-
+  const stacks = rows.pictures && prepared.pictures ? stacksAt(prepared.pictures, view, rows.pictures) : [];
+  const hangs = hangsAt(prepared, view, now, stacks);
   return {
     marks: marks.filter(({ opacity }) => opacity >= FAINT),
-    groups,
-    stacks: rows.pictures && prepared.pictures ? stacksAt(prepared.pictures, view, rows.pictures, rows.pictures.name < rows.pictures.y ? numbers : []) : [],
-    specks: prepared.pictures ? specksAt(prepared.pictures, view) : [],
+    dashes: dashesOf(short, rows.dashes),
+    hangs,
+    stacks: stacks.map((stack) => (stack.hair === 0 ? stack : { ...stack, hair: stack.hair * besideNames(stack.x, hangs) })),
+    specks: specksAt(prepared.points, view, now),
     more,
+    rise: lift,
   };
 }
 
-/** Where the words for how many more there are stand. */
-function moreAt({ rows, digitWidth }: Prepared, { text, nameWidth }: Entry, count: number, opacity: number, screen: number): NonNullable<Layout["more"]> {
-  const name = count === 1 && rows.moreFromRight === null ? text : null;
-  const width = name === null ? MORE_DIGITS * digitWidth : 4 * digitWidth + nameWidth;
-  return { count, name, width, left: rows.moreFromRight === null ? NAME_INSET_PX : screen - rows.moreFromRight - width, y: rows.more, opacity };
+/** How strongly a hair shows that would run down at `x`: none of it through a name. */
+const besideNames = (x: number, names: readonly Pick<Hang, "left" | "width" | "opacity">[]) =>
+  names.reduce((free, { left, width, opacity }) => Math.min(free, 1 - Math.min(1, 2 * opacity) * clamp(1 - (Math.max(left - x, x - left - width) - HAIR_PAD_PX) / HAIR_PAD_PX, 0, 1)), 1);
+
+/** The names of moments that hang from their points. One whose picture has its name under it has given it up, as far as that shows. */
+function hangsAt({ own, rows }: Prepared, { center, secPerPx: zoom, width: screen }: View, now: Moment, stacks: readonly Stack[]): Hang[] {
+  const named = new Map<string, number>();
+  for (const { naming, sheets: [{ picture }] } of stacks) if (naming > 0) named.set(picture.entryId, Math.max(naming, named.get(picture.entryId) ?? 0));
+  const xOf = (at: Moment) => screen / 2 + diffSeconds(at, center) / zoom;
+  const dotX = xOf(now);
+  const hangs: (Hang & { moved: boolean })[] = [];
+  for (let i = 0; i < own.length; i++) {
+    const entry = own[i];
+    const { item, also, place, anchor, text, nameWidth, from, to, pictured } = entry;
+    if (isSpan(entry) || !place?.name || zoom >= place.name.widest || zoom <= place.name.closest) continue;
+    const x = Math.min(dotX, xOf(anchor));
+    const begin = xOf(from);
+    const end = Math.min(dotX, xOf(to));
+    if (end < -screen || begin > 2 * screen) continue;
+    const size = sizeAt(zoom, place.name.widest, mostOf(item), { passes: 0, until: 0 });
+    const width = nameWidth * size;
+    const home = Math.min(x - width / 2, dotX + DOT_PX - width);
+    // All the screen can be inside a day, and then its name stays in sight as far as that day reaches.
+    const left = end - begin > width ? clamp(clamp(home, NAME_INSET_PX, screen - NAME_INSET_PX - width), Math.min(begin, home), Math.max(end - width, home)) : home;
+    if (left + width < 0 || left > screen) continue;
+    const opacity = strength(place.name, zoom, pictured !== null) * (1 - (named.get(item.id) ?? 0));
+    if (opacity < FAINT) continue;
+    const open = clamp((end - begin - MIN_SHAPE_PX) / (OPEN_PX - MIN_SHAPE_PX), 0, 1);
+    hangs.push({ item, also, depth: place.lane, x, text, left, width, y: rows.names[place.lane], size, opacity, hair: pictured === null ? 1 - open : 1, moved: left !== home });
+  }
+  // Only names in their own places are sure to be clear of each other.
+  return hangs.map(({ moved, ...hang }) => {
+    if (!moved) return hang;
+    const free = hangs.reduce((least, other) => {
+      if (other.text === hang.text && other.x === hang.x) return least;
+      const near = other.depth === hang.depth ? { left: other.left, right: other.left + other.width } : other.depth > hang.depth && other.hair > 0 ? { left: other.x, right: other.x } : null;
+      return near ? Math.min(least, 1 - other.opacity * clamp(1 - (Math.max(near.left - hang.left - hang.width, hang.left - near.right) - HAIR_PAD_PX) / HANG_GAP_PX, 0, 1)) : least;
+    }, 1);
+    return { ...hang, opacity: hang.opacity * free };
+  }).filter(({ opacity }) => opacity >= FAINT);
+}
+
+/** Short spans that touch, or nearly, are one dash for a finger, as strong in each place as the strongest there. */
+function dashesOf(short: { entry: Entry; left: number; right: number; opacity: number }[], y: number): Dash[] {
+  const runs: (typeof short)[] = [];
+  let end = -Infinity;
+  for (const one of short.sort((a, b) => a.left - b.left)) {
+    if (one.left > end + DASH_GAP_PX) runs.push([]);
+    runs[runs.length - 1].push(one);
+    end = Math.max(one.left > end + DASH_GAP_PX ? -Infinity : end, one.right);
+  }
+  return runs.map((run) => {
+    const edges = [...new Set(run.flatMap(({ left, right }) => [left, right]))].sort((a, b) => a - b);
+    const parts = edges.slice(1).map((right, i) => ({
+      left: edges[i], right, opacity: run.reduce((most, one) => (one.left <= edges[i] && one.right >= right ? Math.max(most, one.opacity) : most), 0),
+    })).filter(({ opacity }) => opacity > 0);
+    return { left: edges[0], right: edges[edges.length - 1], y, parts, opacity: Math.max(...run.map(({ opacity }) => opacity)), entries: run.map(({ entry }) => entry) };
+  });
 }
 
 /**
@@ -317,16 +347,6 @@ function besideWords(marks: Mark[], first: number, lane: number, words: { px: nu
     });
     marks[i] = { ...marks[i], name: { ...name, left: at, opacity: name.opacity * free } };
   });
-}
-
-/** The first and last member that is really in the group: others in its ranges may show by themselves. */
-function reachOf(ranges: readonly Range[], counts: Uint32Array): [number, number] {
-  const isIn = (i: number) => counts[i + 1] > counts[i];
-  let first = ranges.reduce((least, range) => Math.min(least, range[0]), Infinity);
-  let last = ranges.reduce((most, range) => Math.max(most, range[1]), 0) - 1;
-  while (first < last && !isIn(first)) first++;
-  while (last > first && !isIn(last)) last--;
-  return [first, last];
 }
 
 /** Where an entry falls on the line itself, whether or not it shows in a lane. Null when it is off the screen. */
@@ -436,21 +456,10 @@ function cut(points: readonly ShapeStop[], left: number, right: number): ShapeSt
   ];
 }
 
-/** What a group holds right now, in time order. */
-export const membersOf = (prepared: Prepared, group: Group, view: View, now: Moment): Item[] =>
-  entriesIn(prepared, group, view, now).map((entry) => entry.item);
-
-export function entriesIn({ counted }: Prepared, group: Group, view: View, now: Moment): Entry[] {
-  const { state } = whereabouts(counted, view.secPerPx, now);
-  return group.ranges.toSorted((a, b) => a[0] - b[0]).flatMap(([first, end]) =>
-    counted.slice(first, end).filter((_, i) => state[first + i] === IN_GROUP));
-}
-
 /** What `more` counts. */
 export function moreItems(prepared: Prepared, view: View, now: Moment): Item[] {
-  const { state } = whereabouts(prepared.own, view.secPerPx, now);
   return prepared.own
-    .filter((entry, i) => state[i] === ACROSS && missed(entry, view.secPerPx) > 0 && pxOnScreen(entry, view, now) > 0)
+    .filter((entry) => isSpan(entry) && whereabouts(entry, view.secPerPx, now).state === ACROSS && missed(entry, view.secPerPx) > 0 && pxOnScreen(entry, view, now) > 0)
     .map((entry) => entry.item);
 }
 

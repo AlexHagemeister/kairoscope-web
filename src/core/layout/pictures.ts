@@ -1,6 +1,6 @@
 // Where a person's photos stand, and how they gather into stacks. index.ts says what the rules are for.
 //
-// A stack is a branch of the same tree that groups are, and keeps one order: the photos of its larger
+// A stack is a branch of the tree in groups.ts, and keeps one order: the photos of its larger
 // part, then those of the smaller. So the one on top is still on top after any number of joinings.
 
 import {
@@ -11,8 +11,8 @@ import { buildTree, type Node, type Range, type Tree } from "./groups";
 import type { Entry, Rows } from "./prepare";
 import { fittedAt, swelling, slowestFor } from "./size";
 import {
-  EVENT_LEAVES_SCREENS, FADE_ZOOM, LARGEST_PICTURE_NAME, LEAST_LIFE_YEARS, LIFE_GATHERS, LOOSE_SECONDS, NAME_INSET_PX, NAME_TO_PICTURE_PX, NAMED_AGAIN_PX, NARROWEST_PICTURE, PHONE_PX, PICTURE_GAP_PX, PICTURE_LEAVES_SCREENS,
-  PICTURE_NAME_FADE_PX, PICTURE_NAME_GAP_PX, NAME_TALL_PX, RISES_TO, SHEETS, WIDEST_PICTURE,
+  EVENT_LEAVES_SCREENS, FADE_ZOOM, LARGEST_PICTURE_NAME, LEAST_LIFE_YEARS, LIFE_GATHERS, LOOSE_SECONDS, MIN_SHAPE_PX, NAME_INSET_PX, NAME_TO_PICTURE_PX, NAMED_AGAIN_PX, NARROWEST_PICTURE, PHONE_PX, PICTURE_GAP_PX, PICTURE_LEAVES_SCREENS,
+  PICTURE_NAME_FADE_PX, PICTURE_NAME_GAP_PX, NAME_TALL_PX, RISES_TO, SHEETS, TRUE_PX, UNTRUE_PX, WIDEST_PICTURE,
 } from "./tuning";
 
 /** A photo of one of the person's entries. */
@@ -83,6 +83,10 @@ export interface Stack {
   readonly cover: number;
   /** How strongly to show the number: 0 for one photo alone. */
   readonly counted: number;
+  /** 0 to 1: how true a hair from the line to its picture is. A hair says "here", and the middle of photos from a whole year is no photo's time. */
+  readonly hair: number;
+  /** 0 to 1: how far the name of its moment has come in under it, wherever on the screen it is. */
+  readonly naming: number;
   /** Under it, when all it shows is of one moment. Its middle is the picture's, but at the edge of the screen. */
   readonly name: { readonly text: string; readonly left: number; readonly width: number; readonly y: number; readonly opacity: number; readonly size: number } | null;
   /** For `picturesIn`: ranges of `Pictures.placed`. Empty when passing. */
@@ -233,7 +237,7 @@ interface Pile {
  * the smaller one's go under the larger one's. A stack stands at the middle of the photos that show, at
  * every zoom: beside the dot it reaches past it, since half a picture is wider than the time since it was taken.
  */
-export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { center, secPerPx: zoom, width }: View, { y, size, name: nameY }: NonNullable<Rows["pictures"]>, numbers: readonly Taken[] = []): Stack[] {
+export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { center, secPerPx: zoom, width }: View, { y, size, name: nameY }: NonNullable<Rows["pictures"]>): Stack[] {
   if (!tree) return [];
   const n = placed.length;
   const shown = new Float64Array(n);
@@ -338,7 +342,7 @@ export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { cent
     };
   });
   /** How much of a name can show at `mine` beside all the others. It comes in over that many px of clear space. */
-  const roomFor = (i: number, mine: Edges, places: readonly Edges[], over: number, before: readonly number[], taken: readonly Taken[]) => {
+  const roomFor = (i: number, mine: Edges, places: readonly Edges[], over: number, before: readonly number[]) => {
     const { x, entryId, rank } = named[i];
     let room = 1;
     named.forEach((other, k) => {
@@ -353,7 +357,7 @@ export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { cent
       // One of the two keeps its name, and always the same one.
       if (other.text !== "" && other.rank < rank) room = Math.min(room, besides(mine, { ...places[k], opacity: other.strength }, over));
     });
-    return taken.reduce((least, number) => Math.min(least, besides(mine, number, over)), room);
+    return room;
   };
   const around = (x: number, wide: number): Edges => ({ left: x - wide / 2, right: x + wide / 2 });
   // First how far each has swelled, all in the middle under their pictures: by the zoom, and not by where one looks from.
@@ -361,7 +365,7 @@ export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { cent
   const shares: number[] = [];
   named.forEach(({ x, width: whole }, i) => {
     const least = whole * swelling(0);
-    shares.push(roomFor(i, around(x, least), homes, PICTURE_NAME_FADE_PX + (whole - least) / 2, shares, numbers));
+    shares.push(roomFor(i, around(x, least), homes, PICTURE_NAME_FADE_PX + (whole - least) / 2, shares));
   });
   // Then where it is. At the edge of the screen it moves in, as far as its picture reaches, and goes as that leaves or as it meets another there.
   const placeIn = ({ x, wide }: (typeof named)[number], nameWidth: number): Edges => {
@@ -377,17 +381,30 @@ export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { cent
     const at = placeIn(one, one.width * share);
     const { x, wide } = one;
     const seen = clamp((Math.min(width, x + wide / 2) - Math.max(0, x - wide / 2)) / (wide / 2), 0, 1);
-    opacities.push(one.text ? Math.min(one.strength, shares[i], roomFor(i, at, whole, PICTURE_NAME_FADE_PX, opacities, numbers)) * seen : 0);
+    opacities.push(one.text ? Math.min(one.strength, shares[i], roomFor(i, at, whole, PICTURE_NAME_FADE_PX, opacities)) * seen : 0);
     names.push({ ...at, size: one.size * share, opacity: opacities[i] });
   });
+  /** How far the photos of a stack are from where it stands, and how loose the time of the one on top is. */
+  const hairOf = (x: number, range: Range, top: Picture, slid: number) => {
+    const xOf = (at: Moment) => width / 2 + diffSeconds(at, center) / zoom;
+    let away = 0;
+    for (let i = range[0]; i < range[1] && away < UNTRUE_PX; i++) {
+      if (shown[i] < FAINT) continue;
+      away = Math.max(away, Math.abs(xOf(placed[i].anchor) - x));
+      if (placed[i].picture === top) away = Math.max(away, (diffSeconds(placed[i].last, placed[i].first) / zoom - MIN_SHAPE_PX) / 2);
+    }
+    return clamp((UNTRUE_PX - away) / (UNTRUE_PX - TRUE_PX), 0, 1) * (1 - slid);
+  };
   // Turned around, so that the ones that lie under others come first.
-  return standing.flatMap(({ x, sheets, cover, ranges, count, sure, slid }, i): Stack[] => {
+  return standing.flatMap(({ x, sheets, cover, range, ranges, count, sure, slid }, i): Stack[] => {
     const { text } = named[i];
     const { left, right, size: nameSize } = names[i];
     const { opacity } = names[i];
     if (sheets.length === 0 || Math.max(x + size, right) < 0 || Math.min(x - size, left) > width) return [];
     return [{
-      count, passing: count === 0, x, y, size, sheets, cover, ranges, name: opacity < FAINT ? null : { text, left, width: right - left, y: nameY + NAME_TALL_PX * (Math.min(nameSize, RISES_TO) - 1), opacity, size: nameSize },
+      count, passing: count === 0, x, y, size, sheets, cover, ranges,
+      hair: hairOf(x, range!, sheets[0].picture, slid) * sheets[0].opacity, naming: text ? Math.min(named[i].strength, shares[i]) : 0,
+      name: opacity < FAINT ? null : { text, left, width: right - left, y: nameY + NAME_TALL_PX * (Math.min(nameSize, RISES_TO) - 1), opacity, size: nameSize },
       // Gone before the larger one is over it.
       counted: clamp(sure - 1, 0, 1) * clamp(1 - 4 * slid, 0, 1),
     }];
@@ -399,8 +416,7 @@ interface Edges {
   readonly right: number;
 }
 
-/** Something else in the row of the names. */
-export interface Taken extends Edges {
+interface Taken extends Edges {
   readonly opacity: number;
 }
 

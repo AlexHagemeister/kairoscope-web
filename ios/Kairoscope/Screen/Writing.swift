@@ -48,8 +48,7 @@ final class More: UITextView {
             let at = selectedRange
             say(text)
             selectedRange = at
-        }
-        typingAttributes = face
+        } else if text.isEmpty { typingAttributes = face }
         onChange()
     }
     @objc private func ended() { onEnd() }
@@ -117,14 +116,17 @@ final class Writing: UIView, UITextFieldDelegate {
         if let text = title.text, text.utf16.count > 200, more.text.isEmpty, title.markedTextRange == nil {
             title.text = ""
             more.say(text)
-            more.becomeFirstResponder()
+            goOn()
         }
         up.fade(to: draft.isNothing ? 0 : 1, 0.25)
         setNeedsLayout()
         onChange()
     }
+    /// To what there is more to say, once the keyboard is done with the key. In the middle of one it goes on correcting the title, and
+    /// letters were lost.
+    private func goOn() { DispatchQueue.main.async { self.more.becomeFirstResponder() } }
     func textFieldShouldReturn(_ field: UITextField) -> Bool {
-        more.becomeFirstResponder()
+        goOn()
         return false
     }
     @objc private func tapped(_ tap: UITapGestureRecognizer) { _ = tap.location(in: self).y < title.frame.maxY ? title.becomeFirstResponder() : more.becomeFirstResponder() }

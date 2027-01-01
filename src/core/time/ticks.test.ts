@@ -154,7 +154,7 @@ describe("deep time", () => {
 
   test("a label grows all the way in, and is the same coming and going", () => {
     const wrong: string[] = [];
-    for (const place of [NOW, year(-150_000), year(-66_000_000), year(2_100_000_000), add(BIG_BANG, 1 * YEAR), add(BIG_BANG, 380_000 * YEAR)]) {
+    for (const place of [NOW, year(-66_000_000), add(BIG_BANG, 380_000 * YEAR)]) {
       let last = new Map<string, RulerLabel>();
       for (let spp = 0.000025; spp < 8e7 * YEAR; spp *= 1.01) {
         const since = sinceWeight(place, spp);

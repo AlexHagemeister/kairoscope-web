@@ -268,6 +268,19 @@ describe("deep time", () => {
     expect(wrong).toEqual([]);
   }, 20_000);
 
+  test("beside a long number a label comes little by little", () => {
+    const place = add(BIG_BANG, 380_000 * YEAR);
+    let last = new Map<number, number>();
+    let most = 0;
+    for (let spp = 75; spp > 35; spp /= 1.01) {
+      const hours = new Map(named(place, spp).filter(({ text, x }) => text.startsWith("hour") && x > 40 && x < 350).map(({ at, opacity }) => [at.day * 86_400 + at.sec, opacity]));
+      for (const [key, opacity] of hours) if (last.size > 0) most = Math.max(most, opacity - (last.get(key) ?? 0));
+      last = hours;
+    }
+    expect(most).toBeGreaterThan(0);
+    expect(most).toBeLessThan(0.11);
+  });
+
   test("the present and the past always show a tick, at every zoom", () => {
     for (const center of [NOW, year(-66_000_000), moment(BIG_BANG.day + 1e6, 0)]) {
       for (let spp = 0.000025; spp < 3.6e7 * YEAR; spp *= 1.5) {

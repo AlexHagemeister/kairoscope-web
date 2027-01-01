@@ -334,8 +334,8 @@ describe.each(LIVES)("at every zoom and place, %s", (_, items, some) => {
       const seen = new Map<string, string>();
       for (let back = 0; back < 2000; back += 37) {
         for (const { x, sheets, count, passing, name } of layout(all[0], viewAt(zoom, back, NOW, 1200), NOW).stacks) {
-          // Nearer the edges a name moves in, and can take its neighbor's room.
-          if (x < 400 || x > 800) continue;
+          // Of the edge itself only, where what is beside one can be out of sight.
+          if (x < 60 || x > 1140) continue;
           const is = JSON.stringify([Math.round((x - back) * 100), name && [Math.round((name.left - back) * 100), name.opacity.toFixed(4)], sheets.map(({ picture, depth }) => [picture.id, depth.toFixed(6)]), count, passing]);
           const was = seen.get(sheets[0].picture.id) ?? is;
           if (was !== is) throw new Error(`${was} became ${is} at zoom ${zoom}`);
@@ -362,9 +362,7 @@ describe.each(LIVES)("a moment with photos is its picture, %s", (_, items, some)
             if (!name) return;
             seen++;
             const mine = { left: name.left, right: name.left + name.width };
-            const { left, right } = row[i].picture;
-            if (left >= 0 && right <= WIDTH && (mine.left < Math.min(16, left) - 1e-6 || mine.right > Math.max(WIDTH - 16, right) + 1e-6)) throw new Error(`${name.text} is cut at zoom ${zoom}, back ${back}`);
-            if (right < 0 || left > WIDTH) throw new Error(`${name.text} is left of its picture at zoom ${zoom}, back ${back}`);
+            if (Math.abs((mine.left + mine.right) / 2 - l.stacks[i].x) > 1e-6 || name.align !== 0.5) throw new Error(`${name.text} is not in the middle under its picture at zoom ${zoom}, back ${back}`);
             if (!(name.opacity > 0 && name.opacity <= 1)) throw new Error("bad name");
             row.forEach((other, k) => {
               if (k === i) return;

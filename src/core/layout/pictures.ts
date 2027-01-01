@@ -10,10 +10,10 @@ import {
 import { buildTree, type Node, type Range, type Tree } from "./groups";
 import type { Near, Window } from "./lanes";
 import type { Entry, Rows } from "./prepare";
-import { alignTo, type Words, type Written } from "./words";
+import type { Words, Written } from "./words";
 import { fittedAt, slowestFor, swelling, UNDER_PICTURES } from "./size";
 import {
-  EVENT_LEAVES_SCREENS, FADE_ZOOM, LEAST_LIFE_YEARS, LIFE_GATHERS, LOOSE_SECONDS, MIN_SHAPE_PX, NAME_INSET_PX, NAME_TO_PICTURE_PX, NAMED_AGAIN_PX, NARROWEST_PICTURE, PHONE_PX, PICTURE_GAP_PX, PICTURE_LEAVES_SCREENS,
+  EVENT_LEAVES_SCREENS, FADE_ZOOM, LEAST_LIFE_YEARS, LIFE_GATHERS, LOOSE_SECONDS, MIN_SHAPE_PX, NAME_TO_PICTURE_PX, NAMED_AGAIN_PX, NARROWEST_PICTURE, PHONE_PX, PICTURE_GAP_PX, PICTURE_LEAVES_SCREENS,
   LETS_GO_PX, PICTURE_NAME_FADE_PX, PICTURE_NAME_GAP_PX, NAME_TALL_PX, RISES_TO, SHEETS, TRUE_PX, UNTRUE_PX, WIDEST_PICTURE,
 } from "./tuning";
 
@@ -411,21 +411,12 @@ export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { cent
     shares.push(roomFor(i, around(x, least), homes, PICTURE_NAME_FADE_PX + (whole - least) / 2, shares));
     lets.push(roomFor(i, around(x, least), homes, LETS_GO_PX, shares, true));
   });
-  // Then where it is. At the edge of the screen it moves in, as far as its picture reaches, and goes as that leaves or as it meets another there.
-  const placeIn = ({ x, wide }: (typeof named)[number], nameWidth: number): Edges => {
-    const [low, high] = [Math.min(NAME_INSET_PX, x - wide / 2), Math.max(width - NAME_INSET_PX, x + wide / 2) - nameWidth];
-    const left = clamp(x - nameWidth / 2, Math.min(low, high), Math.max(low, high));
-    return { left, right: left + nameWidth };
-  };
-  const whole = named.map((one) => placeIn(one, one.width));
   const names: { left: number; right: number; size: number; opacity: number }[] = [];
   const opacities: number[] = [];
   named.forEach((one, i) => {
     const share = swelling(shares[i], UNDER_PICTURES);
-    const at = placeIn(one, one.width * share);
-    const { x, wide } = one;
-    const seen = clamp((Math.min(width, x + wide / 2) - Math.max(0, x - wide / 2)) / (wide / 2), 0, 1);
-    opacities.push(one.text ? Math.min((one.strength - LETS_GO) / (1 - LETS_GO), shares[i], roomFor(i, at, whole, PICTURE_NAME_FADE_PX, opacities)) * seen : 0);
+    const at = around(one.x, one.width * share);
+    opacities.push(one.text ? Math.min((one.strength - LETS_GO) / (1 - LETS_GO), shares[i], roomFor(i, at, homes, PICTURE_NAME_FADE_PX, opacities)) : 0);
     names.push({ ...at, size: one.size * share, opacity: opacities[i] });
   });
   /** By how far the photos of a stack are from where it stands, each as much as it shows, and how loose the time of the one on top is. */
@@ -451,7 +442,7 @@ export function stacksAt({ placed, tree, order, ranks, apart }: Pictures, { cent
     return [{
       count, passing: count === 0, x, y, size, sheets, cover, ranges,
       hair: hairOf(x, range!, sheets[0].picture) * (1 - slid * coverOf(into)) * sheets[0].opacity, naming: text ? Math.min(named[i].strength / LETS_GO, lets[i]) : 0,
-      name: opacity < FAINT ? null : { text, widths, left, width: right - left, align: alignTo(x, left, right - left), y: nameY + NAME_TALL_PX * (Math.min(nameSize, RISES_TO) - 1), opacity, size: nameSize },
+      name: opacity < FAINT ? null : { text, widths, left, width: right - left, align: 0.5, y: nameY + NAME_TALL_PX * (Math.min(nameSize, RISES_TO) - 1), opacity, size: nameSize },
       // Gone before the larger one is over it.
       counted: clamp(sure - 1, 0, 1) * clamp(1 - 4 * slid, 0, 1),
     }];

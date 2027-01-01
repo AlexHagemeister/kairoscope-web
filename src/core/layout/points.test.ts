@@ -250,7 +250,6 @@ test("no name runs into another or has a hair through it, at any zoom, and none 
         for (const b of hangs) {
           if (a === b) continue;
           pairs++;
-          // One that moved in from the edge of the screen has faded as far as the other shows.
           const share = a.opacity + b.opacity;
           if (b.depth === a.depth && a.left < b.left + b.width && b.left < a.left + a.width && share > 1.01) throw new Error(`${a.item.name} on ${b.item.name} at ${zoom}`);
           if (b.depth > a.depth && b.hair > 0 && b.x > a.left && b.x < a.left + a.width && share > 1.01) throw new Error(`a hair through ${a.item.name} at ${zoom}`);
@@ -281,28 +280,27 @@ test("something dated to the day is no gold bar from edge to edge: its stretch l
   }
 });
 
-test("at the edge of the screen a name moves in while its point is on it, leaves with it, and nothing pops under a drag", () => {
+// Alex, 2026-12-31, when names moved in at the edge: "The names are doing something odd when hitting the edge of the screen."
+test("at the edge of the screen a name goes off with its point, as strong and as it is written in the middle, and takes nothing from another", () => {
   for (const [room, width] of [[ROOMS[844], 390], [ROOMS[402], 874], [ROOMS[568], 320]] as const) {
     const prepared = make(life, room, photos);
-    let moved = 0;
+    let cut = 0;
     for (const zoom of [YEAR / 390, YEAR / 40, YEAR / 2000]) {
-      let before = new Map<string, number>();
+      const was = new Map<string, string>();
       for (let back = 100; back < 900; back += 2) {
         const { hangs } = layout(prepared, viewAt(zoom, back, width), NOW);
-        const after = new Map(hangs.map(({ item, opacity }) => [item.id, opacity]));
-        for (const { item, x, left, width: wide } of hangs) {
-          if (x < 24 || x > width - 24) continue;
-          if (left < 15.99 || left + wide > width - 15.99) throw new Error(`${item.name} is cut, at ${left} with its point at ${x}`);
-          moved += Number(Math.abs(left + wide / 2 - x) > 1);
+        for (const { item, x, left, width: wide, align, opacity } of hangs) {
+          const is = JSON.stringify([left - x, wide, align * 100, opacity * 100].map((px) => Math.round(px + 1e-3)));
+          if ((was.get(item.id) ?? is) !== is) throw new Error(`${item.name} became ${is} from ${was.get(item.id)} at ${zoom}, ${back}`);
+          was.set(item.id, is);
+          cut += Number(left < 0 && left + wide > 0);
         }
-        if (back > 100) for (const id of new Set([...before.keys(), ...after.keys()])) {
-          const [was, is] = [before.get(id) ?? 0, after.get(id) ?? 0];
-          if (Math.abs(was - is) > 0.35) throw new Error(`${id} pops from ${was} to ${is} at ${zoom}, ${back}`);
-        }
-        before = after;
+        // None is missing that has any of it on the screen.
+        const there = new Set(hangs.map(({ item }) => item.id));
+        for (const { item, x, left, width: wide } of layout(prepared, viewAt(zoom, back + 2, width), NOW).hangs) if (x - 2 > 0 && left - 2 < width && left + wide > 2 && !there.has(item.id)) throw new Error(`${item.name} is gone at ${zoom}, ${back}`);
       }
     }
-    expect(moved).toBeGreaterThan(20);
+    expect(cut).toBeGreaterThan(20);
   }
 });
 

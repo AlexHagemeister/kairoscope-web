@@ -2,7 +2,7 @@
 // then used as Swift uses it. A change on the web that breaks the app fails here, and not on a phone.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createContext, runInContext } from "node:vm";
@@ -49,6 +49,7 @@ function phone() {
   core.resize(WIDTH, HEIGHT, 190, 120, []);
   return {
     core, told, logged, clicks, copies, run,
+    now: () => now,
     last: (what: string) => told.findLast(([one]) => one === what)?.[1],
     tap(x: number, y = LINE) {
       touch(0, x, y);
@@ -91,6 +92,22 @@ function unsent(numbers: Float64Array, length: number, has: Map<number, number>)
 }
 const day = (year: number, month: number, date: number, hour = 12) => ({ v: 1, from: { year, month, day: date, hour, minute: 5 }, about: false });
 const at = (start: object) => ({ start, end: null });
+
+const empty = '{"entries":[],"photos":[]}';
+/** Further out, as often as that, with two fingers. */
+function pinch({ core, run }: ReturnType<typeof phone>, times: number, [from, to] = [170, 20], x = WIDTH / 2) {
+  for (let i = 0; i < times; i++) {
+    const put = (kind: number, apart: number) => [-1, 1].forEach((side, id) => core.touch(kind, id + 1, x + side * apart, 600, 0, id === 0, false));
+    put(0, from);
+    for (let step = 1; step <= 15; step++) {
+      run(16);
+      put(1, from + ((to - from) * step) / 15);
+    }
+    run(150);
+    put(2, to);
+    run(600);
+  }
+}
 
 describe("the core of the iPhone app", () => {
   test("draws the line and says what time it is", () => {
@@ -430,21 +447,6 @@ describe("the core of the iPhone app", () => {
   });
 
   describe("the world's history", () => {
-    const empty = '{"entries":[],"photos":[]}';
-    /** Further out, as often as that, with two fingers. */
-    function pinch({ core, run }: ReturnType<typeof phone>, times: number, [from, to] = [170, 20], x = WIDTH / 2) {
-      for (let i = 0; i < times; i++) {
-        const put = (kind: number, apart: number) => [-1, 1].forEach((side, id) => core.touch(kind, id + 1, x + side * apart, 600, 0, id === 0, false));
-        put(0, from);
-        for (let step = 1; step <= 15; step++) {
-          run(16);
-          put(1, from + ((to - from) * step) / 15);
-        }
-        run(150);
-        put(2, to);
-        run(600);
-      }
-    }
     /** Taps down the column until something of it opens. */
     function openOne(one: ReturnType<typeof phone>, x = WIDTH / 2 - 30) {
       for (let y = LINE - 105; y > 190 && !one.last("read"); y -= 10) one.tap(x, y);
@@ -530,6 +532,70 @@ describe("the core of the iPhone app", () => {
       // And both by their names.
       one.core.pickOf(["e", "big-bang"]);
       expect(JSON.parse(one.last("choose") ?? "[]").map(({ entry }: { entry: string }) => entry)).toEqual(["e", "big-bang"]);
+    });
+  });
+
+  describe("the light at the beginning", () => {
+    /** The first second, around which a pinch has closed. */
+    function atTheLight(isReady = true) {
+      const one = phone();
+      one.core.have(empty);
+      if (isReady) one.core.lights(true);
+      pinch(one, 14);
+      pinch(one, 7, [20, 100], 52);
+      return one;
+    }
+    /** How often it is to be drawn in a second. */
+    function drawn(one: ReturnType<typeof phone>) {
+      let times = 0;
+      for (let i = 0; i < 60; i++) {
+        one.run(16);
+        if (one.core.frame(one.now()) & 4) times++;
+        one.core.light();
+      }
+      return times;
+    }
+
+    test("none of it is there at home, and it is asked for once, when it is near", () => {
+      const one = phone();
+      one.core.have(empty);
+      one.run(1000);
+      expect(one.last("light")).toBeUndefined();
+      pinch(one, 14);
+      expect(one.told.filter(([what]) => what === "light")).toHaveLength(1);
+    });
+
+    test("until it can be drawn the line is plain there, and not dim in a fog that nobody sees", () => {
+      const one = atTheLight(false);
+      expect(drawn(one)).toBe(0);
+      expect(one.core.light()[0]).toBe(0);
+    });
+
+    test("fog stirs, unless the phone asks for less motion, and the widest view rests", () => {
+      const one = atTheLight();
+      expect(drawn(one)).toBeGreaterThan(50);
+      one.core.calm(true);
+      // The one frame in which it comes to rest.
+      expect(drawn(one)).toBeLessThan(2);
+      const wide = phone();
+      wide.core.have(empty);
+      wide.core.lights(true);
+      pinch(wide, 14);
+      wide.core.light();
+      expect(wide.core.light()[0]).toBe(1);
+      expect(drawn(wide)).toBe(0);
+    });
+
+    test("on the way home it fades behind the line, and then it is gone", () => {
+      const one = atTheLight();
+      one.core.returnToNow();
+      one.run(8000);
+      expect(one.core.light()[0]).toBe(0);
+      expect(drawn(one)).toBe(0);
+    });
+
+    test("what it is drawn from is beside the core: clouds, how it thins out, and grain", () => {
+      expect(statSync(path.join(folder, "light.bin")).size).toBe(4 * (256 * 256 + 261 + 1024));
     });
   });
 

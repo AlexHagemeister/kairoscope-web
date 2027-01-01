@@ -34,6 +34,8 @@ export function drawLight(_: unknown, view: View, height: number, beginning: Beg
   if (light.taken) out[6] = 0;
   light.taken = false;
   if (!fill && out[0] === Math.fround(strength)) return;
+  const before = calm && fill ? out.slice() : null;
+  const wasNew = light.isNew;
   light.isNew = true;
   out.set([strength, from, columns, rows, reach, CELL_PX]);
   if (!fill) return;
@@ -61,5 +63,10 @@ export function drawLight(_: unknown, view: View, height: number, beginning: Beg
     out[at + 9] = of.clouds;
     out[at + 10] = of.torn ? 1 : 0;
     out[at + 11] = of.open;
+  }
+  // Fog that does not stir is the same again, and there is nothing to do.
+  if (!wasNew && before?.every((value, i) => i === 6 || value === out[i])) {
+    light.isNew = false;
+    out[6] = 0;
   }
 }

@@ -12,11 +12,15 @@ const SOON = 1000;
 let isReady = false;
 let isAsked = false;
 
-/** The light can be drawn, or not any more. */
+/** What this frame was given has the light. */
+let isLit = false;
+
+/** The light can be drawn. From the next frame on, it is. */
 export const setLights = (is: boolean) => void (isReady = is);
 
 export function beginningOf(view: View, height: number, shape: web.Shape): web.Beginning {
-  if (isReady) return web.beginningOf(view, height, shape);
+  isLit = isReady;
+  if (isLit) return web.beginningOf(view, height, shape);
   const x = xOf(BIG_BANG, view);
   if (!isAsked && x > -SOON * view.width) {
     isAsked = true;
@@ -26,5 +30,5 @@ export function beginningOf(view: View, height: number, shape: web.Shape): web.B
 }
 
 export const drawBeginning: typeof web.drawBeginning = (...all) => {
-  if (isReady) web.drawBeginning(...all);
+  if (isLit) web.drawBeginning(...all);
 };

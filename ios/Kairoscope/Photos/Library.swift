@@ -98,7 +98,10 @@ struct Library: Shelf {
             return PHAsset.fetchAssets(with: .image, options: options).firstObject
         }
         let away = { (one: PHAsset) in abs(one.creationDate?.timeIntervalSince(date) ?? .infinity) }
-        return [one(true), one(false)].compactMap { $0 }.min { away($0) < away($1) }?.localIdentifier
+        let found = [one(true), one(false)].compactMap { $0 }.min { away($0) < away($1) }
+        // The library shows all there is, and of the few that may be seen here the nearest can be years away from then.
+        if let found, !seesAll, away(found) > 45 * 86_400 { return nil }
+        return found?.localIdentifier
     }
 
     // MARK: opening one

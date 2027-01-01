@@ -3,12 +3,12 @@ import UniformTypeIdentifiers
 
 /// A photo as the library's own picker hands it over. That takes no access, and is there only until the app ends.
 struct Handed: @unchecked Sendable {
-    let provider: NSItemProvider
+    let provider: NSItemProvider?
 
     /// Nil when it did not come, such as from iCloud without a connection, or when there is nothing in it: one that was marked as
     /// the library opened comes without its file.
     func data() async -> Data? {
-        guard !provider.registeredTypeIdentifiers.isEmpty else { return nil }
+        guard let provider, !provider.registeredTypeIdentifiers.isEmpty else { return nil }
         let type = provider.registeredTypeIdentifiers.first { UTType($0)?.conforms(to: .image) == true } ?? UTType.image.identifier
         nonisolated(unsafe) var loading: Progress?
         #if targetEnvironment(simulator)

@@ -24,7 +24,8 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
     var onPicked: ([Picked]) -> Void = { _ in }
     struct Picked {
         let asset: String
-        let provider: NSItemProvider
+        /// Nil for the one that the library opened at, which comes out of the library itself.
+        let provider: NSItemProvider?
     }
     /// The photo of the library that it is to open at, if it may be asked.
     var opensAt: () -> String? = { nil }
@@ -66,6 +67,12 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
         guard let self, !chosen.isEmpty else { return }
         onPicked(chosen)
     }
+    /// One tap is one photo. Who wants several says so first, and then the sign that puts them up stands here.
+    private lazy var several = Chip(saying: "several") { [weak self] in
+        self?.isSeveral = true
+        self?.showUp()
+    }
+    private var isSeveral = false
     private lazy var now = Chip(saying: "just now") { [weak self] in
         self?.when.stop()
         self?.onUnsay()
@@ -93,11 +100,12 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
         discBox.addSubview(disc)
         coming.attributedText = Look.words("it is on its way", Look.cormorant(21, 500, italic: true), Look.bright)
         coming.alpha = 0
-        for view in [box, libraryBox, coming, writing, row, discBox, message, shutter, flip, other, up, check, now, pen, when, close] { addSubview(view) }
+        for view in [box, libraryBox, coming, writing, row, discBox, message, shutter, flip, other, several, up, check, now, pen, when, close] { addSubview(view) }
         now.say(Look.words("just now", Look.jost(13), Look.label, spacing: 0.06, underlined: true))
         when.onAsk = { [weak self] in self?.show(.disc) }
         when.onHeight = { [weak self] in self?.setNeedsLayout() }
-        up.alpha = 0
+        several.say(Look.words("several", Look.jost(15), Look.bright, spacing: 0.06))
+        for view in [several, up] { view.alpha = 0 }
         writing.alpha = 0
         writing.onChange = { [weak self] in self?.showPen() }
         // At once as the finger comes down: the best photo is the one they saw.
@@ -122,6 +130,7 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
         reach = .nothing
         message.isHidden = true
         factor = 1
+        isSeveral = false
         under = inThePast ? .library : .camera
         source = under
         show(purpose == .changing || purpose == .dating ? .disc : under, isFirst: true)
@@ -245,19 +254,30 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
     /// It opened at this one, which was marked for that.
     private var openedAt: String?
     private func showUp() {
-        let shows = shows == .library && !chosen.isEmpty && !isBringing
-        up.fade(to: shows ? 1 : 0, 0.2)
+        let isHere = shows == .library && !isBringing
+        several.fade(to: isHere && !isSeveral ? 1 : 0, 0.2)
+        up.fade(to: !isHere || !isSeveral ? 0 : chosen.isEmpty ? 0.35 : 1, 0.2)
+        up.isUserInteractionEnabled = !chosen.isEmpty
         up.accessibilityLabel = chosen.count > 1 ? "put \(chosen.count) photos up" : "put it up"
+    }
+    /// The one that was tapped did not go up, and can be tapped again.
+    func unchoose() {
+        guard !isSeveral, !chosen.isEmpty else { return }
+        picker?.deselectAssets(withIdentifiers: chosen.map(\.asset))
+        chosen = []
     }
     private func removePicker() {
         picker?.willMove(toParent: nil)
         picker?.view.removeFromSuperview()
         picker?.removeFromParent()
-        (picker, chosen, openedAt) = (nil, [], nil)
+        (picker, chosen, openedAt, isMarked, isUnseen) = (nil, [], nil, false, false)
         showUp()
     }
 
     private func addPicker() {
+        #if targetEnvironment(simulator)
+        if StandIn.chooses > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.onPicked(StandIn.chosen()) } }
+        #endif
         let at = opensAt()
         if picker != nil {
             // Another date was said since, and nothing in there would be lost.
@@ -284,7 +304,7 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
         libraryBox.addSubview(picker.view)
         picker.didMove(toParent: host)
         self.picker = picker
-        (openedAt, isMarked, isUnseen) = (at, at != nil, at != nil)
+        (openedAt, isMarked, isUnmarking, isUnseen) = (at, at != nil, false, at != nil)
         if isMarked {
             picker.view.alpha = 0
             // What is in there until the library comes gets there only now.
@@ -296,6 +316,8 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
     /// there then. So it is seen shortly after that, and unmarked when it has settled. Until then what is marked there is not taken
     /// for chosen.
     private var isMarked = false
+    /// From now on it may be this that takes the mark off, and not a finger.
+    private var isUnmarking = false
     private func open(_ picker: PHPickerViewController, from empty: UIViewController?, _ times: Int = 0) {
         guard picker === self.picker, isMarked else { return }
         // Where that is not how it goes, it is long there after two seconds.
@@ -313,6 +335,10 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
     /// Until it answers (didFinishPicking).
     private func unmark(in picker: PHPickerViewController, _ times: Int = 0) {
         guard picker === self.picker, isMarked, let at = openedAt, times < 10 else { return }
+        isUnmarking = true
+        #if targetEnvironment(simulator)
+        if StandIn.keepsMark { return }
+        #endif
         picker.deselectAssets(withIdentifiers: [at])
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.unmark(in: picker, times + 1) }
     }
@@ -321,16 +347,21 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
     func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
         guard picker === self.picker else { return }
         var results = results
+        var tapped: String?
         if isMarked, let at = openedAt {
-            if let marked = results.firstIndex(where: { $0.assetIdentifier == at }) {
-                results.remove(at: marked)
-                if !results.isEmpty { picker.deselectAssets(withIdentifiers: [at]) }
-            } else {
+            if let marked = results.firstIndex(where: { $0.assetIdentifier == at }) { results.remove(at: marked) } else {
+                // A finger took the mark off before this did: it is the one they want.
+                if results.isEmpty, !isUnmarking { tapped = at }
                 isMarked = false
             }
         }
         chosen = results.compactMap { one in one.assetIdentifier.map { Picked(asset: $0, provider: one.itemProvider) } }
+        if isSeveral || isBringing { return showUp() }
+        if let tapped { return onPicked([Picked(asset: tapped, provider: nil)]) }
+        // A finger that went across several means all of them.
+        if chosen.count > 1 { isSeveral = true }
         showUp()
+        if chosen.count == 1 { onPicked(chosen) }
     }
 
     // MARK: fingers
@@ -402,7 +433,11 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
         other.frame = CGRect(x: box.frame.minX + 20, y: y - 28, width: 56, height: 56)
         other.backgroundColor = UIColor(red: 5 / 255, green: 4 / 255, blue: 3 / 255, alpha: 0.55)
         other.layer.cornerRadius = 28
-        up.frame = CGRect(x: w / 2 - 32, y: y - 32, width: 64, height: 64)
+        several.sizeToFit()
+        several.frame = CGRect(x: box.frame.maxX - 20 - several.bounds.width - 32, y: y - 22, width: several.bounds.width + 32, height: 44)
+        several.backgroundColor = other.backgroundColor?.withAlphaComponent(0.8)
+        several.layer.cornerRadius = 22
+        up.frame = CGRect(x: box.frame.maxX - 84, y: y - 32, width: 64, height: 64)
         up.backgroundColor = other.backgroundColor?.withAlphaComponent(0.8)
         up.layer.cornerRadius = 32
         flip.backgroundColor = other.backgroundColor

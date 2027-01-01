@@ -1,4 +1,5 @@
 #if targetEnvironment(simulator)
+import Photos
 import UIKit
 
 /// STAND-IN. A simulator has no camera, so this draws something to look at and to shoot. It is in no build for a phone.
@@ -21,6 +22,17 @@ final class StandIn: Eye {
     private static var fails = Int(ProcessInfo.processInfo.environment["LIBRARY_FAILS"] ?? "") ?? 0
     /// As if they had said no to the camera: CAMERA_DENIED=1.
     private static let isDenied = ProcessInfo.processInfo.environment["CAMERA_DENIED"] != nil
+    /// As if they had marked that many in the library, the newest first, and sent them up: CHOOSE=300.
+    static let chooses = Int(ProcessInfo.processInfo.environment["CHOOSE"] ?? "") ?? 0
+    static func chosen() -> [Panel.Picked] {
+        let options = PHFetchOptions()
+        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+        options.fetchLimit = chooses
+        let all = PHAsset.fetchAssets(with: .image, options: options)
+        return (0..<all.count).map { Panel.Picked(asset: all[$0].localIdentifier, provider: nil) }
+    }
+    /// As if a later iOS did not take a mark off: KEEPS_MARK=1.
+    static let keepsMark = ProcessInfo.processInfo.environment["KEEPS_MARK"] != nil
     static func slowLibrary() async throws {
         if fails > 0 {
             fails -= 1

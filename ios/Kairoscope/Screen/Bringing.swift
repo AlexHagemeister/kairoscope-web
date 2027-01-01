@@ -72,8 +72,12 @@ final class Bringing {
     private func bring(_ one: Batch.One, of id: String) async {
         let handed = handed[one.asset]
         let came = await keeper.bring(one, of: id, picked: { await handed?.data() }, when: core.dated)
-        // They may have taken it all back while it came.
-        guard going[id] != nil else { return }
+        // They may have taken it all back while it came, and then it was written down just before that.
+        guard going[id] != nil else {
+            guard case .put(let entry, let photo, _) = came, let isJoining = undone[id] else { return }
+            do { if isJoining { try keeper.store.remove(photo: photo.id) } else { _ = try keeper.store.remove(entry: entry.id) } } catch { NSLog("One that was taken back could not be taken off: \(error)") }
+            return
+        }
         switch came {
         case .put(let entry, let photo, let copy):
             if going[id]?.entries.contains(entry.id) == false { going[id]?.entries.append(entry.id) }
@@ -122,8 +126,11 @@ final class Bringing {
 
     // MARK: ending it
 
+    /// What they took back, and whether it went onto a moment that was there.
+    private var undone: [String: Bool] = [:]
     /// Nothing more of it comes. Gives what was made so far. Taking that off is for whoever asks.
-    func stop(_ id: String) -> Going? {
+    func stop(_ id: String, isJoining: Bool = false) -> Going? {
+        undone[id] = isJoining
         tasks.removeValue(forKey: id)?.cancel()
         fresh[id] = nil
         undated[id] = nil

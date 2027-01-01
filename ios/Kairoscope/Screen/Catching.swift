@@ -515,6 +515,7 @@ final class Catching {
     private func comesNot(_ why: String? = nil) {
         coming = nil
         panel.brings(false)
+        panel.unchoose()
         panel.reach = .all
         if let why { onProblem(why, false) }
     }
@@ -600,7 +601,7 @@ final class Catching {
         // Of those that were to go on a moment none is there yet.
         if let batch = onward {
             onward = nil
-            _ = bringing.stop(batch)
+            _ = bringing.stop(batch, isJoining: true)
             try? store.takeBack(batch, [])
         }
         panel.brings(false)

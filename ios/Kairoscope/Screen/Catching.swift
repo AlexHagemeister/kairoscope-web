@@ -309,8 +309,9 @@ final class Catching {
         panel.blink()
         let when = core.when("took", now.timeIntervalSince1970 * 1000)
         let moment = joined.flatMap(store.entry)
-        let said = when == nil || moment != nil ? (name: "", words: nil, from: nil) : wordsToTake()
-        let entry = when.map { moment ?? Entry(id: Catching.newID(), name: said.name, words: said.words, timing: $0.timing) }
+        let said = when == nil || joined != nil ? (name: "", words: nil, from: nil) : wordsToTake()
+        // A moment that cannot be read just now gets no photo, and no other one is made in its place.
+        let entry = joined != nil && moment == nil ? nil : when.map { moment ?? Entry(id: Catching.newID(), name: said.name, words: said.words, timing: $0.timing) }
         let photo = entry.map { Photo(id: id, entry: $0.id, place: next(on: $0.id), taken: when?.taken, ratio: seen.size.width / seen.size.height) }
         let small = Catching.small(seen)
         let isOnLine = keeper.began(id, at: now, entry, photo, from: said.from)
@@ -477,6 +478,10 @@ final class Catching {
     }
     private func chose(_ data: Data, _ small: CGImage, _ asset: String, _ when: Core.When) async {
         let moment = joined.flatMap(store.entry)
+        guard joined == nil || moment != nil else {
+            panel.reach = .all
+            return onProblem(Catching.noRoom, false)
+        }
         let words = moment == nil ? wordsToTake() : (name: "", words: nil, from: nil)
         let entry = moment ?? Entry(id: Catching.newID(), name: words.name, words: words.words, timing: when.timing)
         let photo = Photo(id: Catching.newID(), entry: entry.id, place: next(on: entry.id), taken: when.taken, ratio: Double(small.width) / Double(small.height), asset: asset)

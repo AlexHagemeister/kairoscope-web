@@ -62,10 +62,12 @@ xcodebuild archive -quiet "${project[@]}" -archivePath "$work/app.xcarchive" -de
 # What App Store Connect turns a build away for, or what the app does not start without.
 app="$work/app.xcarchive/Products/Applications/Kairoscope.app"
 says() { /usr/libexec/PlistBuddy -c "Print :$1" "$app/Info.plist" 2>/dev/null || true; }
-for file in core.js PrivacyInfo.xcprivacy Assets.car Jost-Light.ttf CormorantGaramond.ttf CormorantGaramond-Italic.ttf; do
+for file in core.js PrivacyInfo.xcprivacy Assets.car Jost-Light.ttf CormorantGaramond.ttf CormorantGaramond-Italic.ttf FONTS-LICENSE.txt; do
   [ -s "$app/$file" ] || no "$file is missing in the app."
 done
 plutil -lint -s "$app/PrivacyInfo.xcprivacy" || no "The privacy manifest cannot be read."
+# What the server keeps of whoever signs in (users in src/server/db/schema.ts).
+for kind in Name EmailAddress UserID; do grep -q "NSPrivacyCollectedDataType$kind<" "$app/PrivacyInfo.xcprivacy" || no "The privacy manifest leaves out $kind."; done
 # What the app uses of Apple's lists of APIs that need a reason (NSPrivacyAccessedAPIType in Apple's documentation), by the names
 # that stand in the program itself: functions and constants as they are linked, and methods among its words.
 uses="$(xcrun nm -uj "$app/Kairoscope"; xcrun strings -a "$app/Kairoscope")"

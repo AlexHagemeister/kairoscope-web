@@ -40,6 +40,9 @@ final class Screen: UIViewController {
         catching.onProblem = { [weak self] in self?.tell($0, inSettings: $1) }
         opening.onProblem = { [weak self] in self?.tell($0) }
         opening.onWhen = { [weak self] in self?.catching.change($0) }
+        opening.onAdd = { [weak self] in self?.catching.add(to: $0) }
+        catching.onBack = { [weak self] in self?.opening.comeBack(with: $0) }
+        catching.onNews = { [weak self] in self?.opening.lookAgain(at: $0) }
 
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(left), name: UIApplication.didEnterBackgroundNotification, object: nil)
@@ -88,6 +91,7 @@ final class Screen: UIViewController {
     }
 
     @objc private func left() {
+        opening.left()
         catching.left()
         line.rest(true)
     }

@@ -2,12 +2,16 @@ import UIKit
 import UniformTypeIdentifiers
 
 /// A moment is caught: a tap on the line, and the camera is there. A photo flies to its point, a few words go up, or one is
-/// chosen out of the library for a time that is over. Saying anew when something was happens here too, since it takes the disc.
+/// chosen out of the library for a time that is over. Saying anew when something was happens here too, since it takes the disc,
+/// and so does giving it another photo.
 @MainActor
 final class Catching {
-    private enum State: Equatable { case idle, adding, changing(String) }
+    private enum State: Equatable { case idle, adding, changing(String), joining(String) }
     private var state = State.idle
     var isIdle: Bool { state == .idle }
+    /// The moment that gets another photo.
+    private var joined: String? { if case .joining(let id) = state { id } else { nil } }
+    private var isTaking: Bool { state == .adding || joined != nil }
 
     private let line: LineView
     private let keeper: Keeper
@@ -21,6 +25,15 @@ final class Catching {
     /// Takes something off the line.
     var onUndo: (_ entry: String) -> Void = { _ in }
     var onSay: (_ entry: String, _ title: String) -> Void = { _, _ in }
+    /// It is over with the moment that was to get another photo. It may have got one, which is there now, in the hand.
+    struct Got {
+        let photo: String
+        let image: UIImage
+        let from: CGRect
+    }
+    var onBack: (Got?) -> Void = { _ in }
+    /// Something else is known of a photo: it is in the library, or is not and will not be yet, or was lost.
+    var onNews: (_ photo: String) -> Void = { _ in }
     /// Something that has to be said, wherever they are by now.
     var onProblem: (_ words: String, _ inSettings: Bool) -> Void = { _, _ in }
 
@@ -90,14 +103,23 @@ final class Catching {
         feel.ready()
         // What was written and not put up is still there.
         panel.writing.draft = store.note(Catching.draft).flatMap { try? JSONDecoder().decode(Writing.Draft.self, from: Data($0.utf8)) } ?? Writing.Draft()
-        panel.open(inThePast: inThePast, changing: false)
+        panel.open(inThePast: inThePast, for: .adding)
         line.raise(true, soon: true)
     }
     /// Something that is on the line gets another date.
     func change(_ entry: String) {
         state = .changing(entry)
         core.call("edit", entry)
-        panel.open(inThePast: true, changing: true)
+        panel.open(inThePast: true, for: .changing)
+        panel.reach = .all
+        line.raise(true)
+    }
+    /// Something that is on the line gets another photo, and stays where it is, whatever the photo says.
+    func add(to entry: String) {
+        state = .joining(entry)
+        line.isUserInteractionEnabled = false
+        panel.open(inThePast: core.call("isLately", entry)?.toBool() != true, for: .joining)
+        core.call("edit", entry)
         panel.reach = .all
         line.raise(true)
     }
@@ -106,14 +128,17 @@ final class Catching {
         core.call("close")
         wentHome()
     }
-    private func wentHome() {
+    private func wentHome(with got: Got? = nil) {
         letGoOfBringing()
         keepDraft()
+        let isBack = joined != nil
         state = .idle
         line.disc = nil
         panel.leave()
         eye.close()
         line.raise(false)
+        line.isUserInteractionEnabled = true
+        if isBack { onBack(got) }
     }
     func left() {
         offer.leave()
@@ -121,7 +146,7 @@ final class Catching {
         eye.close()
         feel.rest()
     }
-    func cameBack() { if state == .adding && panel.shows == .camera { shows(.camera) } }
+    func cameBack() { if isTaking && panel.shows == .camera { shows(.camera) } }
 
     private func shows(_ what: Panel.Shows) {
         if what == .disc {
@@ -205,11 +230,11 @@ final class Catching {
     // MARK: a photo from the camera
 
     private static func newID() -> String { UUID().uuidString.lowercased() }
-    /// Photos on their way to the line. They are written down already, and the line has not got them yet.
+    /// New moments and their photos on their way to the line. They are written down already, and the line has not got them yet.
     private var inTheAir: Set<String> = []
 
     private func shoot() {
-        guard state == .adding, panel.shows == .camera else { return }
+        guard isTaking, panel.shows == .camera else { return }
         // Set off before anything else, so that nothing lies between the thumb and the photo.
         let id = Catching.newID()
         var hasCome = false
@@ -228,12 +253,15 @@ final class Catching {
         panel.reach = .nothing
         panel.blink()
         let when = core.when("took", now.timeIntervalSince1970 * 1000)
-        let said = when == nil ? ("", nil) : takeWords()
-        let entry = when.map { Entry(id: Catching.newID(), name: said.0, words: said.1, timing: $0.timing) }
-        let photo = entry.map { Photo(id: id, entry: $0.id, taken: when?.taken, ratio: seen.size.width / seen.size.height) }
+        let moment = joined.flatMap(store.entry)
+        let said = when == nil || moment != nil ? ("", nil) : takeWords()
+        let entry = when.map { moment ?? Entry(id: Catching.newID(), name: said.0, words: said.1, timing: $0.timing) }
+        let photo = entry.map { Photo(id: id, entry: $0.id, place: next(on: $0.id), taken: when?.taken, ratio: seen.size.width / seen.size.height) }
         let small = Catching.small(seen)
         let isOnLine = keeper.began(id, at: now, entry, photo)
-        if isOnLine { inTheAir.insert(id) } else {
+        if isOnLine {
+            if let entry, moment == nil { inTheAir.formUnion([id, entry.id]) }
+        } else {
             panel.reach = .all
             onProblem("That photo could not be put on the line. It goes into your library.", false)
         }
@@ -249,15 +277,22 @@ final class Catching {
                 still.removeFromSuperview()
             }
             let isAllowed = shelf.isAllowed
-            if isAllowed, isOnLine, let when, let view = panel.superview {
+            if moment != nil {
+                // Also when it may not go into the library. Where it is opened it says so.
+                if isOnLine, let photo { join(photo, small, seen, from: panel.box.convert(panel.box.bounds, to: nil)) }
+            } else if isAllowed, isOnLine, let when, let view = panel.superview {
                 panel.fade(to: 0, 0.28)
                 Flight.toss(seen, from: panel.box.convert(panel.box.bounds, to: view), to: CGPoint(x: when.x, y: line.raisedTo), in: view, above: panel) { self.land(id, small) }
             }
             if !hasCome { await withCheckedContinuation { waits = $0 } }
             switch await keeper.keep(id) {
-            case .kept: await keeper.lookUp()
+            case .kept:
+                onNews(id)
+                await keeper.lookUp()
+            case .later where !isAllowed && moment != nil: onNews(id)
             case .later where !isAllowed: leaveWaiting(id, small, over: seen)
             case .later(let isForbidden):
+                onNews(id)
                 onProblem(isForbidden ? "That photo is not in your library yet. Kairoscope may not put photos there." : "That photo is not in your library yet. Kairoscope tries again when you come back to it.", isForbidden)
             case .lost:
                 if let entry { lost(entry.id, photo: id) }
@@ -268,17 +303,28 @@ final class Catching {
     /// What was written with it stays.
     private func lost(_ entry: String, photo: String) {
         line.copies.forget([photo])
+        onNews(photo)
         if offer.id == entry && store.entry(entry) == nil { offer.leave(keeping: false) }
         // In the air, it finds that out as it lands.
         if !inTheAir.contains(photo) { line.show(without: inTheAir) }
         else if state == .adding && !shelf.isAllowed {
-            inTheAir.remove(photo)
+            inTheAir.subtract([photo, entry])
             close()
         }
     }
+    /// After those that are there.
+    private func next(on entry: String) -> Double { (store.photos(of: entry).map(\.place).max() ?? 0) + 1 }
+    /// It does not go by the line: they came from the opened moment, and it goes there.
+    private func join(_ photo: Photo, _ small: CGImage?, _ image: UIImage, from: CGRect) {
+        keep(small, for: photo.id)
+        core.call("join", photo.forCore)
+        core.call("close")
+        feel.land()
+        wentHome(with: Got(photo: photo.id, image: image, from: from))
+    }
     /// Kairoscope may not put it into the library. It is on the line, and its file stays here until the library may have it.
     private func leaveWaiting(_ id: String, _ small: CGImage?, over seen: UIImage) {
-        inTheAir.remove(id)
+        arrived(id)
         keep(small, for: id)
         line.show(without: inTheAir)
         guard state == .adding else { return }
@@ -295,10 +341,17 @@ final class Catching {
     private func hasCopy(_ id: String, _ copy: CGImage) {
         line.copies.show(copy, for: id)
         if !inTheAir.contains(id), let photo = store.photo(id) { core.call("put", photo.forCore) }
+        onNews(id)
+    }
+    /// False when it was not in the air any more.
+    @discardableResult
+    private func arrived(_ id: String) -> Bool {
+        if let photo = store.photo(id) { inTheAir.remove(photo.entry) }
+        return inTheAir.remove(id) != nil
     }
 
     private func land(_ id: String, _ small: CGImage?) {
-        guard inTheAir.remove(id) != nil else { return }
+        guard arrived(id) else { return }
         // It may have been lost meanwhile.
         guard let photo = store.photo(id), let entry = store.entry(photo.entry) else {
             line.show(without: inTheAir)
@@ -336,7 +389,7 @@ final class Catching {
     private var bringingIt: Progress?
 
     private func picked(_ provider: NSItemProvider, _ asset: String?) {
-        guard state == .adding, let asset else { return onProblem("That photo could not be read.", false) }
+        guard isTaking, let asset else { return onProblem("That photo could not be read.", false) }
         panel.reach = .signs
         let type = provider.registeredTypeIdentifiers.first { UTType($0)?.conforms(to: .image) == true } ?? UTType.image.identifier
         let adding = UUID()
@@ -350,7 +403,7 @@ final class Catching {
                 #if targetEnvironment(simulator)
                 try? await Task.sleep(for: .seconds(StandIn.bringing))
                 #endif
-                guard self.bringing == adding, self.state == .adding else { return }
+                guard self.bringing == adding, self.isTaking else { return }
                 self.bringing = nil
                 self.panel.brings(false)
                 guard let data, let small else {
@@ -359,19 +412,20 @@ final class Catching {
                 }
                 // To open it again later, it has to be allowed to see it. Without that, its small copy is on the line all the same.
                 _ = await self.shelf.ask()
-                guard self.state == .adding, let when = self.core.when("chose", said.when, said.fraction, said.offset) else { return }
+                guard self.isTaking, let when = self.core.when("chose", said.when, said.fraction, said.offset) else { return }
                 await self.chose(data, small, asset, when)
             }
         }
     }
     private func chose(_ data: Data, _ small: CGImage, _ asset: String, _ when: Core.When) async {
-        let words = takeWords()
-        let entry = Entry(id: Catching.newID(), name: words.name, words: words.words, timing: when.timing)
-        let photo = Photo(id: Catching.newID(), entry: entry.id, taken: when.taken, ratio: Double(small.width) / Double(small.height), asset: asset)
-        inTheAir.insert(photo.id)
+        let moment = joined.flatMap(store.entry)
+        let words = moment == nil ? takeWords() : (name: "", words: nil)
+        let entry = moment ?? Entry(id: Catching.newID(), name: words.name, words: words.words, timing: when.timing)
+        let photo = Photo(id: Catching.newID(), entry: entry.id, place: next(on: entry.id), taken: when.taken, ratio: Double(small.width) / Double(small.height), asset: asset)
+        if moment == nil { inTheAir.formUnion([photo.id, entry.id]) }
         panel.reach = .nothing
         guard keeper.add(entry, photo), let view = panel.superview else {
-            inTheAir.remove(photo.id)
+            inTheAir.subtract([photo.id, entry.id])
             panel.reach = .all
             return onProblem(Catching.noRoom, false)
         }
@@ -379,8 +433,10 @@ final class Catching {
         let middle = panel.convert(CGPoint(x: panel.bounds.midX, y: panel.bounds.midY), to: view)
         let width = view.bounds.width * 0.5
         let from = CGRect(x: middle.x - width / 2, y: middle.y - width / 2 / photo.ratio, width: width, height: width / photo.ratio)
-        panel.fade(to: 0, 0.28)
-        Flight.toss(UIImage(cgImage: small), from: from, to: CGPoint(x: when.x, y: line.raisedTo), in: view, above: panel) { self.land(photo.id, small) }
+        if moment != nil { join(photo, small, UIImage(cgImage: small), from: from) } else {
+            panel.fade(to: 0, 0.28)
+            Flight.toss(UIImage(cgImage: small), from: from, to: CGPoint(x: when.x, y: line.raisedTo), in: view, above: panel) { self.land(photo.id, small) }
+        }
         await keeper.read(data, of: photo.id, asItStays: true)
         await keeper.lookUp()
     }

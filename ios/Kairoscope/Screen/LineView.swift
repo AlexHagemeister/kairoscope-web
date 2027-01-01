@@ -62,6 +62,7 @@ final class LineView: UIView {
         back.numberOfLines = 2
         back.attributedText = Look.words("DOUBLE-TAP TO RETURN\nTO THE PRESENT MOMENT", Look.jost(11), Look.label, spacing: 0.24, lineHeight: 16)
         back.alpha = 0
+        NotificationCenter.default.addObserver(self, selector: #selector(isShort), name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(calm), name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
         calm()
         let link = CADisplayLink(target: self, selector: #selector(drawFrame))
@@ -70,16 +71,18 @@ final class LineView: UIView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    /// Everything there is, but for what is still in the air.
+    /// Everything there is, but for the moments and photos that are still in the air.
     func show(without inTheAir: Set<String> = []) {
-        let photos = store.photos()
-        let coming = Set(photos.filter { inTheAir.contains($0.id) }.map(\.entry))
-        core.have(store.entries().filter { !coming.contains($0.id) }, photos.filter { !inTheAir.contains($0.id) })
+        core.have(store.entries().filter { !inTheAir.contains($0.id) }, store.photos().filter { !inTheAir.contains($0.id) })
     }
     func rest(_ isResting: Bool) {
         core.call("hide", isResting)
         link?.isPaused = isResting
     }
+    /// Small copies that are off the screen leave memory. The core knows which, and asks again when one is seen.
+    private func thin(to most: Int) { copies.forget(core.call("thin", most)?.toArray() as? [String] ?? []) }
+    @objc private func isShort() { thin(to: 0) }
+    private var frames = 0
     @objc private func calm() { core.call("calm", UIAccessibility.isReduceMotionEnabled) }
 
     // MARK: places (DESIGN.md, "Places on the screen")
@@ -154,6 +157,8 @@ final class LineView: UIView {
         }
         let gone = Array(Set(canvas.letGo() + (disc?.letGo() ?? [])))
         if !gone.isEmpty { core.call("letGo", gone) }
+        frames += 1
+        if frames % 120 == 0, copies.count > Copies.most { thin(to: Copies.most) }
         if !times.isHidden { times.count(link, core: asked - began, line: canvas.spent, disc: disc?.spent ?? 0) }
     }
     @objc private func toggleTimes(_ press: UILongPressGestureRecognizer) {

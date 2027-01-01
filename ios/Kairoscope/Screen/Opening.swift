@@ -11,6 +11,8 @@ final class Opening {
 
     /// They want to say anew when it was.
     var onWhen: (_ entry: String) -> Void = { _ in }
+    /// They want another photo on it.
+    var onAdd: (_ entry: String) -> Void = { _ in }
     var onProblem: (String) -> Void = { _ in }
 
     init(line: LineView, keeper: Keeper) { (self.line, self.keeper) = (line, keeper) }
@@ -21,13 +23,14 @@ final class Opening {
         let viewer = Viewer(opened, store: store) { [line] in line.core.call("when", $0)?.toString() ?? "" }
         viewer.frame = view.bounds
         viewer.onClose = { [weak self] in self?.close() }
-        viewer.onSay = { [weak self] in self?.say($0, $1, $2) }
+        viewer.onSay = { [weak self] in self?.say($0, $1, $2) ?? true }
         viewer.isOnItsWay = { [keeper] in keeper.working.contains($0) }
-        viewer.onRemove = { [weak self] in self?.remove($0, staying: $1) }
+        viewer.onRemove = { [weak self] in self?.remove($0, only: $1, staying: $2) }
         viewer.onWhen = { [weak self] entry in
             self?.close(toTheLine: false)
             self?.onWhen(entry)
         }
+        viewer.onAdd = { [weak self] in self?.stepAside(for: $0) }
         self.viewer = viewer
         line.isCovered = true
         view.addSubview(viewer)
@@ -39,6 +42,29 @@ final class Opening {
         Flight.move(viewer.pictureShown, from: from, to: viewer.pictureFrame, in: view) { viewer.hidePicture(false) }
     }
     func layout(_ bounds: CGRect) { viewer?.frame = bounds }
+    /// The app may be gone after this, and what is being written with it.
+    func left() { viewer?.keep() }
+
+    /// It waits unseen while another photo is taken or chosen for it.
+    private func stepAside(for entry: String) {
+        viewer?.fade(to: 0, 0.2)
+        line.isCovered = false
+        onAdd(entry)
+    }
+    func comeBack(with got: Catching.Got?) {
+        guard let viewer, let view = viewer.superview else { return }
+        line.isCovered = true
+        viewer.fade(to: 1, 0.3)
+        guard let got else { return }
+        viewer.add(got.photo)
+        viewer.layoutIfNeeded()
+        viewer.hidePicture(true)
+        Flight.move(got.image, from: view.convert(got.from, from: nil), to: viewer.pictureFrame, in: view) { viewer.hidePicture(false) }
+    }
+    func lookAgain(at photo: String) {
+        guard let viewer else { return }
+        if store.photo(photo) != nil { viewer.lookAgain(at: photo) } else if !viewer.drop(photo) { close(toTheLine: false) }
+    }
 
     private func close(toTheLine: Bool = true) {
         guard let viewer, let view = viewer.superview else { return }
@@ -54,26 +80,44 @@ final class Opening {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { viewer.removeFromSuperview() }
     }
 
-    /// Other words for something that is there.
-    func say(_ id: String, _ title: String, _ more: String) {
-        guard var entry = store.entry(id) else { return }
+    /// Other words for something that is there. False when they could not be kept, which they are told.
+    @discardableResult
+    func say(_ id: String, _ title: String, _ more: String) -> Bool {
+        guard var entry = store.entry(id) else { return true }
         let reads = line.core.reads(title, more)
-        if let problem = reads.problem { return onProblem(problem) }
+        if let problem = reads.problem {
+            onProblem(problem)
+            return false
+        }
         let (name, words) = (reads.name ?? "", reads.words)
-        guard name != entry.name || words != entry.words else { return }
+        guard name != entry.name || words != entry.words else { return true }
         // All that a moment without a photo has is its words, and taking it off the line is another thing.
-        guard !reads.isNothing || !store.photos(of: id).isEmpty else { return }
+        guard !reads.isNothing || !store.photos(of: id).isEmpty else { return true }
         (entry.name, entry.words) = (name, words)
-        do { try store.put(entry) } catch { return onProblem(Catching.noRoom) }
+        do { try store.put(entry) } catch {
+            onProblem(Catching.noRoom)
+            return false
+        }
         line.core.call("say", id, name, words ?? "")
+        return true
     }
 
     /// Off the line. What is nowhere else goes altogether, if that is what they were told.
-    private func remove(_ id: String, staying: Bool) {
+    private func remove(_ id: String, only photo: String?, staying: Bool) {
+        if let photo { return remove(photo: photo, staying: staying) }
         close(toTheLine: false)
         let photos = store.photos(of: id)
         guard takeOff(id) else { return }
         if !staying { for photo in photos where photo.asset == nil { _ = keeper.erase(photo.id) } }
+    }
+    /// One of several. The moment stays, with the others and its words.
+    private func remove(photo id: String, staying: Bool) {
+        let isHere = store.photo(id)?.asset == nil
+        do { try store.remove(photo: id) } catch { return onProblem(Catching.noRoom) }
+        line.core.call("part", id)
+        line.copies.forget([id])
+        if !staying && isHere { _ = keeper.erase(id) }
+        if viewer?.drop(id) == false { close(toTheLine: false) }
     }
     @discardableResult
     func takeOff(_ id: String) -> Bool {

@@ -11,10 +11,13 @@ final class Copies: @unchecked Sendable {
     private let reading = DispatchQueue(label: "copies", qos: .userInitiated)
     /// In px. On the line none is drawn larger than about 90 points.
     private static let longest = 360
+    /// How many stay when they are off the screen: about 45 MB.
+    static let most = 120
 
     init(_ store: Store) { self.store = store }
 
     subscript(id: String) -> CGImage? { lock.withLock { all[id] } }
+    var count: Int { lock.withLock { all.count } }
 
     /// Nothing while there is none, and then it is on its way.
     func size(_ id: String) -> (Int, Int) {

@@ -9,6 +9,8 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
     enum Reach { case nothing, signs, all }
     var reach = Reach.nothing
     private(set) var shows = Shows.camera
+    /// What it is up for: something new, another date for what is there, or another photo for it.
+    enum Purpose { case adding, changing, joining }
     private var under = Shows.camera
     /// Where the picture comes from, when one goes back from writing.
     private var source = Shows.camera
@@ -54,7 +56,7 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
     private lazy var now = Chip(saying: "just now") { [weak self] in self?.onUnsay() }
     /// It began in the past, so the library is there too.
     private var isPast = false
-    private var changes = false
+    private var purpose = Purpose.adding
     private var factor: CGFloat = 1
     private var isSeen = false
 
@@ -97,17 +99,19 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
 
     // MARK: what it shows
 
-    func open(inThePast: Bool, changing: Bool) {
-        (isPast, changes) = (inThePast, changing)
+    func open(inThePast: Bool, for purpose: Purpose) {
+        (isPast, self.purpose) = (inThePast, purpose)
+        // Another photo does not change when it was.
+        when.isUserInteractionEnabled = purpose != .joining
         hasWritten = false
         reach = .nothing
         message.isHidden = true
         factor = 1
         under = inThePast ? .library : .camera
         source = under
-        show(changing ? .disc : under, isFirst: true)
+        show(purpose == .changing ? .disc : under, isFirst: true)
         // Above it the line glides, and it comes as the line makes room.
-        fade(to: 1, 0.3, after: changing ? 0 : 0.16)
+        fade(to: 1, 0.3, after: purpose == .adding ? 0.16 : 0)
     }
     func leave() {
         reach = .nothing
@@ -130,13 +134,14 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
         box.fade(to: next == .camera ? 1 : 0, seconds)
         libraryBox.fade(to: next == .library ? 1 : 0, seconds)
         writing.fade(to: next == .words ? 1 : 0, seconds)
-        pen.fade(to: next == .disc ? 0 : 1, seconds)
+        // What is said of a moment that is there is said where it is opened.
+        pen.fade(to: next == .disc || purpose == .joining ? 0 : 1, seconds)
         showPen()
         if next == .words { writing.begin() } else { writing.endEditing(true) }
         for view in [discBox, check] { view.fade(to: next == .disc ? 1 : 0, seconds) }
-        now.fade(to: next == .disc && !changes ? 1 : 0, seconds)
+        now.fade(to: next == .disc && purpose != .changing ? 1 : 0, seconds)
         for view in [shutter, flip] { view.fade(to: next == .camera && message.isHidden ? 1 : 0, seconds) }
-        other.fade(to: isPast && (next == .camera || next == .library) ? 1 : 0, seconds)
+        other.fade(to: (isPast || purpose == .joining) && (next == .camera || next == .library) ? 1 : 0, seconds)
         if next == .camera || next == .library {
             let isLibrary = next == .library
             other.setImage(Look.sign(isLibrary ? .camera : .photos, 26, Look.bright), for: .normal)
@@ -165,7 +170,7 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
 
     func say(when text: String) {
         let size: CGFloat = text.count > 34 ? 13 : 15
-        when.say(Look.words(text, Look.jost(size), Look.gold, spacing: 0.06, underlined: true))
+        when.say(Look.words(text, Look.jost(size), purpose == .joining ? Look.label : Look.gold, spacing: 0.06, underlined: purpose != .joining))
         setNeedsLayout()
     }
 

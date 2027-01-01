@@ -53,7 +53,7 @@ func backupChecks() throws {
     try set(false, other)
     try set(true, own)
     store = try place.open()
-    try store.thinCopies(to: 1_000_000)
+    store.markCopies()
     expect(try isLeftOut(own, false) && isLeftOut(other, true), "each start puts the marks right, in both directions")
 
     // The same photo on both. One without words becomes the account's, and one with words stays from here.

@@ -330,10 +330,8 @@ extension Store {
     /// It was looked at, so it is the last to go.
     func touch(copyOf id: String) { try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: copy(id).path) }
     /// Erases the ones that were looked at longest ago, until there are no more than `most` bytes. Only what the server can give
-    /// again: of a photo from here, this may be the only copy. Each start comes by here, beside the main thread, so the marks are
-    /// put right here too.
+    /// again: of a photo from here, this may be the only copy.
     func thinCopies(to most: Int) throws {
-        markCopies()
         let theirs = Set(try database.rows("SELECT id FROM photos WHERE version IS NOT NULL") { $0.text(0)! })
         var all = Store.files(in: copy("").deletingLastPathComponent()).compactMap { file -> (id: String, at: Date, bytes: Int)? in
             let id = file.deletingPathExtension().lastPathComponent

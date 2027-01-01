@@ -18,6 +18,7 @@ final class Licenses: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = Look.ground
+        view.accessibilityViewIsModal = true
         heading.attributedText = NSAttributedString(string: "Font licenses", attributes: [.font: Look.cormorant(21, 600, italic: true), .foregroundColor: Look.gold])
         heading.accessibilityTraits = .header
         let lines = NSMutableParagraphStyle()

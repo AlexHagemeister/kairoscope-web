@@ -348,7 +348,7 @@ extension Store {
     // MARK: other words
 
     /// Other words for something that they looked at. `was` is what they saw. If it says something else by now, such as what came from
-    /// the account meanwhile, both are kept, and if it is gone, what they wrote stands by itself. Gives what it says now.
+    /// the account meanwhile, the two are put together, and if it is gone, what they wrote stands by itself. Gives what it says now.
     @discardableResult
     func say(_ name: String, _ words: String?, of was: Entry) throws -> Entry {
         try database.change {

@@ -256,12 +256,12 @@ final class LineView: UIView {
     /// What the light at the beginning is drawn with. It gets ready when one is still a few pinches away.
     private var lights: Light.Kit?
     private func readyLights() {
-        DispatchQueue.global(qos: .userInitiated).async {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let file = Bundle.main.url(forResource: "light", withExtension: "bin"), let kit = Light.Kit(tables: file) else { return }
-            DispatchQueue.main.async { [weak self] in
+            DispatchQueue.main.async {
                 guard let self else { return }
-                lights = kit
-                core.call("lights", true)
+                self.lights = kit
+                self.core.call("lights", true)
             }
         }
     }

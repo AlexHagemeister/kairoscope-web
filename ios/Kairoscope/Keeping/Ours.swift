@@ -284,9 +284,12 @@ extension Store {
             if try version == 0 || isUnsent(.entry, theirs.id) {
                 // An answer got lost, and nobody else changed it.
                 if try tried(theirs.id).contains(new) { all = mine } else {
-                    let base = try base(theirs.id)
-                    let isJustTaken = try base == nil && photos(of: theirs.id).contains { $0.taken.map { Given.isJust(mine.timing, $0) } == true }
-                    (all, left) = Content.merged(mine, new, since: base, isDateJustTaken: isJustTaken)
+                    let (known, photos) = try (base(theirs.id), photos(of: theirs.id))
+                    func merged(_ one: Content, since base: Content?) -> (all: Content, left: Content?) {
+                        Content.merged(one, new, since: base, isDateJustTaken: base == nil && photos.contains { $0.taken.map { Given.isJust(one.timing, $0) } == true })
+                    }
+                    // One whose answer got lost did arrive where all of it is in there, and then both went on from that.
+                    (all, left) = merged(mine, since: try tried(theirs.id).last { merged($0, since: known).all == new } ?? known)
                 }
             }
             try database.run("UPDATE entries SET name = ?, words = ?, timing = ?, version = ?, changed_at = ?, tried = NULL, base = ? WHERE id = ?",

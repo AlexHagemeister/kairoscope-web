@@ -37,6 +37,9 @@ final class Database: @unchecked Sendable {
             defer { sqlite3_close_v2(connection) }
             throw problem(code)
         }
+        // Nobody else has this file, but for a moment the app may have it twice: iOS can take the screen away from an app that is not in
+        // front, and give it a new one while the old one is still sending. Then the one waits for the other, and does not fail.
+        sqlite3_busy_timeout(connection, 5000)
         do {
             try script("""
                 PRAGMA journal_mode = WAL;

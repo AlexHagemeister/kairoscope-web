@@ -20,57 +20,37 @@ struct Content: Codable, Equatable, Sendable {
     /// The server takes no more than this, in UTF-16 units.
     static let most = 50_000
 
+    /// And this of a title.
+    static let mostOfName = 200
+
     /// What becomes of an entry that was changed both here and elsewhere since `base`, part by part. Where only one of them changed
-    /// something, that holds. Where both did, no words go: both are there, the other's first. Of two titles the one from here stays, and
-    /// the other goes to the words. Of two dates the one from here holds, and if the other was said in words, those stay too.
+    /// something, that holds. Where both did, no words go: they are put together word by word (Merging). Two titles are, too, where that
+    /// makes one. Otherwise the one from here stays, and the other goes to the words. Of two dates the one from here holds, and if the
+    /// other was said in words, those stay too.
     ///
-    /// Without a `base` the same moment began in two places. `isDateJustTaken` says that nobody gave it its date here.
-    /// `left` is what did not fit in, which then stands by itself.
+    /// Without a `base` the same moment began in two places, and both texts stand there, the other's first. `isDateJustTaken` says that
+    /// nobody gave it its date here. `left` is what did not fit in, which then stands by itself.
     static func merged(_ mine: Content, _ theirs: Content, since base: Content?, isDateJustTaken: Bool = false) -> (all: Content, left: Content?) {
         var all = mine, more = [String]()
-        let before = base?.name ?? ""
-        if mine.name == before || mine.name.isEmpty && theirs.name != before { all.name = theirs.name }
-        else if theirs.name != before, theirs.name != mine.name { more.append(theirs.name) }
+        if let name = oneName(mine.name, theirs.name, since: base?.name ?? "") { all.name = name } else { more.append(theirs.name) }
         if base.map({ Given.isSame(mine.timing, $0.timing) }) ?? isDateJustTaken { all.timing = theirs.timing }
         else if !Given.isSame(theirs.timing, mine.timing), !Given.isSame(theirs.timing, base?.timing ?? "") { more += Given.said(theirs.timing) }
-        if mine.words == base?.words { all.words = theirs.words }
-        // What was written on from is in there as a piece of its own, such as after they were put together once. So that piece becomes this.
-        else if let was = base?.words, let now = theirs.words, let on = replaced(was, in: now, with: mine.words) { all.words = on }
-        else if theirs.words != base?.words, let words = theirs.words { more.append(words) }
+        var words = Merging.merge(mine: mine.words ?? "", theirs: theirs.words ?? "", base: base?.words ?? "").text
         // What is in there already is not said twice.
-        for text in more.reversed() where !text.isEmpty && !says(text, in: all.words ?? "") {
-            all.words = all.words.map { says($0, in: text) ? text : text + "\n\n" + $0 } ?? text
-        }
-        guard (all.words ?? "").utf16.count > most else { return (all, nil) }
+        for text in more.reversed() where !text.isEmpty && !Merging.says(text, in: words) { words = words.isEmpty ? text : text + "\n\n" + words }
+        all.words = words.contains { !$0.isWhitespace } ? words : nil
+        guard words.utf16.count > most else { return (all, nil) }
         return (Content(name: theirs.name, words: theirs.words, timing: all.timing), mine)
     }
-
-    /// Nil where it is no paragraph of its own in there, or where one of the two says all of the other already.
-    private static func replaced(_ old: String, in all: String, with new: String?) -> String? {
-        let gap = "\n\n"
-        if let new, says(all, in: new) || says(new, in: all) { return nil }
-        var from = all.startIndex
-        while !old.isEmpty, let found = all.range(of: old, range: from..<all.endIndex) {
-            let (before, after) = (all[..<found.lowerBound], all[found.upperBound...])
-            if before.isEmpty || before.hasSuffix(gap), after.isEmpty || after.hasPrefix(gap) {
-                let left = [String(before.dropLast(before.isEmpty ? 0 : 2)), new ?? "", String(after.dropFirst(after.isEmpty ? 0 : 2))].filter { !$0.isEmpty }
-                return left.isEmpty ? nil : left.joined(separator: gap)
-            }
-            from = all.index(after: found.lowerBound)
-        }
-        return nil
-    }
-
-    /// Whether it is in there as it is, and not only as a part of other words.
-    private static func says(_ text: String, in all: String) -> Bool {
-        var from = all.startIndex
-        while let found = all.range(of: text, range: from..<all.endIndex) {
-            let isWord = { (at: String.Index) in all[at].isLetter || all[at].isNumber }
-            let begins = found.lowerBound == all.startIndex || !isWord(all.index(before: found.lowerBound))
-            if begins, found.upperBound == all.endIndex || !isWord(found.upperBound) { return true }
-            from = all.index(after: found.lowerBound)
-        }
-        return false
+    /// Nil when they are two: both said anew what it is called, or it would be too long for one.
+    private static func oneName(_ mine: String, _ theirs: String, since base: String) -> String? {
+        if mine == theirs || mine == base { return theirs }
+        if theirs == base || theirs.isEmpty { return mine }
+        if mine.isEmpty || Merging.says(mine, in: theirs) { return theirs }
+        if Merging.says(theirs, in: mine) { return mine }
+        if base.isEmpty { return nil }
+        let one = Merging.merge(mine: mine, theirs: theirs, base: base)
+        return one.isTwice || one.text.utf16.count > mostOfName || one.text.contains(where: \.isNewline) ? nil : one.text
     }
 
     /// Says whether words are these, without having them.

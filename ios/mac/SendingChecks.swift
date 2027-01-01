@@ -21,7 +21,7 @@ private let other = #"{"end":null,"start":{"about":true,"from":{"year":1999},"sa
         sending = Sending(account: account, keys: keys, waits: waits, waitsOfOne: waitsOfOne)
     }
     func restart(diesAt: String? = nil, times: Int = 1) throws {
-        sending.forget()
+        sending.end()
         store = try place.open(diesAt: diesAt, times: times)
         account = Account(store: store, server: server, keys: keys, waits: [3600])
         sending = Sending(account: account, keys: keys, waits: waits, waitsOfOne: waitsOfOne)

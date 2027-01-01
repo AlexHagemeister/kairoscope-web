@@ -352,7 +352,7 @@ final class Store: Sendable {
             try database.run("DELETE FROM unsent WHERE kind = ? AND id = ?", .text(kind), .text(id))
             return
         }
-        try database.run("INSERT OR IGNORE INTO gone (kind, id, at, owner, version) VALUES (?1, ?2, ?3, (\(owner)), \(kind == "entry" ? "(SELECT version FROM entries WHERE id = ?2)" : "NULL"))", .text(kind), .text(id), .text(Date().formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))))
+        try database.run("INSERT OR IGNORE INTO gone (kind, id, at, owner, version) VALUES (?1, ?2, ?3, (\(owner)), (SELECT coalesce(version, 0) FROM \(kind == "entry" ? "entries" : "photos") WHERE id = ?2))", .text(kind), .text(id), .text(Date().formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))))
         try database.run(kind == "entry" ? "DELETE FROM entries WHERE id = ?" : "DELETE FROM photos WHERE id = ?", .text(id))
         if let entry { try database.run("UPDATE gone SET entry = ? WHERE kind = 'photo' AND id = ?", .text(entry), .text(id)) }
         if isKnown { try unsent(kind, id) } else { try database.run("DELETE FROM unsent WHERE kind = ? AND id = ?", .text(kind), .text(id)) }

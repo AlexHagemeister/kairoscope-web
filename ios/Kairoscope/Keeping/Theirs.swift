@@ -201,7 +201,7 @@ extension Store {
             try check(person)
             let before = try database.changes()
             for one in news.items {
-                if try isGone(kind, id(one)) {
+                if try isGone(kind, id(one)), try !cameBack(kind, id(one)) {
                     if let entry = one as? TheirEntry, try hasMore(entry) { throw AccountProblem.hasMore(entry: entry.id) }
                     if let entry = one as? TheirEntry { try saw(entry) }
                     continue
@@ -229,6 +229,13 @@ extension Store {
         return isNew
     }
     func isGone(_ kind: Kind, _ id: String) throws -> Bool { try !database.rows("SELECT 1 FROM gone WHERE kind = ? AND id = ?", .text(kind.rawValue), .text(id)) { _ in }.isEmpty }
+    /// It went with its moment, which is back (comesBack), and it did arrive there, though nobody here heard of that. So it is back too.
+    private func cameBack(_ kind: Kind, _ id: String) throws -> Bool {
+        guard kind == .photo, try !database.rows("SELECT 1 FROM gone g JOIN entries e ON e.id = g.entry WHERE g.kind = 'photo' AND g.id = ? AND g.version = 0 AND g.is_told = 0", .text(id), each: { _ in }).isEmpty else { return false }
+        try database.run("DELETE FROM unsent WHERE kind = 'photo' AND id = ?", .text(id))
+        try database.run("DELETE FROM gone WHERE kind = 'photo' AND id = ?", .text(id))
+        return true
+    }
     /// The account has heard of it, or said so itself.
     private func isTold(_ kind: Kind, _ id: String) throws -> Bool { try database.rows("SELECT 1 FROM gone g JOIN unsent u ON u.kind = g.kind AND u.id = g.id WHERE g.kind = ? AND g.id = ?", .text(kind.rawValue), .text(id)) { _ in }.isEmpty }
     /// It was taken off here, which the account has not heard yet, and says something that they had not seen then.
@@ -253,11 +260,13 @@ extension Store {
             return true
         }
     }
-    /// It is not taken off after all, and everything is read again, since what came of it meanwhile was passed over.
+    /// It is not taken off after all, and everything is read again, since what came of it meanwhile was passed over. But a photo that
+    /// this phone began to send, and that the account never confirmed (version 0), is still to go: the file is not coming any more, and
+    /// until the account hears of that, it holds up the end of this moment for every other device as well (API.md).
     func comesBack(_ entry: String, of person: String) throws {
         try database.change {
             try check(person)
-            for (kind, which) in [("photo", "entry"), ("entry", "id")] {
+            for (kind, which) in [("photo", "version IS NOT 0 AND entry"), ("entry", "id")] {
                 try database.run("DELETE FROM unsent WHERE kind = '\(kind)' AND id IN (SELECT id FROM gone WHERE kind = '\(kind)' AND \(which) = ?)", .text(entry))
                 try database.run("DELETE FROM gone WHERE kind = '\(kind)' AND \(which) = ?", .text(entry))
             }

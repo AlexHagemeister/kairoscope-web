@@ -76,6 +76,10 @@ final class FakeServer: Server, @unchecked Sendable {
 
     /// Uploads that are not finished: the photo, and whether it is to be whole.
     var uploading: [String: (photo: TheirPhoto, isWhole: Bool, hasSmall: Bool)] = [:]
+    /// In seconds. As long after it was last asked for, a photo is not expected any more, and its entry may go (an hour there: expectsPhoto).
+    var expects = 3600.0
+    private var askedFor: [String: ContinuousClock.Instant] = [:]
+    private func isExpected(_ photo: String) -> Bool { askedFor[photo].map { $0 + .seconds(expects) > .now } ?? true }
     /// Every change that was asked for, and by whom, and what was uploaded.
     private(set) var changes: [String] = []
     private(set) var uploads: [String: Data] = [:]
@@ -120,7 +124,7 @@ final class FakeServer: Server, @unchecked Sendable {
         try change("delete entry \(entry)", who) {
             if isGone(who.person, .entry, entry) { return .deleted }
             if let one = lives[who.person]?.entries[entry], one.version != version { return .elsewhere(one) }
-            if uploading.values.contains(where: { $0.photo.entry == entry }) { return .awaitsPhoto }
+            if uploading.contains(where: { $0.value.photo.entry == entry && isExpected($0.key) }) { return .awaitsPhoto }
             delete(who.person, .entry, entry)
             return .deleted
         }
@@ -141,6 +145,7 @@ final class FakeServer: Server, @unchecked Sendable {
             guard lives[who.person]?.entries[photo.entry] != nil else { throw ServerProblem.refused("no_entry") }
             if uploading[photo.id]?.isWhole == true { return .awaitsWhole }
             let new = TheirPhoto(id: photo.id, entry: photo.entry, place: photo.place, taken: photo.taken, type: photo.type, bytes: photo.bytes, width: photo.width, height: photo.height, fullKept: false, libraryId: photo.libraryId, version: 0)
+            askedFor[photo.id] = .now
             guard uploading[photo.id]?.hasSmall == true else {
                 uploading[photo.id] = (new, false, false)
                 return .waits(Upload(url: URL(string: "https://files.test/\(photo.id)")!))

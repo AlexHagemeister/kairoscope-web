@@ -85,6 +85,12 @@ final class Sending {
         (later, refused, unanswered, failures, isBusy) = ([:], [:], [:], 0, false)
         endNap()
     }
+    /// For the checks: the app is gone, and this with it. Otherwise it would go on beside the next start of the app, on the same file.
+    func end() {
+        isOver = true
+        endNap()
+    }
+    private var isOver = false
     /// Waits for what can go now, and no longer than this.
     func finish(within seconds: Double) async {
         wake()
@@ -104,16 +110,16 @@ final class Sending {
     }
 
     private func run() async {
-        while let person = account.member?.id {
+        while !isOver, let person = account.member?.id {
             isWanted = false
             letGo()
             let turn = account.turn
             var (last, times) = ("", 0)
             do {
-                while let work = try next(for: person) {
+                while !isOver, let work = try next(for: person) {
                     // Never beside a reading. What was taken off may have got something since, and what was changed may have been changed
                     // there too, which a reading tells for less than a refusal.
-                    guard await account.catchUp(), turn == account.turn else {
+                    guard await account.catchUp(), turn == account.turn, !isOver else {
                         // It reads again by itself, and whoever hears of that wakes this.
                         return
                     }

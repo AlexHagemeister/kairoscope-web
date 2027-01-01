@@ -233,6 +233,19 @@ private func notRead() async throws {
     try other.script("ALTER TABLE away RENAME TO links")
     let known = try await keeper.known("in the library")
     expect(isTold && known?.id == id, "whether a photo is on the line already is never guessed")
+
+    // The app has it twice for a moment, and both write.
+    try other.script("BEGIN IMMEDIATE; INSERT INTO notes (name, text) VALUES ('from the other', '')")
+    let over = Task.detached {
+        try await Task.sleep(for: .milliseconds(300))
+        try other.script("COMMIT")
+    }
+    let writing = Task.detached { [store] in try store.note("from this one", "") }
+    let wrote = await writing.result
+    try await over.value
+    let hasBoth = try store.note("from the other") == "" && store.note("from this one") == ""
+    if case .failure(let problem) = wrote { print("      ", problem) }
+    expect(hasBoth, "two that write at once wait for each other")
 }
 
 private func puttingAside() throws {

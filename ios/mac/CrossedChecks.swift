@@ -18,6 +18,7 @@ func crossedChecks() async throws {
     try await olderAnswer()
     try await wordsForAPhoto()
     try await aPhotoOnItsWayThere()
+    try await halfSent()
     try await stopped()
     try await neverEmptyForLong()
     try await waitingForOne()
@@ -157,11 +158,9 @@ private func writingOn() async throws {
         try phone.store.say("Open", words, of: was)
         was.words = words
     }
-    expect(phone.store.entry(id)?.words == "From the web.\n\nBase. One. Two. Three.", "writing on after words came from the web does not say any of it twice")
+    expect(phone.store.entry(id)?.words == "From the web. One. Two. Three.", "writing on after words came from the web does not say any of it twice")
     try phone.store.say("Open", nil, of: was)
     expect(phone.store.entry(id)?.words == "From the web.", "and what they erase then is only theirs")
-    let went = Content.merged(Content(words: "Mine, on.", timing: then), Content(words: "Mine, truly.\n\nMore.", timing: then), since: Content(words: "Mine", timing: then)).all.words
-    expect(went == "Mine, truly.\n\nMore.\n\nMine, on.", "what is only the beginning of a paragraph is not taken for one")
 }
 
 @MainActor
@@ -264,6 +263,48 @@ private func aPhotoOnItsWayThere() async throws {
     try phone.store.remove(entry: mine.entry)
     try await phone.sync()
     expect(server.uploading[its] != nil && !server.changes.contains("delete photo \(its)"), "nor is an upload that another device began ended from here")
+}
+
+/// This phone began to send a photo, and its moment was taken off here, and got new words elsewhere.
+@MainActor
+private func halfSent() async throws {
+    for hasArrived in [false, true] {
+        let server = FakeServer(), phones = [try Phone(server, waits: [3600], waitsOfOne: [0.1, 3600]), try Phone(server, waits: [3600], waitsOfOne: [0.1, 3600])], (one, other) = (phones[0], phones[1])
+        let id = server.put("ada", name: "N", words: "One.", timing: then)
+        for phone in phones { try await phone.signIn() }
+        try one.shoot(size: 903, on: id)
+        try one.ready()
+        var count = 0
+        server.beforeChange = { [server] what in
+            count += what.hasPrefix("add") ? 1 : 0
+            if what.hasPrefix(hasArrived ? "add" : "upload"), count == (hasArrived ? 2 : 1) { server.fails = [(hasArrived ? "add" : "upload", hasArrived, .unreached)] }
+        }
+        try await one.send()
+        server.beforeChange = { _ in }
+        try one.restart()
+        try one.store.remove(entry: id)
+        _ = server.put("ada", id, name: "N", words: "One. Two.", timing: then)
+        for _ in 0..<2 { try await one.sync() }
+        expect(try one.isOne() && one.store.entry(id)?.words == "One. Two." && server.uploading.isEmpty && one.life.photos.count == (hasArrived ? 1 : 0),
+               hasArrived ? "a moment that is back has the photo that had arrived unheard" : "a moment that is back does not wait for a photo that this phone gave up")
+        try await other.sync()
+        try other.store.remove(entry: id)
+        for _ in 0..<2 { try await other.sync() }
+        try await one.sync()
+        expect(try one.isOne() && other.isOne() && one.life.entries.isEmpty, "and another device can take it off at once")
+    }
+    // One that gave up for good, and never says so.
+    let phone = try Phone(waitsOfOne: [0.1, 3600]), id = phone.server.put("ada", name: "N", timing: then), its = newID()
+    try await phone.signIn()
+    _ = try await phone.server.add(PhotoToSend(id: its, entry: id, place: 1, taken: nil, type: "image/jpeg", bytes: 1, width: 3, height: 4, libraryId: nil), smallBytes: 1, Sender(person: "ada", token: "a"))
+    phone.server.expects = 0.3
+    try phone.store.remove(entry: id)
+    try await phone.sync()
+    let waited = phone.life.entries[id] != nil
+    try await Task.sleep(for: .milliseconds(300))
+    try phone.restart()
+    try await phone.sync()
+    expect(try waited && phone.isOne() && phone.life.entries.isEmpty, "an upload that nobody goes on with holds up the end of its entry for an hour, and no longer")
 }
 
 @MainActor
@@ -435,12 +476,13 @@ func questionChecks(_ fonts: URL) {
 
 // MARK: everything at once
 
-/// 20 of them take a few seconds. For more: KAIROSCOPE_RUNS=2000 mac/check.sh <folder>, and for one of them step by step KAIROSCOPE_SEED=7 KAIROSCOPE_RUNS=1
+/// 20 of them take a few seconds. For more: KAIROSCOPE_RUNS=2000 mac/check.sh <folder>, from KAIROSCOPE_SEED on. One by itself is told step by step.
 @MainActor
-private func manyAtOnce() async throws {
-    let count = ProcessInfo.processInfo.environment["KAIROSCOPE_RUNS"].flatMap(Int.init) ?? 20
+func manyAtOnce() async throws {
+    let asked = { ProcessInfo.processInfo.environment[$0].flatMap(Int.init) }
+    let (count, from) = (asked("KAIROSCOPE_RUNS") ?? 20, asked("KAIROSCOPE_SEED") ?? 0)
     var bad: [String] = []
-    for seed in ProcessInfo.processInfo.environment["KAIROSCOPE_SEED"].flatMap(Int.init).map({ $0...$0 }) ?? 0...(count - 1) { do { if let what = try await run(seed, trace: count == 1) { bad.append("seed \(seed): \(what)") } } catch { bad.append("seed \(seed) threw \(error)") } }
+    for seed in from..<from + count { do { if let what = try await run(seed, trace: count == 1) { bad.append("seed \(seed): \(what)") } } catch { bad.append("seed \(seed) threw \(error)") } }
     for one in bad.prefix(8) { print("      ", one) }
     expect(bad.isEmpty, "two phones and the web, with everything by chance, \(count) times: nothing is lost or doubled, and all three say the same\(bad.isEmpty ? "" : " (not \(bad.count) times)")")
 }
@@ -526,8 +568,9 @@ private struct Dice: RandomNumberGenerator {
     let lost = alive.subtracting(all); if !lost.isEmpty { bad.append("LOST words \(lost.sorted())") }
     let have = Set(life.photos.values.compactMap { size[$0.width] }); let gone = shots.subtracting(have); if !gone.isEmpty { bad.append("LOST photos \(gone)") }
     for (i, p) in ps.enumerated() where try !p.isOne() { bad.append("APART p\(i): \(said(p))") }
-    // What both began from is there once for each time that both went on from it, as both are kept.
-    let dup = Dictionary(grouping: all, by: { $0 }).filter { $0.value.count > 5 }.keys; if !dup.isEmpty { bad.append("DOUBLE words \(dup.sorted())") }
+    for one in life.entries.values where Set(toks(one.name, one.words)).count != toks(one.name, one.words).count { bad.append("DOUBLE in one moment: \(one.name)|\(one.words ?? "")") }
+    // Deleted there while both phones wrote in it, it goes on as a moment of each.
+    let dup = Dictionary(grouping: all, by: { $0 }).filter { $0.value.count > 3 }.keys; if !dup.isEmpty { bad.append("DOUBLE words \(dup.sorted())") }
     let bare = Dictionary(grouping: life.photos.values.filter { Content(life.entries[$0.entry]!).isBare }, by: \.width).filter { $0.value.count > 1 }; if !bare.isEmpty { bad.append("DOUBLE bare photos \(bare.keys.compactMap { size[$0] })") }
     return bad.isEmpty ? nil : bad.joined(separator: "\n      ") + (trace ? "" : "\n      " + log.joined(separator: ", "))
 }

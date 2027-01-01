@@ -598,9 +598,25 @@ private func fetchingInTrouble() async throws {
         full.fetching.wake()
         try await wait { full.wanted.isEmpty }
     }
+    full.fetching.isFree = true
+    full.fetching.fetchAhead()
+    try await Task.sleep(for: .milliseconds(400))
     try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: copies)
     let small = try await full.fetching.small(full.photos[0])
     expect(full.got.count == 9 && small != nil && (0..<3).allSatisfy { full.count($0) == 1 }, "what cannot be written shows all the same, and is not fetched again")
+
+    let crammed = try Try(40, waits: [0.02])
+    try await signIn(crammed.account, "a")
+    let place = crammed.place.folder.appending(path: "Copies").path
+    try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: place)
+    crammed.fetching.isFree = true
+    for _ in 0..<2 {
+        crammed.fetching.fetchAhead()
+        try await Task.sleep(for: .milliseconds(700))
+    }
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: place)
+    let came = crammed.server.asked.filter { $0.hasPrefix("file") }.count
+    expect((1...6).contains(came), "and where nothing can be written, nothing more comes ahead of time: \(came)")
 
     let ahead = try Try(30, waits: [0.02], most: jpeg(480, 640).count * 20)
     try await signIn(ahead.account, "a")

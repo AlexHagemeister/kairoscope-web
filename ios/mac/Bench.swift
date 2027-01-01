@@ -10,6 +10,8 @@ final class Bench {
     private let discCrew: Crew
     /// Crews of other sizes that draw the same frames, to compare how long they take and whether anything looks different.
     private var others: [(count: Int, crew: Crew, context: CGContext, ms: [Double], differs: Int, most: Int)] = []
+    /// By the size of the crew, for every 64 rows of px, by how much one differed at most.
+    private(set) var rows: [Int: [Int: Int]] = [:]
     func compare(_ counts: [Int]) {
         let held = held
         others = counts.map { ($0, Crew($0, typefaces: typefaces) { held.photos[$0] }, Painter.context(context.width, context.height, CGColorSpace(name: CGColorSpace.sRGB)!)!, [], 0, 0) }
@@ -25,10 +27,14 @@ final class Bench {
             let length = to.height * to.bytesPerRow
             guard memcmp(to.data!, others[0].context.data!, length) != 0 else { continue }
             others[i].differs += 1
-            // By how much at most, of 255. Only now and then, since looking at every byte is slow.
-            guard others[i].differs % 20 == 1 else { continue }
+            // By how much at most, of 255, and in which rows.
             let (a, b) = (to.data!.assumingMemoryBound(to: UInt8.self), others[0].context.data!.assumingMemoryBound(to: UInt8.self))
-            others[i].most = (0..<length).reduce(others[i].most) { max($0, abs(Int(a[$1]) - Int(b[$1]))) }
+            for y in 0..<to.height where memcmp(a + y * to.bytesPerRow, b + y * to.bytesPerRow, to.bytesPerRow) != 0 {
+                var most = 0
+                for x in y * to.bytesPerRow..<(y + 1) * to.bytesPerRow { most = max(most, abs(Int(a[x]) - Int(b[x]))) }
+                others[i].most = max(others[i].most, most)
+                rows[others[i].count, default: [:]][y / 64 * 64, default: 0] = max(rows[others[i].count]?[y / 64 * 64] ?? 0, most)
+            }
         }
     }
     private let held = Held()

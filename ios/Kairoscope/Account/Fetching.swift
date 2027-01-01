@@ -40,6 +40,7 @@ final class Fetching {
     /// What nobody looks at yet, the next one last, and how much room there is for it.
     private var quiet: [String] = []
     private var room = 0
+    private var isFull = false
     private var nap: Task<Void, Never>?
     /// It waits for the connection, and another photo would fare no better.
     private var isOut = false
@@ -59,7 +60,7 @@ final class Fetching {
     }
     /// There may be photos that were never here. Call it when the line has changed.
     func fetchAhead() {
-        guard isFree, account.member != nil else { return }
+        guard isFree, !isFull, account.member != nil else { return }
         do {
             let never = try store.neverHere()
             quiet = never.isEmpty ? [] : all().filter { never.contains($0) && held[$0] == nil }.reversed()
@@ -169,7 +170,12 @@ final class Fetching {
                 }
             }.value
             guard turn == account.turn else { return nil }
-            if let left { held[id] = left }
+            if let left {
+                held[id] = left
+                // There is no place for more, so nothing comes that nobody looks at.
+                quiet = []
+                isFull = true
+            }
             room -= bytes
             if let image { onCopy(id, image) } else if left != nil { onGiveUp([id]) }
             fetched += 1

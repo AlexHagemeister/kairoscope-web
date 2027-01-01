@@ -150,7 +150,7 @@ func checks(script: URL, fonts: URL, out: URL) throws {
         bench.run(0.4)
     }
     times(bench, "300 photos and 42 spans, zooming")
-    for one in bench.compared() { print(String(format: "       %d strips: %.2f ms, 99%% %.2f, %d frames differ, by %d of 255 at most", one.count, one.ms, one.slowest, one.differs, one.most)) }
+    for one in bench.compared() { print(String(format: "       %d strips: %.2f ms, 99%% %.2f, %d frames differ, by %d of 255 at most", one.count, one.ms, one.slowest, one.differs, one.most), bench.rows[one.count]?.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" }.joined(separator: " ") ?? "") }
     bench.write("10-a-life", to: out)
     print(failed == 0 ? "All well." : "\(failed) failed.")
     if failed > 0 { exit(1) }

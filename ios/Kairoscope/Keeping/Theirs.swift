@@ -119,8 +119,8 @@ extension Store {
         erased()
         putAside.forEach(takeOffAccount(in:))
     }
-    /// What could not be read once may hold the account's too (open). Where its database still cannot be read, it is left as it is,
-    /// since what was caught here may be nowhere else, and only the copies go whose names say that the account has them.
+    /// What could not be read once may hold the account's too (open). Where its database still cannot be read, it is left as it is:
+    /// nothing says then what is the account's, and what was caught here may be nowhere else.
     private func takeOffAccount(in aside: URL) {
         let copies = Store.files(in: aside.appending(path: "Copies")), name = { (file: URL) in file.deletingPathExtension().lastPathComponent }
         do {
@@ -135,7 +135,6 @@ extension Store {
             _ = try old.rows("PRAGMA wal_checkpoint(TRUNCATE)") { _ in }
         } catch {
             NSLog("What was put aside could not be read: \(error)")
-            for copy in copies where PhotoID.isWorkedOut(name(copy)) { try? FileManager.default.removeItem(at: copy) }
         }
     }
 

@@ -404,7 +404,18 @@ describe("the core of the iPhone app", () => {
     const { core, run, last, drag } = phone();
     core.have('{"entries":[],"photos":[]}');
     run(100);
-    for (let i = 0; i < 6; i++) { drag(700, 250); run(400); }
-    if (last("away") !== "yes") expect(last("caption")).toContain(String(new Date().getFullYear()));
+    for (let i = 0; i < 2; i++) {
+      drag(700, 250);
+      run(600);
+    }
+    const today = last("caption");
+    // A little to the side, which is less than what counts as leaving.
+    for (const [kind, x] of [[0, 200], [1, 230], [1, 198.5], [2, 198.5]]) {
+      core.touch(kind, 1, x, 700, performance.now(), true, false);
+      run(100);
+    }
+    run(1000);
+    expect(last("away")).not.toBe("yes");
+    expect(last("caption")).toBe(today);
   });
 });

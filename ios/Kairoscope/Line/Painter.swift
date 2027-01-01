@@ -133,7 +133,7 @@ final class Painter {
             places.append(next())
             for _ in 0..<4 { colors.append(next()) }
         }
-        guard alpha > 0, let gradient = CGGradient(colorSpace: space, colorComponents: colors, locations: places, count: places.count) else { return context.beginPath() }
+        guard alpha > 0, isHere(context.boundingBoxOfPath, in: context), let gradient = CGGradient(colorSpace: space, colorComponents: colors, locations: places, count: places.count) else { return context.beginPath() }
         context.saveGState()
         context.clip()
         context.setAlpha(alpha)
@@ -149,6 +149,12 @@ final class Painter {
     private func text(in context: CGContext) {
         let (text, face, isCentered) = (count(), count(), count() == 1)
         let (x, y) = (next(), next())
+        let size = fontSize(face)
+        // Its letters reach no higher or lower than this, and how far to the side does not matter, unless they are turned as on the disc.
+        guard abs(context.ctm.b) > 0.01 || isHere(CGRect(x: x, y: y - 1.2 * size, width: 0, height: 1.7 * size), in: context) else {
+            at += 4
+            return
+        }
         context.setFillColor(solid())
         let key = Key(text: text, face: face)
         let shown: Words
@@ -161,6 +167,20 @@ final class Painter {
         context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
         context.textPosition = CGPoint(x: isCentered ? x - shown.width / 2 : x, y: y)
         CTLineDraw(shown.line, context)
+    }
+
+    /// Whether any of it is on the strip that this painter has, as far up or down as it reaches. Each goes over everything, and
+    /// CoreGraphics works out letters and gradients before it finds that they are outside.
+    private func isHere(_ box: CGRect, in context: CGContext) -> Bool {
+        let to = box.applying(context.ctm)
+        return to.maxY > -1 && to.minY < CGFloat(context.height) + 1
+    }
+    private var sizes: [Int: CGFloat] = [:]
+    private func fontSize(_ face: Int) -> CGFloat {
+        if let size = sizes[face] { return size }
+        let size = CTFontGetSize(typefaces.font(css: strings[face]))
+        sizes[face] = size
+        return size
     }
 
     private func put(_ image: CGImage, in box: CGRect, _ alpha: CGFloat, _ context: CGContext) {
@@ -191,7 +211,7 @@ final class Painter {
         let cut = CGRect(x: next(), y: next(), width: next(), height: next())
         let box = CGRect(x: next(), y: next(), width: next(), height: next())
         let alpha = next()
-        guard let whole = photo(id) else { return }
+        guard isHere(box, in: context), let whole = photo(id) else { return }
         // All of it is drawn, and the edge that is cut is outside of the clip that is set already.
         let scale = box.width / cut.width
         put(whole, in: CGRect(x: box.minX - cut.minX * scale, y: box.minY - cut.minY * scale, width: CGFloat(whole.width) * scale, height: CGFloat(whole.height) * scale), alpha, context)

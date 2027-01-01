@@ -11,6 +11,8 @@ final class LineView: UIView {
     private let header = UIView()
     private let wordmark = UILabel()
     private let caption = UILabel()
+    /// What to call the time in view, near the beginning.
+    private let age = UILabel()
     private let back = UILabel()
     #if DEBUG
     private let times = Times()
@@ -42,8 +44,20 @@ final class LineView: UIView {
         }
     }
 
+    /// Something of the world's history is open under it. A tap on the line closes that.
+    var isRead = false { didSet { showBack() } }
+    /// Words that are read have scrolled over this share of it, and it makes way for them.
+    var covered: CGFloat = 0 {
+        didSet {
+            guard covered != oldValue else { return }
+            canvas.alpha = 1 - 0.92 * covered
+            core.call("covered", covered)
+        }
+    }
+
     private var captionText = ""
     private var pointed = ""
+    private var ageText = ""
     private var isAway = false
     private var laidOut = CGSize.zero
     private var insets = UIEdgeInsets.zero
@@ -69,13 +83,15 @@ final class LineView: UIView {
         wordmark.isUserInteractionEnabled = true
         wordmark.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(toggleTimes)))
         #endif
-        for one in [wordmark, caption] { header.addSubview(one) }
+        for one in [wordmark, caption, age] { header.addSubview(one) }
         back.numberOfLines = 2
-        back.attributedText = Look.words("DOUBLE-TAP TO RETURN\nTO THE PRESENT MOMENT", Look.jost(11), Look.label, spacing: 0.24, lineHeight: 16)
         back.alpha = 0
         hint.alpha = 0
         // Until it can be read what they know, nothing is taught.
         known = (try? Set(Hint.allCases.filter { try store.note($0.rawValue) != nil })) ?? Set(Hint.allCases)
+        // As the last time. Where that cannot be read, it is there.
+        isHistoryOn = (try? store.note(LineView.noHistory)) ?? nil == nil
+        core.call("history", isHistoryOn)
         showBack()
         dot.onPress = { [weak self] in self?.core.call("addNow") }
         NotificationCenter.default.addObserver(self, selector: #selector(isShort), name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
@@ -94,7 +110,6 @@ final class LineView: UIView {
         do {
             let (entries, photos) = try (store.entries(), store.photos())
             core.have(entries.filter { !inTheAir.contains($0.id) }, photos.filter { !inTheAir.contains($0.id) })
-            hasTheirs = entries.contains(where: \.isFromAccount)
             return true
         } catch {
             NSLog("The line could not be read: \(error)")
@@ -104,7 +119,6 @@ final class LineView: UIView {
     /// Nothing is on it, until it is shown anew.
     func clear() {
         core.have([], [])
-        hasTheirs = false
     }
     /// Whether a finger was on it since then, on the clock of CACurrentMediaTime.
     func isUntouched(since: Double) -> Bool { lastTouch < since }
@@ -126,6 +140,12 @@ final class LineView: UIView {
     var raisedTo: CGFloat { max(24, safeAreaInsets.top) + reach + 30 }
     /// From where on there is room under it then.
     var underRaised: CGFloat { raisedTo + reach + 14 }
+    /// Where words stand that are read under it, as on the web, and how far up they may scroll.
+    var underRuler: CGFloat { bounds.height / 2 + reach + 20 }
+    var forReading: CGRect {
+        let top = max(bounds.height * 0.04, safeAreaInsets.top + 16) + 96
+        return CGRect(x: 0, y: top, width: bounds.width, height: bounds.height - foot - 38 - top)
+    }
     /// And where it runs otherwise.
     var underHome: CGFloat { bounds.height / 2 + reach + 24 }
     /// The height of the row at the foot, from the bottom.
@@ -134,25 +154,34 @@ final class LineView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         let (size, safe) = (bounds.size, safeAreaInsets)
-        guard size.width > 0, size != laidOut || safe != insets else { return }
+        // Before there is a window nobody knows what the phone keeps for itself, and history would be laid out twice.
+        guard window != nil, size.width > 0, size != laidOut || safe != insets else { return }
         (laidOut, insets) = (size, safe)
         canvas.bounds = CGRect(origin: .zero, size: size)
         canvas.center = CGPoint(x: size.width / 2, y: size.height / 2)
         let top = max(size.height * 0.04, safe.top + 16)
-        header.frame = CGRect(x: 0, y: top, width: size.width, height: 70)
+        header.frame = CGRect(x: 0, y: top, width: size.width, height: 104)
         // What spacing there is after the last letter would pull them to the left.
         wordmark.frame = CGRect(x: 4.5, y: 0, width: size.width, height: 34)
         caption.frame = CGRect(x: 0.7, y: 48.4, width: size.width, height: 18)
-        back.frame = CGRect(x: 0, y: size.height - foot - 38, width: size.width, height: 36)
+        age.frame = CGRect(x: 12, y: 78.3, width: size.width - 24, height: 24)
+        back.bounds.size = CGSize(width: size.width, height: 36)
+        back.center = CGPoint(x: size.width / 2, y: size.height - foot - 20)
         hint.frame = CGRect(x: 0, y: size.height - foot - 18, width: size.width, height: 16)
         dot.frame = CGRect(x: size.width / 2 - 22, y: size.height / 2 - 22, width: 44, height: 44)
         #if DEBUG
         times.frame = CGRect(x: 20, y: top + 76, width: size.width - 40, height: 74)
         #endif
         // From under the name of the time in view to over the row at the bottom, as on the web.
-        core.call("resize", size.width, size.height, top + 116, foot + 49, [])
+        core.call("resize", size.width, size.height, top + 116, foot + 49, [row(caption), row(age)])
+    }
+    /// As the core has it, which knows how wide its words are.
+    private func row(_ label: UILabel) -> [String: CGFloat] {
+        let box = label.frame.offsetBy(dx: 0, dy: header.frame.minY)
+        return ["left": box.minX, "right": box.maxX, "top": box.minY, "bottom": box.maxY]
     }
     override func safeAreaInsetsDidChange() { setNeedsLayout() }
+    override func didMoveToWindow() { setNeedsLayout() }
 
     func raise(_ isUp: Bool, soon: Bool = false) {
         isRaised = isUp
@@ -166,9 +195,13 @@ final class LineView: UIView {
         showBack()
     }
     private func showBack() {
-        let shows = isAway && !isRaised && !isFootTaken
+        let shows = (isAway || isRead) && !isRaised && !isFootTaken
+        // It says what it said until it is gone.
+        if shows { back.attributedText = Look.words(isRead ? "TAP ANYWHERE TO CLOSE" : "DOUBLE-TAP TO RETURN\nTO THE PRESENT MOMENT", Look.jost(11), Look.label, spacing: 0.24, lineHeight: 16) }
         back.fade(to: shows ? 1 : 0)
         UIView.animate(withDuration: 0.35) { self.back.transform = shows ? .identity : CGAffineTransform(translationX: 0, y: 8) }
+        // One line stands where the second of two does.
+        back.center.y = bounds.height - foot - (isRead ? 12 : 20)
         // Away from now it is nowhere near the middle.
         dot.isAccessibilityElement = !isAway && !isRaised
         showHint()
@@ -178,13 +211,12 @@ final class LineView: UIView {
 
     /// One at a time, and the next one only once this was done.
     enum Hint: String, CaseIterable {
-        case now = "knows the dot", see = "knows the pinch"
+        case see = "knows the pinch", now = "knows the dot"
         var words: String { self == .now ? "tap the dot to add now" : "Pinch to see all of time" }
     }
     private var known: Set<Hint> = []
-    /// Someone whose life is on it already looks at that first, and adds to it then.
-    private var hasTheirs = false { didSet { if hasTheirs != oldValue { showHint() } } }
-    private var toTeach: Hint? { (hasTheirs ? [.see, .now] : Hint.allCases).first { !known.contains($0) } }
+    /// With history off there is little to see, however far out.
+    private var toTeach: Hint? { Hint.allCases.first { !known.contains($0) && ($0 != .see || isHistoryOn) } }
     private var taught: Hint?
     /// They did it, so it is never said again.
     func learned(_ hint: Hint) {
@@ -194,7 +226,7 @@ final class LineView: UIView {
     }
     private func showHint() {
         let next = toTeach
-        let shows = taught != nil && taught == next && !isAway && !isRaised && !isFootTaken
+        let shows = taught != nil && taught == next && !isAway && !isRaised && !isFootTaken && !isRead
         hint.fade(to: shows ? 1 : 0, 1.2)
         guard taught != next else { return }
         // The one before has to be gone.
@@ -205,6 +237,17 @@ final class LineView: UIView {
             hint.accessibilityLabel = next?.words
             showHint()
         }
+    }
+
+    // MARK: the world's history
+
+    private static let noHistory = "history is off"
+    private(set) var isHistoryOn = true
+    func turnHistory(on: Bool) {
+        isHistoryOn = on
+        core.call("history", on)
+        do { try store.note(LineView.noHistory, on ? nil : "yes") } catch { NSLog("Whether history shows could not be written down: \(error)") }
+        showHint()
     }
 
     // MARK: each frame
@@ -227,7 +270,8 @@ final class LineView: UIView {
         if has & 1 != 0, canvas.isReady() {
             core.drawn(1) { numbers, length, strength in
                 canvas.draw(numbers, length, strings: core.strings, scale: canvas.traitCollection.displayScale)
-                if !isRaised || canvas.alpha != CGFloat(strength) { canvas.alpha = CGFloat(strength) }
+                let shows = CGFloat(strength) * (1 - 0.92 * covered)
+                if !isRaised || canvas.alpha != shows { canvas.alpha = shows }
             }
         }
         if let disc, has & 2 != 0, disc.isReady() {
@@ -255,7 +299,7 @@ final class LineView: UIView {
         wasTouched()
         if kind == 0 {
             onTouch()
-            if isFirst && back.alpha > 0.5 && !isRaised && back.frame.insetBy(dx: 60, dy: -9).contains(at) { onReturn[id] = at }
+            if isFirst && back.alpha > 0.5 && !isRaised && !isRead && back.frame.insetBy(dx: 60, dy: -9).contains(at) { onReturn[id] = at }
             // The camera takes a moment to start, and the time the finger is down is most of it.
             if isFirst, !isRaised, abs(at.y - bounds.height / 2) <= reach, core.call("onDot", at.x)?.toBool() == true {
                 early = (id, at)
@@ -285,6 +329,13 @@ final class LineView: UIView {
         case "pointed":
             pointed = about
             showCaption()
+        case "age":
+            guard let all = try? JSONSerialization.jsonObject(with: Data(about.utf8)) as? [String: Any], let name = all["name"] as? String else { break }
+            if !name.isEmpty, name != ageText { age.attributedText = Look.words(name, Look.cormorant(17, 500, italic: true), Look.label, lineHeight: 24) }
+            ageText = name
+            age.alpha = all["strength"] as? CGFloat ?? 0
+        // Some of history showed, so they know that it is there.
+        case "seen": learned(.see)
         case "away":
             isAway = !about.isEmpty
             showBack()
@@ -296,6 +347,8 @@ final class LineView: UIView {
     }
     private func showCaption() {
         caption.attributedText = Look.words(pointed.isEmpty ? captionText : pointed, Look.jost(12, evenDigits: true), pointed.isEmpty ? Look.label : Look.bright, spacing: 0.12, lineHeight: 18)
+        // It names the middle of the screen, and the finger is somewhere else.
+        age.isHidden = !pointed.isEmpty
     }
 
     /// Where a photo lies on the line, when it is the one on top.

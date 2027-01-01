@@ -3,6 +3,7 @@
 // what there is. Swift keeps the dates that come out of here as they are, and never reads one.
 
 import { hide, motion, resize, screen, tick } from "./shim";
+import { createHistory, HISTORY_ITEMS } from "./history";
 import { Drawing, letGo, strings } from "./recorder";
 import { forget, unseen } from "./no-pictures";
 import { createFaces } from "@/app/app/add/disc/faces";
@@ -110,16 +111,18 @@ function end() {
 
 // --- the line ---
 
-const things = createThings(canvas as unknown as HTMLCanvasElement, [], {
-  onOpen: (ids, picture) => (ids.length > 1 ? choose(ids) : open(ids.flatMap(pagesOf), picture ?? visited)),
+const history = createHistory(() => things);
+let captionText = "";
+const things = createThings(canvas as unknown as HTMLCanvasElement, HISTORY_ITEMS, {
+  onOpen: (ids, picture) => (ids.length > 1 ? choose(ids) : history.has(ids[0]) ? history.open(ids[0]) : open(ids.flatMap(pagesOf), picture ?? visited)),
   onSpread: (ids, { sheets }) => open(ids.flatMap((id): Page[] => {
     const photo = photos.get(id);
     return photo ? [{ entry: photo.entryId, photo: id }] : [];
   }), sheets[0]),
-  onClose() {},
+  onClose: () => history.open(null),
   goTo: (gaze) => instrument.goTo(gaze),
   heading: () => instrument.heading(),
-  onHistorySeen() {},
+  onHistorySeen: history.seen,
   onPoint(date, isLifted) {
     native.tell("pointed", date && !isLifted ? formatGiven(date, locale) : "");
     if (!date || !isLifted) return;
@@ -146,7 +149,10 @@ const things = createThings(canvas as unknown as HTMLCanvasElement, [], {
   onSay: (date) => sayAt(date),
   onUnseen() {},
   room: () => space,
-  header: () => space.boxes,
+  header: () => [
+    ...history.words(space.boxes[0], captionText, "300 12px Jost", 1.44, canvas.clientWidth),
+    ...history.words(space.boxes[1], history.ageName, "italic 500 17px Cormorant", 0, canvas.clientWidth),
+  ],
   note: () => null,
 });
 /** Something was done with what a tap began, so a second tap does not take it back. */
@@ -157,8 +163,11 @@ function sayAt(date: GivenDate) {
 }
 
 const instrument = startInstrument(canvas as unknown as HTMLCanvasElement, returnText as unknown as HTMLElement, things, {
-  onCaption: (text) => native.tell("caption", text),
-  onAge() {},
+  onCaption(text) {
+    captionText = text;
+    native.tell("caption", text);
+  },
+  onAge: history.age,
   onAway: (isAway) => native.tell("away", isAway ? "yes" : ""),
   onMoved: (how) => native.tell("moved", how),
   scrolls: () => false,
@@ -171,12 +180,17 @@ function pagesOf(entry: string): Page[] {
   return own.length > 0 ? own.map(({ id }) => ({ entry, photo: id })) : [{ entry }];
 }
 function open(pages: Page[], picture?: string) {
+  history.open(null);
   native.tell("open", JSON.stringify({ pages, at: Math.max(0, pages.findIndex(({ photo }) => photo !== undefined && photo === picture)) }));
 }
 /** Several are meant, such as by "and 2 more", and one of them is chosen by its name. */
 function choose(ids: readonly string[]) {
-  const all = [...new Set(ids)].flatMap((id) => entries.get(id) ?? []);
-  native.tell("choose", JSON.stringify(all.map((entry) => ({ entry: entry.id, name: spokenName(entry, photosOf(entry.id).length), when: formatTiming(entry.timing, locale, intlZones) }))));
+  history.open(null);
+  native.tell("choose", JSON.stringify([...new Set(ids)].flatMap((id) => {
+    const entry = entries.get(id);
+    if (!entry) return history.has(id) ? history.choice(id) : [];
+    return { entry: id, name: spokenName(entry, photosOf(id).length), when: formatTiming(entry.timing, locale, intlZones) };
+  })));
 }
 /** How long ago an entry began, in seconds. */
 const ageOf = ({ timing: { start } }: Entry) => (start === "unknown" ? Infinity : diffSeconds(present(), extent(start, intlZones, present()).from));
@@ -286,6 +300,7 @@ const calls = {
     return [from.recorder.out, from.recorder.length, from.strength];
   },
   letGo,
+  /** `boxes` are the rows of the time in view and of its name, all across. */
   resize(width: number, height: number, top: number, bottom: number, boxes: Box[]) {
     space = { height, top, bottom, boxes };
     for (const one of [canvas, returnText]) Object.assign(one, { clientWidth: width, clientHeight: height });
@@ -294,6 +309,17 @@ const calls = {
     resize();
   },
   hide,
+  /** History shows, or it does not. What is open of it goes with it. */
+  history(is: boolean) {
+    things.setHistoryOn(is);
+    if (!is) history.open(null);
+  },
+  /** What is open of history closes. */
+  unread: () => history.open(null),
+  /** Words that are read have scrolled over the line, by this share of it. */
+  covered: (share: number) => things.setCovered(share),
+  /** What is said of the account ends here, from the top, or 0 when nothing is. What it covers makes way. */
+  says: (bottom: number) => things.setMessage(bottom || null),
   calm(isCalm: boolean) {
     motion.matches = isCalm;
   },
@@ -321,6 +347,7 @@ const calls = {
   },
   /** As a tap on the dot does, for someone who cannot see where it is. */
   addNow() {
+    history.open(null);
     native.tell("touched", "");
     if (!addAt(null)) return;
     native.tell("alone", "");
@@ -427,13 +454,14 @@ const calls = {
   },
   /** Opens it, or gives the names of several to choose from. */
   pickOf(ids: readonly string[]) {
-    const all = ids.filter((id) => entries.has(id));
+    const all = ids.filter((id) => entries.has(id) || history.has(id));
     if (all.length > 1) choose(all);
-    else if (all.length === 1) open(pagesOf(all[0]));
+    else if (all.length === 1) calls.pick(all[0]);
   },
   /** Opens the one that was chosen. */
   pick(id: string) {
     if (entries.has(id)) open(pagesOf(id));
+    else if (history.has(id)) history.open(id);
   },
   /**
    * Someone's life has just come, and none of it may be in view this close. The line eases out once until its newest moments are,

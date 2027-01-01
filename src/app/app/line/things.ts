@@ -801,7 +801,8 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
         clearTimeout(photosDue);
         photosDue = setTimeout(() => {
           photosDue = undefined;
-          prepareOwn(last?.now ?? askedAt!);
+          // Where they came in time it is done already, and doing it again would hold the line up on a phone.
+          if (!photos || photosComing) prepareOwn(last?.now ?? askedAt!);
         }, PHOTOS_MS);
       }
       photosComing = coming;

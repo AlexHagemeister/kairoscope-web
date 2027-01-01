@@ -9,6 +9,9 @@ final class Opening {
     private var store: Store { keeper.store }
     private var viewer: Viewer?
     private var choosing: Choosing?
+    private var reading: Reading?
+    /// Something of the world's history is open under the line, which goes on and decides what closes it.
+    var isReading: Bool { reading != nil }
     var isOpen: Bool { viewer != nil || choosing != nil }
     var isChoosing: Bool { choosing != nil }
 
@@ -56,6 +59,20 @@ final class Opening {
         let from = viewer.photo.flatMap(line.lies) ?? viewer.pictureFrame.insetBy(dx: 40, dy: 40)
         Flight.move(viewer.pictureShown, from: from, to: viewer.pictureFrame, in: view) { viewer.hidePicture(false) }
     }
+    /// Something of the world's history, or nothing when that closes. It is over the line and under everything else.
+    func read(_ about: String, in view: UIView) {
+        let next = try? JSONDecoder().decode(Reading.About.self, from: Data(about.utf8))
+        reading?.go()
+        reading = next.map(Reading.init)
+        line.isRead = reading != nil
+        guard let reading else { return }
+        reading.onCover = { [weak self, weak reading] in if let reading, reading === self?.reading || $0 == 0 { self?.line.covered = $0 } }
+        reading.onClose = { [line] in line.core.call("unread") }
+        view.insertSubview(reading, aboveSubview: line)
+        layout(view.bounds)
+        reading.layoutIfNeeded()
+        reading.come()
+    }
     /// Several names, and a tap on one opens it.
     func choose(_ about: String, in view: UIView, under top: CGFloat) {
         guard !isOpen, let all = try? JSONDecoder().decode([Core.Choice].self, from: Data(about.utf8)), !all.isEmpty else { return }
@@ -80,7 +97,11 @@ final class Opening {
         choosing.fade(to: 0, 0.3)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { choosing.removeFromSuperview() }
     }
-    func layout(_ bounds: CGRect) { for one in [viewer, choosing] as [UIView?] { one?.frame = bounds } }
+    func layout(_ bounds: CGRect) {
+        for one in [viewer, choosing] as [UIView?] { one?.frame = bounds }
+        reading?.frame = line.forReading
+        reading?.under = line.underRuler - line.forReading.minY
+    }
     /// The app may be gone after this, and what is being written with it.
     func left() {
         viewer?.keep()
@@ -119,6 +140,7 @@ final class Opening {
 
     /// Someone else is about to be here. It goes at once, whosever it is, and what was written in it is kept.
     func putAway() {
+        line.core.call("unread")
         if let choosing {
             choosing.removeFromSuperview()
             self.choosing = nil

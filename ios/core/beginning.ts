@@ -8,8 +8,11 @@ import { xOf } from "@/core/view";
 
 export type { Beginning, Shape } from "@/app/app/line/beginning";
 
-/** How far off the beginning may be when the light gets ready, in screens. A few pinches from there it is in view. */
-const SOON = 1000;
+/**
+ * How far off the beginning may be when the light gets ready, in screens: some 13,000 years are on a phone's then, more than a life
+ * needs, and there are about seven pinches left. The first time ever a phone may take more than a second for it.
+ */
+const SOON = 1e6;
 let isReady = false;
 let isAsked = false;
 

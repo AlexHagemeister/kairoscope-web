@@ -1,7 +1,7 @@
 // The slow half: run it when the entries, the time zone, or the screen's height change.
 
 import { add, BIG_BANG, compare, diffSeconds, earliest, isSinceDate, labelBaseline, latest, tickReach, YEAR_SECONDS, type LineTiming, type Moment, type Zones } from "../time";
-import { assignLanes, hangNames, stayWhenClose, stayWhenFar, within, type Lane, type Place, type Placed, type Request, type Window } from "./lanes";
+import { assignLanes, Hooks, stayWhenClose, stayWhenFar, within, type Lane, type Place, type Placed, type Request, type Window } from "./lanes";
 import { gatherPictures, placePictures, type Picture, type Pictures } from "./pictures";
 import { heldBy, pointsOf, type Point } from "./points";
 import { profileOf, SEEN, type Profile } from "./profile";
@@ -9,7 +9,7 @@ import { passesFrom, sizesOf, stays } from "./size";
 import {
   CLOSEST_LATE, DEPTH_PX, EARLIEST_SEC_PER_PX, EVENT_LEAVES_SCREENS, FADE_ZOOM, FROM_DOT_PX, FURTHEST_SEC_PER_PX, HISTORY_FROM_BIG_BANG_PX, HANDS_OVER, HISTORY_GAP_PX, INSIDE_SCREENS, LANE_PX,
   LEAST_AGE_SECONDS, LEAST_LIFE_YEARS, LEAST_PICTURE_PX, LIFE_PX, LOOSE_SECONDS, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MAX_PICTURE_NAME_PX, MAX_SHARED_NAME_PX, MIN_SHAPE_PX, MORE_ROW_PX, MOST_HISTORY_GAP_PX, MOST_PICTURE_PX, NAME_INSET_PX, NAME_RISE_PX,
-  NAME_TALL_PX, NAMES_PX, OVER_PICTURE_PX, OVER_YIELDS_SCREENS, PASSED_SCREENS, PHONE_PX, PICTURE_NAME_PX, SIDEWAYS_HISTORY_GAP_PX, SIDEWAYS_NAMES_PX, SIDEWAYS_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS, STAYS_LONGER, UNKNOWN_FADE_PX,
+  NAME_TALL_PX, NAMES_PX, OPEN_PX, OVER_PICTURE_PX, OVER_YIELDS_SCREENS, PASSED_SCREENS, PHONE_PX, PICTURE_NAME_PX, SIDEWAYS_HISTORY_GAP_PX, SIDEWAYS_NAMES_PX, SIDEWAYS_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS, STAYS_LONGER, UNKNOWN_FADE_PX,
 } from "./tuning";
 
 export interface Item {
@@ -179,10 +179,12 @@ const apartFromBigBang = ({ start }: LineTiming, seconds: number) =>
 
 export function prepare(
   items: readonly Item[],
-  { zones, now, room, measure, photos = [] }: {
+  { zones, now, room, measure, photos = [], justAdded }: {
     zones: Zones; now: Moment; room: Room; measure: Measure;
     /** Of the person's own entries. */
     photos?: readonly Picture[];
+    /** The entry they have just added. Where one name has to speak for it and others, it is its own. */
+    justAdded?: string;
   },
 ): Prepared {
   const owners = new Set(items.map(({ id }) => id));
@@ -337,31 +339,22 @@ export function prepare(
   stayWhenFar(placesOf(spans.filter((d) => ownPlaces.has(d) && ownPlaces.get(d)!.shape.widest * MIN_SHAPE_PX < d.length)), ownLanes, widest);
 
   // Then moments, each on a hair from its point: the named before the unnamed, the loosest first, and then the ones that stand most
-  // alone. What is at one time no zoom can part, so one name stands for all of it.
+  // alone. Between those at one time, what was just added, and then by their names.
   const at = (d: Draft) => firstPhotos.get(d.item.id)?.anchor ?? d.anchor;
   const isPictured = (d: Draft) => picturedFrom.has(d.item.id);
   const looseness = (d: Draft) => (d.length > LOOSE_SECONDS ? d.length : 0);
   const moments = own.filter((d) => !d.profile.span && !(isPictured(d) && !d.text)).sort((a, b) => compare(at(a), at(b)) || byId(a, b));
+  const placeInTime = new Map(moments.map((d, i) => [d, i]));
   const alone = new Map(moments.map((d, i) => [d, Math.min(
     i > 0 ? diffSeconds(at(d), at(moments[i - 1])) : Infinity,
     i + 1 < moments.length ? diffSeconds(at(moments[i + 1]), at(d)) : Infinity,
   )]));
-  const byRank = (a: Draft, b: Draft) => Number(isUnnamed(a)) - Number(isUnnamed(b)) || looseness(b) - looseness(a)
-    || (alone.get(a) === alone.get(b) ? 0 : alone.get(b)! - alone.get(a)!) || byId(a, b);
-  const shared = new Map<string, Draft[]>();
-  const theirOwn: Draft[][] = [];
-  for (const d of moments) {
-    const { day, sec } = at(d);
-    const key = `${day} ${sec} ${looseness(d)}`;
-    // One that is its picture can be found by that.
-    if (isPictured(d)) theirOwn.push([d]);
-    else if (shared.has(key)) shared.get(key)!.push(d);
-    else theirOwn.push(shared.set(key, [d]).get(key)!);
-  }
-  let hanging = theirOwn.map((all) => all.sort(byRank));
+  const isJustAdded = ({ item }: Draft) => item.id === justAdded;
+  const byName = ({ item: { name: a } }: Draft, { item: { name: b } }: Draft) => (a < b ? -1 : a > b ? 1 : 0);
   /** Found no room behind others, and so go first. */
   const urgent = new Set<Draft>();
-  let hung: (Placed | null)[] = [];
+  const byRank = (a: Draft, b: Draft) => Number(urgent.has(b)) - Number(urgent.has(a)) || Number(isUnnamed(a)) - Number(isUnnamed(b)) || looseness(b) - looseness(a)
+    || (alone.get(a) === alone.get(b) ? 0 : alone.get(b)! - alone.get(a)!) || Number(isJustAdded(b)) - Number(isJustAdded(a)) || byName(a, b) || byId(a, b);
   const textOf = ([d, ...rest]: readonly Draft[]) => {
     if (rest.length === 0) return d;
     const { text, nameWidth } = fit(d.item.name, measure, MAX_SHARED_NAME_PX);
@@ -375,27 +368,59 @@ export function prepare(
     // Under its picture the name has its place soon after that stands alone, unless the picture fades closer in.
     const closest = from !== undefined && apart && from < limits.closest ? apart / UNDER_PICTURE_ZOOM : 0;
     return {
-      from: at(d), to: at(d), before: 0, after: 0, nameWidth: textOf(all).nameWidth, nameFrom: at(d), sizes: sizesOf(d.item), comesBy: 0, lanes: rows.names.length, hangs: true,
+      from: at(d), to: at(d), before: 0, after: 0, nameWidth: textOf(all).nameWidth, nameFrom: at(d), sizes: sizesOf(d.item), comesBy: 0, lanes: rows.names.length,
+      hair: from === undefined ? d.length / OPEN_PX : 0,
       scale: { closest, widest: from !== undefined && d.item.unnamed ? from * FADE_ZOOM : widest }, limits,
     };
   };
-  for (;;) {
-    hanging.sort(([a], [b]) => Number(urgent.has(b)) - Number(urgent.has(a)) || byRank(a, b));
-    hung = hangNames(hanging.map(hangAs), rows.names.length, now);
-    const lost = hanging.filter(([d], i) => !hung[i] && !isPictured(d) && limitsOf(d).widest > limitsOf(d).closest);
-    if (lost.length === 0) break;
-    const again = lost.filter(([d]) => urgent.has(d));
-    for (const [d] of lost) urgent.add(d);
-    if (again.length === 0) continue;
-    // Not even then: whoever is nearest in time speaks for it.
-    const [one] = again;
-    const others = hanging.filter((all) => all !== one && !isPictured(all[0]));
-    if (others.length === 0) break;
-    const away = ([d]: readonly Draft[]) => Math.abs(diffSeconds(at(d), at(one[0])));
-    const host = others.reduce((best, all) => (away(all) < away(best) ? all : best));
-    hanging = hanging.filter((all) => all !== one).map((all) => (all === host ? [...all, ...one] : all));
+  /** A name, and all that it speaks for, by the one whose name it is. */
+  let hangs = new Map<Draft, { all: readonly Draft[]; place: Placed | null; nth: number }>();
+  /** One name can only speak for what may have been at its own time. */
+  const canShare = (a: Draft, b: Draft) => compare(a.from, b.to) <= 0 && compare(b.from, a.to) <= 0;
+  const join = (d: Draft, hooks: Hooks): boolean => {
+    const hosts = [...(function* () {
+      const i = placeInTime.get(d)!;
+      const near = (k: number) => (k >= 0 && k < moments.length ? Math.abs(diffSeconds(at(moments[k]), at(d))) : Infinity);
+      // The nearest first, outward both ways. Those further off than both of them are loose have no time in common.
+      for (let [low, high, found] = [i - 1, i + 1, 0]; found < MOST_HOSTS; ) {
+        const k = near(low) < near(high) ? low-- : high++;
+        if (near(k) > (d.length + loosest) / 2 + 1) return;
+        const host = hangs.get(moments[k]);
+        if (!host?.place || isPictured(moments[k]) || !canShare(moments[k], d)) continue;
+        found++;
+        yield { host, away: near(k) };
+      }
+    })()];
+    // At one time the last one to have found room, so that what is over it is read as one, and it as the rest.
+    hosts.sort((a, b) => a.away - b.away || b.host.nth - a.host.nth);
+    for (const { host } of hosts) {
+      hooks.take(host.place!);
+      const leads = isJustAdded(d) && host.all.every((one) => canShare(one, d));
+      const all = leads ? [d, ...host.all] : [...host.all, d];
+      const place = hooks.hang(hangAs(all));
+      if (place) {
+        hangs.delete(host.all[0]);
+        hangs.set(all[0], { all, place, nth: host.nth });
+        return true;
+      }
+      hooks.put(host.place!);
+    }
+    return false;
+  };
+  const loosest = moments.reduce((most, d) => Math.max(most, d.length), 0);
+  for (let pass = 1; ; pass++) {
+    const hooks = new Hooks(rows.names.length, now);
+    hangs = new Map();
+    const lost: Draft[] = [];
+    for (const d of moments.toSorted(byRank)) {
+      const place = hooks.hang(hangAs([d]));
+      // One that is its picture can be found by that.
+      if (place || isPictured(d) || limitsOf(d).widest <= limitsOf(d).closest) hangs.set(d, { all: [d], place, nth: hangs.size });
+      else if (!join(d, hooks)) lost.push(d);
+    }
+    if (lost.length === 0 || pass === MOST_PASSES) break;
+    for (const d of lost) urgent.add(d);
   }
-  const hangs = new Map(hanging.map((all, i) => [all[0], { ...textOf(all), place: hung[i], also: all.slice(1).map(({ item }) => item) }]));
 
   // History: what matters most, and between equals the older, because zoomed far out everything
   // recent falls on the same few px.
@@ -409,8 +434,9 @@ export function prepare(
 
   const used = Math.max(1, ...Array.from(ownPlaces.values(), ({ lane }) => lane + 1));
   const entries = own.map((d): Entry => {
-    const { text, nameWidth, place, also } = { ...d, place: ownPlaces.get(d) ?? null, also: [], ...hangs.get(d) };
-    return { ...entry(d, place), text, nameWidth, also, anchor: d.profile.span ? d.anchor : at(d) };
+    const hanging = hangs.get(d);
+    const { text, nameWidth } = hanging ? textOf(hanging.all) : d;
+    return { ...entry(d, hanging?.place ?? ownPlaces.get(d) ?? null), text, nameWidth, also: hanging?.all.slice(1).map(({ item }) => item) ?? [], anchor: d.profile.span ? d.anchor : at(d) };
   }).sort((a, b) => compare(a.anchor, b.anchor) || (a.item.id < b.item.id ? -1 : 1));
   return {
     own: entries,
@@ -430,3 +456,7 @@ export function prepare(
 
 /** By this factor of zoom after its picture stands alone, a moment's name is under it for good. */
 const UNDER_PICTURE_ZOOM = 4;
+/** What finds no room and no name to share goes first, and all hang again, up to this often in all. Of 1,500 loose dates in three years, two or three are enough. */
+const MOST_PASSES = 4;
+/** How many names near it in time one without room asks to share. */
+const MOST_HOSTS = 4;

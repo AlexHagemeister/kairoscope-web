@@ -41,8 +41,8 @@ export interface Request {
   readonly sizes: Sizes;
   /** Only lanes below this one. */
   readonly lanes: number;
-  /** Its name hangs centered under it. */
-  readonly hangs?: true;
+  /** Its name hangs centered under it, on a hair that is there only at zooms past this. */
+  readonly hair?: number;
 }
 
 export interface Place {
@@ -87,7 +87,7 @@ interface Needs { readonly shapes: readonly Need[]; readonly nameOfA: readonly N
  * gets pushed left. Later on there is only more room, so an answer from an older `now` stays safe.
  */
 function needs(a: Request, b: Request, dot: Moment): Needs {
-  if (a.hangs) return needsHanging(a, b, dot);
+  if (a.hair !== undefined) return needsHanging(a, b, dot);
   const left = LEFT + b.before;
   const right = RIGHT + a.after;
   return {
@@ -306,27 +306,51 @@ export function assignLanes(
 }
 
 /**
- * Names that hang from the line, in the order given, each at one of `depths`. The hair of a deeper one passes between the names
- * over it, so it takes a place there too.
+ * Names that hang from the line, each at one of `depths`. The hair of a deeper one passes between the names over it, so it takes a
+ * place there too, at the zooms at which it is drawn.
  */
-export function hangNames(requests: readonly Request[], depths: number, dot: Moment): (Placed | null)[] {
-  const lanes = Array.from({ length: depths }, () => new Lane(dot));
-  return requests.map((request): Placed | null => {
-    const hair = { ...request, nameWidth: 0 };
+export class Hooks {
+  private readonly lanes: readonly Lane[];
+  private readonly hairs = new Map<Placed, Placed>();
+
+  constructor(depths: number, dot: Moment) {
+    this.lanes = Array.from({ length: depths }, () => new Lane(dot));
+  }
+
+  /** Where there is most room for it beside those that hang already, or null. */
+  hang(request: Request): Placed | null {
+    const thread = { ...request, nameWidth: 0 };
+    const { hair: until = 0 } = request;
     let best: (Placed & { shape: Window }) | null = null;
-    for (let lane = 0; lane < depths; lane++) {
-      const blocks = lanes[lane].blocks(request);
-      const passes = lanes.slice(0, lane).flatMap((over) => over.blocks(hair).shape);
+    this.lanes.forEach((at, lane) => {
+      const blocks = at.blocks(request);
+      const passes = this.lanes.slice(0, lane).flatMap((over) => over.blocks(thread).shape)
+        .flatMap(({ closest, widest }) => (widest > until ? [{ closest: Math.max(closest, until), widest }] : []));
       for (const free of gaps(within(request.scale, request.limits), [...blocks.shape, ...passes])) {
         const name = largest(nameGaps(free, blocks.name, request.sizes));
         if (name && (!best || size(name) > size(best.shape) + 1e-9)) best = { request, lane, shape: { ...name }, name: { ...name } };
       }
-    }
-    if (!best) return null;
-    lanes[best.lane].add(best);
-    for (const over of lanes.slice(0, best.lane)) over.add({ ...best, request: hair, name: null });
+    });
+    if (best) this.put(best);
     return best;
-  });
+  }
+
+  put(placed: Placed) {
+    const { lane, shape, request } = placed;
+    this.lanes[lane].add(placed);
+    const during = { closest: Math.max(shape.closest, request.hair ?? 0), widest: shape.widest };
+    if (lane === 0 || during.closest >= during.widest) return;
+    const hair = { ...placed, request: { ...request, nameWidth: 0 }, shape: during, name: null };
+    this.hairs.set(placed, hair);
+    for (const over of this.lanes.slice(0, lane)) over.add(hair);
+  }
+
+  take(placed: Placed) {
+    this.lanes[placed.lane].remove(placed);
+    const hair = this.hairs.get(placed);
+    if (hair) for (const over of this.lanes.slice(0, placed.lane)) over.remove(hair);
+    this.hairs.delete(placed);
+  }
 }
 
 /**

@@ -1,8 +1,9 @@
 // What Alex said yes to on 2026-12-31: spans over the line, and moments hanging under it from their own points.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { add, diffSeconds, earliest, labelBaseline, tickReach, type View } from "../time";
 import { hits, layout, moreItems, prepare, riseAt, type Item, type Picture, type Prepared, type Room } from "./index";
 import { around, event, historyItems, inventedLife, measure, NOW, on, random, ROOMS, span, zones } from "./invented-life.fixture";
+import { Lane } from "./lanes";
 import { DOT_PX, LARGEST } from "./tuning";
 
 const YEAR = 31_556_952;
@@ -23,14 +24,79 @@ test("every moment has a name that can be found, by itself or with what no zoom 
   }
 });
 
-test("a finger on that name means all it speaks for", () => {
+test("a finger on a name that speaks for others means all of them", () => {
   const twins = [event("One", on(2020, 5, 4, 9, 15)), event("Two", on(2020, 5, 4, 9, 15)), event("Three", on(2020, 5, 4, 9, 15))];
-  const l = layout(make(twins), viewAt(YEAR / 100, 660), NOW);
-  const [name] = l.hangs;
-  expect([l.hangs.length, name.text]).toEqual([1, "One and 2 more"]);
-  expect(hits(l, name.x, name.y - 4)).toEqual([{ hang: name }]);
+  const prepared = make(twins);
+  const center = prepared.own[0].anchor;
+  // From far out a hair from the one below would run through the one above, so only that is there. Close in there is no hair, and room for both.
+  const far = layout(prepared, { center, secPerPx: 1000, width: 390 }, NOW);
+  expect(far.hangs.map(({ text }) => text)).toEqual(["One"]);
+  const near = layout(prepared, { center, secPerPx: 1, width: 390 }, NOW);
+  expect(near.hangs.map(({ text, depth }) => [text, depth]).sort()).toEqual([["One", 0], ["Three and 1 more", 1]]);
+  const both = near.hangs.find(({ depth }) => depth === 1)!;
+  expect(hits(near, both.x, both.y - 4)).toEqual([{ hang: both }]);
+  expect([both.item, ...both.also].map(({ name }) => name)).toEqual(["Three", "Two"]);
   // Its point is a part of the line, where a tap adds.
-  expect(hits(l, name.x, 0)).toEqual([]);
+  expect(hits(near, both.x, 0)).toEqual([]);
+});
+
+describe("two things with the same loose date", () => {
+  const bread = event("Made bread", on(2019, 6));
+  const book = event("Read a book", on(2019, 6));
+  const walk = event("A long walk", on(2019, 6));
+  const pictured = event("Graduated", on(2013, 6, 14));
+  const seen = (items: readonly Item[], room: Room, justAdded?: string) => {
+    const prepared = prepare(items, { zones, now: NOW, room, measure, photos: [{ id: "p", entryId: pictured.id, place: 0, ratio: 1 }], justAdded });
+    const { anchor } = prepared.own.find(({ item }) => item.id === bread.id)!;
+    return layout(prepared, { center: anchor, secPerPx: (30 * 86400) / 100, width: 390 }, NOW).hangs.sort((a, b) => a.depth - b.depth).map(({ text, opacity }) => [text, opacity]);
+  };
+  test("have a name each where there are two depths, and the third is the first to be counted", () => {
+    expect(seen([bread, book, pictured], ROOMS[844])).toEqual([["Made bread", 1], ["Read a book", 1]]);
+    expect(seen([walk, bread, book, pictured], ROOMS[844])).toEqual([["A long walk", 1], ["Made bread and 1 more", 1]]);
+  });
+  test("where one speaks for both it is the one just added, and otherwise the first by name, in whatever order they come", () => {
+    for (const items of [[bread, book, pictured], [book, pictured, bread]]) {
+      expect(seen(items, ROOMS[402])).toEqual([["Made bread and 1 more", 1]]);
+      expect(seen(items, ROOMS[402], book.id)).toEqual([["Read a book and 1 more", 1]]);
+      expect(seen([...items, walk], ROOMS[844], book.id)[0]).toEqual(["Read a book", 1]);
+    }
+  });
+});
+
+/** Entries of which that share is dated to a year, a month, or about a day. */
+const partlyLoose = (count: number, share: number, years = 20) => {
+  const next = random(1);
+  const pick = (k: number) => Math.floor(next() * k);
+  return Array.from({ length: count }, (_, i) => {
+    const [y, m, d, h] = [2026 - years + pick(years), 1 + pick(12), 1 + pick(27), pick(23)];
+    return event(`Thing ${i}`, next() < share ? [on(y), around(on(y)), on(y, m), around(on(y, m)), around(on(y, m, d))][pick(5)] : [on(y, m, d), on(y, m, d, h), on(y, m, d, h, pick(60))][pick(3)]);
+  });
+};
+
+test("a name speaks only for what may have been at its own time", () => {
+  let shared = 0;
+  for (const [count, years] of [[1000, 20], [600, 3]]) {
+    const { own } = make(partlyLoose(count, 0.6, years));
+    const byItem = new Map(own.map((entry) => [entry.item, entry]));
+    for (const one of own) for (const item of one.also) {
+      const other = byItem.get(item)!;
+      shared++;
+      if (diffSeconds(other.from, one.to) > 0 || diffSeconds(one.from, other.to) > 0) throw new Error(`${one.text} speaks for ${item.name}`);
+    }
+    expect(own.filter(({ item, place }) => !place && !own.some(({ also }) => also.includes(item)))).toEqual([]);
+  }
+  expect(shared).toBeGreaterThan(100);
+});
+
+test("loose dates do not make everything hang again and again: the work grows with the entries", () => {
+  const blocks = spyOn(Lane.prototype, "blocks");
+  for (const count of [1000, 3000]) for (const share of [0, 0.2, 0.4]) {
+    blocks.mockClear();
+    make(partlyLoose(count, share));
+    // Each asks once for its name at both depths and once for its hair, in two rounds at most, and some ask to share.
+    expect([count, share, blocks.mock.calls.length < 9 * count]).toEqual([count, share, true]);
+  }
+  blocks.mockRestore();
 });
 
 test("travel changes no name's depth, size, or strength", () => {

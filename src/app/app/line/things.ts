@@ -198,6 +198,8 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
   /** Where they were looking when they began to add something, to go back to if they do not. */
   let cameFrom: { gaze: Gaze; now: Moment } | null = null;
   let placed: { id: string; isOneOfMany: boolean; timing: string; since: number; settledAt: number | null; lookFrom: Gaze | null } | null = null;
+  /** The last one placed in this visit. Where one name speaks for several, it is its own. */
+  let justAdded: string | undefined;
   let arrivesBy = 0;
   /** A finger that points at a time. `under` is what was under it in the last frame, and `moved` where and when it last went somewhere. */
   let held: { x: number; y: number; date: GivenDate | null; isNow: boolean; under: Moment | null; moved: { x: number; time: number } } | null = null;
@@ -235,7 +237,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
       ownNext = null;
       if (own) settleTo(null);
     } else {
-      preparer.ask({ items, photos: photos ?? [], now, room: events.room(), measure });
+      preparer.ask({ items, photos: photos ?? [], now, room: events.room(), justAdded, measure });
     }
   }
 
@@ -640,6 +642,7 @@ export function createThings(canvas: HTMLCanvasElement, history: readonly Item[]
     /** It is saved, and will be among the entries at once. `all` is what there is to see, when it was one of several. */
     place(id: string, timing: EntryTiming, all = timing, isOneOfMany = false) {
       cameFrom = null;
+      justAdded = id;
       const gaze = last && lookAtPlaced(all, last.view, intlZones, last.now);
       if (gaze) events.goTo(gaze);
       placed = { id, isOneOfMany, timing: JSON.stringify(timing), since: performance.now(), settledAt: null, lookFrom: events.heading() };

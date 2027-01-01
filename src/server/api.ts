@@ -20,6 +20,7 @@ export const API_ERRORS = {
   changed_elsewhere: [409, "This was changed somewhere else."],
   photo_differs: [409, "That did not work."],
   full_expected: [409, "This photo is being added from somewhere else."],
+  photo_expected: [409, "A photo is being added to this from somewhere else."],
   deleted: [410, "This was deleted."],
   unavailable: [503, "Kairoscope is not working right now. You can try again."],
 } as const;

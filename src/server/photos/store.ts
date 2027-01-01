@@ -176,6 +176,16 @@ export const hasPhotos = (db: Db) => {
 };
 
 /**
+ * Whether a photo is on its way to an entry and may still arrive, which is as long as a link for its files works.
+ * Each request for it makes that an hour again, so one that somebody gave up on stops counting by itself.
+ */
+export const expectsPhoto = (db: Db) => {
+  const its = alias(photos, "its");
+  return exists(db.select({ id: its.id }).from(its)
+    .where(and(eq(its.ownerId, entries.ownerId), eq(its.entryId, entries.id), eq(its.stage, "uploading"), gt(its.linksUntil, serverTime))));
+};
+
+/**
  * Leaves the mark that a photo was deleted, and its files on the list to erase.
  * An ID that was never used gets the mark too: its first request may still be
  * on the way.

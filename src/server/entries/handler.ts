@@ -42,6 +42,7 @@ export const handleDelete = (request: Request, rawId: string, backend = LIVE) =>
     if (!id || (version !== null && !/^\d{1,15}$/.test(version))) return refuse("invalid_request");
     const outcome = await deleteEntry(db, ownerId, id, version === null ? null : Number(version));
     if ("elsewhere" in outcome) return refuse("changed_elsewhere", { entry: outcome.elsewhere });
+    if ("expectsPhoto" in outcome) return refuse("photo_expected");
     await eraseFiles(db, backend.files, { ownerId, ids: outcome.photoIds });
     return answer({ deleted: outcome.deleted });
   });

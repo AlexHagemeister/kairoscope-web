@@ -184,7 +184,8 @@ Erases the name, words, and timing for good, deletes the entry's photos, and ans
 
 - If you were never given a version, such as after a save whose answer got lost, send `0`. No entry has that one.
 - An entry that is deleted already, or that the server never had, answers as it does without a version.
-- A photo that is added or deleted does not change the entry's version, so this says nothing about photos. Read them first.
+- A photo that is added or deleted does not change the entry's version. So read the photos first.
+- **While a photo is on its way to the entry, nothing is deleted** and the answer is `photo_expected`, since nobody here can have seen it. That counts for as long as a url for its files works, which is up to an hour after it was last asked for. Wait, longer each time, and ask again. If the photo arrived, you read it first. An upload that your own app began and the person does not want any more would hold it up too, so end that one first.
 
 ## Deleting an entry only if it is empty: `DELETE /entries/{id}/if-empty`
 
@@ -353,6 +354,7 @@ Every error is `{ "error": code, "message": sentence }`. The sentence can be sho
 | 409 | `changed_elsewhere` | Comes with `entry`, or with `photo`. |
 | 409 | `photo_differs` | This ID is already a different photo. A bug in the app. |
 | 409 | `full_expected` | You sent `"fullKept": false`, and another request began to send the full-size file under this ID. Send yours again later. |
+| 409 | `photo_expected` | Only when deleting an entry by its version: a photo is on its way to it. Ask again later. |
 | 410 | `deleted` | For a photo it comes with the `id` of what is deleted: the photo or its entry. |
 | 422 | `name_missing` | `name` was not sent, or the save would leave an entry with no name, no words, and no photo. |
 | 422 | `name_too_long` | |

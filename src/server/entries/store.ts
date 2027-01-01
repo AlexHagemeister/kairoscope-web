@@ -8,7 +8,7 @@ import type { Db } from "@/server/db/client";
 import { lastNumber, numberTaken, serverTime, takeNumber } from "@/server/db/counter";
 import { withoutValues } from "@/server/db/errors";
 import { entries } from "@/server/db/schema";
-import { hasPhotos, isBareRow, markPhotosDeleted } from "@/server/photos/store";
+import { expectsPhoto, hasPhotos, isBareRow, markPhotosDeleted } from "@/server/photos/store";
 
 type Row = typeof entries.$inferSelect;
 
@@ -103,17 +103,18 @@ export async function saveEntry(
  * Its photos are marked deleted at the same time, and `eraseFiles` does the rest.
  *
  * With a `version` it is deleted only while it has that one. Otherwise nothing changes, and `elsewhere` is the entry.
+ * Nor while a photo is on its way to it: the version does not tell of that, and the person cannot have seen it.
  */
 export async function deleteEntry(
   db: Db, ownerId: string, id: string, version: number | null = null,
-): Promise<{ deleted: DeletedEntry; photoIds: string[] } | { elsewhere: Entry }> {
-  const onlyIf = version === null ? undefined : sql`${entries.version} = ${version}::bigint`;
+): Promise<{ deleted: DeletedEntry; photoIds: string[] } | { elsewhere: Entry } | { expectsPhoto: true }> {
+  const onlyIf = version === null ? undefined : sql`${entries.version} = ${version}::bigint and not ${expectsPhoto(db)}`;
   // The first one takes this person's turn, so no photo can be added in between.
   const [, [deleted], doomed] = await withoutValues(async () =>
     db.batch([takeNumber(db, ownerId), mark(db, ownerId, id, onlyIf), markPhotosDeleted(db, ownerId, id)]));
   const row = deleted ?? (await find(db, ownerId, id));
   if (!row) throw new Error("An entry was neither deleted nor found");
-  if (!row.deleted) return { elsewhere: toEntry(row) };
+  if (!row.deleted) return row.version === version ? { expectsPhoto: true } : { elsewhere: toEntry(row) };
   return { deleted: toDeleted(row), photoIds: doomed.rows.map((photo) => photo.id) };
 }
 

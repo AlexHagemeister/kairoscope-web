@@ -85,8 +85,8 @@ struct PhotoFile {
 }
 
 /// How a photo picked again is known to be the same one: src/core/photo/identity.ts in Swift, and held to the same IDs
-/// (mac/KeepingChecks.swift). The IDs need to know whose photo it is. Until somebody can sign in there is no telling, so
-/// photos have random IDs, and the two things an ID is made from are kept beside them.
+/// (mac/KeepingChecks.swift). The IDs need to know whose photo it is. Until it is about to be sent there is no telling, so
+/// photos have random IDs, and the two things an ID is made from are kept beside them (Ours.swift).
 enum PhotoID {
     private static let piece = 4_000_000
     private static let printed = 32_768

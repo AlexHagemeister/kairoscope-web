@@ -33,6 +33,8 @@ final class Account {
     var onLeaving: () -> Void = {}
     /// And now they are. Nothing of the one before may be seen after this.
     var onPerson: () -> Void = {}
+    /// They are about to sign out. What waits to be sent can go first.
+    var onBeforeOut: () async -> Void = {}
     /// All there is was read.
     var onRead: () -> Void = {}
 
@@ -78,7 +80,7 @@ final class Account {
                 onLeaving()
                 let waiting = try store.signedIn(new)
                 keys.drop(but: new.id)
-                (member, turn, failures) = (new, turn + 1, 0)
+                (member, turn, failures, readAt) = (new, turn + 1, 0, .distantPast)
                 if waiting > 0 { says = .waits }
                 onPerson()
                 onChange()
@@ -115,6 +117,7 @@ final class Account {
             if isBusy { says = .signingOut }
         }
         defer { slow.cancel() }
+        await onBeforeOut()
         do {
             // Without one there is nothing to end.
             if let token = try keys.token(of: member.id) { try await server.signOut(token) }
@@ -135,6 +138,18 @@ final class Account {
     // MARK: reading
 
     private var isReading = false
+    /// When all that was new was last read, in this run of the app.
+    private var readAt = Date.distantPast
+    /// Reads what is new, unless that was done just now. False when it could not be. What is taken off is told only after that, since
+    /// something may have been added to it.
+    func catchUp(within seconds: Double = 60) async -> Bool {
+        let began = Date()
+        if isReading || began.timeIntervalSince(readAt) > seconds {
+            if !isReading { refresh() }
+            while isReading { try? await Task.sleep(for: .seconds(0.02)) }
+        }
+        return member != nil && Date().timeIntervalSince(readAt) <= seconds + Date().timeIntervalSince(began)
+    }
     private var isWanted = false
     private var failures = 0
     private var again: Task<Void, Never>?
@@ -177,7 +192,7 @@ final class Account {
                 if mine == turn { throw ServerProblem.unavailable }
             }
             guard mine == turn else { return }
-            failures = 0
+            (failures, readAt) = (0, Date())
             if says == .finding || says == .entriesNotReached { says = nil }
             onRead()
         } catch {
@@ -204,6 +219,15 @@ final class Account {
 
     /// Entries, and then photos, page after page. Each is written down before the next is asked for.
     private func read(_ token: String, _ mine: Int) async throws {
+        while true {
+            do { return try await readThrough(token, mine) } catch Store.AccountProblem.hasMore(let entry) {
+                // Each time one that was taken off here is not any more, so this comes to an end.
+                guard mine == turn, let person = member?.id else { return }
+                try store.comesBack(entry, of: person)
+            }
+        }
+    }
+    private func readThrough(_ token: String, _ mine: Int) async throws {
         guard mine == turn, let person = member?.id else { return }
         let entries = { [server, store] in try await self.pages(.entry, of: person, mine) { try await server.entries(since: $0, token) } take: { try store.takeIn($0, of: person) } }
         let photos = { [server, store] in try await self.pages(.photo, of: person, mine) { try await server.photos(since: $0, token) } take: { try store.takeIn($0, of: person) } }

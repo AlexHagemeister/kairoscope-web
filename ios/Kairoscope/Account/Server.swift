@@ -16,6 +16,35 @@ enum ServerProblem: Error, Equatable {
     case refused(String)
 }
 
+/// What became of a change to an entry.
+enum Saved: Sendable {
+    case saved(TheirEntry)
+    /// Someone saved another one since, or an answer got lost. This is what there is now.
+    case elsewhere(TheirEntry)
+    case deleted
+}
+/// What became of a photo that the account was asked to take.
+enum Placed: Sendable {
+    case kept(TheirPhoto)
+    /// It waits for its small copy.
+    case waits(Upload)
+    /// Another device is sending the whole photo. This one comes again later, and never ends what the other began.
+    case awaitsWhole
+    /// The photo, or the entry it was for.
+    case deleted(String)
+}
+enum Named: Sendable {
+    case saved(TheirPhoto), elsewhere(TheirPhoto)
+    /// It is not there, or not any more. The next reading says so.
+    case gone
+}
+/// Where a small copy goes. The address is the key to it, so it is never written down.
+struct Upload: Sendable {
+    let url: URL
+    var method = "PUT"
+    var headers: [String: String] = [:]
+}
+
 /// What the app asks of Kairoscope (src/app/api/v1/API.md). A made-up one is in the checks.
 protocol Server: Sendable {
     func trade(code: String, verifier: String) async throws -> (token: String, member: Member)
@@ -30,6 +59,21 @@ protocol Server: Sendable {
     func file(_ link: URL) async throws -> Data
     /// A full photo, as a file that the one who asked has to erase.
     func largeFile(_ link: URL) async throws -> URL
+
+    // What goes there. Each of these may be asked again with no harm.
+    func save(_ id: String, _ content: Content, version: Int?, _ who: Sender) async throws -> Saved
+    func delete(entry: String, _ who: Sender) async throws
+    /// What it still is when it was not empty, and then it stays.
+    func deleteIfEmpty(entry: String, _ who: Sender) async throws -> TheirEntry?
+    func add(_ photo: PhotoToSend, smallBytes: Int, _ who: Sender) async throws -> Placed
+    func upload(_ small: Data, to place: Upload) async throws
+    func name(photo: String, libraryId: String, version: Int, _ who: Sender) async throws -> Named
+    func delete(photo: String, _ who: Sender) async throws
+}
+/// Whose it is that is sent, and what they are signed in with. The server takes it only if both are the same person.
+struct Sender: Sendable {
+    let person: String
+    let token: String
 }
 
 /// What the phone signs in with. Nil only when there is none, and it throws when that cannot be told.
@@ -81,20 +125,41 @@ struct Kairoscope: Server {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
-        // What URLSession says of a failure holds the address, so it goes no further than here.
-        guard let (data, response) = try? await Kairoscope.asks.data(for: request), let status = (response as? HTTPURLResponse)?.statusCode else { throw Kairoscope.none() }
-        let answer = try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed)
+        let (status, answer) = try await Kairoscope.answer(to: request)
         guard status != 200 else {
             guard let answer else { throw ServerProblem.unavailable }
             return answer
         }
-        let code = (answer as? [String: Any])?["error"] as? String
-        switch code {
-        case "signed_out": throw ServerProblem.signedOut
-        case "bad_since": throw ServerProblem.badSince
-        case let code? where (400..<500).contains(status) && status != 429: throw ServerProblem.refused(code)
-        default: throw ServerProblem.unavailable
+        throw Kairoscope.problem(status, answer)
+    }
+    private static func answer(to request: URLRequest) async throws -> (status: Int, answer: Any?) {
+        // What URLSession says of a failure holds the address, so it goes no further than here.
+        guard let (data, response) = try? await asks.data(for: request), let status = (response as? HTTPURLResponse)?.statusCode else { throw none() }
+        return (status, try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed))
+    }
+    private static func problem(_ status: Int, _ answer: Any?) -> ServerProblem {
+        switch (answer as? [String: Any])?["error"] as? String {
+        case "signed_out": .signedOut
+        case "bad_since": .badSince
+        case let code? where (400..<500).contains(status) && status != 429: .refused(code)
+        default: .unavailable
         }
+    }
+    /// A change. Gives what it says, and the code where it was refused, which not every time is a failure.
+    private func tell(_ method: String, _ path: String, _ body: [String: Any]? = nil, _ who: Sender) async throws -> (code: String?, answer: [String: Any]) {
+        var request = URLRequest(url: base.appending(path: "api/v1/" + path))
+        request.httpMethod = method
+        request.setValue("Bearer \(who.token)", forHTTPHeaderField: "Authorization")
+        request.setValue(who.person, forHTTPHeaderField: "Kairoscope-User")
+        if let body {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
+        let (status, answer) = try await Kairoscope.answer(to: request)
+        guard let answer = answer as? [String: Any] else { throw ServerProblem.unavailable }
+        guard status != 200 else { return (nil, answer) }
+        guard case .refused(let code) = Kairoscope.problem(status, answer) else { throw Kairoscope.problem(status, answer) }
+        return (code, answer)
     }
 
     /// No answer came. Of what nobody waits for any more, that says nothing.
@@ -118,19 +183,21 @@ struct Kairoscope: Server {
     func signOut(_ token: String) async throws { _ = try await ask("api/auth/sign-out", isPost: true, token) }
 
     func entries(since: String?, _ token: String) async throws -> News<TheirEntry> {
-        try Kairoscope.news(try await ask("api/v1/entries", since: since, token), "entries") { one in
-            guard let id = one["id"] as? String, let timing = one["timing"].flatMap(Kairoscope.text), let version = one["version"] as? Int else { return nil }
-            let words = (one["words"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            return TheirEntry(id: id, name: one["name"] as? String ?? "", words: words, timing: timing, version: version, changedAt: one["changedAt"] as? String ?? "")
-        }
+        try Kairoscope.news(try await ask("api/v1/entries", since: since, token), "entries", Kairoscope.entry)
     }
     func photos(since: String?, _ token: String) async throws -> News<TheirPhoto> {
-        try Kairoscope.news(try await ask("api/v1/photos", since: since, token), "photos") { one in
-            guard let id = one["id"] as? String, let entry = one["entryId"] as? String, let version = one["version"] as? Int, let place = one["place"] as? Double,
-                  let type = one["type"] as? String, let bytes = one["bytes"] as? Int, let width = one["width"] as? Int, let height = one["height"] as? Int, let fullKept = one["fullKept"] as? Bool else { return nil }
-            return TheirPhoto(id: id, entry: entry, place: place, taken: one["taken"].flatMap(Kairoscope.text), type: type, bytes: bytes, width: width, height: height,
-                              fullKept: fullKept, libraryId: one["libraryId"] as? String, version: version, changedAt: one["changedAt"] as? String ?? "")
-        }
+        try Kairoscope.news(try await ask("api/v1/photos", since: since, token), "photos", Kairoscope.photo)
+    }
+    private static func entry(_ one: [String: Any]) -> TheirEntry? {
+        guard let id = one["id"] as? String, let timing = one["timing"].flatMap(Kairoscope.text), let version = one["version"] as? Int else { return nil }
+        let words = (one["words"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        return TheirEntry(id: id, name: one["name"] as? String ?? "", words: words, timing: timing, version: version, changedAt: one["changedAt"] as? String ?? "")
+    }
+    private static func photo(_ one: [String: Any]) -> TheirPhoto? {
+        guard let id = one["id"] as? String, let entry = one["entryId"] as? String, let version = one["version"] as? Int, let place = one["place"] as? Double,
+              let type = one["type"] as? String, let bytes = one["bytes"] as? Int, let width = one["width"] as? Int, let height = one["height"] as? Int, let fullKept = one["fullKept"] as? Bool else { return nil }
+        return TheirPhoto(id: id, entry: entry, place: place, taken: one["taken"].flatMap(Kairoscope.text), type: type, bytes: bytes, width: width, height: height,
+                          fullKept: fullKept, libraryId: one["libraryId"] as? String, version: version, changedAt: one["changedAt"] as? String ?? "")
     }
     /// A date goes through as it is, and nothing in Swift reads one.
     private static func text(_ date: Any) -> String? {
@@ -166,6 +233,74 @@ struct Kairoscope: Server {
             throw ServerProblem.unavailable
         }
         return file
+    }
+
+    // MARK: what goes there
+
+    private static func date(_ text: String) throws -> Any { try JSONSerialization.jsonObject(with: Data(text.utf8)) }
+    private static func read<T>(_ answer: [String: Any], _ name: String, _ read: ([String: Any]) -> T?) throws -> T {
+        guard let one = (answer[name] as? [String: Any]).flatMap(read) else { throw ServerProblem.unavailable }
+        return one
+    }
+
+    func save(_ id: String, _ content: Content, version: Int?, _ who: Sender) async throws -> Saved {
+        var body: [String: Any] = ["name": content.name, "timing": try Kairoscope.date(content.timing)]
+        if let words = content.words { body["words"] = words }
+        if let version { body["version"] = version }
+        let (code, answer) = try await tell("PUT", "entries/\(id)", body, who)
+        switch code {
+        case nil: return .saved(try Kairoscope.read(answer, "entry", Kairoscope.entry))
+        case "changed_elsewhere": return .elsewhere(try Kairoscope.read(answer, "entry", Kairoscope.entry))
+        case "deleted": return .deleted
+        case let code?: throw ServerProblem.refused(code)
+        }
+    }
+    func delete(entry: String, _ who: Sender) async throws { try await delete("entries/\(entry)", who) }
+    func delete(photo: String, _ who: Sender) async throws { try await delete("photos/\(photo)", who) }
+    private func delete(_ path: String, _ who: Sender) async throws {
+        let (code, answer) = try await tell("DELETE", path, nil, who)
+        if let code { throw ServerProblem.refused(code) }
+        guard answer["deleted"] is [String: Any] else { throw ServerProblem.unavailable }
+    }
+    func deleteIfEmpty(entry: String, _ who: Sender) async throws -> TheirEntry? {
+        let (code, answer) = try await tell("DELETE", "entries/\(entry)/if-empty", nil, who)
+        if let code { throw ServerProblem.refused(code) }
+        return answer["deleted"] is [String: Any] ? nil : try Kairoscope.read(answer, "entry", Kairoscope.entry)
+    }
+    /// The photo itself stays in the library, and there is no way here to send it (`fullKept`).
+    func add(_ photo: PhotoToSend, smallBytes: Int, _ who: Sender) async throws -> Placed {
+        var body: [String: Any] = ["entryId": photo.entry, "place": photo.place, "type": photo.type, "bytes": photo.bytes, "width": photo.width, "height": photo.height, "smallBytes": smallBytes, "fullKept": false]
+        if let taken = photo.taken { body["taken"] = try Kairoscope.date(taken) }
+        if let name = photo.libraryId { body["libraryId"] = name }
+        let (code, answer) = try await tell("PUT", "photos/\(photo.id)", body, who)
+        switch code {
+        case nil: break
+        case "full_expected": return .awaitsWhole
+        case "deleted": return .deleted(answer["id"] as? String ?? photo.id)
+        case let code?: throw ServerProblem.refused(code)
+        }
+        if answer["photo"] != nil { return .kept(try Kairoscope.read(answer, "photo", Kairoscope.photo)) }
+        // Only the small copy was offered, and whatever else is asked for is not sent.
+        guard let uploads = answer["uploads"] as? [[String: Any]], uploads.count == 1, let one = uploads.first, one["copy"] as? String == "small",
+              let url = (one["url"] as? String).flatMap(URL.init(string:)), let method = one["method"] as? String else { throw ServerProblem.unavailable }
+        return .waits(Upload(url: url, method: method, headers: one["headers"] as? [String: String] ?? [:]))
+    }
+    func upload(_ small: Data, to place: Upload) async throws {
+        var request = URLRequest(url: place.url)
+        request.httpMethod = place.method
+        for (name, value) in place.headers { request.setValue(value, forHTTPHeaderField: name) }
+        guard let (_, response) = try? await Kairoscope.fetches.upload(for: request, from: small) else { throw Kairoscope.none() }
+        // 412 says that it is there already, from an earlier try.
+        guard let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) || status == 412 else { throw ServerProblem.unavailable }
+    }
+    func name(photo: String, libraryId: String, version: Int, _ who: Sender) async throws -> Named {
+        let (code, answer) = try await tell("PATCH", "photos/\(photo)", ["libraryId": libraryId, "version": version], who)
+        switch code {
+        case nil: return .saved(try Kairoscope.read(answer, "photo", Kairoscope.photo))
+        case "changed_elsewhere": return .elsewhere(try Kairoscope.read(answer, "photo", Kairoscope.photo))
+        case "deleted", "no_photo": return .gone
+        case let code?: throw ServerProblem.refused(code)
+        }
     }
 }
 

@@ -18,6 +18,8 @@ func crossedChecks() async throws {
     try await olderAnswer()
     try await wordsForAPhoto()
     try await aPhotoOnItsWayThere()
+    try await aPhotoThatCameAfterTheLastReading()
+    try await joinedLater()
     try await halfSent()
     try await stopped()
     try await neverEmptyForLong()
@@ -265,6 +267,36 @@ private func aPhotoOnItsWayThere() async throws {
     try phone.store.remove(entry: mine.entry)
     try await phone.sync()
     expect(server.uploading[its] != nil && !server.changes.contains("delete photo \(its)"), "nor is an upload that another device began ended from here")
+}
+
+/// The phone was told to wait, read meanwhile, and the photo got there after that.
+@MainActor
+private func aPhotoThatCameAfterTheLastReading() async throws {
+    let phone = try Phone(waits: [3600], waitsOfOne: [0.4, 3600]), server = phone.server, id = server.put("ada", name: "N", words: "One.", timing: then), photo = newID()
+    try await phone.signIn()
+    server.uploading[photo] = (TheirPhoto(id: photo, entry: id, version: 0), true, false)
+    try phone.store.remove(entry: id)
+    phone.sending.wake()
+    try await Task.sleep(for: .milliseconds(100))
+    try await phone.read()
+    server.uploading = [:]
+    _ = server.photo("ada", photo, on: id)
+    try await Task.sleep(for: .milliseconds(600))
+    try await phone.sync()
+    expect(try phone.life.photos[photo] != nil && phone.isOne() && phone.store.photo(photo) != nil, "a photo that got there after the last reading keeps its moment")
+}
+
+/// The account has the same photo by itself, and joining the two fails once.
+@MainActor
+private func joinedLater() async throws {
+    let phone = try Phone(waits: [3600]), server = phone.server
+    try await phone.signIn()
+    let mine = try phone.shoot(size: 907), (file, print) = (mine.file, mine.file.print)
+    let bare = server.put("ada", PhotoID.alone(of: "ada", print: print, nth: 0), timing: then)
+    _ = server.photo("ada", PhotoID.photo(of: "ada", on: bare, hash: file.hash, nth: 0), on: bare) { ($0.type, $0.bytes, $0.width, $0.height, $0.taken) = (file.type!, file.bytes, file.width, file.height, taken) }
+    try phone.restart(diesAt: "before one becomes the account's")
+    for _ in 0..<2 { try await phone.sync() }
+    expect(try phone.isOne() && phone.life.entries.count == 1 && phone.life.photos.count == 1, "a photo that could not be joined at once is not sent beside the account's")
 }
 
 /// This phone began to send a photo, and its moment was taken off here, and got new words elsewhere.

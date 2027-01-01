@@ -68,6 +68,9 @@ final class Store: Sendable {
     /// The file could not be read at all, so this began anew beside it. They have to be told, and until they were (wasTold) each
     /// start says so again.
     let hasBegunAnew: Bool
+    /// Moments with a photo that the account has as well, where joining the two failed just now. They get no ID of their own before that
+    /// worked, or the photo would be there twice. Only the main thread joins and gives IDs.
+    nonisolated(unsafe) var unjoined: Set<String> = []
     /// There is something to send. Comes from any thread, and before it is written.
     nonisolated(unsafe) var onUnsent: @Sendable () -> Void = {}
 

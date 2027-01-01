@@ -384,8 +384,10 @@ extension Store {
             return true
         }
         var isNew = false
+        unjoined = []
         for one in here {
             do { if try join(one) { isNew = true } } catch {
+                unjoined.insert(one.entry)
                 // Killed in the middle counts as new, since its rows may have changed already.
                 NSLog("A photo that is there twice could not be joined: \(error)")
                 if try read(photo: one.id) == nil { isNew = true }

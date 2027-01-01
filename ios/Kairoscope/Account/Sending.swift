@@ -126,7 +126,8 @@ final class Sending {
                 while !isOver, let work = try next(for: person) {
                     // Never beside a reading. What was taken off may have got something since, and what was changed may have been changed
                     // there too, which a reading tells for less than a refusal.
-                    guard await account.catchUp(), turn == account.turn, !isOver else {
+                    // A moment goes for good, and a photo may have got there since the last reading, so that is always asked first.
+                    guard await account.catchUp(within: work.takesMoment ? 0 : 60), turn == account.turn, !isOver else {
                         // It reads again by itself, and whoever hears of that wakes this.
                         return
                     }

@@ -92,7 +92,7 @@ extension Store {
         let canGo = "p.version IS NULL AND p.is_ready = 0 AND p.small > 0 AND p.type IS NOT NULL AND (p.hash IS NOT NULL OR p.is_copy = 1) AND p.id NOT IN (SELECT photo_id FROM shots)"
         var renamed: [String: String] = [:], old: [String] = []
         let hasMore = try database.change {
-            let waiting = try database.rows("SELECT e.id FROM entries e WHERE e.owner = ? AND (e.version IS NULL AND e.is_ready = 0 AND (e.name <> '' OR e.words IS NOT NULL) OR EXISTS (SELECT 1 FROM photos p WHERE p.entry_id = e.id AND \(canGo))) ORDER BY e.id", .text(person)) { $0.text(0)! }
+            let waiting = try database.rows("SELECT e.id FROM entries e WHERE e.owner = ? AND (e.version IS NULL AND e.is_ready = 0 AND (e.name <> '' OR e.words IS NOT NULL) OR EXISTS (SELECT 1 FROM photos p WHERE p.entry_id = e.id AND \(canGo))) ORDER BY e.id", .text(person)) { $0.text(0)! }.filter { !unjoined.contains($0) }
             try database.run("PRAGMA defer_foreign_keys = ON")
             for id in waiting.prefix(atMost) {
                 guard let entry = try read(entry: id) else { continue }
@@ -184,6 +184,7 @@ extension Store {
         /// `version` is the one that they had seen, and 0 when the account never gave one.
         case deleteEntry(String, ifEmpty: Bool, version: Int, turn: Int)
         case deletePhoto(String, turn: Int)
+        var takesMoment: Bool { if case .deleteEntry(_, ifEmpty: false, _, _) = self { true } else { false } }
         var id: String { switch self { case .save(let id, _, _, _), .name(let id, _, _, _), .deleteEntry(let id, _, _, _), .deletePhoto(let id, _): id; case .add(let photo, _): photo.id } }
         var turn: Int { switch self { case .save(_, _, _, let turn), .add(_, let turn), .name(_, _, _, let turn), .deleteEntry(_, _, _, let turn), .deletePhoto(_, let turn): turn } }
     }

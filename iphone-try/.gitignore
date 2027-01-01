@@ -1,3 +1,5 @@
 Local.xcconfig
 xcuserdata/
 build/
+ship.env
+*.p8

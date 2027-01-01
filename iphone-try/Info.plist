@@ -6,6 +6,8 @@
 	<string>Kairoscope</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>NSCameraUsageDescription</key>
 	<string>To take a photo right from the line.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

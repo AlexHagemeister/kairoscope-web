@@ -90,6 +90,8 @@ final class Opening {
         viewer.hidePicture(true)
         Flight.move(got.image, from: view.convert(got.from, from: nil), to: viewer.pictureFrame, in: view) { viewer.hidePicture(false) }
     }
+    /// The small copy of one from the account is here now.
+    func came(_ copy: CGImage, of photo: String) { viewer?.came(UIImage(cgImage: copy), of: photo) }
     func lookAgain(at photo: String) {
         guard let viewer else { return }
         if store.photo(photo) != nil { viewer.lookAgain(at: photo) } else if !viewer.drop(photo) { close(toTheLine: false) }

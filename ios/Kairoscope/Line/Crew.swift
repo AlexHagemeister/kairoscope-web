@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 
 /// Several painters side by side, each with a strip of the same surface, since one alone is too slow for the disc
-/// at 120 frames a second. Each goes over everything, and what is outside of its strip costs it next to nothing.
+/// at 120 frames a second. The photos all lie in the lower half, so the line takes 4 too: with 2, one of them did most of the work. Each goes over everything, and what is outside of its strip costs it next to nothing.
 final class Crew {
     private let painters: [Painter]
     private let space = CGColorSpace(name: CGColorSpace.sRGB)!

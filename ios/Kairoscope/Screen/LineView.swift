@@ -55,7 +55,7 @@ final class LineView: UIView {
         let copies = Copies(store)
         (self.store, self.copies) = (store, copies)
         core = try! Core(script: Bundle.main.url(forResource: "core", withExtension: "js")!, typefaces: typefaces)
-        canvas = Canvas(crew: Crew(2, typefaces: typefaces) { copies[$0] }, ground: 0xFF05_0403, aside: false)
+        canvas = Canvas(crew: Crew(4, typefaces: typefaces) { copies[$0] }, ground: 0xFF05_0403, aside: false)
         super.init(frame: .zero)
         core.sizeOf = { copies.size($0) }
         core.onTell = { [weak self] what, about in MainActor.assumeIsolated { self?.hear(what, about) } }
@@ -122,7 +122,7 @@ final class LineView: UIView {
     /// From where on there is room under it then.
     var underRaised: CGFloat { raisedTo + reach + 14 }
     /// And where it runs otherwise.
-    var underHome: CGFloat { bounds.height / 2 + reach + 14 }
+    var underHome: CGFloat { bounds.height / 2 + reach + 24 }
     /// The height of the row at the foot, from the bottom.
     var foot: CGFloat { max(bounds.height * 0.05, safeAreaInsets.bottom + 24) }
 

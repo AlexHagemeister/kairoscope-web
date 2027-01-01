@@ -219,6 +219,13 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
             if let asset { page.look(for: asset) } else { page.look(for: nil, else: isLink ? Library.status == .denied ? .hidden : .elsewhere : .coming) }
         }
     }
+    /// Its small copy has come, so the connection is back, and the whole one may come too.
+    func came(_ small: UIImage, of id: String) {
+        guard let page = made[id], !page.hasPicture else { return }
+        page.show(small: small)
+        page.tellAgain()
+        if id == photo { openFull() }
+    }
     /// The server sends a full photo only while it is in view, and each once.
     private func openFull() {
         if photo.flatMap({ made[$0] })?.isLoading == true { return }

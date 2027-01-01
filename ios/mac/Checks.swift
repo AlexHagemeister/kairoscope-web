@@ -135,14 +135,22 @@ func checks(script: URL, fonts: URL, out: URL) throws {
         let day: [String: Any] = ["v": 1, "from": ["year": 1990 + (i * 7) % 36, "month": 1 + (i * 5) % 12, "day": 1 + (i * 11) % 28, "hour": 12, "minute": 5], "about": false]
         return (["id": "e\(i)", "name": i % 3 == 0 ? "Thing \(i)" : "", "timing": ["start": day, "end": NSNull()]], ["id": "p\(i)", "entryId": "e\(i)", "place": 1, "taken": day, "ratio": 0.75])
     }
-    core.call("have", text(["entries": life.map(\.entry), "photos": life.map(\.photo)]))
+    let spans = (0..<42).map { i -> [String: Any] in
+        let year = { (year: Int) -> [String: Any] in ["v": 1, "from": ["year": year], "about": i % 3 == 0] }
+        return ["id": "s\(i)", "name": "Span \(i)", "timing": ["start": year(1988 + i * 9 % 36), "end": year(1990 + i * 9 % 36 + i % 5)]]
+    }
+    // The first has to be as the app has it. The others must have seen every frame, since an image is sent once.
+    let counts = ProcessInfo.processInfo.environment["CREWS"]?.split(separator: ",").compactMap { Int($0) } ?? []
+    bench.compare(counts)
+    core.call("have", text(["entries": life.map(\.entry) + spans, "photos": life.map(\.photo)]))
     bench.run(1.5)
     bench.clearTimes()
     for _ in 0..<2 {
         bench.drag(from: CGPoint(x: 200, y: 600), to: CGPoint(x: 200, y: 200), seconds: 0.3)
         bench.run(0.4)
     }
-    times(bench, "300 photos, zooming")
+    times(bench, "300 photos and 42 spans, zooming")
+    for one in bench.compared() { print(String(format: "       %d strips: %.2f ms, 99%% %.2f, %d frames differ, by %d of 255 at most", one.count, one.ms, one.slowest, one.differs, one.most)) }
     bench.write("10-a-life", to: out)
     print(failed == 0 ? "All well." : "\(failed) failed.")
     if failed > 0 { exit(1) }

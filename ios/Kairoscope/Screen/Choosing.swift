@@ -7,6 +7,9 @@ final class Choosing: UIView {
     private let top: CGFloat
     private let onPick: (String?) -> Void
     private let ground = UIView()
+    /// What is cut off there goes softly.
+    private let edge = CAGradientLayer()
+    private static let soft: CGFloat = 24
     private let list = UIScrollView()
     private var rows: [UIButton] = []
 
@@ -14,7 +17,8 @@ final class Choosing: UIView {
         (self.top, self.onPick) = (top, onPick)
         super.init(frame: .zero)
         accessibilityViewIsModal = true
-        ground.backgroundColor = Look.ground.withAlphaComponent(0.94)
+        ground.backgroundColor = Look.ground
+        edge.colors = [Look.ground.withAlphaComponent(0).cgColor, Look.ground.cgColor]
         list.alwaysBounceVertical = false
         list.contentInsetAdjustmentBehavior = .never
         rows = all.map { one in
@@ -27,6 +31,7 @@ final class Choosing: UIView {
             row.accessibilityLabel = "\(one.name), \(one.when)"
             return row
         }
+        layer.addSublayer(edge)
         addSubview(ground)
         addSubview(list)
         rows.forEach(list.addSubview)
@@ -42,6 +47,7 @@ final class Choosing: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         ground.frame = CGRect(x: 0, y: top, width: bounds.width, height: bounds.height - top)
+        edge.frame = CGRect(x: 0, y: top - Choosing.soft, width: bounds.width, height: Choosing.soft)
         list.frame = ground.frame
         var y: CGFloat = 16
         for row in rows {

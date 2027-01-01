@@ -85,7 +85,10 @@ final class Screen: UIViewController {
         fetching.all = { line.core.call("newest")?.toArray() as? [String] ?? [] }
         fetching.wanted = { line.copies.wanted() }
         fetching.onGiveUp = { line.copies.giveUp($0) }
-        fetching.onCopy = { id, copy in line.copies.show(copy, for: id) }
+        fetching.onCopy = { [weak self] id, copy in
+            line.copies.show(copy, for: id)
+            self?.opening.came(copy, of: id)
+        }
         line.copies.onMissing = { Task { @MainActor in fetching.wake() } }
         line.onRaise = { [weak self] in self?.wheel.isAway = $0 }
         line.onCover = { [weak self] in self?.wheel.isCovered = $0 }

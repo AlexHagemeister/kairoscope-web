@@ -1,7 +1,7 @@
 // What Alex said yes to on 2026-12-31: spans over the line, and moments hanging under it from their own points.
 import { describe, expect, spyOn, test } from "bun:test";
 import { add, diffSeconds, earliest, labelBaseline, tickReach, type View } from "../time";
-import { hits, layout, moreItems, prepare, riseAt, type Item, type Picture, type Prepared, type Room } from "./index";
+import { hits, layout, moreItems, pack, prepare, riseAt, unpack, type Item, type Picture, type Prepared, type Room } from "./index";
 import { around, event, historyItems, inventedLife, measure, NOW, on, random, ROOMS, span, zones } from "./invented-life.fixture";
 import { Lane } from "./lanes";
 import { DOT_PX, LARGEST } from "./tuning";
@@ -82,6 +82,24 @@ test("where names hang close over the pictures, none stands over one that is not
     }
     // One with no room beside them at any zoom is there all the same. Without the rule it is every fourth.
     expect([room.height, over / names < 0.02, names / screens > atLeast]).toEqual([room.height, true, true]);
+  }
+});
+
+test("with one lane, a chapter that can be read holds it until the next can", () => {
+  for (const [room, width] of [[ROOMS[402], 874], [ROOMS[375], 667], [ROOMS[568], 320]] as const) {
+    const items = inventedLife(60);
+    const prepared = make(items, room);
+    let handing = 0;
+    for (let zoom = (12 * YEAR) / width; zoom > YEAR / 4 / width; zoom /= 1.01) {
+      const names = layout(prepared, viewAt(zoom, 0.3 * width, width), NOW).marks.flatMap(({ right, opacity, name }) => (right > 0 && name ? [{ strength: opacity * name.opacity, size: name.size }] : []));
+      const readable = names.filter(({ strength }) => strength > 0.45);
+      if (readable.length === 0 || !readable.some(({ size }) => size > 0.6)) throw new Error(`nothing can be read at ${(zoom * width) / YEAR} years across, ${room.height}: ${JSON.stringify(names)}`);
+      handing += Number(names.length > 1);
+    }
+    expect(handing).toBeGreaterThan(0);
+    // The screen has it from another thread.
+    const there = unpack(pack(prepared, items), items, zones);
+    for (let zoom = 1e6; zoom > 1000; zoom /= 1.1) expect(layout(there, viewAt(zoom, 100, width), NOW)).toEqual(layout(prepared, viewAt(zoom, 100, width), NOW));
   }
 });
 

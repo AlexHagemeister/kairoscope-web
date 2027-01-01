@@ -26,7 +26,7 @@ export interface Packed {
   readonly pictures: { readonly placed: Float64Array<ArrayBuffer>; readonly tree: Float64Array<ArrayBuffer> } | null;
 }
 
-const ENTRY = 15; // item, from, to, and anchor in days and seconds, length, name width, lane, shape's closest and widest, name's closest and widest, pictured
+const ENTRY = 17; // item, from, to, and anchor in days and seconds, length, name width, lane, shape's closest and widest, name's closest and widest, pictured, where it gives its lane and takes it
 const PICTURE = 8; // photo, anchor in days and seconds, closest, first and last in days and seconds
 const NODE = 7; // first, end, center in days and seconds, joins, and the indexes of its two parts
 const NONE = -1;
@@ -40,7 +40,7 @@ export function pack({ rows, gathers, life, digitWidth, own, pictures }: Prepare
     const { shape, name } = place ?? { shape: null, name: null };
     entries.set([
       indexOf.get(item)!, from.day, from.sec, to.day, to.sec, anchor.day, anchor.sec, length, nameWidth, place?.lane ?? NONE,
-      shape?.closest ?? NONE, shape?.widest ?? NONE, name?.closest ?? NONE, name?.widest ?? NONE, pictured ?? NONE,
+      shape?.closest ?? NONE, shape?.widest ?? NONE, name?.closest ?? NONE, name?.widest ?? NONE, pictured ?? NONE, place?.gives ?? NONE, place?.takes ?? NONE,
     ], i * ENTRY);
     if (text !== item.name) cut.set(i, text);
     if (also.length > 0) spoken.set(i, also.map((one) => indexOf.get(one)!));
@@ -81,7 +81,7 @@ export function unpack({ rows, gathers, life, digitWidth, entries, cut, also, pi
       text: cut.get(i) ?? item.name,
       also: also.get(i)?.map((one) => items[one]) ?? [],
       pictured: entries[at + 14] === NONE ? null : entries[at + 14],
-      place: shape && { lane: entries[at + 9], shape, name: window(at + 12) },
+      place: shape && { lane: entries[at + 9], shape, name: window(at + 12), ...(entries[at + 15] !== NONE && { gives: entries[at + 15] }), ...(entries[at + 16] !== NONE && { takes: entries[at + 16] }) },
     };
   });
   const stacks = pictures && unpackPictures(pictures, own, photos);

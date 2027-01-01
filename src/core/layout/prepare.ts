@@ -1,7 +1,7 @@
 // The slow half: run it when the entries, the time zone, or the screen's height change.
 
 import { add, BIG_BANG, compare, diffSeconds, earliest, isSinceDate, labelBaseline, latest, tickReach, YEAR_SECONDS, type LineTiming, type Moment, type Zones } from "../time";
-import { assignLanes, Hooks, stayWhenClose, stayWhenFar, within, type Lane, type Place, type Placed, type Request, type Window } from "./lanes";
+import { assignLanes, handOver, Hooks, stayWhenClose, stayWhenFar, within, type Lane, type Place, type Placed, type Request, type Window } from "./lanes";
 import { gatherPictures, placePictures, stacksBeside, type Picture, type Pictures } from "./pictures";
 import { heldBy, pointsOf, type Point } from "./points";
 import { profileOf, SEEN, type Profile } from "./profile";
@@ -340,6 +340,8 @@ export function prepare(
   stayWhenClose(placesOf(closeUp), ownLanes);
   // Past this a span is drawn longer than it is.
   stayWhenFar(placesOf(spans.filter((d) => ownPlaces.has(d) && ownPlaces.get(d)!.shape.widest * MIN_SHAPE_PX < d.length)), ownLanes, widest);
+
+  if (laneCount === 1) handOver(placesOf(spans), now);
 
   // Then moments, each on a hair from its point: the named before the unnamed, the loosest first, and then the ones that stand most
   // alone. Between those at one time, what was just added, and then by their names.

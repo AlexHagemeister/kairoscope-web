@@ -126,7 +126,8 @@ describe("the row", () => {
             const passes = passesFrom({ closest: shape.closest, widest: (entry.place!.name ?? shape).widest }, lasting(entry));
             const goes = passes === 0 ? Math.log(zoom / shape.closest) / Math.log(FADE_ZOOM) : zoom >= passes ? 1 : 1 - (Math.log(passes / zoom) / Math.log(passes / shape.closest)) ** THINS_LATE;
             const whole = Math.min(1, goes, 1 - (1 - Math.min(1, Math.log(shape.widest / zoom) / Math.log(FADE_ZOOM))) ** ARRIVES_EARLY);
-            expect(opacity).toBeCloseTo(whole, 6);
+            // One that hands its lane over has its own test.
+            if (entry.place!.gives === undefined && entry.place!.takes === undefined) expect(opacity).toBeCloseTo(whole, 6);
             // Up to the edge, or to the words there where those can be read.
             const end = more && more.opacity >= TOUCHABLE && lane === prepared.rows.own.length - 1 ? more.left - MORE_GAP_PX : wide;
             const found = touch ?? [left, Math.min(right, wide)];

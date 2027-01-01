@@ -152,6 +152,10 @@ export const OVER_YIELDS_SCREENS = 6;
 export const SPAN_STAGGER = FADE_ZOOM ** 2;
 /** At the present, one goes only where another is at least this strong. Less, and for a moment no chapter can be read there. */
 export const HANDS_OVER = 0.85;
+/** In a single lane one that can be read stays until the zoom has changed by this factor since the next came in, unseen, and can be read too. Less, and that is too small. */
+export const GROWN_ZOOM = 1.5;
+/** Then they change over this factor of zoom. Less, and it is a switch. More, and two names are one on the other for longer. */
+export const HAND_ZOOM = 1.2;
 /** What one is this many screens inside of has been passed, a screen being a phone held upright here and in the rest of these, and is gone: a person's own and history alike. Larger, and a chapter is read closer in, but grows more slowly on the way there. */
 export const PASSED_SCREENS = 30;
 /** A chapter with no room for its name by then stays longer, by the first of these factors that gives it room. The first is for one that only comes in late. */

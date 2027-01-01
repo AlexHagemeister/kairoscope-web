@@ -12,7 +12,7 @@
 
 import { compare, diffSeconds, type Moment } from "../time";
 import { fittedAt, type Sizes } from "./size";
-import { DOT_PX, GAP_PX, HAIR_PAD_PX, HANG_GAP_PX, LEAST_WINDOW, MAX_NAME_PX, MIN_SHAPE_PX, LARGEST } from "./tuning";
+import { DOT_PX, GAP_PX, GROWN_ZOOM, HAIR_PAD_PX, HAND_ZOOM, HANG_GAP_PX, LEAST_WINDOW, MAX_NAME_PX, MIN_SHAPE_PX, LARGEST } from "./tuning";
 
 /** Shows when closest < zoom <= widest. */
 export interface Window {
@@ -50,6 +50,9 @@ export interface Place {
   readonly shape: Window;
   /** Within `shape`. Null when there is never room for the name. */
   name: Window | null;
+  /** Where there is one lane: the zoom at which it goes as the next one comes, and at which it comes as the one before goes. It has grown unseen until then. */
+  gives?: number;
+  takes?: number;
 }
 
 export interface Placed extends Place {
@@ -369,6 +372,32 @@ export function stayWhenClose(places: readonly Placed[], lanes: readonly Lane[],
     if (!name) continue;
     const [first] = nameGaps({ closest: shape.closest, widest: name.widest }, blocks.name, placed.request.sizes);
     if (first?.widest === name.widest) name.closest = Math.min(name.closest, first.closest);
+  }
+}
+
+/**
+ * For a single lane, where two that touch at one zoom would both be too faint to read around it. The one that can be read stays until
+ * the next has grown large enough to be, and then one goes exactly as the other comes.
+ */
+export function handOver(places: readonly Placed[], dot: Moment) {
+  const edge = Math.sqrt(HAND_ZOOM);
+  for (const placed of places.toSorted((a, b) => b.shape.closest - a.shape.closest)) {
+    const { shape, name, request } = placed;
+    if (!name || name.closest > shape.closest / SAME || shape.closest <= request.limits.closest / SAME) continue;
+    const meets = (other: Placed) => {
+      const alone = new Lane(dot);
+      alone.add(other);
+      const { shape: blocked, name: near } = alone.blocks(request);
+      return blocked.length > 0 || near.some((one) => touches(one, one.during.widest, fittedAt(one.during.widest, name.widest, request.sizes)));
+    };
+    const next = places.filter((other) => other !== placed && other.takes === undefined && other.shape.widest <= shape.closest / SAME && other.shape.widest > shape.closest / (2 * GROWN_ZOOM) && meets(other));
+    const readable = Math.max(0, ...next.map((other) => (other.name ? other.name.widest / GROWN_ZOOM : 0)));
+    // The rest of what comes meanwhile waits for it too, if it is still there by then.
+    const waiting = next.filter((other) => other.shape.widest > readable / edge);
+    if (readable / edge < request.limits.closest || waiting.length === 0 || waiting.some((other) => other.shape.closest > readable / GROWN_ZOOM)) continue;
+    placed.gives = readable;
+    shape.closest = name.closest = readable / edge;
+    for (const other of waiting) other.takes = readable;
   }
 }
 

@@ -3,13 +3,13 @@
 
 import { diffSeconds, earliest, type Moment, type View } from "../time";
 import { namesClearOf } from "./clear";
-import type { Window } from "./lanes";
+import type { Place, Window } from "./lanes";
 import { overPicture, stacksAt, type Stack } from "./pictures";
 import { riseAt, specksAt, type Speck } from "./points";
 import { countsFor, isOnlyNow, isTitle, lasting, MORE_DIGITS, type Entry, type Item, type Prepared } from "./prepare";
 import { SEEN, type Profile } from "./profile";
 import { passesFrom, ramp, sizeAt, sizesOf, stays } from "./size";
-import { ARRIVES_EARLY, DOT_PX, FADE_ZOOM, FROM_DOT_PX, GAP_PX, HAIR_PAD_PX, HANG_GAP_PX, LANE_PX, MIN_SHAPE_PX, MORE_FADE_PX, MORE_GAP_PX, NAME_INSET_PX, NAME_TALL_PX, OPEN_PX, OVER_YIELDS_SCREENS, PHONE_PX, SPAN_YIELDS_SCREENS, TOUCHABLE, UNKNOWN_FADE_PX } from "./tuning";
+import { ARRIVES_EARLY, DOT_PX, FADE_ZOOM, FROM_DOT_PX, GAP_PX, HAIR_PAD_PX, HAND_ZOOM, HANG_GAP_PX, LANE_PX, MIN_SHAPE_PX, MORE_FADE_PX, MORE_GAP_PX, NAME_INSET_PX, NAME_TALL_PX, OPEN_PX, OVER_YIELDS_SCREENS, PHONE_PX, SPAN_YIELDS_SCREENS, TOUCHABLE, UNKNOWN_FADE_PX } from "./tuning";
 
 export interface ShapeStop {
   readonly x: number;
@@ -40,6 +40,8 @@ export interface Mark {
   readonly size: number;
   /** For all of it, name included. */
   readonly opacity: number;
+  /** In a single lane: the zoom at which it changes places with another. The two together are as strong as one. */
+  readonly changesAt?: readonly number[];
   readonly name: {
     readonly text: string;
     readonly left: number;
@@ -107,11 +109,14 @@ const clamp = (value: number, low: number, high: number) => Math.min(high, Math.
 const arriving = (share: number) => (share === 0 || share === 1 ? share : 1 - (1 - share) ** ARRIVES_EARLY);
 
 /** Fades in and out inside the window, so nothing is ever drawn where it would not fit. What comes `evenly` does so as something else goes, and `passes` is where one begins to go through it. */
-const strength = (window: Window | null, zoom: number, evenly = false, passes = 0) => {
+const strength = (window: Window | null, zoom: number, evenly = false, passes = 0, { gives, takes }: Pick<Place, "gives" | "takes"> = {}) => {
   if (!window) return 0;
   const come = ramp(window.widest / zoom);
-  return Math.min(stays(zoom, window.closest, passes), evenly ? come : arriving(come));
+  const here = Math.min(gives === undefined ? stays(zoom, window.closest, passes) : 1 - handed(gives, zoom), evenly ? come : arriving(come));
+  return takes === undefined ? here : Math.min(here, handed(takes, zoom));
 };
+/** How far, of two that change places at the zoom `at`, the one closer in has come. */
+const handed = (at: number, zoom: number) => clamp(0.5 + Math.log(at / zoom) / Math.log(HAND_ZOOM), 0, 1);
 /** Where one begins to go through an entry. A moment is no stretch, unless it is only known to a day or so. */
 const passesAt = (entry: Entry) => {
   const { place } = entry;
@@ -138,7 +143,7 @@ const isSpan = ({ item }: Entry) => item.timing.end !== null;
 function whereabouts(entry: Entry, zoom: number): { shown: number; counted: number } {
   const { place } = entry;
   const passes = passesAt(entry);
-  const shown = strength(place && place.shape, zoom, false, passes);
+  const shown = strength(place && place.shape, zoom, false, passes, place ?? {});
   const hidden = 1 - 2 * shown;
   // What one goes through is around one, and not missing.
   return { shown, counted: zoom < passes || hidden <= 0 ? 0 : hidden * missed(entry, zoom) };
@@ -177,9 +182,10 @@ export function layout(prepared: Prepared, view: View, now: Moment, rise = 0): L
     const past = reach + entry.nameWidth * nameSize * zoom;
     if (diffSeconds(center, entry.to) > past || diffSeconds(earliest(entry.from, now), center) > past) return;
     // The mark's own strength is on it too. Both at once, and it would come in twice as fast.
-    const nameOpacity = Math.min(1, strength(place.name, zoom, false, place.name?.closest === place.shape.closest ? passes : 0) / opacity);
+    const nameOpacity = Math.min(1, strength(place.name, zoom, false, place.name?.closest === place.shape.closest ? passes : 0, place) / opacity);
     const mark = markOf(entry, xOf, dotX, width, opacity, place.lane, laneRows[place.lane] - up, nameOpacity, sizeIn(place.shape), nameSize, swells * entry.nameWidth);
-    if (mark) marks.push(mark);
+    const changesAt = [place.gives, place.takes].filter((at) => at !== undefined);
+    if (mark) marks.push(changesAt.length > 0 ? { ...mark, changesAt } : mark);
   };
   const risen = Math.max(lift, rise);
   for (const entry of history) {
@@ -318,6 +324,7 @@ function besideWords(marks: Mark[], first: number, lane: number, words: { px: nu
       if (n === k || (n > k && at <= name.left)) return;
       // Those before it have moved already.
       const it = marks[other.i];
+      if (mark.changesAt?.some((at) => it.changesAt?.includes(at))) return;
       const gapTo = (from: number, to: number) => (n < k ? at - to : from - at - name.width);
       free = Math.min(free, near(gapTo(it.left, it.right), it.opacity));
       if (it.name) free = Math.min(free, near(gapTo(it.name.left, it.name.left + it.name.width), it.opacity * it.name.opacity));

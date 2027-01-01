@@ -6,7 +6,7 @@ import {
 } from "./index";
 import { around, event, historyItems, inventedLife, measure, NOW, on, random, ROOM, ROOMS, span, withInsets, zones } from "./invented-life.fixture";
 import {
-  ARRIVES_EARLY, EVENT_LEAVES_SCREENS, FADE_ZOOM, LANE_PX, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MIN_SHAPE_PX, NAME_INSET_PX, NAME_RISE_PX, NAME_TALL_PX, nameRise, SPAN_YIELDS_SCREENS, UNKNOWN_FADE_PX, OVER_YIELDS_SCREENS, PHONE_PX,
+  ARRIVES_EARLY, EVENT_LEAVES_SCREENS, FADE_ZOOM, LANE_PX, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MIN_SHAPE_PX, NAME_INSET_PX, NAME_RISE_PX, NAME_TALL_PX, nameRise, SPAN_YIELDS_SCREENS, UNKNOWN_FADE_PX, OVER_YIELDS_SCREENS, PHONE_PX, HAND_ZOOM,
 } from "./tuning";
 import { countsFor, lasting } from "./prepare";
 import { passesFrom } from "./size";
@@ -82,7 +82,9 @@ test("on a short screen held sideways history keeps its lane, and only the names
 });
 
 /** What must hold in every frame, whatever is in it. */
-function check(l: Layout, view: View, now: Moment) {
+function check(l: Layout, view: View, now: Moment, prepared: Prepared) {
+  // In a single lane one goes exactly as the next one comes.
+  const handsOver = new Set(prepared.own.flatMap(({ item, place }) => (place?.gives !== undefined || place?.takes !== undefined ? [item.id] : [])));
   const dot = xOf(now, view);
   const rows = new Map<number, { from: number; to: number; opacity: number; id: string }[]>();
   const put = (id: string, y: number, from: number, to: number, opacity: number) => {
@@ -105,7 +107,7 @@ function check(l: Layout, view: View, now: Moment) {
     // The middle of a dot is its time, and half of it can be past now.
     if (Math.max(right, to - (name?.pastDot ?? 0)) > dot + (isDot === 1 && item.kind === "own" ? MIN_SHAPE_PX / 2 : 0) + 1e-6 && left < view.width) throw new Error(`past the dot by ${to - dot}`);
     // Beside a button names move, and as they do they fade, and what they would run into with them. Elsewhere nothing meets, however faint.
-    if (!touch) put(item.id, y, from, to, 1);
+    if (!touch) put(item.id, y, from, to, handsOver.has(item.id) ? opacity : 1);
     else {
       put(item.id, y, left, right, opacity);
       if (name) put(item.id, y, name.left, name.left + name.width, opacity * name.opacity);
@@ -141,7 +143,7 @@ describe.each(ALL)("at every zoom and place, $height px tall", ({ width, make, e
     for (const zoom of zooms(1.13)) {
       for (const back of [0, 150, 900, next() * (40 * YEAR) / zoom, next() * (diffSeconds(NOW, BIG_BANG) / zoom)]) {
         const view = viewAt(zoom, back, NOW, width);
-        check(layout(everything, view, NOW), view, NOW);
+        check(layout(everything, view, NOW), view, NOW, everything);
       }
     }
   });
@@ -152,7 +154,7 @@ describe.each(ALL)("at every zoom and place, $height px tall", ({ width, make, e
       for (const zoom of zooms(1.4)) {
         for (const back of [0, 150, later / zoom]) {
           const view = viewAt(zoom, back, now, width);
-          check(layout(everything, view, now), view, now);
+          check(layout(everything, view, now), view, now, everything);
         }
       }
     }
@@ -164,7 +166,7 @@ describe.each(ALL)("at every zoom and place, $height px tall", ({ width, make, e
       for (const zoom of zooms(1.6)) {
         for (const back of [0, 150, (seed * 5 * YEAR) / zoom]) {
           const view = viewAt(zoom, back, NOW, width);
-          check(layout(prepared, view, NOW), view, NOW);
+          check(layout(prepared, view, NOW), view, NOW, prepared);
         }
       }
     }
@@ -277,7 +279,7 @@ test.each(SCREENS)("any mix of dates holds, $height px tall: loose, backwards, u
       for (const zoom of zooms(1.9)) {
         for (const back of [0, 150, (next() * years * YEAR) / zoom]) {
           const view = viewAt(zoom, back, now);
-          check(layout(prepared, view, now), view, now);
+          check(layout(prepared, view, now), view, now, prepared);
           const where = whereIsEach(prepared, own, zoom, back, now);
           for (const e of prepared.own) {
             const left = WIDTH / 2 + back + fromNow(e.from, now) / zoom;
@@ -324,6 +326,7 @@ describe.each(SCREENS)("zooming never makes anything hop or pop, $height px tall
   test("an item keeps its lane, and its strength changes little by little", () => {
     const lanes = new Map<string, number>();
     const windows = new Map([...everything.own, ...everything.history].flatMap(({ item: { id }, place }) => (place ? [[id, place.shape] as const, [`${id} name`, place.name ?? place.shape] as const] : [])));
+    const handing = new Set(everything.own.flatMap(({ item: { id }, place }) => (place && (place.gives ?? place.takes) !== undefined ? [id] : [])));
     for (const back of [0, 120]) {
       let before = new Map<string, number>();
       for (const zoom of zooms(STEP)) {
@@ -342,7 +345,8 @@ describe.each(SCREENS)("zooming never makes anything hop or pop, $height px tall
         const marks = new Set(layout(everything, viewAt(zoom, back), NOW).marks.map((m) => m.item.id));
         for (const [id, strength] of before) {
           const now = after.get(id) ?? (marks.has(id.replace(" name", "")) ? null : 0);
-          const most = mostAt(windows.get(id)!, zoom);
+          // In a single lane two change places sooner than things come and go elsewhere, and still bit by bit.
+          const most = Math.max(mostAt(windows.get(id)!, zoom), handing.has(id.replace(" name", "")) ? (1.01 * Math.log(STEP)) / Math.log(HAND_ZOOM) : 0);
           if (now !== null && !after.has(id) && strength > most) throw new Error(`${id} popped out at ${zoom}`);
           if (after.has(id) && Math.abs(after.get(id)! - strength) > most) throw new Error(`${id} jumped at ${zoom}`);
         }
@@ -612,7 +616,7 @@ describe("the ends of the scale", () => {
 
   test("a millisecond view beside the Big Bang is still in order", () => {
     const view: View = { center: moment(BIG_BANG.day, 1), secPerPx: 0.001 / 40, width: WIDTH };
-    check(layout(everything, view, NOW), view, NOW);
+    check(layout(everything, view, NOW), view, NOW, everything);
   });
 });
 
@@ -649,7 +653,7 @@ describe("a screen of any size", () => {
     const prepared = prepare([...life, ...historyItems], { zones, now: NOW, room: { ...ROOM, height, top, bottom }, measure });
     for (const zoom of zooms(3)) {
       const view = viewAt(zoom, 300, NOW, 844);
-      check(layout(prepared, view, NOW), view, NOW);
+      check(layout(prepared, view, NOW), view, NOW, prepared);
     }
   });
 });

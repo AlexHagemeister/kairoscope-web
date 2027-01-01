@@ -90,17 +90,19 @@ describe("on the line", () => {
   test("no two names in a lane touch at any zoom, and none is larger or smaller than the limits", () => {
     let pairs = 0;
     for (const { width, prepared } of everything) {
+      // In a single lane one goes exactly as the next one comes.
+      const handsOver = new Set(prepared.own.flatMap(({ item, place }) => (place?.gives !== undefined || place?.takes !== undefined ? [item] : [])));
       for (const zoom of zooms(1.07)) {
         for (const back of [0, 0.4 * width, 3 * width]) {
-          const lanes = new Map<number, { from: number; to: number }[]>();
-          for (const { y, left, right, name, touch } of look(prepared, zoom, back, width)) {
+          const lanes = new Map<number, { from: number; to: number; opacity: number }[]>();
+          for (const { item, opacity, y, left, right, name, touch } of look(prepared, zoom, back, width)) {
             // Beside the words for how many more there are names move, and fade as they meet.
             if (touch) continue;
             if (name && !(name.size >= SMALLEST * SWELLS_FROM - 1e-9 && name.size <= LARGEST * MOST_PASSING + 1e-9)) throw new Error(`size ${name.size}`);
-            const one = { from: Math.min(left, name?.left ?? left), to: Math.max(right, name ? name.left + name.width : right) };
+            const one = { from: Math.min(left, name?.left ?? left), to: Math.max(right, name ? name.left + name.width : right), opacity: handsOver.has(item) ? opacity : 1 };
             for (const other of lanes.get(y) ?? []) {
               pairs++;
-              if (one.from < other.to - 1e-6 && other.from < one.to - 1e-6 && one.to > 0 && one.from < width && other.to > 0 && other.from < width) throw new Error(`two meet at ${zoom}`);
+              if (one.opacity + other.opacity > 1.001 && one.from < other.to - 1e-6 && other.from < one.to - 1e-6 && one.to > 0 && one.from < width && other.to > 0 && other.from < width) throw new Error(`two meet at ${zoom}`);
             }
             lanes.set(y, [...(lanes.get(y) ?? []), one]);
           }

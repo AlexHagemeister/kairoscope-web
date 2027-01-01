@@ -122,12 +122,12 @@ describe("EXIF's words for when", () => {
 });
 
 test("a photo straight from the camera is from when it was taken, and no other goes by its file", () => {
-  const now = Date.UTC(2027, 0, 1, 5, 40, 30);
+  const opened = Date.UTC(2027, 0, 1, 5, 39, 0);
   const zone = fixedZone(-8 * 3600);
-  const camera = { type: "image/jpeg", name: "image.jpg", lastModified: now - 70_000 } as const;
-  expect(justTaken(camera, now, zone)?.from).toEqual({ year: 2026, month: 12, day: 31, hour: 21, minute: 39, second: 20, offsetMin: -480 });
-  for (const other of [
-    { name: "IMG_0412.jpg" }, { name: undefined }, { type: "image/png" } as const,
-    { lastModified: now - 3_600_000 }, { lastModified: now + 60_000 }, { lastModified: undefined },
-  ]) expect(justTaken({ ...camera, ...other }, now, zone)).toBeUndefined();
+  const camera = { name: "image.jpg", lastModified: opened + 20_000 };
+  expect(justTaken([camera], opened, zone)?.from).toEqual({ year: 2026, month: 12, day: 31, hour: 21, minute: 39, offsetMin: -480 });
+  // From the library, saved before the picker was opened, or several at once.
+  expect(justTaken([{ ...camera, name: "IMG_0412.jpg" }], opened, zone)).toBeUndefined();
+  expect(justTaken([{ ...camera, lastModified: opened - 60_000 }], opened, zone)).toBeUndefined();
+  expect(justTaken([camera, camera], opened, zone)).toBeUndefined();
 });

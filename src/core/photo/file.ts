@@ -3,7 +3,8 @@
  * of the file it needs, so a large one never has to be in memory.
  *
  * Only EXIF's DateTimeOriginal counts as when a photo was taken. The other dates in a file say when
- * it was scanned, edited, or saved, but for a photo just taken from the page (`justTaken`). Most cameras write local time and no zone, and it stays that way.
+ * it was scanned, edited, or saved. Most cameras write local time and no zone, and it stays that way.
+ * A photo taken from the page itself has no date, and `justTaken` is for that.
  */
 import { fromUnixMs, givenAt, MAX_OFFSET_MIN, parseGivenDate, type GivenDate, type Zone } from "../time";
 import type { PhotoType } from "./index";
@@ -34,17 +35,16 @@ export async function readPhotoFile(read: ReadBytes): Promise<PhotoFileInfo> {
   const size = await undamaged(async () => FIND_SIZE[type]?.(read, exif ?? null));
   return { type, ...(taken && { taken }), ...(size && size.width > 0 && size.height > 0 && { size }) };
 }
-/** How long a photo may take from the camera to here, such as while someone signs in. */
-const JUST_NOW_MS = 10 * 60_000;
 /**
- * When a photo with no date was taken, if it comes straight from the camera. On an iPhone "Take Photo" on a
- * page gives a new JPEG without a date, always called "image.jpg" (WebKit's WKFileUploadPanel), and its file is
- * from that moment. Photos from the library keep their own names, and say nothing here: their file's date can be that of a copy.
+ * When a photo was taken that comes straight from the camera, or undefined when it does not. On an iPhone
+ * "Take Photo" on a page gives one new JPEG without a date, always called "image.jpg" (WebKit's WKFileUploadPanel),
+ * and its file is made once the person says to use it. So it is younger than the tap that opened the picker, at `opened`.
+ * A picture from elsewhere with that very name is one too if the phone makes a new copy of it. Nothing tells them apart.
  */
-export function justTaken({ type, name, lastModified }: { type: PhotoType; name?: string; lastModified?: number }, now: number, zone: Zone): GivenDate | undefined {
-  if (type !== "image/jpeg" || name !== "image.jpg" || lastModified === undefined) return;
-  const age = now - lastModified;
-  return age >= 0 && age <= JUST_NOW_MS ? givenAt(fromUnixMs(lastModified), "second", zone) : undefined;
+export function justTaken(picked: readonly { name: string; lastModified: number }[], opened: number, zone: Zone): GivenDate | undefined {
+  const [{ name, lastModified }, ...others] = picked;
+  // A file's time can be cut to the second.
+  return others.length === 0 && name === "image.jpg" && lastModified >= opened - 1000 ? givenAt(fromUnixMs(lastModified), "minute", zone) : undefined;
 }
 /** A damaged file can still be a photo. It just does not say everything. */
 async function undamaged<T>(look: () => Promise<T>): Promise<T | undefined> {

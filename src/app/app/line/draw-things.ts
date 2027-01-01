@@ -96,6 +96,8 @@ const SPECK = [208, 175, 94];
 const SPECK_LIT = GOLD_BRIGHT.split(",").map(Number);
 /** The dot of now lies over what is as near to it as the first of these, and a speck is whole from the second. */
 const [UNDER_DOT_PX, BESIDE_DOT_PX] = [5, 10];
+/** How far what stands at `x` has come out from under the dot, 0 to 1. */
+export const clearOfDot = (x: number, nowX: number) => Math.min(1, Math.max(0, (Math.abs(x - nowX) - UNDER_DOT_PX) / (BESIDE_DOT_PX - UNDER_DOT_PX)));
 const STRETCH_STRENGTH = 0.5;
 
 /** On the line itself: when each moment and each photo is. Beside the dot of now they get smaller, so that they never make it another shape. */
@@ -114,8 +116,7 @@ export function drawSpecks({ ctx, cy }: Brush, specks: readonly Speck[], nowX: n
     ctx.fillStyle = `rgb(${SPECK.map((from, i) => Math.round(from + (SPECK_LIT[i] - from) * bright)).join()})`;
     const alone = PHOTO_PX + (MOMENT_PX - PHOTO_PX) * moment + CROWD_PX * shareOfMany(crowd);
     const radius = alone + (Math.min(alone, STRAND_PX) - alone) * Math.min(1, Math.max(0, (dense - APART) / (CLOSE - APART)));
-    const beside = Math.min(1, Math.max(0, (Math.abs(x - nowX) - UNDER_DOT_PX) / (BESIDE_DOT_PX - UNDER_DOT_PX)));
-    circle(ctx, x, cy, (radius + light * 0.8) * beside);
+    circle(ctx, x, cy, (radius + light * 0.8) * clearOfDot(x, nowX));
   }
 }
 /** Strongest in the middle and nothing at the ends, as a loose event is. */

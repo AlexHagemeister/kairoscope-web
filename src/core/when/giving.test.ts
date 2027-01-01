@@ -3,7 +3,7 @@ import { formatTiming, fromUnixMs } from "../time";
 import { intlZones, namedZone } from "../time/intl-zones";
 import { layout, prepare } from "../layout";
 import { viewOf } from "../view";
-import { covers, current, dateAt, discAt, given, justNow, leaveOpen, limitsOf, lookAt, lookAtPlaced, lookAtShown, loosen, markAt, place, reshape, say, standing, takeName, tapped, toggleAround, told, turnTo, unsaid, type Giving, type WhenContext } from "./index";
+import { covers, current, dateAt, discAt, given, justNow, leaveOpen, limitsOf, lookAt, lookAtPin, lookAtPlaced, lookAtPut, lookAtShown, loosen, markAt, pinOf, place, reshape, say, standing, takeName, tapped, toggleAround, told, turnTo, unsaid, type Giving, type WhenContext } from "./index";
 
 const now = fromUnixMs(Date.parse("2026-12-27T20:00:05.400Z"));
 const zones = { viewer: namedZone("America/Los_Angeles")!, named: intlZones.named };
@@ -268,6 +268,34 @@ describe("where to look", () => {
     const { timing } = begin();
     const gaze = lookAtPlaced(timing, { ...home, center: { ...now, sec: now.sec + 50 } }, zones, { ...now, sec: now.sec + 50 })!;
     expect([gaze.offset, gaze.secPerPx > 0.4, gaze.secPerPx < 1]).toEqual([{ day: 0, sec: 0 }, true, true]);
+  });
+  test("what is added just now stands where it was begun, and a photo taken later at its own minute", () => {
+    const at = (seconds: number) => ({ ...now, sec: now.sec + seconds });
+    const minute = (seconds: number) => ({ start: justNow({ ...context, now: at(seconds) }), end: null });
+    const began = at(10);
+    expect(pinOf(minute(10), began, zones, at(300))).toEqual(began);
+    // Still going, and just gone.
+    for (const seconds of [95, 125]) {
+      const pin = pinOf(minute(95), began, zones, at(seconds))!;
+      expect([pin.sec > began.sec, pin.sec <= at(seconds).sec]).toEqual([true, true]);
+    }
+    for (const words of ["2009", "today", "an hour ago", "2003 to 2007"]) expect(pinOf(say(begin(), words, context).timing, began, zones, at(10))).toBeNull();
+    expect(lookAtPin(began, { ...home, center: began }, at(12))).toBeNull();
+    const gaze = lookAtPin(at(95), { ...home, center: began }, at(100))!;
+    expect([gaze.offset.day * 86_400 + gaze.offset.sec, gaze.secPerPx]).toEqual([-5, home.secPerPx]);
+  });
+  test("once it is put up the present is exactly in its place again, for someone who came from there", () => {
+    const later = { ...now, sec: now.sec + 50 };
+    const put = (words: string, secPerPx: number, rested = [now]) => lookAtPut(say(begin(), words, context).timing, { ...home, secPerPx, center: now }, zones, later, rested);
+    const present = { day: 0, sec: 0 };
+    // What just happened stands beside it, from far out nothing seems to move, and what is in view stays so.
+    expect(put("just now", home.secPerPx)).toEqual(lookAtPlaced(begin().timing, { ...home, center: later }, zones, later));
+    expect(put("just now", 1 / 600)).toEqual(put("just now", home.secPerPx));
+    expect(put("just now", 3600)).toEqual({ offset: present, secPerPx: 3600 });
+    expect(put("12 minutes ago", 10)).toEqual({ offset: present, secPerPx: 10 });
+    // Someone who has gone elsewhere meanwhile stays there.
+    expect(put("12 minutes ago", 10, [{ ...now, day: now.day - 1 }])).toBeNull();
+    expect(put("12 minutes ago", 10, [])).toBeNull();
   });
   test("draws back further for what was around now, so that one is not inside of it", () => {
     const at = { year: 2026, month: 12, day: 27, hour: 12, offsetMin: -480 };

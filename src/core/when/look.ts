@@ -1,8 +1,8 @@
 // Where to look so that a date can be seen on the line, or null when it can be already. A line that
 // moves with every answer is hard to follow, so it moves only when it must.
 
-import { add, diffSeconds, extent, hasPlace, isNearBigBang, spanReach, YEAR_SECONDS, type EntryTiming, type LineTiming, type Moment, type View, type Zones } from "../time";
-import { gazeOver, HOME, xOf, type Gaze } from "../view";
+import { add, compare, diffSeconds, extent, hasPlace, isNearBigBang, moment, spanReach, YEAR_SECONDS, type EntryTiming, type LineTiming, type Moment, type View, type Zones } from "../time";
+import { gazeOver, HOME, viewOf, xOf, type Gaze } from "../view";
 
 /** Seen well enough: at least this wide, and at most this share of the screen. */
 const LEAST_PX = 10;
@@ -21,6 +21,7 @@ const SINCE_SECONDS = 12 * YEAR_SECONDS;
 /** Something that just happened stands this far from the dot, so that it is seen beside it. */
 const FROM_DOT_PX = 120;
 const JUST_SECONDS = 600;
+const MINUTE_SECONDS = 60;
 
 /**
  * Where to look once it is on the line. Something from the last minutes would be out of sight at the
@@ -37,6 +38,34 @@ export function lookAtPlaced(timing: EntryTiming, view: View, zones: Zones, now:
     }
   }
   return lookAtShown(timing, view, zones, now);
+}
+/**
+ * The same once the line held still for it while it was added. `rested` are the times the line stopped at by itself: where
+ * the present was, or what was added. If one is still in the middle, they are at the present again, exactly: a second off is nothing from far out,
+ * and closer in the dot would be gone.
+ */
+export function lookAtPut(timing: EntryTiming, view: View, zones: Zones, now: Moment, rested: readonly Moment[]): Gaze | null {
+  if (!rested.some((at) => Math.abs(xOf(at, view) - view.width / 2) < 1)) return lookAtPlaced(timing, view, zones, now);
+  const home = { ...HOME, secPerPx: view.secPerPx };
+  return lookAtPlaced(timing, viewOf(home, now, view.width), zones, now) ?? home;
+}
+
+/**
+ * Where something stands that is being added just now: at the very time it was begun, which is known, though what is
+ * kept is only the minute. When the date is a later one that is still going or has only just gone, as for a photo
+ * taken meanwhile, it stands at the last of that. Null for any other date, which shows as loosely as it was given.
+ */
+export function pinOf({ start, end }: EntryTiming, began: Moment, zones: Zones, now: Moment): Moment | null {
+  if (end !== null || !hasPlace({ start, end })) return null;
+  const { from, to } = spanReach(start, "unknown", zones, now);
+  if (diffSeconds(to, from) > MINUTE_SECONDS) return null;
+  if (compare(began, from) >= 0 && compare(began, to) <= 0) return began;
+  return compare(from, began) > 0 && diffSeconds(now, to) < MINUTE_SECONDS ? to : null;
+}
+/** The zoom stays, and the line moves only when the pin cannot be seen. */
+export function lookAtPin(pin: Moment, view: View, now: Moment): Gaze | null {
+  const x = xOf(pin, view);
+  return x >= EDGE_PX && x <= view.width - EDGE_PX ? null : { offset: moment(pin.day - now.day, pin.sec - now.sec), secPerPx: view.secPerPx };
 }
 
 /** Where to look so that something that is on the line shows there. `named` are the zooms at which it has its name there, in seconds a px. */

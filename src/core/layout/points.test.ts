@@ -250,7 +250,6 @@ test("no name runs into another or has a hair through it, at any zoom, and none 
         for (const b of hangs) {
           if (a === b) continue;
           pairs++;
-          // One that moved in from the edge of the screen has faded as far as the other shows.
           const share = a.opacity + b.opacity;
           if (b.depth === a.depth && a.left < b.left + b.width && b.left < a.left + a.width && share > 1.01) throw new Error(`${a.item.name} on ${b.item.name} at ${zoom}`);
           if (b.depth > a.depth && b.hair > 0 && b.x > a.left && b.x < a.left + a.width && share > 1.01) throw new Error(`a hair through ${a.item.name} at ${zoom}`);
@@ -281,28 +280,81 @@ test("something dated to the day is no gold bar from edge to edge: its stretch l
   }
 });
 
-test("at the edge of the screen a name moves in while its point is on it, leaves with it, and nothing pops under a drag", () => {
+// Alex, 2026-12-31, when names moved in at the edge: "The names are doing something odd when hitting the edge of the screen."
+test("at the edge of the screen a name goes off with its point, as strong and as it is written in the middle, and takes nothing from another", () => {
   for (const [room, width] of [[ROOMS[844], 390], [ROOMS[402], 874], [ROOMS[568], 320]] as const) {
     const prepared = make(life, room, photos);
-    let moved = 0;
+    let cut = 0;
     for (const zoom of [YEAR / 390, YEAR / 40, YEAR / 2000]) {
-      let before = new Map<string, number>();
+      const was = new Map<string, string>();
       for (let back = 100; back < 900; back += 2) {
         const { hangs } = layout(prepared, viewAt(zoom, back, width), NOW);
-        const after = new Map(hangs.map(({ item, opacity }) => [item.id, opacity]));
-        for (const { item, x, left, width: wide } of hangs) {
-          if (x < 24 || x > width - 24) continue;
-          if (left < 15.99 || left + wide > width - 15.99) throw new Error(`${item.name} is cut, at ${left} with its point at ${x}`);
-          moved += Number(Math.abs(left + wide / 2 - x) > 1);
+        for (const { item, x, left, width: wide, align, opacity } of hangs) {
+          const is = JSON.stringify([left - x, wide, align * 100, opacity * 100].map((px) => Math.round(px + 1e-3)));
+          if ((was.get(item.id) ?? is) !== is) throw new Error(`${item.name} became ${is} from ${was.get(item.id)} at ${zoom}, ${back}`);
+          was.set(item.id, is);
+          cut += Number(left < 0 && left + wide > 0);
         }
-        if (back > 100) for (const id of new Set([...before.keys(), ...after.keys()])) {
-          const [was, is] = [before.get(id) ?? 0, after.get(id) ?? 0];
-          if (Math.abs(was - is) > 0.35) throw new Error(`${id} pops from ${was} to ${is} at ${zoom}, ${back}`);
-        }
-        before = after;
+        // None is missing that has any of it on the screen.
+        const there = new Set(hangs.map(({ item }) => item.id));
+        for (const { item, x, left, width: wide } of layout(prepared, viewAt(zoom, back + 2, width), NOW).hangs) if (x - 2 > 0 && left - 2 < width && left + wide > 2 && !there.has(item.id)) throw new Error(`${item.name} is gone at ${zoom}, ${back}`);
       }
     }
-    expect(moved).toBeGreaterThan(20);
+    expect(cut).toBeGreaterThan(20);
+  }
+});
+
+test("a name that is under its picture does not come back on its hair as the picture leaves the screen", () => {
+  const [dinner, walk] = [event("Dinner with everyone by the sea", on(2020, 5, 4, 9, 15)), event("The very long walk over the hills", on(2020, 5, 20, 9, 15))];
+  const theirs = [dinner, walk].map((item, i): Picture => ({ id: `p${i}`, entryId: item.id, place: i, ratio: 0.75 }));
+  for (const [room, width] of [[ROOMS[844], 390], [ROOMS[402], 874], [ROOMS[568], 320]] as const) {
+    const prepared = make([dinner, walk], room, theirs);
+    let under = 0;
+    for (let zoom = 3e5; zoom > 60; zoom /= 1.2) for (const { item, anchor } of prepared.own) {
+      const hung = new Set<number>();
+      for (let x = -160; x < width + 160; x += 4) {
+        const { hangs, stacks } = layout(prepared, { center: add(anchor, (width / 2 - x) * zoom), secPerPx: zoom, width }, NOW);
+        under += stacks.filter(({ name }) => name).length;
+        const hang = hangs.find((one) => one.item.id === item.id);
+        if (x > 0 && x < width) hung.add(Math.round(20 * (hang?.opacity ?? 0)));
+        else if (hang && hang.left + hang.width > 0 && hang.left < width) hung.add(Math.round(20 * hang.opacity));
+      }
+      expect([item.name, zoom, hung.size]).toEqual([item.name, zoom, 1]);
+    }
+    expect(under).toBeGreaterThan(50);
+  }
+});
+
+test("as a minute turns, the name of something in it meets none from the minute after", () => {
+  const two = [event("The very long walk over the hills", on(2026, 12, 27, 18, 29)), event("Coffee with Ana", on(2026, 12, 27, 18, 30)), event("Told Lee about the job", on(2026, 12, 27, 18, 28))];
+  const old = event("Old", on(2001, 2, 3));
+  for (const [height, width] of [[844, 390], [664, 390], [568, 320], [402, 874], [375, 667]] as const) {
+    const { from } = make(two).own.find(({ item }) => item === two[1])!;
+    for (const second of [1, 3, 8, 12, 20, 30, 45, 59]) for (const back of [0, 100, 300]) for (let zoom = 2; zoom > 0.01; zoom /= 1.03) {
+      const now = add(from, second);
+      const prepared = prepare([...two, old], { zones, now, room: ROOMS[height], measure, photos: [{ id: "o", entryId: old.id, place: 0, ratio: 1 }] });
+      const { hangs } = layout(prepared, { center: add(now, -back * zoom), secPerPx: zoom, width }, now);
+      const lastDepth = ({ depth, widths }: (typeof hangs)[number]) => depth + (widths.length > 1 ? prepared.rows.takes : 1) - 1;
+      for (const a of hangs) for (const b of hangs) if (a !== b && a.depth <= lastDepth(b) && b.depth <= lastDepth(a) && a.left < b.left + b.width && b.left < a.left + a.width && a.opacity + b.opacity > 1.01) throw new Error(`${a.text} on ${b.text} at ${zoom}, ${second} s in, ${height} tall`);
+    }
+  }
+});
+
+test("inside of the very minute it was, a name is in view at every zoom", () => {
+  const item = event("Saw a heron", on(2026, 12, 27, 18, 30));
+  for (const [room, width] of [[ROOMS[844], 390], [ROOMS[402], 874], [ROOMS[568], 320]] as const) {
+    const prepared = make([item], room, []);
+    const { from } = prepared.own[0];
+    for (const second of [3, 20, 40, 55]) {
+      const now = add(from, second);
+      let before: number | null = null;
+      for (let zoom = 2; zoom > 0.01; zoom /= 1.01) {
+        const [hang] = layout(prepared, { center: now, secPerPx: zoom, width }, now).hangs;
+        expect([second, zoom, hang !== undefined && hang.left + hang.width > 20 && hang.left < width - 20 && hang.opacity > 0.9]).toEqual([second, zoom, true]);
+        if (before !== null) expect(Math.abs(hang.left - before)).toBeLessThan(12);
+        before = hang.left;
+      }
+    }
   }
 });
 

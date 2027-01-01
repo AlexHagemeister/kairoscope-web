@@ -150,7 +150,7 @@ function under(first: number, end: number, isSideways: boolean, hasPhotos: boole
 }
 
 /** Whether a name with that baseline would read as the title of a picture under it. */
-export const isTitle = ({ pictures }: Rows, y: number) => pictures !== null && pictures.y - pictures.size / 2 - y < TITLE_PX;
+const isTitle = ({ pictures }: Rows, y: number) => pictures !== null && pictures.y - pictures.size / 2 - y < TITLE_PX;
 
 /** The words for how many more there are are about this many digits wide. */
 export const MORE_DIGITS = 11;

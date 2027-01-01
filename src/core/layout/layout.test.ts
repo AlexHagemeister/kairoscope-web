@@ -117,7 +117,7 @@ function check(l: Layout, view: View, now: Moment, prepared: Prepared) {
     if (x > dot + 1e-6 || left + width > dot + 6 + 1e-6) throw new Error("a name past the dot");
     put(item.id, y, left, left + width, opacity);
     for (const over of l.hangs) {
-      // One that has moved in at the edge of the screen fades as a hair comes near it.
+      // Close to now a name stands further left, and nearer to a hair.
       const pad = Math.abs(over.left + over.width / 2 - over.x) < 0.01 ? 5 : 0;
       if (hair * opacity > 0 && over.y < y && over.opacity * hair * opacity > 0.26 && x > over.left - pad && x < over.left + over.width + pad) throw new Error(`the hair of ${item.name} runs through ${over.text}`);
     }

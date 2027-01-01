@@ -427,9 +427,9 @@ final class Catching {
                 self.bringing = nil
                 self.panel.brings(false)
                 // One that is there already is not put there twice.
-                let known = await self.keeper.known(asset)
+                let known = await self.keeper.known(asset, on: self.joined)
                 guard self.isTaking else { return }
-                if let known, self.joined == nil || self.joined == known.entry { return self.go(to: known) }
+                if let known { return self.go(to: known) }
                 guard let data, let small else {
                     self.panel.reach = .all
                     return self.onProblem("That photo could not be read.", false)

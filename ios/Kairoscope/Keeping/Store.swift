@@ -146,9 +146,9 @@ final class Store: Sendable {
     func read(entry id: String) throws -> Entry? { try database.rows("SELECT id, name, words, timing FROM entries WHERE id = ?", .text(id), each: Store.entry).first }
     func photo(_ id: String) -> Photo? { said { try database.rows(Store.photo + " WHERE p.id = ?", .text(id), each: Store.photo) }?.first }
     func photos(of entry: String) throws -> [Photo] { try database.rows(Store.photo + " WHERE p.entry_id = ? ORDER BY p.place, p.id", .text(entry), each: Store.photo) }
-    /// One that is on the line already, by either of its names in the library.
-    func photo(inLibrary asset: String, _ libraryId: String?) -> Photo? {
-        said { try database.rows(Store.photo + " WHERE l.asset = ? OR l.library_id = ? ORDER BY p.id", .text(asset), .init(libraryId), each: Store.photo) }?.first
+    /// What is on the line already of this one, by either of its names in the library. It may be on several moments.
+    func photos(inLibrary asset: String, _ libraryId: String?) -> [Photo] {
+        said { try database.rows(Store.photo + " WHERE l.asset = ? OR l.library_id = ? ORDER BY p.id", .text(asset), .init(libraryId), each: Store.photo) } ?? []
     }
 
     /// For showing only. Reading hardly ever fails, and then there is nothing to show. That is not the same as nothing being there,

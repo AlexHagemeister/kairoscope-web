@@ -92,7 +92,8 @@ final class Keeper {
             do { if try store.shot(id) == nil { return .lost(hasCopy: lose(id)) } } catch { NSLog("A shot could not be read just now: \(error)") }
             return .later(isForbidden: (error as? ShelfProblem) == .notAllowed)
         }
-        await read(shot.data, of: id, asItStays: !shot.isProxy)
+        // The library may write something into the file, such as when it was taken. What it is known by is read from there (lookUp).
+        await read(shot.data, of: id, asItStays: false)
         return .kept
     }
     private func kept(_ id: String, _ asset: String) {
@@ -157,7 +158,7 @@ final class Keeper {
                 defer { working.remove(one.photo) }
                 let shot = try? store.shot(one.photo)
                 kept(one.photo, asset)
-                if let shot { await read(shot.data, of: one.photo, asItStays: !shot.isProxy) }
+                if let shot { await read(shot.data, of: one.photo, asItStays: false) }
                 continue
             }
             switch await keep(one.photo) {
@@ -173,11 +174,12 @@ final class Keeper {
 
     /// One that was chosen out of the library. What its file says comes next (read).
     func add(_ entry: Entry, _ photo: Photo, from note: String? = nil) -> Bool { (try? store.put(entry, photo, from: note)) != nil }
-    /// The one that this is, if it is on the line already. On another phone than before it has another name here, and the same in iCloud.
-    func known(_ asset: String) async -> Photo? {
-        if let photo = store.photo(inLibrary: asset, nil) { return photo }
+    /// The one that this is, if it is on the line already, or on that moment. On another phone than before it has another name here, and the same in iCloud.
+    func known(_ asset: String, on entry: String? = nil) async -> Photo? {
+        let isIt = { (photo: Photo) in entry == nil || photo.entry == entry }
+        if let photo = store.photos(inLibrary: asset, nil).first(where: isIt) { return photo }
         guard shelf.isAllowed, let name = await shelf.libraryIds([asset])[asset] else { return nil }
-        return store.photo(inLibrary: asset, name)
+        return store.photos(inLibrary: asset, name).first(where: isIt)
     }
     /// What the library calls it here. That changes with the phone, and its name in iCloud does not.
     func find(_ photo: Photo) async -> String? {

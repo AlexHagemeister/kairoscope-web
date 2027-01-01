@@ -216,9 +216,10 @@ private func shots() async throws {
 
     var (store, keeper, shelf, photo, went) = try await shoot("")
     expect(went == .kept && isWhole(store, shelf, photo) && shelf.has.values.first == data, "a shot goes to the library untouched, and on the line")
-    expect(store.unread().isEmpty, "and what its file says is known")
+    expect(store.unread().count == 1, "what it is known by is not taken from the camera's file, since the library may write into it")
     shelf.clouds = [store.photo(photo)!.asset!: "cloud"]
     await keeper.lookUp()
+    expect(store.unread().isEmpty, "and is read from the library")
     expect(store.photo(photo)?.libraryId == "cloud", "its name in iCloud is found out later")
 
     (store, keeper, shelf, photo, _) = try await shoot("", steps: 1)
@@ -301,6 +302,10 @@ private func shots() async throws {
     shelf.has["new"] = shelf.has.removeValue(forKey: asset)
     shelf.clouds = ["new": "cloud"]
     let known = await keeper.known("new")
+    let other = newID()
+    try store.put(Entry(id: other, name: "other", timing: timing), Photo(id: other, entry: other, ratio: 1, asset: "new"))
+    let (here, there, nowhere) = (await keeper.known("new", on: id), await keeper.known("new", on: other), await keeper.known("new", on: "a third"))
+    expect(here?.id == id && there?.id == other && nowhere == nil, "one that is on two moments is known on each, and may go on a third")
     let found = await keeper.find(store.photo(id)!)
     expect(known?.id == id && found == "new" && store.photo(id)?.asset == "new", "on another phone it is found by its name in iCloud")
     places = []

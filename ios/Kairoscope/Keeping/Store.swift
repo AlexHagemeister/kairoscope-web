@@ -104,6 +104,8 @@ final class Store: Sendable {
         try between("while it is put aside")
         return try Database(file)
     }
+    /// What could not be read at some time, and was put aside.
+    var putAside: [URL] { Store.files(in: folder).filter { $0.lastPathComponent.hasPrefix("unread-") } }
     private static func untold(_ folder: URL) -> URL { folder.appending(path: "untold") }
     /// They know that it began anew.
     func wasTold() { try? FileManager.default.removeItem(at: Store.untold(folder)) }
@@ -140,14 +142,19 @@ final class Store: Sendable {
         -- When the library was last asked for a name that it did not know.
         ALTER TABLE links ADD COLUMN asked_at REAL;
         """, """
-        -- Whose it is (user.id). Nobody's as long as nobody was signed in when it was caught.
+        -- Whose it is (user.id): of whoever is signed in, or was last. Nobody's only on a phone where nobody ever was.
         ALTER TABLE entries ADD COLUMN owner TEXT;
+        -- Whose it was, so that its end is told to no one else.
+        ALTER TABLE gone ADD COLUMN owner TEXT;
         -- 0 while everything is read again, until it has come back.
         ALTER TABLE entries ADD COLUMN seen INTEGER NOT NULL DEFAULT 1;
         ALTER TABLE photos ADD COLUMN seen INTEGER NOT NULL DEFAULT 1;
         -- The photo of the account that is the same file as this one from here.
         ALTER TABLE photos ADD COLUMN twin TEXT;
         CREATE INDEX photos_by_twin ON photos(twin);
+        -- Photos of the account that were on the line only as their twins from here, and were taken off it with them. They stay
+        -- unseen, and sending is to delete them on the account too.
+        CREATE TABLE taken_off (photo_id TEXT NOT NULL, owner TEXT NOT NULL, PRIMARY KEY (photo_id, owner));
         CREATE INDEX photos_by_bytes ON photos(bytes);
         -- The server said so, and it is the account's to know.
         ALTER TABLE gone ADD COLUMN is_told INTEGER NOT NULL DEFAULT 0;
@@ -208,7 +215,7 @@ final class Store: Sendable {
     func put(_ entry: Entry) throws {
         try database.change {
             try refuse("entry", entry.id)
-            try database.run("INSERT INTO entries (id, name, words, timing, owner) VALUES (?, ?, ?, ?, (SELECT person FROM account WHERE is_in = 1)) ON CONFLICT (id) DO UPDATE SET name = excluded.name, words = excluded.words, timing = excluded.timing",
+            try database.run("INSERT INTO entries (id, name, words, timing, owner) VALUES (?, ?, ?, ?, (SELECT person FROM account)) ON CONFLICT (id) DO UPDATE SET name = excluded.name, words = excluded.words, timing = excluded.timing",
                              .text(entry.id), .text(entry.name), .init(entry.words), .text(entry.timing))
             try unsent("entry", entry.id)
         }
@@ -273,8 +280,10 @@ final class Store: Sendable {
     /// Nil only when there is none.
     func read(photo id: String) throws -> Photo? { try database.rows(Store.photo + " WHERE p.id = ?", .text(id), each: Store.photo).first }
     private func forget(_ kind: String, _ id: String) throws {
+        if kind == "photo" { try takeOffTwin(of: id) }
+        let owner = kind == "entry" ? "SELECT owner FROM entries WHERE id = ?2" : "SELECT e.owner FROM entries e JOIN photos p ON p.entry_id = e.id WHERE p.id = ?2"
+        try database.run("INSERT OR IGNORE INTO gone (kind, id, at, owner) VALUES (?1, ?2, ?3, (\(owner)))", .text(kind), .text(id), .text(Date().formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))))
         try database.run(kind == "entry" ? "DELETE FROM entries WHERE id = ?" : "DELETE FROM photos WHERE id = ?", .text(id))
-        try database.run("INSERT OR IGNORE INTO gone (kind, id, at) VALUES (?, ?, ?)", .text(kind), .text(id), .text(Date().formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))))
         try unsent(kind, id)
     }
     /// What was said stands in the log beside the file until that is emptied.
@@ -289,7 +298,8 @@ final class Store: Sendable {
     /// In the order it happened. A photo that is still among the shots cannot be sent yet. For the syncing to come: when the server
     /// answers `full_expected`, another device is sending the whole photo. Then it keeps its turn here and the same PUT goes out
     /// again later. An upload that another device began is never ended from here.
-    /// What was caught under another account is among them (entries.owner), and goes only to that one.
+    /// What was caught under another account is among them (entries.owner, gone.owner), and goes only to that one. So is what was
+    /// taken off here and is still on the account (taken_off).
     func unsent() -> [Unsent] {
         said {
             try database.rows("SELECT u.kind, u.id, u.turn, g.id FROM unsent u LEFT JOIN gone g ON g.kind = u.kind AND g.id = u.id ORDER BY u.turn") {

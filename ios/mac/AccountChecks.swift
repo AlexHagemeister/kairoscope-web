@@ -305,9 +305,21 @@ private func twoPeople() async throws {
     await account.signOut()
     _ = try caught("as nobody")
     expect(try names() == ["as Ben", "as nobody"], "nor after they sign out")
+    try store.note(Store.draft, "Ben writes")
     server.sessions["a"] = ada
     try await signIn(account, "a")
-    expect(try names() == ["Ada's", "before", "as Ada", "as nobody"] && store.note(Store.draft) == "Ada writes", "when the first is back all of it is there again, and what nobody signed in caught is theirs")
+    expect(try names() == ["Ada's", "before", "as Ada"] && store.note(Store.draft) == "Ada writes", "when the first is back all of it is there again, and what was caught after the other signed out is not theirs")
+    let owners = { (id: String) in try store.database.rows("SELECT owner FROM gone WHERE id = ?", .text(id)) { $0.text(0) } }
+    let old = try store.entries().first { $0.words == "as Ada" }!.id, photo = try store.photos(of: old)[0].id
+    try store.remove(entry: old)
+    expect(try owners(old) == ["ada"] && owners(photo) == ["ada"], "what was erased has its owner too")
+    await account.signOut()
+    server.sessions["b"] = ben
+    try await signIn(account, "b")
+    expect(try names() == ["Ben's", "as Ben", "as nobody"] && store.note(Store.draft) == "Ben writes" && owners(old) == ["ada"], "and the other has what was caught after they signed out")
+    server.sessions["a"] = ada
+    await account.signOut()
+    try await signIn(account, "a")
     // Nothing that was on its way for one is let in for the other.
     var isRefused = false
     do { _ = try store.takeIn(News(items: [TheirEntry(id: newID(), name: "Late", timing: timing, version: 999)], next: "999"), of: "ben") } catch Store.AccountProblem.notTheirs { isRefused = true }
@@ -340,13 +352,14 @@ private func twins() async throws {
         let account = Account(store: store, server: server, keys: keys)
         expect(try !store.joinTwins(), "nothing is joined before the account was read")
         try await signIn(account, "a")
-        do { _ = try store.joinTwins() } catch is Killed { store = try place.open() }
+        _ = try store.joinTwins()
+        if diesAt != nil { store = try place.open() }
         _ = try store.joinTwins()
         return (store, entry, photo, theirs, theirEntry, place)
     }
     for (what, one) in [("by its ID", try await both()), ("by a later ID", try await both(nth: 2)), ("with a random ID", try await both(isRandom: true)), ("named there", try await both(name: "The river"))] {
         let isOne = try one.store.entries().map(\.id) == [one.theirEntry] && one.store.photos().map(\.id) == [one.theirs]
-        expect(try isOne && one.store.photo(one.theirs)?.asset == "asset" && contents(one.place.folder, "Copies") == ["\(one.theirs).jpg"] && one.store.unsent().isEmpty && one.store.copy(of: one.theirs) != nil,
+        expect(try isOne && one.store.photo(one.theirs)?.asset == "asset" && contents(one.place.folder, "Copies") == ["\(one.theirs).jpg"] && one.store.copy(of: one.theirs) != nil,
                "a photo that is on both shows once, and opens from the library: \(what)")
     }
     for step in ["before one becomes the account's", "while one becomes the account's", "before the copy under its old name is erased"] {
@@ -362,6 +375,46 @@ private func twins() async throws {
     let unsure = try await both(isRandom: true, hasTaken: false)
     expect(try unsure.store.entries().count == 2, "what only looks alike is not taken for the same")
     // Gone on the web, the one with words from here shows its photo still.
+    let other = try await both { $0.words = "So cold." }
+    try other.store.remove(entry: other.mine.id)
+    expect(try other.store.entries().isEmpty && other.store.photos().isEmpty && other.store.read(entry: other.theirEntry) != nil, "taken off the line, it does not come back as the account's")
+    let again = try other.place.open()
+    try again.readAgain(.photo, of: "ada")
+    expect(try again.entries().isEmpty, "nor after the next start")
+    let back = Entry(id: newID(), timing: then), backs = newID()
+    try again.put(back, Photo(id: backs, entry: back.id, taken: taken, ratio: 0.75, asset: "asset"))
+    try again.put(file, of: backs)
+    _ = try again.joinTwins()
+    expect(try again.entries().map(\.id) == [other.theirEntry], "put on the line again, it is there")
+    let part = try await both({ $0.words = "So cold." }, name: "The river")
+    try part.store.remove(entry: part.mine.id)
+    expect(try part.store.entries().map(\.id) == [part.theirEntry], "one with words of its own on the account stays")
+
+    // Its name in iCloud is known here, and the account has none.
+    let named = try await both()
+    expect(try named.store.unsent().map(\.id) == [named.theirs] && named.store.read(photo: named.theirs)?.libraryId == "cloud", "what it is called in iCloud is to be sent")
+
+    // Two of them, and the first cannot be written.
+    let (place, server) = (Place(), FakeServer())
+    server.sessions["a"] = ada
+    let store = try place.open(), files = [jpeg(900, 1200), jpeg(600, 800)].map { PhotoFile($0)! }
+    var pairs: [(mine: String, theirs: String)] = []
+    for one in files {
+        let (entry, photo) = (Entry(id: newID(), timing: then), newID())
+        try store.put(entry, Photo(id: photo, entry: entry.id, taken: taken, ratio: 0.75))
+        try store.put(one, of: photo)
+        try store.put(copy: PhotoFile.small(data)!, of: photo)
+        let on = server.put("ada", timing: then)
+        let theirs = server.photo("ada", PhotoID.photo(of: "ada", on: on, hash: one.hash, nth: 0), on: on) { ($0.type, $0.bytes, $0.width, $0.height, $0.taken) = (one.type!, one.bytes, one.width, one.height, taken) }
+        pairs.append((photo, theirs))
+    }
+    pairs.sort { $0.mine < $1.mine }
+    try await signIn(Account(store: store, server: server, keys: FakeKeys()), "a")
+    try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: store.copy(pairs[0].mine).path)
+    expect(try store.joinTwins() && store.read(photo: pairs[1].mine) == nil && store.read(photo: pairs[0].mine) != nil, "one that cannot be joined does not hold up the others")
+    try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: store.copy(pairs[0].mine).path)
+    expect(try store.joinTwins() && store.read(photo: pairs[0].mine) == nil, "and is joined the next time")
+
     try said.store.signedOut()
     expect(try said.store.entries().map(\.id) == [said.mine.id] && said.store.photos().count == 1, "and signing out leaves it")
 }

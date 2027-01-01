@@ -44,9 +44,15 @@ extension Store {
     /// the account, the one with words is shown.
     static let isShown = """
         (e.owner IS NULL OR e.owner = (SELECT person FROM account))
-        AND NOT (e.version IS NOT NULL AND e.name = '' AND e.words IS NULL AND (SELECT count(*) FROM photos o WHERE o.entry_id = e.id) = 1
-                 AND EXISTS (SELECT 1 FROM photos a JOIN photos b ON b.twin = a.id WHERE a.entry_id = e.id))
+        AND NOT (\(saysNothing) AND EXISTS (SELECT 1 FROM photos a WHERE a.entry_id = e.id AND (
+            EXISTS (SELECT 1 FROM photos b WHERE b.twin = a.id) OR EXISTS (SELECT 1 FROM taken_off t WHERE t.photo_id = a.id AND t.owner = e.owner))))
         """
+    /// One of the account's that is a photo and nothing else, so that its twin from here stands for all of it.
+    private static let saysNothing = "e.version IS NOT NULL AND e.name = '' AND e.words IS NULL AND (SELECT count(*) FROM photos o WHERE o.entry_id = e.id) = 1"
+    /// Whoever takes the one from here off the line means the photo, and it would come back as the account's.
+    func takeOffTwin(of photo: String) throws {
+        try database.run("INSERT OR IGNORE INTO taken_off (photo_id, owner) SELECT a.id, e.owner FROM photos b JOIN photos a ON a.id = b.twin JOIN entries e ON e.id = a.entry_id WHERE b.id = ? AND \(Store.saysNothing)", .text(photo))
+    }
 
     enum AccountProblem: Error {
         /// Someone else is signed in by now, or nobody.
@@ -63,7 +69,7 @@ extension Store {
     }
     private func check(_ person: String) throws { if try member()?.id != person { throw AccountProblem.notTheirs } }
 
-    /// They are signed in. What was caught while nobody was is theirs from now on. If it was someone else before, nothing of that
+    /// They are signed in. What was caught before anyone ever was is theirs from now on. If it was someone else before, nothing of that
     /// account stays, and what that person caught here waits unseen until they are back. Gives how many moments do.
     @discardableResult
     func signedIn(_ member: Member) throws -> Int {
@@ -83,7 +89,7 @@ extension Store {
             try database.run("INSERT INTO account (only, person, email, is_in, asked_at) VALUES (1, ?, ?, 1, ?) ON CONFLICT (only) DO UPDATE SET email = excluded.email, is_in = 1, asked_at = excluded.asked_at",
                              .text(member.id), .text(member.email), .number(Date().timeIntervalSince1970))
             try between("before they are signed in")
-            try database.run("UPDATE entries SET owner = ? WHERE owner IS NULL", .text(member.id))
+            for table in ["entries", "gone"] { try database.run("UPDATE \(table) SET owner = ? WHERE owner IS NULL", .text(member.id)) }
         }
         try between("before what was another's is swept")
         if last != member.id { sweepCopies() }
@@ -111,6 +117,26 @@ extension Store {
     private func sweepCopies() {
         do { try sweep() } catch { NSLog("Small copies that are not needed any more are still here: \(error)") }
         erased()
+        putAside.forEach(takeOffAccount(in:))
+    }
+    /// What could not be read once may hold the account's too (open). Where its database still cannot be read, it is left as it is,
+    /// since what was caught here may be nowhere else, and only the copies go whose names say that the account has them.
+    private func takeOffAccount(in aside: URL) {
+        let copies = Store.files(in: aside.appending(path: "Copies")), name = { (file: URL) in file.deletingPathExtension().lastPathComponent }
+        do {
+            guard FileManager.default.fileExists(atPath: aside.appending(path: "line.sqlite").path) else { throw CocoaError(.fileNoSuchFile) }
+            let old = try Database(aside.appending(path: "line.sqlite"))
+            let theirs = try Set(old.rows("SELECT id FROM photos WHERE version IS NOT NULL") { $0.text(0)! })
+            for copy in copies where theirs.contains(name(copy)) { try FileManager.default.removeItem(at: copy) }
+            try old.change {
+                try old.run("DELETE FROM photos WHERE version IS NOT NULL")
+                try old.run("DELETE FROM entries WHERE version IS NOT NULL")
+            }
+            _ = try old.rows("PRAGMA wal_checkpoint(TRUNCATE)") { _ in }
+        } catch {
+            NSLog("What was put aside could not be read: \(error)")
+            for copy in copies where PhotoID.isWorkedOut(name(copy)) { try? FileManager.default.removeItem(at: copy) }
+        }
     }
 
     /// When the server last said that they are signed in.
@@ -194,14 +220,16 @@ extension Store {
     func isGone(_ kind: Kind, _ id: String) throws -> Bool { try !database.rows("SELECT 1 FROM gone WHERE kind = ? AND id = ?", .text(kind.rawValue), .text(id)) { _ in }.isEmpty }
     /// Gives the photos that went. `at` is when it was deleted, and nil when that is not known to be so.
     private func takeOff(_ kind: Kind, _ id: String, at: String?) throws -> [String] {
-        let photos = kind == .photo ? [id] : try photos(of: id).map(\.id)
+        // One from here is never the server's to end, whatever it is called.
+        let photos = try (kind == .photo ? [read(photo: id)].compactMap { $0 } : photos(of: id)).filter(\.isFromAccount).map(\.id)
+        if at != nil { for photo in kind == .photo ? [id] : photos { try database.run("DELETE FROM taken_off WHERE photo_id = ?", .text(photo)) } }
         for photo in photos {
             try database.run("DELETE FROM photos WHERE id = ? AND version IS NOT NULL", .text(photo))
             try database.run("UPDATE photos SET twin = NULL WHERE twin = ?", .text(photo))
         }
         if kind == .entry { try database.run("DELETE FROM entries WHERE id = ? AND version IS NOT NULL", .text(id)) }
         for photo in photos { try database.run("DELETE FROM unsent WHERE kind = 'photo' AND id = ?", .text(photo)) }
-        if let at { try database.run("INSERT OR IGNORE INTO gone (kind, id, at, is_told) VALUES (?, ?, ?, 1)", .text(kind.rawValue), .text(id), .text(at)) }
+        if let at { try database.run("INSERT OR IGNORE INTO gone (kind, id, at, owner, is_told) VALUES (?, ?, ?, (SELECT person FROM account), 1)", .text(kind.rawValue), .text(id), .text(at)) }
         return photos
     }
 
@@ -212,7 +240,7 @@ extension Store {
     ///
     /// Where the moment here says no more than the account's, it becomes that one: its small copy gets the new name, then the rows
     /// change, and only then is the old file erased. Where it says more, nothing is erased, and `twin` says which is the same.
-    /// True when something is different now.
+    /// One that fails is logged and tried the next time, and the others go on. True when something is different now.
     func joinTwins() throws -> Bool {
         guard let person = try member()?.id, try hasRead() else { return false }
         struct One { let id, entry, hash, type: String; let bytes, width, height: Int; let taken, twin: String? }
@@ -220,8 +248,7 @@ extension Store {
             SELECT p.id, p.entry_id, p.hash, p.type, p.bytes, p.width, p.height, p.taken, p.twin FROM photos p JOIN entries e ON e.id = p.entry_id
             WHERE e.owner = ? AND p.version IS NULL AND p.hash IS NOT NULL AND p.type IS NOT NULL AND p.id NOT IN (SELECT photo_id FROM shots) ORDER BY p.id
             """, .text(person)) { One(id: $0.text(0)!, entry: $0.text(1)!, hash: $0.text(2)!, type: $0.text(3)!, bytes: $0.whole(4)!, width: $0.whole(5)!, height: $0.whole(6)!, taken: $0.text(7), twin: $0.text(8)) }
-        var isNew = false
-        for one in here {
+        func join(_ one: One) throws -> Bool {
             let alike = try database.rows("SELECT id, entry_id, taken FROM photos WHERE version IS NOT NULL AND bytes = ? AND type = ? AND width = ? AND height = ? ORDER BY id",
                                           .whole(one.bytes), .text(one.type), .whole(one.width), .whole(one.height)) { (id: $0.text(0)!, entry: $0.text(1)!, taken: $0.text(2)) }
             let same = try alike.filter { theirs in
@@ -234,24 +261,39 @@ extension Store {
                 }
                 return false
             }
-            guard !same.isEmpty, let entry = try read(entry: one.entry) else { continue }
+            guard !same.isEmpty, let entry = try read(entry: one.entry) else { return false }
             let isAlone = try photos(of: one.entry).count == 1
             let mate = try same.first { theirs in
                 guard isAlone, let other = try read(entry: theirs.entry) else { return false }
                 let saysNoMore = entry.isBare || (entry.name == other.name && entry.words == other.words)
                 return saysNoMore && (Given.isSame(entry.timing, other.timing) || entry.isBare && one.taken.map { Given.isJust(entry.timing, $0) } == true)
             }
-            if let mate { try become(mate.id, one.id, of: one.entry) } else if same.contains(where: { $0.id == one.twin }) { continue } else {
-                try database.run("UPDATE photos SET twin = ? WHERE id = ?", .text(same[0].id), .text(one.id))
+            if let mate { return try become(mate.id, one.id, of: one.entry) }
+            if same.contains(where: { $0.id == one.twin }) { return false }
+            // It may have been deleted on the web just now.
+            try database.run("UPDATE photos SET twin = ?1 WHERE id = ?2 AND EXISTS (SELECT 1 FROM photos WHERE id = ?1)", .text(same[0].id), .text(one.id))
+            return true
+        }
+        var isNew = false
+        for one in here {
+            do { if try join(one) { isNew = true } } catch {
+                // Killed in the middle counts as new, since its rows may have changed already.
+                NSLog("A photo that is there twice could not be joined: \(error)")
+                if try read(photo: one.id) == nil { isNew = true }
             }
-            isNew = true
         }
         return isNew
     }
-    private func become(_ theirs: String, _ photo: String, of entry: String) throws {
+    /// False when the account's is not there any more, and then the one from here stays as it was.
+    private func become(_ theirs: String, _ photo: String, of entry: String) throws -> Bool {
         if try hasCopy(of: photo), try !hasCopy(of: theirs) { try Data(contentsOf: copy(photo)).write(to: copy(theirs), options: .atomic) }
         try between("before one becomes the account's")
-        try database.change {
+        let isThere = try database.change {
+            guard let other = try read(photo: theirs), other.isFromAccount else { return false }
+            // The account was not told that name, and the person's other devices find the photo by it.
+            if other.libraryId == nil, try read(photo: photo)?.libraryId != nil { try unsent("photo", theirs) }
+            // It was put on the line again.
+            try database.run("DELETE FROM taken_off WHERE photo_id = ?", .text(theirs))
             try database.run("""
                 INSERT INTO links (photo_id, asset, library_id) SELECT ?, asset, library_id FROM links WHERE photo_id = ?
                 ON CONFLICT (photo_id) DO UPDATE SET asset = coalesce(asset, excluded.asset), library_id = coalesce(library_id, excluded.library_id)
@@ -262,9 +304,12 @@ extension Store {
             try database.run("DELETE FROM entries WHERE id = ?", .text(entry))
             try database.run("DELETE FROM unsent WHERE id IN (?, ?)", .text(photo), .text(entry))
             try between("while one becomes the account's")
+            return true
         }
+        if !isThere { erase(copyOf: theirs) }
         try between("before the copy under its old name is erased")
-        erase(copyOf: photo)
+        if isThere { erase(copyOf: photo) }
+        return isThere
     }
 
     // MARK: small copies of what the account has

@@ -157,7 +157,7 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         guard w > 0 else { return }
         for i in max(0, at - 1)...min(all.count - 1, at + 1) {
             guard let id = all[i].photo, made[id] == nil else { continue }
-            let page = Page(small: store.copy(of: id).map { UIImage(cgImage: $0) }) { [weak self] in self?.found($0, of: id) }
+            let page = Page(small: (try? store.copy(of: id)).map { UIImage(cgImage: $0) }) { [weak self] in self?.found($0, of: id) }
             pages.addSubview(page)
             made[id] = page
             lookAgain(at: id)

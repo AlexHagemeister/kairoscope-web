@@ -35,7 +35,7 @@ final class Copies: @unchecked Sendable {
         if let image { return (image.width, image.height) }
         if isNew {
             reading.async { [self] in
-                guard let image = store.copy(of: id, longest: Copies.longest).map(Copies.calm) else { return }
+                guard let image = try? store.copy(of: id, longest: Copies.longest).map(Copies.calm) else { return }
                 // One that came from the camera meanwhile is newer.
                 lock.withLock { if all[id] == nil && asked.contains(id) { all[id] = image } }
             }

@@ -162,8 +162,8 @@ final class Store: Sendable {
     func photo(_ id: String) -> Photo? { said { try database.rows(Store.photo + " WHERE p.id = ?", .text(id), each: Store.photo) }?.first }
     func photos(of entry: String) throws -> [Photo] { try database.rows(Store.photo + " WHERE p.entry_id = ? ORDER BY p.place, p.id", .text(entry), each: Store.photo) }
     /// What is on the line already of this one, by either of its names in the library. It may be on several moments.
-    func photos(inLibrary asset: String, _ libraryId: String?) -> [Photo] {
-        said { try database.rows(Store.photo + " WHERE l.asset = ? OR l.library_id = ? ORDER BY p.id", .text(asset), .init(libraryId), each: Store.photo) } ?? []
+    func photos(inLibrary asset: String, _ libraryId: String?) throws -> [Photo] {
+        try database.rows(Store.photo + " WHERE l.asset = ? OR l.library_id = ? ORDER BY p.id", .text(asset), .init(libraryId), each: Store.photo)
     }
 
     /// For showing only. Reading hardly ever fails, and then there is nothing to show. That is not the same as nothing being there,
@@ -293,11 +293,14 @@ final class Store: Sendable {
         try shot.data.write(to: file(id), options: .atomic)
         try writeDown(id, at: shot.at, isProxy: shot.isProxy)
     }
-    /// A file that no row knows, since there was no room for one, or what knew it could not be read.
+    /// A file that no row knows, since there was no room for one, or what knew it could not be read. Its own time is when it was
+    /// taken, and where that cannot be read it throws, and is tried again: any other time would be wrong in the library for good.
     private func writeDown(_ id: String, at: Date? = nil, isProxy: Bool = false) throws {
-        let at = at ?? (try? file(id).resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? Date()
+        if at == nil, try !database.rows("SELECT 1 FROM shots WHERE photo_id = ?", .text(id), each: { _ in }).isEmpty { return }
+        guard let at = try at ?? timeOf(file(id)) else { throw CocoaError(.fileReadUnknown) }
         try database.run("INSERT OR IGNORE INTO shots (photo_id, at, is_proxy) VALUES (?, ?, ?)", .text(id), .number(at.timeIntervalSince1970), .whole(isProxy ? 1 : 0))
     }
+    private func timeOf(_ file: URL) throws -> Date? { try file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }
     /// What the library is about to call it, written down before the library has it: if the app is gone in between, the next
     /// start can ask.
     func named(_ id: String, _ asset: String) throws { try database.run("UPDATE shots SET asset = ? WHERE photo_id = ?", .text(asset), .text(id)) }
@@ -364,13 +367,11 @@ final class Store: Sendable {
     private func erase(copyOf id: String) { try? FileManager.default.removeItem(at: copy(id)) }
     /// Throws when that cannot be told.
     func hasCopy(of id: String) throws -> Bool { try Store.isThere(copy(id)) }
-    /// Nil when there is none. `longest` is in px, and nil for all of it.
-    func copy(of id: String, longest: Int? = nil) -> CGImage? {
-        guard let source = CGImageSourceCreateWithURL(copy(id) as CFURL, nil) else { return nil }
-        guard let longest else { return CGImageSourceCreateImageAtIndex(source, 0, nil) }
-        return CGImageSourceCreateThumbnailAtIndex(source, 0, [
-            kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: longest,
-        ] as CFDictionary)
+    /// Nil only when there is none. Throws when it is there, or may be, and could not be read. `longest` is in px, and nil for all of it.
+    func copy(of id: String, longest: Int? = nil) throws -> CGImage? {
+        guard try hasCopy(of: id) else { return nil }
+        guard let image = PhotoFile.image(try Data(contentsOf: copy(id)), longest: longest) else { throw CocoaError(.fileReadCorruptFile) }
+        return image
     }
 
     // MARK: what is found out later
@@ -424,7 +425,7 @@ final class Store: Sendable {
         let name = { (file: URL) in file.deletingPathExtension().lastPathComponent }
         for file in Store.files(in: folder.appending(path: "Copies")) where !photos.contains(name(file)) { try? FileManager.default.removeItem(at: file) }
         for file in Store.files(in: folder.appending(path: "Waiting")) where file.pathExtension == "photo" && !shots.contains(name(file)) {
-            try writeDown(name(file))
+            do { try writeDown(name(file)) } catch { NSLog("When a shot was taken could not be read just now: \(error)") }
         }
     }
     /// Those that can be listed.
@@ -487,7 +488,7 @@ final class Store: Sendable {
                 guard done.contains("line " + id), !done.contains("copy " + id) else { continue }
                 if try read(photo: photo(id)) != nil {
                     guard (try? copyOver(from, to: copy(photo(id)))) != nil else { continue }
-                    try database.run("UPDATE photos SET small = ? WHERE id = ?", .whole(copy(of: photo(id)).map { max($0.width, $0.height) } ?? 0), .text(photo(id)))
+                    try database.run("UPDATE photos SET small = ? WHERE id = ?", .whole((try? copy(of: photo(id))).map { max($0.width, $0.height) } ?? 0), .text(photo(id)))
                 }
                 done.insert("copy " + id)
             }

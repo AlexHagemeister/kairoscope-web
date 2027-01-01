@@ -391,7 +391,8 @@ final class Catching {
     private func keep(_ small: CGImage?, for id: String) {
         guard let small, line.copies[id] == nil, store.photo(id) != nil else { return }
         line.copies.show(small, for: id)
-        if store.copy(of: id, longest: 16) == nil { try? store.put(copy: small, of: id) }
+        // One that is there, or may be, is the better one.
+        if (try? store.hasCopy(of: id)) == false { try? store.put(copy: small, of: id) }
     }
     private func hasCopy(_ id: String, _ copy: CGImage) {
         line.copies.show(copy, for: id)
@@ -455,7 +456,14 @@ final class Catching {
                 // After each wait: they may have gone on to something else (letGoOfBringing).
                 guard self.bringing == adding else { return }
                 // One that is there already is not put there twice.
-                let known = await self.keeper.known(asset, on: self.joined)
+                let known: Photo?
+                do { known = try await self.keeper.known(asset, on: self.joined) } catch {
+                    guard self.bringing == adding else { return }
+                    self.bringing = nil
+                    self.panel.brings(false)
+                    self.panel.reach = .all
+                    return self.onProblem("That photo could not be read.", false)
+                }
                 guard self.bringing == adding else { return }
                 if known == nil && small != nil {
                     // To open it again later, it has to be allowed to see it. Without that, its small copy is on the line all the same.

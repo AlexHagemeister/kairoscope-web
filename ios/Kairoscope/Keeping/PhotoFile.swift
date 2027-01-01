@@ -39,6 +39,14 @@ struct PhotoFile {
             kCGImageSourceThumbnailMaxPixelSize: longest,
         ] as CFDictionary)
     }
+    /// A small copy, as it is. `longest` is in px, and nil for all of it.
+    static func image(_ data: Data, longest: Int?) -> CGImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        guard let longest else { return CGImageSourceCreateImageAtIndex(source, 0, nil) }
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: longest,
+        ] as CFDictionary)
+    }
     /// A JPEG of it, on white where it is clear, and with nothing in it about where or when.
     static func jpeg(_ image: CGImage) -> Data? {
         var flat = image

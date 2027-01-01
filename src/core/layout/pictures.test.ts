@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { add, diffSeconds, fromUnixMs, type GivenDate, type Moment, type View } from "../time";
-import { hits, layout, namesClearOf, pack, picturesIn, prepare, unpack, type Item, type Picture, type Prepared, type Stack } from "./index";
+import { hits, layout, moreItems, namesClearOf, pack, picturesIn, prepare, unpack, type Item, type Layout, type Picture, type Prepared, type Stack } from "./index";
 import { around, event, inventedLife, measure, NOW, on, random, ROOM, ROOMS, span, withInsets, zones } from "./invented-life.fixture";
 import { ARRIVES_EARLY, FADE_ZOOM, MOST_PICTURE_PX, LEAST_PICTURE_PX, NAMED_AGAIN_PX, SHEETS, THINS_LATE, MORE_GAP_PX, TOUCHABLE } from "./tuning";
 import { lasting } from "./prepare";
@@ -139,6 +139,27 @@ describe("the row", () => {
       expect(nameless).toBeGreaterThan(0);
     }
   });
+});
+
+test("held sideways, all that is there can be found: spans in the lane or counted, and moments on the line", () => {
+  const items = inventedLife(150);
+  const next = random(9);
+  const some = Array.from({ length: 40 }, (_, i): Picture => ({ id: `h${i}`, entryId: items[Math.floor(next() * items.length)].id, place: i, ratio: 1 }));
+  // The last two are a browser with its bars showing.
+  for (const [room, wide] of [[ROOMS[402], 874], [ROOMS[390], 844], [ROOMS[375], 667], [withInsets(ROOMS[402]), 874], [ROOMS[340], 844], [ROOMS[310], 667]] as const) for (const theirs of [some, []]) {
+    const prepared = prepareAt(room, items, theirs);
+    for (const zoom of zooms(1.2, 1)) for (const back of [0, 300, (4 * YEAR) / zoom, (20 * YEAR) / zoom]) {
+      const view = viewAt(zoom, back, NOW, wide);
+      const l = layout(prepared, view, NOW);
+      const there = new Set([...l.marks.map(({ item }) => item.id), ...moreItems(prepared, view, NOW).map(({ id }) => id), ...l.specks.flatMap(({ range }) => prepared.points.slice(...range).map(({ entryId }) => entryId)), ...l.hangs.map(({ item }) => item.id)]);
+      for (const entry of prepared.own) {
+        const x = wide / 2 + back + diffSeconds(entry.anchor, NOW) / zoom;
+        // What is wider than the screen one is inside of, and further out than `gathers` the spans are one.
+        if (x < 20 || x > wide - 20 || lasting(entry) > wide * zoom || (entry.item.timing.end !== null && zoom >= prepared.gathers) || there.has(entry.item.id)) continue;
+        throw new Error(`${entry.item.name} is nowhere at zoom ${zoom}, back ${back}, ${room.height}`);
+      }
+    }
+  }
 });
 
 test("a person's lanes come one by one as entries are added, and rarely", () => {
@@ -327,6 +348,55 @@ describe.each(LIVES)("at every zoom and place, %s", (_, items, some) => {
 
 describe.each(LIVES)("a moment with photos is its picture, %s", (_, items, some) => {
   const all = PHONES.map((room) => prepareAt(room, items, some));
+  const boxes = ({ stacks }: Layout) => stacks.map(({ name, x, sheets, passing }) => ({ name, picture: { left: x - sheets[0].width / 2, right: x + sheets[0].width / 2 }, isSolid: !passing && sheets[0].opacity > 0.5 }));
+  const sameMoment = ({ stacks }: Layout, i: number, k: number) => stacks[i].sheets[0].picture.entryId === stacks[k].sheets[0].picture.entryId;
+  test("its name stands clear of other names, pictures, and the names that hang", () => {
+    let seen = 0;
+    for (const prepared of all) {
+      for (const zoom of zooms(1.07)) {
+        for (const back of [0, 60, 170, (2 * YEAR) / zoom, (11 * YEAR) / zoom]) {
+          const l = layout(prepared, viewAt(zoom, back), NOW);
+          const row = boxes(l);
+          const clear = (a: { left: number; right: number }, b: { left: number; right: number }) => Math.max(a.left - b.right, b.left - a.right);
+          row.forEach(({ name }, i) => {
+            if (!name) return;
+            seen++;
+            const mine = { left: name.left, right: name.left + name.width };
+            const { left, right } = row[i].picture;
+            if (left >= 0 && right <= WIDTH && (mine.left < Math.min(16, left) - 1e-6 || mine.right > Math.max(WIDTH - 16, right) + 1e-6)) throw new Error(`${name.text} is cut at zoom ${zoom}, back ${back}`);
+            if (right < 0 || left > WIDTH) throw new Error(`${name.text} is left of its picture at zoom ${zoom}, back ${back}`);
+            if (!(name.opacity > 0 && name.opacity <= 1)) throw new Error("bad name");
+            row.forEach((other, k) => {
+              if (k === i) return;
+              if (other.name && clear(mine, { left: other.name.left, right: other.name.left + other.name.width }) < 10 && name.opacity + other.name.opacity > 1.001) throw new Error(`${name.text} meets ${other.name.text} at zoom ${zoom}, back ${back}`);
+              if (other.isSolid && clear(mine, other.picture) < 0 && !sameMoment(l, i, k)) throw new Error(`${name.text} is under another picture at zoom ${zoom}, back ${back}`);
+            });
+            for (const hang of l.hangs) {
+              // The letters of one that hangs end well over the picture, and this is under it.
+              if (hang.y + 4 > name.y - 14 - prepared.rows.pictures!.size) throw new Error(`${hang.text} hangs down to ${name.text}`);
+            }
+          });
+        }
+      }
+    }
+    expect(seen).toBeGreaterThan(50);
+  });
+  test("it is there once: one point on the line, and one name, on its hair or under its picture", () => {
+    const [prepared] = all;
+    const pictured = prepared.own.filter((entry) => entry.pictured !== null);
+    expect(pictured.map(({ item }) => item.id).sort()).toEqual([...new Set(some.map(({ entryId }) => entryId))].filter((id) => items.find((item) => item.id === id)!.timing.end === null).sort());
+    for (const { item } of pictured) {
+      const points = prepared.points.filter(({ entryId }) => entryId === item.id);
+      // One for each photo and none for itself. That of a moment nobody named is as quiet as any photo's.
+      expect([points.length, points.every(({ picture }) => picture !== null), points.filter(({ isMoment }) => isMoment).length]).toEqual([some.filter(({ entryId }) => entryId === item.id).length, true, item.unnamed ? 0 : 1]);
+    }
+    for (const zoom of zooms(1.05, 0.01)) {
+      const l = layout(prepared, viewAt(zoom, 200, NOW, 600), NOW);
+      const under = new Set(l.stacks.flatMap(({ name, sheets: [top] }) => (name ? [top.picture.entryId] : [])));
+      for (const { item } of l.hangs) if (under.has(item.id)) throw new Error(`${item.name} is named twice at zoom ${zoom}`);
+      for (const { item } of l.marks) if (item.timing.end === null) throw new Error(`${item.name} is over the line`);
+    }
+  });
 
 
   test("names come and go without a jump", () => {

@@ -5,7 +5,7 @@ import { history } from "../history";
 import { add, BIG_BANG, civilFromDays, diffSeconds, fromUnixMs, UTC, type Zones } from "../time";
 import { CLOSEST, widest } from "../view";
 import { pointedAt } from "../when";
-import { layout, membersOf, moreItems, openGroup, pack, prepare, unpack, type Item, type Prepared } from "./index";
+import { layout, pack, prepare, unpack, type Item, type Prepared } from "./index";
 
 const zones: Zones = { viewer: UTC, named: () => undefined };
 const START = Date.UTC(2026, 11, 27, 20);
@@ -18,6 +18,9 @@ const prepareAt = (items: readonly Item[], ms: number) => prepare(items, { zones
 const shown = (prepared: Prepared, secPerPx: number, left: number, now = fromUnixMs(START)) =>
   layout(prepared, { center: add(BIG_BANG, (WIDTH / 2 - left) * secPerPx), secPerPx, width: WIDTH }, now)
     .marks.filter((mark) => mark.opacity > 0.5 && mark.name && mark.name.opacity > 0.5 && mark.name.left < WIDTH - 30);
+
+const points = (prepared: Prepared, secPerPx: number, left: number, now = fromUnixMs(START)) =>
+  layout(prepared, { center: add(BIG_BANG, (WIDTH / 2 - left) * secPerPx), secPerPx, width: WIDTH }, now).specks.filter(({ x }) => x > 0 && x < WIDTH);
 
 test("moments a fraction of a second apart keep their places, whenever the page was opened", () => {
   const at = (seconds: number): Item =>
@@ -88,35 +91,20 @@ describe("a crowd of a person's own, held close together near the Big Bang", () 
     timing: { start: pointedAt(add(add(BIG_BANG, base), past), { center: add(BIG_BANG, base), secPerPx: finger / 26, width: WIDTH }, { now, zones, tz: "UTC", locale: "en-US" })!, end: null },
   }));
 
-  /** Every one of them on the screen is shown, or counted by a number near its place, exactly once. */
+  /** Every one of them on the screen is a point near its place. */
   const check = (items: Item[], prepared: Prepared, at: (i: number) => ReturnType<typeof add>, center: ReturnType<typeof add>, secPerPx: number) => {
     const view = { center, secPerPx, width: WIDTH };
     const l = layout(prepared, view, now);
-    const where = new Map<string, number[]>();
-    const put = (id: string, x: number) => where.set(id, [...(where.get(id) ?? []), x]);
-    for (const mark of l.marks) if (mark.opacity >= 0.5) put(mark.item.id, mark.center);
-    for (const group of l.groups) for (const { id } of membersOf(prepared, group, view, now)) put(id, group.x);
-    for (const { id } of moreItems(prepared, view, now)) put(id, Number.NaN);
     items.forEach(({ id }, i) => {
       const x = WIDTH / 2 + diffSeconds(at(i), center) / secPerPx;
-      const found = where.get(id) ?? [];
-      if (found.length > 1) throw new Error(`${id} is there ${found.length} times at ${secPerPx}`);
-      // A number can stand up to 110 px from what it counts, so near the edge it can be off the screen.
-      if (x < 110 || x > WIDTH - 110) return;
-      if (found.length === 0) throw new Error(`${id} is nowhere at ${secPerPx}, ${x} px`);
-      if (Math.abs(found[0] - x) > 115) throw new Error(`${id} is at ${found[0]} and not ${x}, at ${secPerPx}`);
+      if (x < 20 || x > WIDTH - 20) return;
+      const point = prepared.points.findIndex(({ entryId }) => entryId === id);
+      const mine = l.specks.filter(({ range: [first, end] }) => point >= first && point < end);
+      if (!mine.some((speck) => Math.abs(speck.x - x) <= 26 + speck.width / 2)) throw new Error(`${id} is nowhere at ${secPerPx}, ${x} px`);
     });
     return l;
   };
 
-  test("one, two, three, and four seconds in, on a short screen", () => {
-    const items = held(0, [1, 2, 3, 4], 0.2);
-    const prepared = prepare(items, { zones, now, room: { ...room, height: 667 }, measure });
-    const l = check(items, prepared, (i) => add(BIG_BANG, i + 1), add(BIG_BANG, 4), 0.0083);
-    expect(l.marks.length + l.groups.length).toBeGreaterThan(0);
-    const four = l.marks.some(({ item }) => item.id === "3") || l.groups.some(({ x }) => Math.abs(x - WIDTH / 2) < 1);
-    expect(four).toBe(true);
-  });
 
   test("at any zoom, however many, and as far on as the ruler counts from it", () => {
     for (const height of [667, 844]) {
@@ -138,14 +126,6 @@ describe("a crowd of a person's own, held close together near the Big Bang", () 
     }
   });
 
-  test("a number there opens to a closer look at what it holds", () => {
-    const items = held(0, Array.from({ length: 12 }, (_, i) => i + 1), 0.2);
-    const prepared = prepare(items, { zones, now, room, measure });
-    const view = { center: add(BIG_BANG, 6), secPerPx: 0.4, width: WIDTH };
-    const [group] = layout(prepared, view, now).groups.filter(({ passing }) => !passing);
-    const opened = openGroup(prepared, group!, view, now);
-    expect("gaze" in opened && opened.gaze.secPerPx).toBeLessThan(0.1);
-  });
 });
 
 const placed = (ms: number): Item => ({
@@ -158,8 +138,8 @@ test("an entry of a person's own, placed in the first moments, stands where it w
     for (let second = 0; second < 130; second += 7) {
       const prepared = prepareAt([placed(ms)], START + second * 1000 + 321);
 const zoom = Math.min(0.01, ms / 1000 / 100);
-      const mark = shown(prepared, zoom, 200 - ms / 1000 / zoom, fromUnixMs(START + second * 1000 + 900)).find(({ item }) => item.id === "mine");
-      expect(Math.abs(mark!.center - 200)).toBeLessThan(26);
+      const [mark] = points(prepared, zoom, 200 - ms / 1000 / zoom, fromUnixMs(START + second * 1000 + 900));
+      expect(Math.abs(mark.x - 200)).toBeLessThan(26);
     }
   }
 });
@@ -167,14 +147,14 @@ const zoom = Math.min(0.01, ms / 1000 / 100);
 test("nor is it lost where seconds from now are too large to tell its place from the screen's", () => {
   for (let second = 1; second < 400; second++) {
     const prepared = prepareAt([placed(second * 1000)], START + 321);
-    expect(shown(prepared, 0.01, 200 - second * 100).map(({ item }) => item.id)).toEqual(["mine"]);
+    expect(points(prepared, 0.01, 200 - second * 100).length).toBe(1);
   }
 });
 
 test("a date from before the Big Bang stands at it, at every zoom", () => {
   const prepared = prepareAt([{ id: "before", kind: "own", name: "Before", timing: { start: { v: 1, from: { year: -13_949_999_999 }, about: false }, end: null } }], START);
   for (let zoom = CLOSEST; zoom < widest(fromUnixMs(START), WIDTH); zoom *= 7) {
-    const [mark] = shown(prepared, zoom, 100);
-    expect(mark!.center).toBeCloseTo(100, 3);
+    const [mark] = points(prepared, zoom, 100);
+    expect(mark.x).toBeCloseTo(100, 3);
   }
 });

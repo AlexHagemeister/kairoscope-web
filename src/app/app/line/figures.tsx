@@ -81,7 +81,7 @@ export const HOW: readonly { does: string; so: string; figure: ReactNode }[] = [
     so: "to open it",
     figure: (
       <Figure>
-        <g transform="translate(0 -13)"><Line dot={78} /><Dot x={78} /></g>
+        <g transform="translate(0 -13)"><Line dot={78} /><Dot x={78} /><path className={styles.line} d={`M41 ${LINE}V40`} /><circle className={styles.dot} cx={41} cy={LINE} r={2} /></g>
         <g transform="translate(0 -1.5)"><g className={styles.opens}>
           <rect className={styles.photo} x={30} y={27} width={22} height={17} rx={1.5} />
           <path className={styles.photoLines} d="M31 41l6-6 5 4 4-4 5 5" /><circle className={styles.photoLines} cx={45} cy={31.5} r={1.5} /></g>

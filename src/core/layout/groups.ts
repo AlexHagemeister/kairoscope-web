@@ -1,14 +1,8 @@
-// Gathers what does not fit into groups, so nothing of a person's own disappears.
-//
-// Neighbors join in a fixed order, closest pair first, which makes a tree. At any zoom the groups are
-// the branches whose centers stand at least GROUP_SPACING_PX apart. The tree is built once from the
-// dates, so travel never changes a group, and zooming only joins or parts two at a time.
-// Photos gather by the same tree, into stacks (pictures.ts).
+// Photos gather into stacks (pictures.ts). Neighbors join in a fixed order, closest pair first, which makes a tree. At any zoom
+// the stacks are the branches whose centers stand far enough apart. The tree is built once from the dates, so travel never
+// changes a stack, and zooming only joins or parts two at a time.
 
 import { add, diffSeconds, type Moment } from "../time";
-import { fittedAt, slowestFor, swelling } from "./size";
-import { FADE_ZOOM, GROUP_SPACING_PX, LARGEST_NUMBER, LIFE_GATHERS } from "./tuning";
-
 export interface Node {
   /** The members, as a range in time order: first <= i < end. */
   readonly first: number;
@@ -21,11 +15,6 @@ export interface Node {
 }
 
 export type Tree = Node | null;
-
-/** Less than this is rounding, and not an entry. */
-const NOTHING = 1e-6;
-/** Far enough past the screen that whatever a group on it may join is looked at too. */
-const SLACK_PX = 10 * GROUP_SPACING_PX;
 
 /**
  * What there is to gather, in the order of their anchors, earliest first. One with a `closest` is there
@@ -132,91 +121,3 @@ export function buildTree(members: Members, spacing: number): Tree {
 }
 
 export type Range = readonly [first: number, end: number];
-
-export interface Gathering {
-  /** The members it speaks for, as ranges. Each member is in one group. */
-  ranges: Range[];
-  /** Members to show the number of while it speaks for none: the ones it is handing over or taking on. */
-  passing: Range[];
-  center: Moment;
-  opacity: number;
-  /** It grows from where it parts from its neighbor. The one that never did is always the largest. */
-  size: number;
-}
-
-/** The larger part of every branch carries its name on. A smaller part starts a line that ends in the larger's. */
-interface Line {
-  readonly into: Line | null;
-  /** 0 to 1: how much of this line's weight the other one has taken over. */
-  readonly given: number;
-  /** The zoom at which it parts from that one. */
-  readonly from: number;
-  leaf: Gathering | null;
-  weight: number;
-}
-
-/** Of the zooming it takes two groups to join: first the smaller one fades out, then the larger one slides. */
-const FADE_SHARE = 0.4;
-
-/**
- * The groups within `reach` seconds of `middle`. `weight(first, end)` says how much of that range is hidden, from 0
- * for none to its full count. When two groups are about to join, the smaller number fades out where
- * it stands and the larger one takes over its members, then slides to where the joined one will be.
- * So two numbers never run into each other, and there is always one that can be read.
- */
-export function gather(
-  tree: Tree,
-  zoom: number,
-  middle: Moment,
-  reach: number,
-  members: Members,
-  weight: (first: number, end: number) => number,
-): Gathering[] {
-  if (!tree) return [];
-  const far = reach + SLACK_PX * zoom;
-  // The one that parts from nothing is as large as numbers get once there are two, and shrinks as a whole life draws away.
-  // A life that is all in one week is no smaller for it.
-  const lines: Line[] = [{ into: null, given: 0, from: Math.max(tree.joins, LIFE_GATHERS) * Math.exp(slowestFor(LARGEST_NUMBER)), leaf: null, weight: 0 }];
-  // It swells as it fades in, and is there by the time the larger one slides.
-  const sizeOf = ({ from, given }: Line) => fittedAt(zoom, from, LARGEST_NUMBER, slowestFor(LARGEST_NUMBER)) * swelling(1 - given);
-  // A loop and not recursion: a tree of evenly spaced days can be thousands deep.
-  const stack = [{ node: tree, center: tree.center, opacity: 1, line: lines[0] }];
-  while (stack.length > 0) {
-    const { node, center, opacity, line } = stack.pop()!;
-    if (diffSeconds(members[node.end - 1].anchor, middle) < -far || diffSeconds(members[node.first].anchor, middle) > far) continue;
-    if (!node.parts || node.joins <= zoom) {
-      line.weight = weight(node.first, node.end);
-      line.leaf = { ranges: [[node.first, node.end]], passing: [], center, opacity, size: sizeOf(line) };
-      continue;
-    }
-    // Nothing hidden in either part, so there is nothing to say about it.
-    if (weight(node.first, node.end) < NOTHING && !lines.some((l) => l.into === line)) continue;
-    const joined = 1 - Math.min(1, Math.log(node.joins / zoom) / Math.log(FADE_ZOOM));
-    const given = Math.min(1, joined / FADE_SHARE);
-    const slid = Math.max(0, (joined - FADE_SHARE) / (1 - FADE_SHARE));
-    const at = (part: Node) => add(part.center, diffSeconds(center, part.center) * slid);
-    const [a, b] = node.parts;
-    const [large, small] = b.end - b.first > a.end - a.first ? [b, a] : [a, b];
-    stack.push({ node: large, center: at(large), opacity, line });
-    if (weight(small.first, small.end) < NOTHING) continue;
-    const joining: Line = { into: line, given, from: node.joins, leaf: null, weight: 0 };
-    lines.push(joining);
-    stack.push({ node: small, center: at(small), opacity: opacity * (1 - given), line: joining });
-  }
-
-  // Later lines end in earlier ones, so going backwards settles each before it is passed on.
-  for (let i = lines.length - 1; i > 0; i--) {
-    const { into, given, leaf, weight: own } = lines[i];
-    if (!leaf || !into?.leaf) continue;
-    into.weight += Math.min(1, own) * given;
-    if (given >= 0.5) {
-      into.leaf.ranges.push(...leaf.ranges);
-      leaf.passing = leaf.ranges;
-      leaf.ranges = [];
-    } else if (given > 0) {
-      into.leaf.passing.push(...leaf.ranges);
-    }
-  }
-  return lines.flatMap(({ leaf, weight: total }) =>
-    leaf && total >= NOTHING ? [{ ...leaf, opacity: leaf.opacity * Math.min(1, total) }] : []);
-}

@@ -1,15 +1,15 @@
 // The slow half: run it when the entries, the time zone, or the screen's height change.
 
 import { add, BIG_BANG, compare, diffSeconds, earliest, isSinceDate, labelBaseline, latest, tickReach, YEAR_SECONDS, type LineTiming, type Moment, type Zones } from "../time";
-import { buildTree, type Tree } from "./groups";
-import { gatherPictures, placePictures, type Picture, type Pictures } from "./pictures";
-import { assignLanes, stayWhenClose, stayWhenFar, within, type Lane, type Place, type Placed, type Request, type Window } from "./lanes";
+import { assignLanes, handOver, Hooks, stayWhenClose, stayWhenFar, within, type Lane, type Place, type Placed, type Request, type Window } from "./lanes";
+import { gatherPictures, placePictures, stacksBeside, type Picture, type Pictures } from "./pictures";
+import { heldBy, pointsOf, type Point } from "./points";
 import { profileOf, SEEN, type Profile } from "./profile";
-import { mostOf } from "./size";
+import { passesFrom, sizesOf, stays } from "./size";
 import {
-  CHAPTERS_YEARS, EARLIEST_SEC_PER_PX, EVENT_LANES, EVENT_LEAVES_SCREENS, EVENT_YIELDS_SCREENS, FADE_ZOOM, FURTHEST_SEC_PER_PX, GROUP_GAP_PX, GROUP_ROW_PX, GROUP_SPACING_PX, HISTORY_GAP_PX, HISTORY_FROM_BIG_BANG_PX, FROM_DOT_PX, INSIDE_SCREENS, PASSED_SCREENS, LANE_PX,
-  LEAST_AGE_SECONDS, LEAST_LIFE_YEARS, LEAST_PICTURE_PX, LIFE_PX, LOOSE_SECONDS, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MAX_PICTURE_NAME_PX, MIN_SHAPE_PX, MORE_ROW_PX, MOST_GROUP_GAP_PX, MOST_HISTORY_GAP_PX, MOST_PICTURE_PX, NAME_INSET_PX, NAME_RISE_PX, NAME_TALL_PX, PICTURE_NAME_PX, NAME_OVER_PICTURE_PX, FEW_ENTRIES, MANY_ENTRIES, KEEPS_NAMED, SPARED_PICTURE_PX, UNDER_LANE_PX, CLOSEST_PICTURED, SIDEWAYS_GAP_PX, SIDEWAYS_HISTORY_GAP_PX, SIDEWAYS_PX, PICTURE_ROW_PX, OVER_YIELDS_SCREENS, PHONE_PX, RING_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS, STAYS_LONGER, CLOSEST_LATE, LATE_LANES,
-  UNKNOWN_FADE_PX,
+  CLOSEST_LATE, DEPTH_PX, EARLIEST_SEC_PER_PX, EVENT_LEAVES_SCREENS, FADE_ZOOM, FROM_DOT_PX, FURTHEST_SEC_PER_PX, HISTORY_FROM_BIG_BANG_PX, HANDS_OVER, HISTORY_GAP_PX, INSIDE_SCREENS, LANE_PX,
+  LEAST_AGE_SECONDS, LEAST_LIFE_YEARS, LEAST_PICTURE_PX, LIFE_PX, LOOSE_SECONDS, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MAX_PICTURE_NAME_PX, MAX_SHARED_NAME_PX, MIN_SHAPE_PX, MORE_ROW_PX, MOST_HISTORY_GAP_PX, MOST_PICTURE_PX, NAME_INSET_PX, NAME_RISE_PX,
+  NAME_TALL_PX, NAMES_PX, OPEN_PX, OVER_PICTURE_PX, OVER_YIELDS_SCREENS, PASSED_SCREENS, PHONE_PX, PICTURE_NAME_PX, SIDEWAYS_HISTORY_GAP_PX, SIDEWAYS_NAMES_PX, SIDEWAYS_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS, STAYS_LONGER, TITLE_PX, UNKNOWN_FADE_PX,
 } from "./tuning";
 
 export interface Item {
@@ -49,8 +49,10 @@ export interface Entry {
   readonly to: Moment;
   /** Seconds it had lasted when it was prepared. */
   readonly length: number;
-  /** Where it counts as standing when it is in a group. */
+  /** Where its point on the line is: the middle of its time, or that of its first photo. */
   readonly anchor: Moment;
+  /** At the same time as this one, so that no zoom parts them: its name stands for these too. */
+  readonly also: readonly Item[];
   /** A moment with photos is its picture, at zooms past this. Null when it is not. */
   readonly pictured: number | null;
 }
@@ -60,15 +62,19 @@ export const isOnlyNow = ({ timing }: Item) => timing.start === "unknown" && tim
 /** For how long one is inside it. Where nobody knows, a life. */
 export const lasting = ({ item, length }: Pick<Entry, "item" | "length">) => (isOnlyNow(item) ? LEAST_LIFE_YEARS * YEAR_SECONDS : length);
 
-/** A moment that is its picture is not in any number: where that has faded it is too wide to be, and so in a lane or in `more`. */
-export const canBeCounted = ({ pictured }: Entry) => pictured === null;
+/** The same for the words that count what is hidden. What has only just begun is not missing from a clock. */
+export const countsFor = (entry: Pick<Entry, "item" | "length">) => Math.max(entry.item.timing.end === "ongoing" ? LEAST_AGE_SECONDS : 0, lasting(entry));
 
 export interface Prepared {
-  /** In time order of their anchors. */
+  /** In time order of their anchors. A moment's lane is how deep it hangs, and a span's is how far over the line it is. */
   readonly own: readonly Entry[];
-  /** Those of them that a number can count, and how those gather. A number stands in the middle of these, so what is never in one must not be among them. */
-  readonly counted: readonly Entry[];
-  readonly tree: Tree;
+  /** Everything of them that is a point on the line, in time order. */
+  readonly points: readonly Point[];
+  /** For each lane of spans, from the nearest, the zooms at which it or one further out is in use. History stands over those. */
+  readonly held: readonly (Window | null)[];
+  /** From here on out, in seconds a px, all of their spans are one: `life`, from the first of them to the last. Null without any. */
+  readonly gathers: number;
+  readonly life: { readonly from: Moment; readonly to: Moment } | null;
   /** Only the items that show at some zoom. */
   readonly history: readonly Entry[];
   /** Null when the person has no photos, or the screen no room for them. */
@@ -79,77 +85,57 @@ export interface Prepared {
 
 /** Px from the line to each row, negative above it. A lane's row is where its shape is drawn. */
 export interface Rows {
-  /** The first is nearest the line, here and in `own`. On a short screen the only lane of history can reach up to what is at the top, and its names make way there (`clearOf`). */
-  readonly history: readonly number[];
-  readonly groups: number;
-  /**
-   * The middle of the photos' row, how tall a picture is, and the baseline of the names: under the pictures, or held sideways over them, in the
-   * row of the numbers. Null when there is no such row.
-   */
-  readonly pictures: { readonly y: number; readonly size: number; readonly name: number } | null;
+  /** The first is nearest the line, here and in `history`, which begins there too where no span is. */
   readonly own: readonly number[];
-  /** For the words that say how much more is here: below the last lane, or with photos level with its names. A baseline. */
+  readonly history: readonly number[];
+  /** No shape stands further up than this, in px over the line. */
+  readonly highest: number;
+  /** For all spans as one: between the dates and the first lane. */
+  readonly life: number;
+  /** The baselines of the names that hang from the line, the nearer first. */
+  readonly names: readonly number[];
+  /** The middle of the photos' row, how tall a picture is, and the baseline of the names under them. Null when there is no such row. */
+  readonly pictures: { readonly y: number; readonly size: number; readonly name: number } | null;
+  /** For the words that say how many more spans there are: a baseline, level with the names in the last lane, or at the foot of the lowest screens, and how far in from the right. */
   readonly more: number;
-  /** Level with the last lane they stand at the right, this far in from the edge, and give no name: beside a line they would read as its name. Null when they do not. */
-  readonly moreFromRight: number | null;
+  readonly moreFromRight: number;
 }
 
-/** What a person's entries turned out to need: so many lanes, and a row for numbers. */
-interface Needs {
-  readonly lanes: number;
-  readonly numbers: boolean;
-}
-
-/** Without `needs`, with as many lanes as there is room for. */
-function rowsFor({ height, top, bottom, side = 0 }: Room, hasPhotos: boolean, needs?: Needs): Rows {
-  const reach = tickReach(1, height);
-  const count = (room: number, most: number, fewest = 1) => Math.max(fewest, Math.min(most, Math.floor(room / LANE_PX)));
+function rowsFor({ height, top, bottom, side = 0 }: Room, hasPhotos: boolean): Rows {
   const isSideways = height <= SIDEWAYS_PX;
+  const label = labelBaseline(1, height);
+  // Upward: the ticks, the ruler's labels, a person's spans, then history. The furthest lane needs room for its name, and not for a whole lane.
   const leastGap = isSideways ? SIDEWAYS_HISTORY_GAP_PX : HISTORY_GAP_PX;
-  // Upward: the ticks, the ruler's labels, then history. Downward: the ticks, the numbers, a person's lanes, then `more`, or photos and
-  // the names of moments. Held sideways those names have no row of their own: they and the numbers share one, between the lane and the photos.
-  const above = height / 2 - top + labelBaseline(1, height) - leastGap;
-  // The furthest lane needs room for its name, and not for a whole lane.
-  const furthest = NAME_RISE_PX + NAME_TALL_PX;
-  const history = 1 + count(above - furthest, MAX_HISTORY_LANES - 1, 0);
-  const historyGap = Math.min(MOST_HISTORY_GAP_PX, leastGap + Math.max(0, Math.floor(above - furthest - (history - 1) * LANE_PX)));
-  const historyFrom = historyGap - labelBaseline(1, height);
-  const gap = isSideways ? SIDEWAYS_GAP_PX : GROUP_GAP_PX;
-  const below = height / 2 - bottom - (isSideways ? 0 : MORE_ROW_PX) - reach - gap - GROUP_ROW_PX;
-  const pictured = hasPhotos && below >= LEAST_PICTURE_PX + (isSideways ? PICTURE_ROW_PX : UNDER_LANE_PX) + LANE_PX;
-  const fits = pictured && isSideways ? 1 : count(pictured ? Math.max(below / 2, below - SPARED_PICTURE_PX - UNDER_LANE_PX) : below, MAX_OWN_LANES);
-  const own = pictured && needs ? needs.lanes : fits;
-  /** Over the pictures. Held sideways the numbers are between them and the lane. */
-  const over = isSideways || own === 0 ? PICTURE_ROW_PX : UNDER_LANE_PX;
-  const numbersRow = pictured && !isSideways && needs?.numbers === false ? 0 : GROUP_ROW_PX;
-  // What is too little for a lane goes to the pictures, and then to the gap under the ticks.
-  const spare = Math.max(0, Math.floor(below + GROUP_ROW_PX - numbersRow - own * LANE_PX));
-  const size = pictured ? Math.min(MOST_PICTURE_PX, spare - over) : 0;
-  const from = reach + Math.min(MOST_GROUP_GAP_PX, gap + spare - (pictured ? size + over : 0));
-  const isShared = pictured && isSideways;
-  const ownFrom = isShared ? from : from + numbersRow;
-  const ownTo = ownFrom + own * LANE_PX;
-  const groupsFrom = isShared ? ownTo : from;
-  const picturesFrom = ownTo + (isShared ? GROUP_ROW_PX : 0) + over;
-  // One that only shows closer in than any photo has the photos' place there.
-  const lanes = Array.from({ length: Math.max(1, own) }, (_, k) => ownFrom + (k + 1) * LANE_PX - 4);
-  const isBeside = isSideways || pictured;
-  const more = isBeside ? lanes[lanes.length - 1] - NAME_RISE_PX : ownTo + 16;
+  const over = height / 2 - top - NAME_RISE_PX - NAME_TALL_PX;
+  const further = Math.max(0, Math.floor((over + label - leastGap) / LANE_PX));
+  const history = 1 + Math.min(further, MAX_HISTORY_LANES - 1);
+  const from = Math.min(MOST_HISTORY_GAP_PX, leastGap + Math.max(0, Math.floor(over + label - leastGap - (history - 1) * LANE_PX))) - label;
+  const lanes = (count: number) => Array.from({ length: count }, (_, k) => -(from + k * LANE_PX));
+  const own = lanes(Math.max(1, Math.min(further, MAX_OWN_LANES)));
+  // Downward: the ticks, the names of moments at one depth or two, then photos at the foot, with their names.
+  const first = tickReach(1, height) + (isSideways ? SIDEWAYS_NAMES_PX : NAMES_PX);
+  const names = isSideways && hasPhotos ? [first] : [first, first + DEPTH_PX];
+  const foot = height / 2 - bottom - MORE_ROW_PX;
+  const size = Math.min(MOST_PICTURE_PX, Math.floor(foot - names[names.length - 1] - OVER_PICTURE_PX));
   return {
-    history: Array.from({ length: history }, (_, k) => -(historyFrom + k * LANE_PX)),
-    groups: groupsFrom + RING_PX / 2,
-    pictures: pictured ? {
-      y: picturesFrom + size / 2, size,
-      name: isShared ? groupsFrom + NAME_OVER_PICTURE_PX : picturesFrom + size + PICTURE_NAME_PX,
-    } : null,
-    own: lanes,
-    more,
-    moreFromRight: isBeside ? Math.max(NAME_INSET_PX, side) : null,
+    own, history: lanes(history), names,
+    highest: from + (history - 1) * LANE_PX,
+    life: (label - NAME_TALL_PX - from) / 2,
+    pictures: hasPhotos && size >= LEAST_PICTURE_PX ? { y: foot - size / 2, size, name: foot + PICTURE_NAME_PX } : null,
+    // Where the lane reaches up to the words at the top, they would stand under the way back, and are in the corner at the foot.
+    more: isSideways && own[0] - NAME_RISE_PX - NAME_TALL_PX < top - height / 2 ? foot + PICTURE_NAME_PX : own[own.length - 1] - NAME_RISE_PX,
+    moreFromRight: Math.max(NAME_INSET_PX, side),
   };
 }
 
+/** Whether a name with that baseline would read as the title of a picture under it. */
+export const isTitle = ({ pictures }: Rows, y: number) => pictures !== null && pictures.y - pictures.size / 2 - y < TITLE_PX;
+
 /** The words for how many more there are are about this many digits wide. */
 export const MORE_DIGITS = 11;
+
+/** Around the number of others a name speaks for. */
+const AND_MORE = " and  more";
 
 /** Cuts a long name to fit, with "…". */
 function fit(name: string, measure: Measure, most: number): { text: string; nameWidth: number } {
@@ -173,7 +159,7 @@ function fit(name: string, measure: Measure, most: number): { text: string; name
  * measure on.
  */
 export function widthsOf(names: Iterable<string>, measure: Measure): Map<string, number> {
-  const widths = new Map([["0", measure("0")]]);
+  const widths = new Map(["0", AND_MORE].map((text) => [text, measure(text)]));
   const record: Measure = (text) => {
     const width = widths.get(text) ?? measure(text);
     widths.set(text, width);
@@ -182,6 +168,7 @@ export function widthsOf(names: Iterable<string>, measure: Measure): Map<string,
   for (const name of names) {
     fit(name, record, MAX_NAME_PX);
     fit(name, record, MAX_PICTURE_NAME_PX);
+    fit(name, record, MAX_SHARED_NAME_PX);
   }
   return widths;
 }
@@ -193,44 +180,21 @@ export function widthsOf(names: Iterable<string>, measure: Measure): Map<string,
 const apartFromBigBang = ({ start }: LineTiming, seconds: number) =>
   start === "unknown" || !isSinceDate(start) || seconds <= 0 ? Infinity : Math.max(EARLIEST_SEC_PER_PX, seconds / HISTORY_FROM_BIG_BANG_PX);
 
-/**
- * With photos, only as many lanes as these entries make use of, so that no hole is left over the photos of someone with few.
- * Each lane is worth it that lets names be there over more of the zooms. It is decided here, once for all zooms, so the photos never move under a finger.
- */
-function fewestLanes<D>(placeAll: (lanes: number) => ReadonlyMap<D, Placed>, { pictures, own: { length: most } }: Rows, count: number, numbers: boolean): { ownPlaces: ReadonlyMap<D, Placed>; needs: Needs } {
-  const all = placeAll(most);
-  if (!pictures) return { ownPlaces: all, needs: { lanes: most, numbers } };
-  /** For how much zooming there are names, all of them together. */
-  const named = (places: ReadonlyMap<D, Placed>) => [...places.values()].reduce((sum, { name }) => sum + (name ? Math.max(0, Math.log(name.widest / Math.max(name.closest, CLOSEST_PICTURED))) : 0), 0);
-  let ownPlaces = all;
-  const keeps = KEEPS_NAMED + (1 - KEEPS_NAMED) * Math.max(0, (count - FEW_ENTRIES) / (MANY_ENTRIES - FEW_ENTRIES));
-  if (keeps < 1) {
-    for (let lanes = 1; lanes < most; lanes++) {
-      const fewer = placeAll(lanes);
-      if (fewer.size < all.size || named(fewer) < keeps * named(all)) continue;
-      ownPlaces = fewer;
-      break;
-    }
-  }
-  const lanes = [...ownPlaces.values()].reduce((last, { lane, shape }) => (shape.widest > CLOSEST_PICTURED ? Math.max(last, lane + 1) : last), 0);
-  // What shows closer in than any photo can be further down too, and then its lane is one like the others.
-  const deepest = [...ownPlaces.values()].reduce((last, { lane }) => Math.max(last, lane + 1), 0);
-  return { ownPlaces, needs: { lanes: deepest > Math.max(1, lanes) ? deepest : lanes, numbers } };
-}
-
 export function prepare(
   items: readonly Item[],
-  { zones, now, room, measure, photos = [] }: {
+  { zones, now, room, measure, photos = [], justAdded }: {
     zones: Zones; now: Moment; room: Room; measure: Measure;
     /** Of the person's own entries. */
     photos?: readonly Picture[];
+    /** The entry they have just added. Where one name has to speak for it and others, it is its own. */
+    justAdded?: string;
   },
 ): Prepared {
   const owners = new Set(items.map(({ id }) => id));
   const theirs = photos.filter(({ entryId }) => owners.has(entryId));
-  const roomy = rowsFor(room, theirs.length > 0);
+  const rows = rowsFor(room, theirs.length > 0);
 
-  const underPictures = new Set(roomy.pictures ? theirs.map(({ entryId }) => entryId) : []);
+  const underPictures = new Set(rows.pictures ? theirs.map(({ entryId }) => entryId) : []);
   const draft = (item: Item) => {
     const profile = profileOf(item.timing, zones);
     const begins = profile.stops[0].at;
@@ -253,12 +217,19 @@ export function prepare(
   const own = items.filter(({ kind }) => kind === "own").map(draft).sort((a, b) => compare(a.anchor, b.anchor) || byId(a, b));
   const history = items.filter(({ kind }) => kind === "history").map(draft);
   const entry = (d: Draft, place: Place | null): Entry => ({
-    item: d.item, profile: d.profile, text: d.text, nameWidth: d.nameWidth, place,
+    item: d.item, profile: d.profile, text: d.text, nameWidth: d.nameWidth, place, also: [],
     from: d.begins, to: d.to, length: d.length, anchor: d.anchor, pictured: picturedFrom.get(d.item.id) ?? null,
   });
-  const placed = roomy.pictures && placePictures(theirs, own.map((d) => entry(d, null)), zones, now);
+  const placed = rows.pictures && placePictures(theirs, own.map((d) => entry(d, null)), zones, now);
   for (const { picture: { entryId }, moment, closest } of placed ?? []) {
     if (moment) picturedFrom.set(entryId, Math.min(closest, picturedFrom.get(entryId) ?? Infinity));
+  }
+  const pictures = placed && rows.pictures && gatherPictures(placed, rows.pictures.size);
+  /** A moment with photos has its point where the first of them is. */
+  const firstPhotos = new Map<string, NonNullable<typeof placed>[number]>();
+  for (const one of placed ?? []) {
+    const { entryId, place } = one.picture;
+    if (one.moment && !((firstPhotos.get(entryId)?.picture.place ?? Infinity) <= place)) firstPhotos.set(entryId, one);
   }
 
   /** Further out it is as good as now, and closer in one has gone through it. */
@@ -273,124 +244,197 @@ export function prepare(
     after: d.profile.fadesAfter ? UNKNOWN_FADE_PX : 0,
     nameWidth: d.nameWidth,
     nameFrom: d.seen,
-    most: mostOf(d.item),
+    sizes: sizesOf(d.item),
     scale: within(scale, limits),
     limits,
     comesBy: !d.profile.span || d.item.kind === "history" ? 0 : lasting(d) / (INSIDE_SCREENS * PHONE_PX),
     lanes,
   });
-  // A person's own. First spans, the longest first, at the zooms where they are seen whole and their
-  // name fits. Zoomed out they may take any lane. Closer in, the half further from the line is for what is over in a
-  // while, so that something still going does not take it from everything that happens meanwhile, and
-  // the last lane is for events. Then spans that found nothing, up close. Then events, in any lane: the named
-  // before the unnamed, the loosest first, and among those the ones that stand most alone. Last, spans
-  // move to where events left more room, and each stays on as far as it can.
+  // A person's spans, the longest first, at the zooms where they are seen whole and their name fits. Zoomed out they may take
+  // any lane. Closer in, the half further from the line is for what is over in a while, so that something still going does not
+  // take it from everything that happens meanwhile. Then those that found nothing, up close. Last, they move to where there is
+  // more room, and each stays on as far as it can.
   const life = own.reduce((most, d) => Math.max(most, diffSeconds(now, d.from)), LEAST_LIFE_YEARS * YEAR_SECONDS);
   const widest = life / LIFE_PX;
   /** All of it on half a phone, which is how far out names have to fit. */
   const wholeLife = (widest * LIFE_PX) / (PHONE_PX / 2);
-  const alone = new Map(own.map((d, i) => [d, Math.min(
-    i > 0 ? diffSeconds(d.anchor, own[i - 1].anchor) : Infinity,
-    i + 1 < own.length ? diffSeconds(own[i + 1].anchor, d.anchor) : Infinity,
-  )]));
   const isUnnamed = ({ text, item }: Draft) => !text || item.unnamed === true;
-  const ownOrder = [...own].sort((a, b) =>
-    Number(isUnnamed(a)) - Number(isUnnamed(b))
-    || b.length - a.length
-    || (alone.get(a) === alone.get(b) ? 0 : alone.get(b)! - alone.get(a)!)
-    || byId(a, b));
-  /** Where each is, with so many lanes. */
-  const placeAll = (laneCount: number): ReadonlyMap<Draft, Placed> => {
-    const ownLanes: Lane[] = [];
-    const ownPlaces = new Map<Draft, Placed>();
-    const placeOwn = (order: Draft[], scale: (d: Draft) => Window, lanes: number, options?: { scaleIn: (scale: Window, lane: number) => Window; needName: boolean }) => {
-      const requests = order.map((d) => request(d, scale(d), lanes));
-      assignLanes(requests, { needName: false, dot: now, ...options }, ownLanes).forEach((found, i) => {
-        if (found) ownPlaces.set(order[i], found);
-      });
-    };
-    const placesOf = (order: Draft[]) => order.flatMap((d) => ownPlaces.get(d) ?? []);
-    const anyZoom = () => ({ closest: 0, widest });
-    /** From where it covers this many screens, outward. */
-    const from = (screens: number) => (d: Draft) => ({ closest: d.length / (screens * PHONE_PX), widest });
-
-    const spans = ownOrder.filter((d) => d.profile.span);
-    const closeUp = spans.toSorted((a, b) =>
-      Number(b.ongoing) - Number(a.ongoing) || a.length - b.length || byId(a, b));
-    const nearHalf = Math.ceil(laneCount / 2);
-    const chapters = (CHAPTERS_YEARS * YEAR_SECONDS) / PHONE_PX;
-    const seenWhole = (d: Draft) => ({ closest: d.length / PHONE_PX, widest: wholeLife });
-    /** Where a span may show in each lane. It wins a lane by `seenWhole`, and holds it a little closer in. */
-    const spanIn = (d: Draft) => ({ closest }: Window, lane: number): Window => {
-      if (lane < nearHalf) return { closest: closest / (SPAN_YIELDS_SCREENS * SPAN_STAGGER ** lane), widest };
-      if (!d.ongoing && lane < laneCount - EVENT_LANES) return { closest: closest / OVER_YIELDS_SCREENS, widest };
-      return { closest: Math.max(chapters * FADE_ZOOM ** (lane - middleOfFar), closest), widest };
-    };
-    /** Events hand the further lanes over one after the other, so that they are never all between the two. */
-    const middleOfFar = (nearHalf + laneCount - 1) / 2;
-    const isPictured = (d: Draft) => picturedFrom.has(d.item.id);
-    const events = ownOrder.filter((d) => !d.profile.span && !isPictured(d));
-    const isNamed = (d: Draft) => Boolean(ownPlaces.get(d)?.name);
-    /**
-     * Whatever else holds the lanes, each chapter has its name on the line at some zoom. One that found no room for it
-     * comes in when one is inside it already, and if need be stays longer, since closer in the longer ones are gone. Loose
-     * moments go first: they leave at two screens wide, and have nowhere else.
-     */
-    const nameWhilePassing = () => {
-      if (spans.every(isNamed)) return;
-      placeOwn(events.filter((d) => d.length > LOOSE_SECONDS), from(EVENT_YIELDS_SCREENS), laneCount);
-      for (const lanes of [Math.min(LATE_LANES, laneCount), laneCount]) for (const longer of STAYS_LONGER) {
-        for (const d of closeUp) {
-          if (isNamed(d)) continue;
-          const old = ownPlaces.get(d);
-          if (old) ownLanes[old.lane].remove(old);
-          const usual = limitsOf(d);
-          const limits = { ...usual, closest: Math.max(usual.closest / longer, Math.min(usual.closest, CLOSEST_LATE)) };
-          const [found] = assignLanes([{ ...request(d, anyZoom(), lanes, limits), comesBy: 0 }], { needName: true, dot: now }, ownLanes);
-          if (found) ownPlaces.set(d, found);
-          else if (old) ownLanes[old.lane].add(old);
-        }
-      }
-    };
-    for (const d of spans) placeOwn([d], seenWhole, laneCount, { scaleIn: spanIn(d), needName: true });
-    placeOwn(closeUp.filter((d) => !ownPlaces.has(d)), anyZoom, nearHalf);
-    nameWhilePassing();
-    stayWhenClose(placesOf(closeUp).filter((p) => p.lane < nearHalf), ownLanes);
-
-    placeOwn(events.filter((d) => !ownPlaces.has(d)), from(EVENT_YIELDS_SCREENS), laneCount);
-    // What is its picture needs a lane only where that has faded, and there only if it is dated to the day. It comes as the picture goes.
-    const bare = ownOrder.filter((d) => isPictured(d) && d.length <= LOOSE_SECONDS);
-    placeOwn(bare, (d) => ({ closest: 0, widest: picturedFrom.get(d.item.id)! * FADE_ZOOM }), laneCount);
-
-    // Anywhere in the room that is left, where it shows over more of the zooms that matter for it. One
-    // that shows until a number can stand for it is fine where it is.
-    const matters = (d: Draft) => ({ closest: d.length / (SPAN_YIELDS_SCREENS * PHONE_PX), widest: wholeLife });
-    for (const d of spans) {
-      const old = ownPlaces.get(d);
-      if (old && old.shape.closest <= matters(d).closest && old.shape.widest >= Math.min(wholeLife, d.length / GROUP_SPACING_PX)) continue;
-      if (old) ownLanes[old.lane].remove(old);
-      ownPlaces.delete(d);
-      placeOwn([d], matters, laneCount, { scaleIn: anyZoom, needName: false });
-      const moved = ownPlaces.get(d);
-      // One that shows at the present stays there.
-      if (!old || (moved && !(old.name && !moved.name) && !(d.ongoing && old.shape.closest === 0 && moved.shape.closest > 0))) continue;
-      if (moved) ownLanes[moved.lane].remove(moved);
-      ownLanes[old.lane].add(old);
-      ownPlaces.set(d, old);
-    }
-    placeOwn(closeUp.filter((d) => !ownPlaces.has(d)), anyZoom, laneCount);
-    stayWhenClose(placesOf(closeUp), ownLanes);
-    // Past this a span is drawn longer than it is.
-    stayWhenFar(placesOf(spans.filter((d) => ownPlaces.has(d) && ownPlaces.get(d)!.shape.widest * MIN_SHAPE_PX < d.length)), ownLanes, widest);
-    // Last of all, events stay a little longer where nothing wanted the lane, and then leave.
-    stayWhenClose(placesOf(events.toSorted((a, b) => a.length - b.length || byId(a, b))), ownLanes, (r) => {
-      const length = diffSeconds(r.to, r.from);
-      return length > LOOSE_SECONDS ? length / (EVENT_LEAVES_SCREENS * PHONE_PX) : 0;
+  const spans = own.filter((d) => d.profile.span).sort((a, b) => Number(isUnnamed(a)) - Number(isUnnamed(b)) || b.length - a.length || byId(a, b));
+  const laneCount = rows.own.length;
+  const ownLanes: Lane[] = [];
+  const ownPlaces = new Map<Draft, Placed>();
+  const placeOwn = (order: Draft[], scale: (d: Draft) => Window, lanes: number, options?: { scaleIn: (scale: Window, lane: number) => Window; needName: boolean }) => {
+    const requests = order.map((d) => request(d, scale(d), lanes));
+    assignLanes(requests, { needName: false, dot: now, ...options }, ownLanes).forEach((found, i) => {
+      if (found) ownPlaces.set(order[i], found);
     });
-    return ownPlaces;
+  };
+  const placesOf = (order: Draft[]) => order.flatMap((d) => ownPlaces.get(d) ?? []);
+  const anyZoom = () => ({ closest: 0, widest });
+
+  const closeUp = spans.toSorted((a, b) =>
+    Number(b.ongoing) - Number(a.ongoing) || a.length - b.length || byId(a, b));
+  const nearHalf = Math.ceil(laneCount / 2);
+  const seenWhole = (d: Draft) => ({ closest: d.length / PHONE_PX, widest: wholeLife });
+  /** Where a span may show in each lane. It wins a lane by `seenWhole`, and holds it a little closer in. The lanes are given up one after the other, so that they are never all between two. */
+  const spanIn = (d: Draft) => ({ closest }: Window, lane: number): Window => (
+    { closest: closest / (!d.ongoing && lane >= nearHalf ? OVER_YIELDS_SCREENS : SPAN_YIELDS_SCREENS * SPAN_STAGGER ** lane), widest });
+  const isNamed = (d: Draft) => Boolean(ownPlaces.get(d)?.name);
+  /**
+   * Whatever else holds the lanes, each chapter has its name on the line at some zoom. One that found no room for it
+   * comes in when one is inside it already, and if need be stays longer, since closer in the longer ones are gone.
+   */
+  const nameWhilePassing = () => {
+    if (spans.every(isNamed)) return;
+    for (const longer of STAYS_LONGER) {
+      for (const d of closeUp) {
+        if (isNamed(d)) continue;
+        const old = ownPlaces.get(d);
+        if (old) ownLanes[old.lane].remove(old);
+        const usual = limitsOf(d);
+        const limits = { ...usual, closest: Math.max(usual.closest / longer, Math.min(usual.closest, CLOSEST_LATE)) };
+        const [found] = assignLanes([{ ...request(d, anyZoom(), laneCount, limits), comesBy: 0 }], { needName: true, dot: now }, ownLanes);
+        if (found) ownPlaces.set(d, found);
+        else if (old) ownLanes[old.lane].add(old);
+      }
+    }
+  };
+  for (const d of spans) placeOwn([d], seenWhole, laneCount, { scaleIn: spanIn(d), needName: true });
+  // At the present one chapter hands over to the next. Where none would stand there in full meanwhile, those that do stay longer, the
+  // shortest first, until one has gone through it.
+  const going = closeUp.filter((d) => d.ongoing && ownPlaces.has(d));
+  for (const d of going.toSorted((x, y) => ownPlaces.get(y)!.shape.closest - ownPlaces.get(x)!.shape.closest)) {
+    const from = ownPlaces.get(d)!.shape.closest;
+    const meanwhile = from / Math.sqrt(FADE_ZOOM);
+    const isThere = (one: Draft) => {
+      const { shape, name } = ownPlaces.get(one)!;
+      return stays(meanwhile, shape.closest, passesFrom({ closest: shape.closest, widest: (name ?? shape).widest }, lasting(one))) >= HANDS_OVER;
     };
-  const { ownPlaces, needs } = fewestLanes(placeAll, roomy, own.length, own.some((d) => !picturedFrom.has(d.item.id)));
-  const rows = rowsFor(room, theirs.length > 0, needs);
+    const there = going.filter((one) => one === d || ownPlaces.get(one)!.shape.widest >= from * FADE_ZOOM);
+    for (const one of there) {
+      if (there.some(isThere)) break;
+      stayWhenClose([ownPlaces.get(one)!], ownLanes);
+    }
+  }
+  placeOwn(closeUp.filter((d) => !ownPlaces.has(d)), anyZoom, nearHalf);
+  nameWhilePassing();
+  stayWhenClose(placesOf(closeUp).filter((p) => p.lane < nearHalf), ownLanes);
+
+  // Anywhere in the room that is left, where it shows over more of the zooms that matter for it. One
+  // that shows until it is no longer than it is thick is fine where it is.
+  const matters = (d: Draft) => ({ closest: d.length / (SPAN_YIELDS_SCREENS * PHONE_PX), widest: wholeLife });
+  for (const d of spans) {
+    const old = ownPlaces.get(d);
+    if (old && old.shape.closest <= matters(d).closest && old.shape.widest >= Math.min(wholeLife, d.length / MIN_SHAPE_PX)) continue;
+    if (old) ownLanes[old.lane].remove(old);
+    ownPlaces.delete(d);
+    placeOwn([d], matters, laneCount, { scaleIn: anyZoom, needName: false });
+    const moved = ownPlaces.get(d);
+    // One that shows at the present stays there.
+    if (!old || (moved && !(old.name && !moved.name) && !(d.ongoing && old.shape.closest === 0 && moved.shape.closest > 0))) continue;
+    if (moved) ownLanes[moved.lane].remove(moved);
+    ownLanes[old.lane].add(old);
+    ownPlaces.set(d, old);
+  }
+  placeOwn(closeUp.filter((d) => !ownPlaces.has(d)), anyZoom, laneCount);
+  stayWhenClose(placesOf(closeUp), ownLanes);
+  // Past this a span is drawn longer than it is.
+  stayWhenFar(placesOf(spans.filter((d) => ownPlaces.has(d) && ownPlaces.get(d)!.shape.widest * MIN_SHAPE_PX < d.length)), ownLanes, widest);
+
+  if (laneCount === 1) handOver(placesOf(spans), now);
+
+  // Then moments, each on a hair from its point: the named before the unnamed, the loosest first, and then the ones that stand most
+  // alone. Between those at one time, what was just added, and then by their names.
+  const at = (d: Draft) => firstPhotos.get(d.item.id)?.anchor ?? d.anchor;
+  const isPictured = (d: Draft) => picturedFrom.has(d.item.id);
+  const looseness = (d: Draft) => (d.length > LOOSE_SECONDS ? d.length : 0);
+  const moments = own.filter((d) => !d.profile.span && !(isPictured(d) && !d.text)).sort((a, b) => compare(at(a), at(b)) || byId(a, b));
+  const placeInTime = new Map(moments.map((d, i) => [d, i]));
+  const alone = new Map(moments.map((d, i) => [d, Math.min(
+    i > 0 ? diffSeconds(at(d), at(moments[i - 1])) : Infinity,
+    i + 1 < moments.length ? diffSeconds(at(moments[i + 1]), at(d)) : Infinity,
+  )]));
+  const isJustAdded = ({ item }: Draft) => item.id === justAdded;
+  const byName = ({ item: { name: a } }: Draft, { item: { name: b } }: Draft) => (a < b ? -1 : a > b ? 1 : 0);
+  /** Found no room behind others, and so go first. */
+  const urgent = new Set<Draft>();
+  const byRank = (a: Draft, b: Draft) => Number(urgent.has(b)) - Number(urgent.has(a)) || Number(isUnnamed(a)) - Number(isUnnamed(b)) || looseness(b) - looseness(a)
+    || (alone.get(a) === alone.get(b) ? 0 : alone.get(b)! - alone.get(a)!) || Number(isJustAdded(b)) - Number(isJustAdded(a)) || byName(a, b) || byId(a, b);
+  const textOf = ([d, ...rest]: readonly Draft[]) => {
+    if (rest.length === 0) return d;
+    const { text, nameWidth } = fit(d.item.name, measure, MAX_SHARED_NAME_PX);
+    return { text: `${text} and ${rest.length} more`, nameWidth: nameWidth + measure(AND_MORE) + String(rest.length).length * measure("0") };
+  };
+  const hangAs = (all: readonly Draft[]): Request => {
+    const [d] = all;
+    const from = picturedFrom.get(d.item.id);
+    const apart = pictures?.apart.get(d.item.id);
+    const limits = { ...limitsOf(d), closest: looseness(d) > 0 ? d.length / (EVENT_LEAVES_SCREENS * PHONE_PX) : Math.min(...all.map((one) => limitsOf(one).closest)) };
+    // Under its picture the name has its place soon after that stands alone, unless the picture fades closer in.
+    const closest = from !== undefined && apart && from < limits.closest ? apart / UNDER_PICTURE_ZOOM : 0;
+    return {
+      from: at(d), to: at(d), before: 0, after: 0, nameWidth: textOf(all).nameWidth, nameFrom: at(d), sizes: sizesOf(d.item), comesBy: 0, lanes: rows.names.length,
+      hair: from === undefined ? d.length / OPEN_PX : 0,
+      scale: { closest, widest: from !== undefined && d.item.unnamed ? from * FADE_ZOOM : widest }, limits,
+    };
+  };
+  const isOverPictures = rows.names.map((y) => isTitle(rows, y));
+  const hangOn = (hooks: Hooks, all: readonly Draft[]) => {
+    const [d] = all;
+    const request = hangAs(all);
+    if (!pictures || !rows.pictures || !isOverPictures.includes(true)) return hooks.hang(request);
+    const beside = stacksBeside(pictures, rows.pictures.size, at(d), d.item.id, request.limits.closest);
+    // One that finds no room at all beside the pictures, though it went first, hangs over them rather than nowhere.
+    return hooks.hang(request, (lane) => (isOverPictures[lane] ? beside : [])) ?? (urgent.has(d) ? hooks.hang(request) : null);
+  };
+  /** A name, and all that it speaks for, by the one whose name it is. */
+  let hangs = new Map<Draft, { all: readonly Draft[]; place: Placed | null; nth: number }>();
+  /** One name can only speak for what may have been at its own time. */
+  const canShare = (a: Draft, b: Draft) => compare(a.from, b.to) <= 0 && compare(b.from, a.to) <= 0;
+  const join = (d: Draft, hooks: Hooks): boolean => {
+    const hosts = [...(function* () {
+      const i = placeInTime.get(d)!;
+      const near = (k: number) => (k >= 0 && k < moments.length ? Math.abs(diffSeconds(at(moments[k]), at(d))) : Infinity);
+      // The nearest first, outward both ways. Those further off than both of them are loose have no time in common.
+      for (let [low, high, found] = [i - 1, i + 1, 0]; found < MOST_HOSTS; ) {
+        const k = near(low) < near(high) ? low-- : high++;
+        if (near(k) > (d.length + loosest) / 2 + 1) return;
+        const host = hangs.get(moments[k]);
+        if (!host?.place || isPictured(moments[k]) || !canShare(moments[k], d)) continue;
+        found++;
+        yield { host, away: near(k) };
+      }
+    })()];
+    // At one time the last one to have found room, so that what is over it is read as one, and it as the rest.
+    hosts.sort((a, b) => a.away - b.away || b.host.nth - a.host.nth);
+    for (const { host } of hosts) {
+      hooks.take(host.place!);
+      const leads = isJustAdded(d) && host.all.every((one) => canShare(one, d));
+      const all = leads ? [d, ...host.all] : [...host.all, d];
+      const place = hangOn(hooks, all);
+      if (place) {
+        hangs.delete(host.all[0]);
+        hangs.set(all[0], { all, place, nth: host.nth });
+        return true;
+      }
+      hooks.put(host.place!);
+    }
+    return false;
+  };
+  const loosest = moments.reduce((most, d) => Math.max(most, d.length), 0);
+  for (let pass = 1; ; pass++) {
+    const hooks = new Hooks(rows.names.length, now);
+    hangs = new Map();
+    const lost: Draft[] = [];
+    for (const d of moments.toSorted(byRank)) {
+      const place = hangOn(hooks, [d]);
+      // One that is its picture can be found by that.
+      if (place || isPictured(d) || limitsOf(d).widest <= limitsOf(d).closest) hangs.set(d, { all: [d], place, nth: hangs.size });
+      else if (!join(d, hooks)) lost.push(d);
+    }
+    if (lost.length === 0 || pass === MOST_PASSES) break;
+    for (const d of lost) urgent.add(d);
+  }
 
   // History: what matters most, and between equals the older, because zoomed far out everything
   // recent falls on the same few px.
@@ -402,17 +446,31 @@ export function prepare(
   });
   const historyPlaces = assignLanes(historyOrder.map((d) => request(d, historyScale(d), rows.history.length, historyScale(d))), { needName: true, dot: now }, []);
 
-  const entries = own.map((d) => entry(d, ownPlaces.get(d) ?? null));
-  const counted = entries.filter(canBeCounted);
+  const used = Math.max(1, ...Array.from(ownPlaces.values(), ({ lane }) => lane + 1));
+  const entries = own.map((d): Entry => {
+    const hanging = hangs.get(d);
+    const { text, nameWidth } = hanging ? textOf(hanging.all) : d;
+    return { ...entry(d, hanging?.place ?? ownPlaces.get(d) ?? null), text, nameWidth, also: hanging?.all.slice(1).map(({ item }) => item) ?? [], anchor: d.profile.span ? d.anchor : at(d) };
+  }).sort((a, b) => compare(a.anchor, b.anchor) || (a.item.id < b.item.id ? -1 : 1));
   return {
     own: entries,
-    counted,
-    tree: buildTree(counted, GROUP_SPACING_PX),
-    pictures: placed && rows.pictures && gatherPictures(placed, rows.pictures.size),
+    points: pointsOf(entries, pictures?.placed ?? []),
+    held: heldBy(entries, used, widest),
+    gathers: widest,
+    life: spans.length === 0 ? null : { from: spans.reduce((least, d) => earliest(least, d.from), now), to: spans.reduce((most, d) => latest(most, earliest(d.to, now)), spans[0].from) },
+    pictures,
     history: historyOrder
       .map((d, i) => entry(d, historyPlaces[i]))
       .filter((e) => e.place !== null),
     digitWidth: measure("0"),
-    rows,
+    // No room is kept for lanes that nothing is in, and the words for how many more there are stand level with the last one.
+    rows: { ...rows, own: rows.own.slice(0, used), more: rows.more > 0 ? rows.more : rows.own[used - 1] - NAME_RISE_PX },
   };
 }
+
+/** By this factor of zoom after its picture stands alone, a moment's name is under it for good. */
+const UNDER_PICTURE_ZOOM = 4;
+/** What finds no room and no name to share goes first, and all hang again, up to this often in all. Of 1,500 loose dates in three years, two or three are enough. */
+const MOST_PASSES = 4;
+/** How many names near it in time one without room asks to share. */
+const MOST_HOSTS = 4;

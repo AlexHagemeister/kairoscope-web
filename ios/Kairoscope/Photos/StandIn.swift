@@ -8,7 +8,8 @@ final class StandIn: Eye {
     var onCannot: (String, Bool) -> Void = { _, _ in }
     private var isBack = true
     private var factor: CGFloat = 1
-    private var taken = 0
+    /// No two pictures are the same file, also after a new start: the same file is the same photo, and would be there once.
+    private var taken = Int.random(in: 0..<100_000)
     private var isOpen = false
 
     /// How long a photo takes. Another number shows what a slow one does: SIMCTL_CHILD_SHOT_SECONDS=2 xcrun simctl launch …
@@ -78,7 +79,7 @@ final class StandIn: Eye {
         format.scale = 1
         return UIGraphicsImageRenderer(size: size, format: format).image { drawing in
             let c = drawing.cgContext
-            let hue = CGFloat((taken * 37) % 100) / 100
+            let hue = CGFloat((taken * 3701) % 10_000) / 10_000
             let sky = [UIColor(hue: isBack ? 0.6 + hue / 5 : 0.9, saturation: 0.45, brightness: 0.35, alpha: 1), UIColor(hue: 0.08, saturation: 0.5, brightness: 0.75, alpha: 1)]
             c.drawLinearGradient(CGGradient(colorsSpace: nil, colors: sky.map(\.cgColor) as CFArray, locations: nil)!, start: .zero, end: CGPoint(x: 0, y: size.height), options: [])
             c.translateBy(x: size.width / 2, y: size.height / 2)

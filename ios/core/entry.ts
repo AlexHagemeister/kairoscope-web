@@ -10,7 +10,8 @@ import { createWheel, type Wheel } from "@/app/app/add/disc/wheel";
 import { startInstrument } from "@/app/app/line/instrument";
 import { createThings } from "@/app/app/line/things";
 import { jewel } from "@/app/app/jewel";
-import { isBare, spokenName } from "@/core/entry";
+import { settle } from "@/app/app/add/few-words";
+import { ENTRY_PROBLEMS, isBare, parseText, spokenName } from "@/core/entry";
 import type { Box, Item, Picture, Room } from "@/core/layout";
 import { toMinute } from "@/core/photo";
 import { takenAt } from "@/core/photo/file";
@@ -22,14 +23,27 @@ import {
   type Disc, type Giving, type Grain, type WhenContext,
 } from "@/core/when";
 
-/** One photo on the line, and what was said about it. */
+/** A moment on the line, with what was said about it. What it is without, such as words, is left out. */
 interface Entry {
   id: string;
   name: string;
+  words?: string;
   timing: EntryTiming;
-  taken: GivenDate | null;
+}
+/** A photo of a moment. */
+interface Photo {
+  id: string;
+  entryId: string;
+  /** Where it goes among the moment's photos, lowest first. */
+  place: number;
+  taken?: GivenDate;
   /** Width over height. */
   ratio: number;
+}
+/** What one look at the line opens: a photo of a moment, or a moment that has none. */
+interface Page {
+  entry: string;
+  photo?: string;
 }
 
 const locale = new Intl.DateTimeFormat().resolvedOptions().locale;
@@ -40,6 +54,7 @@ const contextNow = (): WhenContext => ({ now: present(), zones: intlZones, tz: z
 const canvas = new Drawing();
 const returnText = new Drawing();
 const entries = new Map<string, Entry>();
+const photos = new Map<string, Photo>();
 let space: Room & { boxes: Box[] } = { height: 0, top: 0, bottom: 0, boxes: [] };
 let isBusy = false;
 
@@ -93,8 +108,11 @@ function end() {
 // --- the line ---
 
 const things = createThings(canvas as unknown as HTMLCanvasElement, [], {
-  onOpen: (ids, picture) => native.tell("open", JSON.stringify({ ids, at: picture ?? ids[0] })),
-  onSpread: (ids, { sheets }) => native.tell("open", JSON.stringify({ ids, at: sheets[0] })),
+  onOpen: (ids, picture) => open(ids.flatMap(pagesOf), picture),
+  onSpread: (ids, { sheets }) => open(ids.flatMap((id): Page[] => {
+    const photo = photos.get(id);
+    return photo ? [{ entry: photo.entryId, photo: id }] : [];
+  }), sheets[0]),
   onClose() {},
   goTo: (gaze) => instrument.goTo(gaze),
   heading: () => instrument.heading(),
@@ -143,10 +161,22 @@ const instrument = startInstrument(canvas as unknown as HTMLCanvasElement, retur
   scrolls: () => false,
 })!;
 
+const photosOf = (entryId: string) =>
+  [...photos.values()].filter((photo) => photo.entryId === entryId).sort((a, b) => a.place - b.place || (a.id < b.id ? -1 : 1));
+function pagesOf(entry: string): Page[] {
+  const own = photosOf(entry);
+  return own.length > 0 ? own.map(({ id }) => ({ entry, photo: id })) : [{ entry }];
+}
+function open(pages: Page[], picture?: string) {
+  native.tell("open", JSON.stringify({ pages, at: Math.max(0, pages.findIndex(({ photo }) => photo !== undefined && photo === picture)) }));
+}
 function lay() {
-  const own = [...entries.values()];
-  const items = own.map((entry): Item => ({ id: entry.id, kind: "own", name: spokenName(entry), ...(isBare(entry) && { unnamed: true as const }), timing: entry.timing }));
-  const pictures = own.map((entry): Picture => ({ id: entry.id, entryId: entry.id, place: 1, ratio: entry.ratio, ...(entry.taken && { taken: entry.taken }) }));
+  const counts = new Map<string, number>();
+  for (const { entryId } of photos.values()) counts.set(entryId, (counts.get(entryId) ?? 0) + 1);
+  // One that says nothing and has no photo is not shown (API.md).
+  const items = [...entries.values()].filter((entry) => !isBare(entry) || counts.has(entry.id)).map((entry): Item =>
+    ({ id: entry.id, kind: "own", name: spokenName(entry, counts.get(entry.id)), ...(isBare(entry) && { unnamed: true as const }), timing: entry.timing }));
+  const pictures = [...photos.values()].filter(({ entryId }) => entries.has(entryId)).map((photo): Picture => ({ ...photo }));
   things.setOwn("me", items, pictures, false, null);
 }
 /** Where the point for what is being added is, in px from the left. */
@@ -283,8 +313,11 @@ const calls = {
 
   /** Everything there is, as Swift kept it. */
   have(all: string) {
+    const has = JSON.parse(all) as { entries: Entry[]; photos: Photo[] };
     entries.clear();
-    for (const one of JSON.parse(all) as Entry[]) entries.set(one.id, one);
+    photos.clear();
+    for (const one of has.entries) entries.set(one.id, one);
+    for (const one of has.photos) photos.set(one.id, one);
     lay();
   },
   meant() {
@@ -305,21 +338,32 @@ const calls = {
     if (taken && isPast && !adding.isSaid) say(place(adding.giving, toMinute(taken)));
     return JSON.stringify({ timing: adding.giving.timing, taken: isPast ? taken : null, x: pointX(adding) });
   },
+  /** Something was written and no photo taken. Gives when it is: just now is when the line was tapped. */
+  wrote: (): string => (adding ? JSON.stringify({ timing: adding.giving.timing, x: pointX(adding) }) : ""),
+  /**
+   * What was written, as it can be kept: a title that outgrew its line goes to the words, and what has nothing to see in it
+   * counts as not given. Or what is wrong with it, in words.
+   */
+  reads(title: string, more: string): string {
+    const { name, words } = settle(title, more);
+    const parsed = parseText(name.trim(), words.trim());
+    return JSON.stringify(parsed.ok ? parsed.value : { problem: ENTRY_PROBLEMS[parsed.problem] });
+  },
   /** It has landed, and the line goes home. */
   land(one: string) {
-    const entry = JSON.parse(one) as Entry;
+    const { entry, photo } = JSON.parse(one) as { entry: Entry; photo?: Photo };
     entries.set(entry.id, entry);
+    if (photo) photos.set(photo.id, photo);
     things.place(entry.id, entry.timing);
     lay();
     end();
   },
   /** The photo itself has come, and may be another shape than what the camera showed. */
   put(one: string) {
-    const entry = JSON.parse(one) as Entry;
-    const was = entries.get(entry.id);
-    if (!was) return;
-    forget(entry.id);
-    entries.set(entry.id, { ...was, ratio: entry.ratio });
+    const photo = JSON.parse(one) as Photo;
+    if (!photos.has(photo.id)) return;
+    forget(photo.id);
+    photos.set(photo.id, photo);
     lay();
   },
   /** Nobody says when any more. */
@@ -346,14 +390,19 @@ const calls = {
     return JSON.stringify(changed.timing);
   },
   close: end,
-  rename(id: string, name: string) {
+  /** Something else is said about it now. */
+  say(id: string, name: string, words: string) {
     const entry = entries.get(id);
     if (!entry) return;
-    entries.set(id, { ...entry, name });
+    entries.set(id, { id, name, timing: entry.timing, ...(words && { words }) });
     lay();
   },
+  /** A moment goes, and its photos with it. */
   remove(id: string) {
-    forget(id);
+    for (const photo of photosOf(id)) {
+      forget(photo.id);
+      photos.delete(photo.id);
+    }
     if (entries.delete(id)) lay();
   },
   when(id: string): string {

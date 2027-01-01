@@ -8,7 +8,7 @@ import { riseAt, specksAt, type Speck } from "./points";
 import { countsFor, isOnlyNow, lasting, MORE_DIGITS, type Entry, type Item, type Prepared } from "./prepare";
 import { SEEN, type Profile } from "./profile";
 import { passesFrom, ramp, sizeAt, sizesOf, stays } from "./size";
-import { ARRIVES_EARLY, DOT_PX, FADE_ZOOM, GAP_PX, HAIR_PAD_PX, HANG_GAP_PX, LANE_PX, MIN_SHAPE_PX, MORE_FADE_PX, MORE_GAP_PX, NAME_INSET_PX, OPEN_PX, OVER_YIELDS_SCREENS, PHONE_PX, SPAN_YIELDS_SCREENS, TOUCHABLE, UNKNOWN_FADE_PX } from "./tuning";
+import { ARRIVES_EARLY, DOT_PX, FADE_ZOOM, FROM_DOT_PX, GAP_PX, HAIR_PAD_PX, HANG_GAP_PX, LANE_PX, MIN_SHAPE_PX, MORE_FADE_PX, MORE_GAP_PX, NAME_INSET_PX, OPEN_PX, OVER_YIELDS_SCREENS, PHONE_PX, SPAN_YIELDS_SCREENS, TOUCHABLE, UNKNOWN_FADE_PX } from "./tuning";
 
 export interface ShapeStop {
   readonly x: number;
@@ -264,12 +264,13 @@ function hangsAt({ own, rows }: Prepared, { center, secPerPx: zoom, width: scree
   }).filter(({ opacity }) => opacity >= FAINT);
 }
 
-/** All of a person's spans as one short stretch over the dates, from the first of it to the last, once no one of them can be told from the next. */
+/** All of a person's spans as one short stretch over the dates, from the first of it to the last, once no one of them can be told from the next. It goes as all of it is as good as now. */
 function lifeAt({ life, rows }: Prepared, xOf: (at: Moment) => number, dotX: number, width: number, opacity: number): Layout["life"] {
   if (!life || opacity < FAINT) return null;
   const right = Math.min(dotX, xOf(life.to));
   const left = Math.min(xOf(life.from), right - MIN_SHAPE_PX);
-  return right < 0 || left > width ? null : { left, right, y: rows.life, opacity };
+  const shown = opacity * clamp((dotX - left) / FROM_DOT_PX - 1, 0, 1);
+  return right < 0 || left > width || shown < FAINT ? null : { left, right, y: rows.life, opacity: shown };
 }
 
 /**

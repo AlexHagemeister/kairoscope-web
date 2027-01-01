@@ -85,13 +85,15 @@ describe("history", () => {
 
 test("a life of spans alone is one stretch over the dates from very far out, and a finger finds it", () => {
   const prepared = make(Array.from({ length: 6 }, (_, i) => span(`Trip ${i}`, on(2005 + i, 1), on(2005 + i, 2))));
-  for (const zoom of [prepared.gathers, 900 * YEAR, 3e7 * YEAR]) {
+  for (const further of [1, 2, 4]) {
+    const zoom = prepared.gathers * further;
     const l = layout(prepared, viewAt(zoom, 30), NOW);
-    expect([l.marks, l.more, zoom === prepared.gathers || l.rise === 0]).toEqual([[], null, true]);
+    expect([l.marks, l.more, further === 1 || l.rise === 0]).toEqual([[], null, true]);
     expect(l.life!.opacity).toBe(1);
     expect(hits(l, l.life!.left, l.life!.y)).toEqual([{ life: true }]);
   }
-  expect(layout(prepared, viewAt(prepared.gathers / 2, 30), NOW).life).toBeNull();
+  // Closer in they are themselves, and further out all of it is as good as now.
+  for (const zoom of [prepared.gathers / 2, 900 * YEAR]) expect(layout(prepared, viewAt(zoom, 30), NOW).life).toBeNull();
   expect(make([event("Alone", on(2020))]).life).toBeNull();
 });
 

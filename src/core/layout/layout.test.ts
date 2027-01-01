@@ -199,7 +199,7 @@ function whereIsEach(prepared: Prepared, own: Item[], zoom: number, back: number
       : length > (profile.span ? SPAN_YIELDS_SCREENS : EVENT_LEAVES_SCREENS) * WIDTH * zoom;
     if (!where.has(item.id) && inside) where.set(item.id, "outside");
     // So far out that no span can be told from the next, they are one stretch.
-    if (!where.has(item.id) && zoom >= prepared.gathers && l.life) where.set(item.id, "life");
+    if (!where.has(item.id) && zoom >= prepared.gathers) where.set(item.id, "life");
   }
   return where;
 }

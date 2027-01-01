@@ -75,7 +75,7 @@ describe("deep time", () => {
     }
     expect(row(0.02, 2011)).toEqual(["2008", "2010", "2012", "2014"]);
     // A year has its number at every zoom, and its months stand between.
-    expect(row(0.003, 2012)).toEqual(["Jul", "2012", "Jul"]);
+    expect(row(0.003, 2012)).toEqual(["Jul", "Oct", "2012", "Apr", "Jul"]);
   });
 
   test("the tick nearest the present reads 1 BC while years count, then now, within 2 px of the dot", () => {

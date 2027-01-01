@@ -1,4 +1,4 @@
-/** What Swift gives the line (KairoscopeTry/Line/Core.swift). */
+/** What Swift gives the line (Kairoscope/Line/Core.swift). */
 declare const native: {
   /** Ms, on the clock that touches and frames are on. */
   clock(): number;

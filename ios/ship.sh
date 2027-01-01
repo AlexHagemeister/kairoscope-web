@@ -24,7 +24,7 @@ case "${1:-}" in
   *) no "I only know --check." ;;
 esac
 
-project=(-project KairoscopeTry.xcodeproj -scheme KairoscopeTry -configuration Release -destination "generic/platform=iOS")
+project=(-project Kairoscope.xcodeproj -scheme Kairoscope -configuration Release -destination "generic/platform=iOS")
 settings="$(xcodebuild "${project[@]}" -showBuildSettings 2>/dev/null)" || no "Xcode could not read the project. Is Xcode installed, and chosen with xcode-select?"
 setting() { sed -n "s/^ *$1 = //p" <<<"$settings" | head -1; }
 team="$(setting DEVELOPMENT_TEAM)"
@@ -60,7 +60,7 @@ xcodebuild archive -quiet "${project[@]}" -archivePath "$work/app.xcarchive" -de
   CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION="$build" || no "It did not build."
 
 # What App Store Connect turns a build away for, or what the app does not start without.
-app="$work/app.xcarchive/Products/Applications/KairoscopeTry.app"
+app="$work/app.xcarchive/Products/Applications/Kairoscope.app"
 says() { /usr/libexec/PlistBuddy -c "Print :$1" "$app/Info.plist" 2>/dev/null || true; }
 for file in core.js PrivacyInfo.xcprivacy Assets.car Jost-Light.ttf CormorantGaramond.ttf CormorantGaramond-Italic.ttf; do
   [ -s "$app/$file" ] || no "$file is missing in the app."
@@ -72,7 +72,7 @@ plutil -lint -s "$app/PrivacyInfo.xcprivacy" || no "The privacy manifest cannot 
 [ -n "$(says UILaunchScreen)" ] || no "The app has no launch screen."
 [ "$(says UISupportedInterfaceOrientations:0)" = UIInterfaceOrientationPortrait ] || no "The app does not say which way up it is."
 for key in NSCameraUsageDescription NSPhotoLibraryUsageDescription; do [ -n "$(says $key)" ] || no "$key is missing."; done
-icon=KairoscopeTry/Assets.xcassets/AppIcon.appiconset/icon.png
+icon=Kairoscope/Assets.xcassets/AppIcon.appiconset/icon.png
 sips -g hasAlpha -g pixelWidth -g pixelHeight "$icon" | tr -d '\n ' | grep -q "hasAlpha:nopixelWidth:1024pixelHeight:1024" || no "The icon has to be 1024 by 1024, with nothing see-through."
 
 if [ -n "$check" ]; then

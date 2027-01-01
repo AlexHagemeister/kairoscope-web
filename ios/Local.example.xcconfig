@@ -3,4 +3,4 @@
 // Ten letters and digits. Xcode > Settings > Accounts shows it once you have signed in there.
 DEVELOPMENT_TEAM =
 // Any name of your own that nobody else uses.
-PRODUCT_BUNDLE_IDENTIFIER = com.example.kairoscope-try
+PRODUCT_BUNDLE_IDENTIFIER = com.example.kairoscope

@@ -1,5 +1,5 @@
 // A canvas that draws nothing. It writes down what it is asked to draw, as numbers, and Swift draws it
-// (KairoscopeTry/Line/Painter.swift reads exactly what is written here). So the web's own drawing code
+// (Kairoscope/Line/Painter.swift reads exactly what is written here). So the web's own drawing code
 // runs unchanged, and every value of DESIGN.md comes along with it.
 
 /** The first number of everything written. The same in Painter.swift. */

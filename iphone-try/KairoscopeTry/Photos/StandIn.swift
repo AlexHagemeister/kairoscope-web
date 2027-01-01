@@ -1,0 +1,69 @@
+#if targetEnvironment(simulator)
+import UIKit
+
+/// STAND-IN. A simulator has no camera, so this draws something to look at and to shoot. It is in no build for a phone.
+final class StandIn: Eye {
+    let view: UIView = UIImageView()
+    var onSees: (Bool) -> Void = { _ in }
+    var onCannot: (String, Bool) -> Void = { _, _ in }
+    private var isBack = true
+    private var factor: CGFloat = 1
+    private var taken = 0
+
+    func prepare() {}
+    func open(mayAsk: Bool) {
+        draw()
+        // About as long as a camera takes.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.onSees(true) }
+    }
+    func close() { onSees(false) }
+    func flip() {
+        isBack.toggle()
+        draw()
+    }
+    func zoom(to factor: CGFloat) -> CGFloat {
+        self.factor = min(10, max(0.5, factor))
+        draw()
+        return self.factor
+    }
+    func focus(at point: CGPoint) {}
+
+    func shoot(_ done: @escaping (Result<Shot, Error>) -> Void) -> UIImage? {
+        let (image, now) = (picture(), Date())
+        taken += 1
+        draw()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            done(.success(Shot(data: image.jpegData(compressionQuality: 0.9)!, isProxy: false, at: now)))
+        }
+        return image
+    }
+
+    private func draw() {
+        (view as! UIImageView).image = picture()
+        view.contentMode = .scaleAspectFill
+    }
+
+    private func picture() -> UIImage {
+        let size = CGSize(width: 1080, height: 1440)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: format).image { drawing in
+            let c = drawing.cgContext
+            let hue = CGFloat((taken * 37) % 100) / 100
+            let sky = [UIColor(hue: isBack ? 0.6 + hue / 5 : 0.9, saturation: 0.45, brightness: 0.35, alpha: 1), UIColor(hue: 0.08, saturation: 0.5, brightness: 0.75, alpha: 1)]
+            c.drawLinearGradient(CGGradient(colorsSpace: nil, colors: sky.map(\.cgColor) as CFArray, locations: nil)!, start: .zero, end: CGPoint(x: 0, y: size.height), options: [])
+            c.translateBy(x: size.width / 2, y: size.height / 2)
+            c.scaleBy(x: factor, y: factor)
+            UIColor(hue: 0.11, saturation: 0.35, brightness: 0.98, alpha: 1).setFill()
+            c.fillEllipse(in: CGRect(x: -150 + hue * 300, y: -160, width: 220, height: 220))
+            UIColor(hue: 0.62, saturation: 0.4, brightness: 0.16, alpha: 1).setFill()
+            c.move(to: CGPoint(x: -3000, y: 3000))
+            for x in stride(from: -3000.0, through: 3000, by: 20) { c.addLine(to: CGPoint(x: x, y: 150 + 70 * sin(x / 170 + Double(hue) * 6) + 25 * sin(x / 61))) }
+            c.addLine(to: CGPoint(x: 3000, y: 3000))
+            c.fillPath()
+            let words = NSAttributedString(string: "stand-in", attributes: [.font: UIFont.systemFont(ofSize: 34), .foregroundColor: UIColor(white: 1, alpha: 0.4)])
+            words.draw(at: CGPoint(x: -words.size().width / 2, y: 320))
+        }
+    }
+}
+#endif

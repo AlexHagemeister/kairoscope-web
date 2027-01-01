@@ -1,0 +1,113 @@
+import CoreGraphics
+import Foundation
+import ImageIO
+
+/// A phone without one: the size of an iPhone 16, a clock that is ours, and fingers.
+final class Bench {
+    let core: Core
+    let typefaces: Typefaces
+    let painter: Painter
+    let size: CGSize
+    let scale: CGFloat
+    var told: [(String, String)] = []
+    var clicks: [Int] = []
+    var photos: [String: CGImage] = [:]
+    private(set) var coreMs: [Double] = []
+    private(set) var drawMs: [Double] = []
+    let context: CGContext
+    private(set) var discContext: CGContext?
+
+    init(script: URL, fonts: URL, size: CGSize = CGSize(width: 393, height: 852), scale: CGFloat = 3) throws {
+        typefaces = Typefaces(folder: fonts)
+        core = try Core(script: script, typefaces: typefaces)
+        painter = Painter(typefaces: typefaces)
+        (self.size, self.scale) = (size, scale)
+        context = Painter.context(Int(size.width * scale), Int(size.height * scale), CGColorSpace(name: CGColorSpace.sRGB)!)!
+        context.scaleBy(x: scale, y: scale)
+        painter.photo = { [unowned self] in photos[$0] }
+        core.sizeOf = { [unowned self] in photos[$0].map { ($0.width, $0.height) } ?? (0, 0) }
+        core.onTell = { [unowned self] in told.append(($0, $1)) }
+        core.onClick = { [unowned self] ring, _, _ in clicks.append(ring) }
+        core.call("resize", size.width, size.height, 190, 120, [])
+    }
+
+    /// Time here is the Mac's own, since the core reads the clock.
+    func run(_ seconds: Double, each: (() -> Void)? = nil) {
+        let end = Core.clock() + seconds * 1000
+        while Core.clock() < end {
+            let began = Core.clock()
+            let has = core.frame(at: began)
+            core.readStrings()
+            painter.strings = core.strings
+            let asked = Core.clock()
+            coreMs.append(asked - began)
+            if has & 1 != 0 {
+                core.drawn(1) { numbers, length, _ in
+                    context.clear(CGRect(origin: .zero, size: size))
+                    painter.draw(numbers, length, in: context)
+                }
+                drawMs.append(Core.clock() - asked)
+            }
+            if has & 2 != 0 { drawDisc() }
+            each?()
+            let left = 1000 / 120 - (Core.clock() - began)
+            if left > 0 { usleep(UInt32(left * 1000)) }
+        }
+    }
+
+    private(set) var discMs: [Double] = []
+    func openDisc(_ size: CGSize) {
+        discContext = Painter.context(Int(size.width * scale), Int(size.height * scale), CGColorSpace(name: CGColorSpace.sRGB)!)
+        core.call("openDisc", size.width, size.height, scale)
+    }
+    private func drawDisc() {
+        guard let discContext else { return }
+        let began = Core.clock()
+        core.drawn(2) { numbers, length, _ in
+            discContext.clear(CGRect(x: 0, y: 0, width: discContext.width, height: discContext.height))
+            painter.draw(numbers, length, in: discContext)
+        }
+        discMs.append(Core.clock() - began)
+    }
+
+    func touch(_ kind: Int, _ x: Double, _ y: Double, id: Int = 1, first: Bool = true) {
+        core.call("touch", kind, id, x, y, Core.clock(), first, false)
+    }
+    func tap(_ x: Double, _ y: Double) {
+        touch(0, x, y)
+        run(0.05)
+        touch(2, x, y)
+    }
+    func drag(from: CGPoint, to: CGPoint, seconds: Double = 0.3, turning: Bool = false) {
+        let put = { (kind: Int, p: CGPoint) in
+            if turning { self.core.call("turn", kind, 1, p.x, p.y, Core.clock()) } else { self.touch(kind, p.x, p.y) }
+        }
+        put(0, from)
+        let began = Core.clock()
+        run(seconds) {
+            let t = min(1, (Core.clock() - began) / (seconds * 1000))
+            put(1, CGPoint(x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t))
+        }
+        put(2, to)
+    }
+
+    func last(_ what: String) -> String? { told.last { $0.0 == what }?.1 }
+    func clearTimes() { (coreMs, drawMs, discMs) = ([], [], []) }
+
+    func write(_ name: String, to folder: URL, disc: Bool = false) {
+        guard let image = (disc ? discContext! : context).makeImage(),
+              let ground = Painter.context(image.width, image.height, CGColorSpace(name: CGColorSpace.sRGB)!) else { return }
+        ground.setFillColor(CGColor(srgbRed: 5 / 255, green: 4 / 255, blue: 3 / 255, alpha: 1))
+        let all = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        ground.fill(all)
+        ground.translateBy(x: 0, y: all.height)
+        ground.scaleBy(x: 1, y: -1)
+        ground.draw(image, in: all)
+        let file = CGImageDestinationCreateWithURL(folder.appendingPathComponent(name + ".png") as CFURL, "public.png" as CFString, 1, nil)!
+        CGImageDestinationAddImage(file, ground.makeImage()!, nil)
+        CGImageDestinationFinalize(file)
+    }
+}
+
+func median(_ all: [Double]) -> Double { all.isEmpty ? 0 : all.sorted()[all.count / 2] }
+func worst(_ all: [Double]) -> Double { all.isEmpty ? 0 : all.sorted()[Int(Double(all.count - 1) * 0.99)] }

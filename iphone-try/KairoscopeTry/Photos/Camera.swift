@@ -1,0 +1,254 @@
+#if !targetEnvironment(simulator)
+@preconcurrency import AVFoundation
+import CoreImage
+import UIKit
+
+/// The phone's camera. The session lives on a queue of its own, since starting it takes a while and would hold up the line.
+/// It has no microphone: with one, a phone feels no haptics.
+final class Camera: NSObject, Eye {
+    let view: UIView
+    var onSees: (Bool) -> Void = { _ in }
+    var onCannot: (String, Bool) -> Void = { _, _ in }
+
+    private let preview: AVCaptureVideoPreviewLayer
+    private let session = AVCaptureSession()
+    private let queue = DispatchQueue(label: "camera", qos: .userInteractive)
+    private let photos = AVCapturePhotoOutput()
+    private let frames = AVCaptureVideoDataOutput()
+    private let newest = Newest()
+    private var rotation: AVCaptureDevice.RotationCoordinator?
+    private var device: AVCaptureDevice?
+    /// What the zoom of 1 is on a phone with several lenses, which counts from its widest.
+    private var one: CGFloat = 1
+    private var isBack = true
+    private var isOpen = false
+    private var isSetUp = false
+    private var waiting: [Int64: Waiting] = [:]
+
+    private final class Preview: UIView {
+        override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
+    }
+
+    override init() {
+        let view = Preview()
+        self.view = view
+        preview = view.layer as! AVCaptureVideoPreviewLayer
+        super.init()
+        preview.session = session
+        preview.videoGravity = .resizeAspectFill
+        newest.onFirst = { [weak self] in
+            Task { @MainActor in
+                guard let self, self.isOpen else { return }
+                self.onSees(true)
+            }
+        }
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(wasTaken), name: AVCaptureSession.wasInterruptedNotification, object: session)
+        center.addObserver(self, selector: #selector(failed), name: AVCaptureSession.runtimeErrorNotification, object: session)
+    }
+
+    // MARK: open and close
+
+    func prepare() {
+        guard AVCaptureDevice.authorizationStatus(for: .video) == .authorized else { return }
+        setUp()
+    }
+
+    func open(mayAsk: Bool) {
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized:
+            isOpen = true
+            setUp()
+            newest.forget()
+            queue.async { [session] in if !session.isRunning { session.startRunning() } }
+        case .notDetermined:
+            guard mayAsk else { return }
+            isOpen = true
+            AVCaptureDevice.requestAccess(for: .video) { _ in
+                Task { @MainActor in if self.isOpen { self.open(mayAsk: false) } }
+            }
+        default:
+            if mayAsk { onCannot("Kairoscope may not use the camera.", true) }
+        }
+    }
+
+    func close() {
+        guard isOpen else { return }
+        isOpen = false
+        onSees(false)
+        queue.async { [session] in session.stopRunning() }
+    }
+
+    @objc private func wasTaken(_ note: Notification) {
+        let reason = (note.userInfo?[AVCaptureSessionInterruptionReasonKey] as? Int).flatMap(AVCaptureSession.InterruptionReason.init)
+        // In the background it is always taken, and comes back by itself.
+        guard reason != .videoDeviceNotAvailableInBackground else { return }
+        Task { @MainActor in if self.isOpen { self.onCannot("Something else is using the camera.", false) } }
+    }
+
+    @objc private func failed(_ note: Notification) {
+        Task { @MainActor in
+            guard self.isOpen else { return }
+            self.queue.async { [session = self.session] in session.startRunning() }
+        }
+    }
+
+    // MARK: setting up
+
+    private func setUp() {
+        guard !isSetUp else { return }
+        isSetUp = true
+        use(isBack: isBack, isFirst: true)
+    }
+
+    private func use(isBack: Bool, isFirst: Bool) {
+        let kinds: [AVCaptureDevice.DeviceType] = isBack
+            ? [.builtInTripleCamera, .builtInDualWideCamera, .builtInDualCamera, .builtInWideAngleCamera]
+            : [.builtInTrueDepthCamera, .builtInWideAngleCamera]
+        let found = AVCaptureDevice.DiscoverySession(deviceTypes: kinds, mediaType: .video, position: isBack ? .back : .front).devices
+        guard let device = kinds.lazy.compactMap({ kind in found.first { $0.deviceType == kind } }).first,
+              let input = try? AVCaptureDeviceInput(device: device) else {
+            return onCannot("There is no camera here.", false)
+        }
+        self.device = device
+        one = 1 / max(0.01, device.displayVideoZoomFactorMultiplier)
+        rotation = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: preview)
+        queue.async { [session, photos, frames, newest, one] in
+            session.beginConfiguration()
+            session.sessionPreset = .photo
+            session.inputs.forEach(session.removeInput)
+            if session.canAddInput(input) { session.addInput(input) }
+            if isFirst {
+                if session.canAddOutput(photos) { session.addOutput(photos) }
+                frames.alwaysDiscardsLateVideoFrames = true
+                frames.setSampleBufferDelegate(newest, queue: newest.queue)
+                if session.canAddOutput(frames) { session.addOutput(frames) }
+            }
+            // As good as the phone can, and ready for the next one at once, where it has that.
+            photos.maxPhotoQualityPrioritization = .quality
+            if photos.isZeroShutterLagSupported { photos.isZeroShutterLagEnabled = true }
+            if photos.isResponsiveCaptureSupported { photos.isResponsiveCaptureEnabled = true }
+            if photos.isFastCapturePrioritizationSupported { photos.isFastCapturePrioritizationEnabled = true }
+            if photos.isAutoDeferredPhotoDeliverySupported { photos.isAutoDeferredPhotoDeliveryEnabled = true }
+            // 24 megapixels where there are that many, as the phone's own camera takes. 48 takes too long.
+            let sizes = device.activeFormat.supportedMaxPhotoDimensions.filter { Int($0.width) * Int($0.height) < 26_000_000 }
+            if let most = sizes.max(by: { Int($0.width) * Int($0.height) < Int($1.width) * Int($1.height) }) { photos.maxPhotoDimensions = most }
+            if let seen = frames.connection(with: .video) {
+                if seen.isVideoRotationAngleSupported(90) { seen.videoRotationAngle = 90 }
+                // As in a mirror, like the preview.
+                if seen.isVideoMirroringSupported {
+                    seen.automaticallyAdjustsVideoMirroring = false
+                    seen.isVideoMirrored = !isBack
+                }
+            }
+            session.commitConfiguration()
+            if (try? device.lockForConfiguration()) != nil {
+                device.videoZoomFactor = min(device.maxAvailableVideoZoomFactor, max(device.minAvailableVideoZoomFactor, one))
+                device.unlockForConfiguration()
+            }
+        }
+    }
+
+    // MARK: using it
+
+    func flip() {
+        isBack.toggle()
+        onSees(false)
+        newest.forget()
+        use(isBack: isBack, isFirst: false)
+    }
+
+    func zoom(to factor: CGFloat) -> CGFloat {
+        guard let device, (try? device.lockForConfiguration()) != nil else { return 1 }
+        defer { device.unlockForConfiguration() }
+        // Past ten times there is little left to see.
+        let wanted = min(min(device.maxAvailableVideoZoomFactor, 10 * one), max(device.minAvailableVideoZoomFactor, factor * one))
+        device.videoZoomFactor = wanted
+        return wanted / one
+    }
+
+    func focus(at point: CGPoint) {
+        guard let device, (try? device.lockForConfiguration()) != nil else { return }
+        defer { device.unlockForConfiguration() }
+        let at = preview.captureDevicePointConverted(fromLayerPoint: point)
+        if device.isFocusPointOfInterestSupported, device.isFocusModeSupported(.continuousAutoFocus) {
+            device.focusPointOfInterest = at
+            device.focusMode = .continuousAutoFocus
+        }
+        if device.isExposurePointOfInterestSupported, device.isExposureModeSupported(.continuousAutoExposure) {
+            device.exposurePointOfInterest = at
+            device.exposureMode = .continuousAutoExposure
+        }
+    }
+
+    func shoot(_ done: @escaping (Result<Shot, Error>) -> Void) -> UIImage? {
+        guard isOpen, session.isRunning, let connection = photos.connection(with: .video), connection.isActive, let seen = newest.image() else { return nil }
+        let settings = photos.availablePhotoCodecTypes.contains(.hevc)
+            ? AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.hevc]) : AVCapturePhotoSettings()
+        settings.photoQualityPrioritization = photos.maxPhotoQualityPrioritization
+        settings.maxPhotoDimensions = photos.maxPhotoDimensions
+        if photos.supportedFlashModes.contains(.auto) { settings.flashMode = .auto }
+        // The app stays upright, and a photo is as the phone was held.
+        if let angle = rotation?.videoRotationAngleForHorizonLevelCapture, connection.isVideoRotationAngleSupported(angle) { connection.videoRotationAngle = angle }
+        let id = settings.uniqueID
+        let one = Waiting(at: Date()) { [weak self] result in
+            Task { @MainActor in
+                self?.waiting[id] = nil
+                done(result)
+            }
+        }
+        waiting[id] = one
+        photos.capturePhoto(with: settings, delegate: one)
+        return seen
+    }
+
+    /// One photo on its way.
+    private final class Waiting: NSObject, AVCapturePhotoCaptureDelegate {
+        private let at: Date
+        private let done: (Result<Shot, Error>) -> Void
+        private var isDone = false
+        struct Nothing: Error {}
+
+        init(at: Date, done: @escaping (Result<Shot, Error>) -> Void) { (self.at, self.done) = (at, done) }
+
+        private func give(_ photo: AVCapturePhoto?, isProxy: Bool, _ error: Error?) {
+            guard !isDone else { return }
+            isDone = true
+            if let data = photo?.fileDataRepresentation() { done(.success(Shot(data: data, isProxy: isProxy, at: at))) }
+            else { done(.failure(error ?? Nothing())) }
+        }
+        func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) { give(photo, isProxy: false, error) }
+        func photoOutput(_ output: AVCapturePhotoOutput, didFinishCapturingDeferredPhotoProxy proxy: AVCaptureDeferredPhotoProxy?, error: Error?) { give(proxy, isProxy: true, error) }
+        func photoOutput(_ output: AVCapturePhotoOutput, didFinishCaptureFor settings: AVCaptureResolvedPhotoSettings, error: Error?) { give(nil, isProxy: false, error) }
+    }
+
+    /// The last picture that the camera saw. It is what flies to the line, since the photo itself takes a moment.
+    private final class Newest: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
+        let queue = DispatchQueue(label: "camera frames", qos: .userInteractive)
+        var onFirst: () -> Void = {}
+        private let lock = NSLock()
+        private var buffer: CVPixelBuffer?
+        /// The camera was changed or started, and what comes first may still be from before.
+        private var toSkip = 0
+        private let drawing = CIContext(options: [.cacheIntermediates: false])
+
+        func forget() {
+            lock.withLock { (buffer, toSkip) = (nil, 1) }
+        }
+        func captureOutput(_ output: AVCaptureOutput, didOutput sample: CMSampleBuffer, from connection: AVCaptureConnection) {
+            let isFirst = lock.withLock {
+                if toSkip > 0 { toSkip -= 1; return false }
+                let isFirst = buffer == nil
+                buffer = CMSampleBufferGetImageBuffer(sample)
+                return isFirst
+            }
+            if isFirst { onFirst() }
+        }
+        func image() -> UIImage? {
+            guard let buffer = lock.withLock({ buffer }) else { return nil }
+            let seen = CIImage(cvPixelBuffer: buffer)
+            return drawing.createCGImage(seen, from: seen.extent).map { UIImage(cgImage: $0) }
+        }
+    }
+}
+#endif

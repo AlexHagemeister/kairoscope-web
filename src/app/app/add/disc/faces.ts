@@ -191,7 +191,7 @@ export function createFaces(canvas: HTMLCanvasElement, fonts: { words: string; p
       const on = lit[grain];
       const mid = strength * (1 - whirl);
       const first = markUnder(disc, gears, grain, p - most);
-      const last = markUnder(disc, gears, grain, Math.min(p + most, gears.now[ring] - 0.01));
+      const last = gears.lastUpTo(grain, p + most);
       const [tall, short]: number[][] = [[], []];
       if (mid > 0.01) for (let i = first; i <= last; i++) {
         const [begins, ends] = gears.edges(grain, i);

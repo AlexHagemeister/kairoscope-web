@@ -85,7 +85,14 @@ final class Chip: UIButton {
         addAction(UIAction { [weak self] _ in self?.does() }, for: .touchUpInside)
     }
     required init?(coder: NSCoder) { fatalError() }
-    override var isHighlighted: Bool { didSet { alpha = isHighlighted ? 0.5 : 1 } }
+    private var before: CGFloat = 1
+    override var isHighlighted: Bool {
+        didSet {
+            guard isHighlighted != oldValue else { return }
+            // What the tap did may have faded it meanwhile, and then it stays so.
+            if isHighlighted { (before, alpha) = (alpha, 0.5) } else if alpha == 0.5 { alpha = before }
+        }
+    }
     func say(_ text: NSAttributedString) {
         setAttributedTitle(text, for: .normal)
         accessibilityLabel = text.string

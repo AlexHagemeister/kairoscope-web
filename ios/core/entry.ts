@@ -507,6 +507,7 @@ const calls = {
     if (!adding || adding.giving.unplaced || isBackwards(adding.giving) || (adding.asks && !adding.giving.chosen)) return "";
     const now = told(adding.giving, title);
     adding = { ...adding, giving: now.giving };
+    tellWhen();
     return JSON.stringify({ title: now.title });
   },
 

@@ -70,8 +70,7 @@ final class Panel: UIView, PHPickerViewControllerDelegate {
     /// One tap is one photo. Who wants several says so first, and then the sign that puts them up stands here.
     private lazy var several = Chip(saying: "several") { [weak self] in
         self?.isSeveral = true
-        // Once the chip is done with the finger, or it would light up again.
-        DispatchQueue.main.async { self?.showUp() }
+        self?.showUp()
     }
     private var isSeveral = false
     private lazy var now = Chip(saying: "just now") { [weak self] in

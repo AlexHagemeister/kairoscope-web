@@ -305,11 +305,12 @@ describe("the core of the iPhone app", () => {
     });
     test("what happened is the title, unless there is one", () => {
       for (const [title, called, said] of [["", "born", undefined], ["My first day", "My first day", "born March 3rd, 1984"]] as const) {
-        const { core } = phone();
+        const { core, last } = phone();
         core.addNow();
         core.startTyping();
         type(core, "born March 3rd, 1984");
         expect(JSON.parse(core.said(title)).title).toBe(called);
+        expect(last("when")!.includes("born")).toBe(said !== undefined);
         const { start } = JSON.parse(core.wrote()).timing;
         expect([start.from.year, start.said]).toEqual([1984, said]);
       }

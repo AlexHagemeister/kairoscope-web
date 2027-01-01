@@ -8,7 +8,7 @@ import { emptyDatabase } from "@/server/db/test-database";
 import { handleChanges, handleDelete, handleDeleteIfEmpty, handleSave } from "@/server/entries/handler";
 import type { UploadLink } from "./files";
 import {
-  handleAddPhoto, handleDailyErase, handleDeleteIfUnfinished, handleDeletePhoto, handleMovePhoto, handlePhotoChanges, handlePhotoLinks,
+  handleAddPhoto, handleDailyErase, handleDeleteIfUnfinished, handleDeletePhoto, handleChangePhoto, handlePhotoChanges, handlePhotoLinks,
 } from "./handler";
 import { PAGE_ROWS } from "./store";
 import { testBucket } from "./test-files";
@@ -74,7 +74,7 @@ const removeEntry = async (user: string, id: string) =>
 const ask = async (user: string | null, id: string, change: object = {}, headers = {}) =>
   reply(await handleAddPhoto(request("PUT", `photos/${id}`, { ...facts, ...change }, headers), id, backend(user)));
 const move = async (user: string | null, id: string, body: unknown) =>
-  reply(await handleMovePhoto(request("PATCH", `photos/${id}`, body), id, backend(user)));
+  reply(await handleChangePhoto(request("PATCH", `photos/${id}`, body), id, backend(user)));
 const remove = async (user: string | null, id: string) =>
   reply(await handleDeletePhoto(request("DELETE", `photos/${id}`), id, backend(user)));
 const giveUp = async (user: string | null, id: string) =>
@@ -109,7 +109,7 @@ describe("adding a photo", () => {
     expect(send(first)).toEqual([200, 200]);
     const { status, photo, uploads } = await ask("ada", ID);
     expect({ status, uploads }).toEqual({ status: 200, uploads: [] });
-    expect(photo).toEqual({ ...facts, smallBytes: undefined, id: ID, version: expect.any(Number), changedAt: expect.any(String) } as never);
+    expect(photo).toEqual({ ...facts, smallBytes: undefined, fullKept: true, id: ID, version: expect.any(Number), changedAt: expect.any(String) } as never);
     expect((await read("ada")).photos).toEqual([photo!]);
   });
 
@@ -288,6 +288,198 @@ describe("deleting", () => {
   test("the database refuses a deleted photo that still holds something", async () => {
     await add("ada", ID);
     await expect((async () => db.update(photos).set({ stage: "deleted" }))()).rejects.toThrow();
+  });
+});
+
+describe("a photo that stays in the person's library", () => {
+  const LIBRARY_ID = "B84E8479-475C-4727-A4A4-B77AA9980897:001:AbC/dEf+=";
+  const linked = { fullKept: false, libraryId: LIBRARY_ID };
+  const copiesOf = ({ uploads }: Reply) => uploads?.map(({ copy }) => copy);
+  async function link(id: string, change: object = linked) {
+    const first = await ask("ada", id, change);
+    expect(copiesOf(first)).toEqual(["small"]);
+    expect(send(first)).toEqual([200]);
+    return (await ask("ada", id, change)).photo!;
+  }
+  const filesOf = (id: string) => [...bucket.stored.keys()].filter((key) => key.includes(id)).map((key) => key.split("/")[2]);
+  /** Storage that fails for anything that has to do with a full-size file. */
+  function refuseFull() {
+    const { size, erase, uploadLink, downloadLink } = bucket.files;
+    const unless = <A extends [{ copy: string }, ...unknown[]], R>(real: (...args: A) => Promise<R>) => async (...args: A) => {
+      if (args[0].copy === "full") throw new Error("asked about a full file");
+      return real(...args);
+    };
+    Object.assign(bucket.files, { size: unless(size), erase: unless(erase), uploadLink: unless(uploadLink), downloadLink: unless(downloadLink) });
+  }
+
+  test("is there with its small copy alone, and says where the photo is", async () => {
+    refuseFull();
+    const photo = await link(ID);
+    expect(photo).toEqual({ ...facts, ...linked, smallBytes: undefined, id: ID, version: expect.any(Number), changedAt: expect.any(String) } as never);
+    expect(filesOf(ID)).toEqual(["small"]);
+    expect((await read("ada")).photos).toEqual([photo]);
+    // The same again changes nothing, also without the link or with another place.
+    expect((await ask("ada", ID, linked)).photo).toEqual(photo);
+    expect((await ask("ada", ID, { fullKept: false, libraryId: "another", place: 9 })).photo).toEqual(photo);
+    expect((await read("ada", String(photo.version))).photos).toEqual([]);
+  });
+
+  test("gives out no full-size file, and the others still do", async () => {
+    await link(ID);
+    await add("ada", OTHER_ID);
+    expect(Object.keys((await links("ada", [ID, OTHER_ID])).links!).sort()).toEqual([ID, OTHER_ID].sort());
+    expect(Object.keys((await links("ada", [ID, OTHER_ID], "full")).links!)).toEqual([OTHER_ID]);
+  });
+
+  test("can be linked later, and moved, each without the other", async () => {
+    const photo = await link(ID, { fullKept: false });
+    expect(photo).not.toHaveProperty("libraryId");
+    const body = { libraryId: LIBRARY_ID, version: photo.version };
+    const named = await move("ada", ID, body);
+    expect(named).toMatchObject({ status: 200, photo: { libraryId: LIBRARY_ID, place: 1, fullKept: false } });
+    expect(named.photo!.version).toBeGreaterThan(photo.version);
+    // The same request again, and then a late one that says something else.
+    expect(await move("ada", ID, body)).toEqual(named);
+    for (const other of [{ libraryId: "another" }, { libraryId: LIBRARY_ID, place: 4 }]) {
+      expect(await move("ada", ID, { ...other, version: photo.version })).toMatchObject({ status: 409, error: "changed_elsewhere", photo: named.photo });
+    }
+    expect((await read("ada", String(photo.version))).photos).toEqual([named.photo!]);
+    const moved = await move("ada", ID, { place: 4, version: named.photo!.version });
+    expect(moved.photo).toMatchObject({ place: 4, libraryId: LIBRARY_ID });
+    expect((await move("ada", ID, { place: 5, libraryId: "another", version: moved.photo!.version })).photo).toMatchObject({ place: 5, libraryId: "another" });
+  });
+
+  test("a photo that is kept whole can have a link too", async () => {
+    const photo = await add("ada", ID);
+    expect((await move("ada", ID, { libraryId: LIBRARY_ID, version: photo.version })).photo).toEqual({ ...photo, libraryId: LIBRARY_ID, version: expect.any(Number), changedAt: expect.any(String) } as never);
+  });
+
+  test("a link is some text, and not too long", async () => {
+    const { version } = await link(ID);
+    for (const libraryId of [7, null, "", " ", "x".repeat(501), "a\0b", ["a"]]) {
+      expect(await move("ada", ID, { libraryId, version })).toMatchObject({ status: 400, error: "invalid_request" });
+    }
+    for (const change of [{}, { fullKept: true }, { toString: 1 }]) {
+      expect(await move("ada", ID, { ...change, version })).toMatchObject({ status: 400, error: "invalid_request" });
+    }
+  });
+
+  test("deleting it leaves no link, and never waits for a full-size file", async () => {
+    refuseFull();
+    await link(ID);
+    expect(await remove("ada", ID)).toMatchObject({ status: 200, deleted: { id: ID } });
+    expect(bucket.stored.size).toBe(0);
+    expect(await rowOf(ID)).toMatchObject({ stage: "deleted", libraryId: null, bytes: null });
+    expect(Object.keys((await read("ada")).deleted[0]).sort()).toEqual(["deletedAt", "id"]);
+    await later(2);
+    expect(await daily()).toMatchObject({ status: 200, done: 1, failed: 0 });
+    expect(errors).not.toHaveBeenCalled();
+  });
+
+  test("giving up on it, and nobody finishing it, erases what there is", async () => {
+    refuseFull();
+    send(await ask("ada", ID, linked));
+    expect(await giveUp("ada", ID)).toMatchObject({ status: 200, deleted: { id: ID } });
+    expect((await rowOf(ID)).libraryId).toBeNull();
+    send(await ask("ada", OTHER_ID, linked));
+    await later(2);
+    expect(await daily()).toMatchObject({ status: 200, abandoned: 1, done: 2, failed: 0 });
+    expect(bucket.stored.size).toBe(0);
+    expect(await rowOf(OTHER_ID)).toBeUndefined();
+  });
+
+  test("an entry deletes it with the others, and their full-size files go", async () => {
+    await link(ID);
+    await add("ada", OTHER_ID);
+    expect(bucket.stored.size).toBe(3);
+    expect((await removeEntry("ada", ENTRY)).status).toBe(200);
+    expect(bucket.stored.size).toBe(0);
+    expect((await rowOf(ID)).libraryId).toBeNull();
+  });
+
+  test("a full-size file that is there all the same goes too, and nothing waits for it", async () => {
+    await link(ID);
+    // Code from before there were links asked for both files.
+    bucket.stored.set(`ada/${ID}/full`, facts.bytes);
+    await remove("ada", ID);
+    expect(bucket.stored.size).toBe(0);
+    await link(OTHER_ID);
+    const { erase } = bucket.files;
+    bucket.files.erase = (file) => (file.copy === "full" ? new Promise(() => {}) : erase(file));
+    expect((await remove("ada", OTHER_ID)).status).toBe(200);
+    await later(2);
+    expect(await daily()).toMatchObject({ status: 200, done: 2, failed: 0 });
+  });
+
+  describe("that another device keeps whole", () => {
+    test("is the one that is kept, whichever that is", async () => {
+      const whole = await add("ada", ID);
+      expect(await ask("ada", ID, linked)).toMatchObject({ status: 200, photo: whole, uploads: [] });
+      const other = await link(OTHER_ID);
+      expect(await ask("ada", OTHER_ID)).toMatchObject({ status: 200, photo: other, uploads: [] });
+      expect(filesOf(OTHER_ID)).toEqual(["small"]);
+    });
+
+    test("becomes whole when that one comes while it is not finished", async () => {
+      send(await ask("ada", ID, linked));
+      const whole = await ask("ada", ID);
+      expect(copiesOf(whole)).toEqual(["full"]);
+      // From here on the full-size file may come, so it is not taken for a link again.
+      expect(await ask("ada", ID, linked)).toMatchObject({ status: 409, error: "full_expected" });
+      expect((await read("ada")).photos).toEqual([]);
+      send(whole);
+      expect((await ask("ada", ID)).photo).toMatchObject({ fullKept: true, libraryId: LIBRARY_ID });
+      await remove("ada", ID);
+      expect(bucket.stored.size).toBe(0);
+    });
+
+    test("is waited for: the same request again finds it whole, and ends nothing", async () => {
+      const whole = await ask("ada", ID);
+      bucket.put(whole.uploads![0], facts.bytes);
+      const before = await rowOf(ID);
+      expect(await ask("ada", ID, linked)).toMatchObject({ status: 409, error: "full_expected" });
+      expect(await rowOf(ID)).toEqual(before);
+      // The other device goes on from where it was.
+      const rest = await ask("ada", ID);
+      expect(copiesOf(rest)).toEqual(["small"]);
+      send(rest);
+      const { photo } = await ask("ada", ID);
+      expect(photo).toMatchObject({ fullKept: true });
+      expect(await ask("ada", ID, linked)).toMatchObject({ status: 200, photo, uploads: [] });
+    });
+
+    test("is free again once that upload was cleaned up, however often it was asked for meanwhile", async () => {
+      send(await ask("ada", ID));
+      await later(2);
+      // Asking does not keep the dead upload alive.
+      expect(await ask("ada", ID, linked)).toMatchObject({ status: 409, error: "full_expected" });
+      expect(await daily()).toMatchObject({ status: 200, abandoned: 1, done: 1 });
+      expect(bucket.stored.size).toBe(0);
+      expect(await link(ID)).toMatchObject({ id: ID, ...linked });
+    });
+
+    test("is never kept as whole by a request that did not look for the full-size file", async () => {
+      send(await ask("ada", ID, linked));
+      const { size } = bucket.files;
+      // The other device asks between this one's look at the files and its keeping the photo.
+      bucket.files.size = async (file) => {
+        bucket.files.size = size;
+        const there = await size(file);
+        await ask("ada", ID);
+        return there;
+      };
+      expect(await ask("ada", ID, linked)).toMatchObject({ status: 503, error: "unavailable" });
+      expect(await rowOf(ID)).toMatchObject({ stage: "uploading", fullKept: true });
+    });
+  });
+
+  test("is nobody else's", async () => {
+    const photo = await link(ID);
+    expect(await move("grace", ID, { libraryId: "hers", version: photo.version })).toMatchObject({ status: 404, error: "no_photo" });
+    expect((await links("grace", [ID])).links).toEqual({});
+    expect((await read("grace")).photos).toEqual([]);
+    expect(await move(null, ID, { libraryId: "hers", version: photo.version })).toMatchObject({ status: 401 });
+    expect((await read("ada")).photos).toEqual([photo]);
   });
 });
 
@@ -534,7 +726,7 @@ test("a failure is logged without anything of the person's", async () => {
   errors.mockImplementation((...parts: unknown[]) => void lines.push(Bun.inspect(parts)));
   await db.execute("alter table photos rename to photos_away");
   try {
-    expect((await ask("ada", ID)).status).toBe(503);
+    expect((await ask("ada", ID, { fullKept: false, libraryId: "IN-MY-LIBRARY" })).status).toBe(503);
     expect((await removeEntry("ada", ENTRY)).status).toBe(503);
   } finally {
     await db.execute("alter table photos_away rename to photos");
@@ -542,5 +734,5 @@ test("a failure is logged without anything of the person's", async () => {
   // Neither half of that deletion happened.
   expect((await db.select().from(entries))[0].deleted).toBe(false);
   expect(lines).toHaveLength(2);
-  for (const secret of [ID, ENTRY, "2009", "ada"]) expect(lines.join("\n")).not.toContain(secret);
+  for (const secret of [ID, ENTRY, "2009", "ada", "IN-MY-LIBRARY"]) expect(lines.join("\n")).not.toContain(secret);
 });

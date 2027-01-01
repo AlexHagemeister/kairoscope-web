@@ -2,7 +2,7 @@
 // written together with the deletion itself, so a failure here only means the
 // files wait for the daily run.
 
-import { and, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, lt, sql } from "drizzle-orm";
 import { reasonOf } from "@/server/api";
 import type { Db } from "@/server/db/client";
 import { withoutValues } from "@/server/db/errors";
@@ -51,16 +51,19 @@ export async function eraseFiles(
   try {
     const rows = await withoutValues(async () =>
       db
-        .select({ ownerId: photos.ownerId, id: photos.id })
+        .select({ ownerId: photos.ownerId, id: photos.id, fullKept: photos.fullKept })
         .from(photos)
         .where(and(photos.filesToErase, these))
         // In no order, so when time runs out it is not always the same ones that wait.
         .orderBy(sql`random()`)
         .limit(MOST_ROWS),
     );
-    const eraseOne = async (row: (typeof rows)[number]) => {
+    const eraseOne = async ({ fullKept, ...row }: (typeof rows)[number]) => {
       try {
-        await Promise.all((["full", "small"] as const).map((copy) => files().erase({ ...row, copy }, signal)));
+        const full = files().erase({ ...row, copy: "full" }, signal);
+        // A linked photo has none, unless code from before there were links took one in. So it is asked for, and not waited for.
+        if (!fullKept) full.catch(() => {});
+        await Promise.all([fullKept && full, files().erase({ ...row, copy: "small" }, signal)]);
         if (await finish(db, row)) erased.done += 1;
       } catch (error) {
         failed(error);
@@ -87,6 +90,12 @@ async function finish(db: Db, { ownerId, id }: { ownerId: string; id: string }):
   );
   return deleted.length + abandoned.length > 0;
 }
+
+/** Clears the links of photos that are gone. Only code from before there were links leaves any. */
+export const clearLeftLinks = (db: Db) =>
+  withoutValues(async () =>
+    db.update(photos).set({ libraryId: null }).where(and(inArray(photos.stage, ["deleted", "abandoned"]), isNotNull(photos.libraryId))),
+  );
 
 /** Puts uploads that nobody finished on the list. */
 export async function abandonOldUploads(db: Db): Promise<number> {

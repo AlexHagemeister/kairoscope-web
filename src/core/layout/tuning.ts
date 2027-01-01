@@ -12,9 +12,9 @@ export const RISES_TO = 1.1;
 export const nameRise = (size: number) => NAME_RISE_PX * Math.min(size, RISES_TO);
 /** The letters of a name stand this tall on its baseline, at a size of 1. */
 export const NAME_TALL_PX = 11;
-/** Most lanes of a person's spans, however tall the screen. History stands over those that are in use, and there is always one lane left for it where there is room for two. */
-export const MAX_OWN_LANES = 4;
+/** Most lanes over the line, however tall the screen, and how many of them can be a person's spans. History stands over those that are in use, and has the rest. Fewer is calmer. */
 export const MAX_HISTORY_LANES = 4;
+export const MAX_OWN_LANES = 3;
 
 /** From the baseline of the ruler's labels up to history's first shape, and up to MOST where that costs no lane. More than from lane to lane, so that names and dates are never one list. */
 export const HISTORY_GAP_PX = 30;
@@ -68,8 +68,6 @@ export const PICTURE_LEAVES_SCREENS = 2;
 
 /** A screen this low is a phone held sideways, where height is scarce. Photos go before lanes there, and names hang at one depth over them. The styles say the same number (line.module.css). */
 export const SIDEWAYS_PX = 440;
-/** There what stands highest may reach this far beside the words at the top, which are in the middle and at the right. Names that would touch them make way (clear.ts). */
-export const BESIDE_HEADER_PX = 28;
 /** And from the ruler's labels up to history's first shape. One px less, and names and dates are one list. */
 export const SIDEWAYS_HISTORY_GAP_PX = 22;
 /** Between the last name in the lane there and the words for how many more there are. Less, and they read as one name. */
@@ -136,8 +134,6 @@ export const LIFE_GATHERS = (LEAST_LIFE_YEARS * YEAR_SECONDS) / LIFE_PX;
 
 /** The width these are tuned for. A constant, because a turned phone must not reshuffle the lanes. */
 export const PHONE_PX = 390;
-/** With this many years or more across a phone, spans go before events in every lane: a life reads as its chapters. The lanes change over one by one around it. Larger, and moments last further out. */
-export const CHAPTERS_YEARS = 20;
 /** Wider than this it leaves even a free lane. It would be a bar across the screen that says nothing about when. */
 export const EVENT_LEAVES_SCREENS = 2;
 /** What is dated to the day, or closer, is not loose, and stays where its lane is free. The longest day has 25 hours. */

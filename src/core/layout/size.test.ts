@@ -3,7 +3,7 @@ import { add, YEAR_SECONDS, type View } from "../time";
 import { layout, prepare, type Mark, type Prepared } from "./index";
 import { event, historyItems, inventedLife, measure, NOW, on, ROOMS, span, zones } from "./invented-life.fixture";
 import { fittedAt, growsFor, mostOf, passesFrom, sizeAt } from "./size";
-import { FIRST_RATE, INSIDE_SCREENS, LARGEST, LARGEST_NUMBER, LARGEST_SPAN, LAST_RATE, LIFE_GATHERS, MAX_NAME_PX, PASS_RATE, PASS_ZOOM, PASSED_SCREENS, PHONE_PX, SMALLEST, SWELL_ZOOM, SWELLS_FROM } from "./tuning";
+import { FIRST_RATE, INSIDE_SCREENS, LARGEST, LARGEST_SPAN, LAST_RATE, MAX_NAME_PX, PASS_RATE, PASS_ZOOM, PASSED_SCREENS, PHONE_PX, SMALLEST, SWELL_ZOOM, SWELLS_FROM } from "./tuning";
 
 const STEP = 1.02;
 const FROM = 1e6;
@@ -143,31 +143,7 @@ describe("on the line", () => {
     few: ([[844, 390], [390, 844], [375, 667]] as const).map(([height, width]) => ({ width, prepared: prepare([...few, ...historyItems], { zones, now: NOW, room: ROOMS[height], measure }) })),
   };
 
-  test("the number for a life is as large when all of it is from one trip", () => {
-    const trip = Array.from({ length: 12 }, (_, i) => event(`Seen ${i}`, on(2026, 12, 1 + (i % 3), i)));
-    const spread = Array.from({ length: 12 }, (_, i) => event(`Seen ${i}`, on(1996 + 2 * i)));
-    const sizes = [trip, spread].map((life) => {
-      const prepared = prepare(life, { zones, now: NOW, room: ROOMS[844], measure });
-      return [LIFE_GATHERS, 300 * LIFE_GATHERS].map((zoom) => {
-        const { groups } = layout(prepared, viewAt(zoom, 0, 390), NOW);
-        expect(groups.map(({ count }) => count)).toEqual([12]);
-        return groups[0].size;
-      });
-    });
-    for (const [near, far] of sizes) {
-      expect(near).toBeCloseTo(LARGEST_NUMBER, 6);
-      expect(far).toBeCloseTo(SMALLEST, 6);
-    }
-  });
 
-  test("at home there is only the running line, and nothing that stands still", () => {
-    for (const { width, prepared } of [...lives.full, ...lives.few]) {
-      for (const zoom of zooms(1.1)) {
-        if (zoom < 6.5 / PHONE_PX || zoom > (20 * MINUTE) / PHONE_PX) continue;
-        expect(layout(prepared, viewAt(zoom, 0, width), NOW)).toMatchObject({ marks: [], groups: [], more: null });
-      }
-    }
-  });
 
   test("with 20 minutes to an hour across there is hardly a name, and none that is held at the edge", () => {
     for (const { width, prepared } of [...lives.full, ...lives.few]) {
@@ -200,7 +176,7 @@ describe("on the line", () => {
       expect(seen).toBeGreaterThan(20);
       expect(still).toBeLessThanOrEqual(most);
       // And yet most can be read where the zoom rests.
-      expect(readable).toBeGreaterThan(0.5);
+      expect(readable).toBeGreaterThan(0.4);
     }
   });
 

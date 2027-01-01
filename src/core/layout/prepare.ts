@@ -7,7 +7,7 @@ import { heldBy, pointsOf, type Point } from "./points";
 import { profileOf, SEEN, type Profile } from "./profile";
 import { mostOf } from "./size";
 import {
-  BESIDE_HEADER_PX, CHAPTERS_YEARS, CLOSEST_LATE, DEPTH_PX, EARLIEST_SEC_PER_PX, EVENT_LEAVES_SCREENS, FADE_ZOOM, FROM_DOT_PX, FURTHEST_SEC_PER_PX, HISTORY_FROM_BIG_BANG_PX, HISTORY_GAP_PX, INSIDE_SCREENS, LANE_PX,
+  CLOSEST_LATE, DEPTH_PX, EARLIEST_SEC_PER_PX, EVENT_LEAVES_SCREENS, FADE_ZOOM, FROM_DOT_PX, FURTHEST_SEC_PER_PX, HISTORY_FROM_BIG_BANG_PX, HISTORY_GAP_PX, INSIDE_SCREENS, LANE_PX,
   LEAST_AGE_SECONDS, LEAST_LIFE_YEARS, LEAST_PICTURE_PX, LIFE_PX, LOOSE_SECONDS, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MAX_PICTURE_NAME_PX, MAX_SHARED_NAME_PX, MIN_SHAPE_PX, MORE_ROW_PX, MOST_HISTORY_GAP_PX, MOST_PICTURE_PX, NAME_INSET_PX, NAME_RISE_PX,
   NAME_TALL_PX, NAMES_PX, OVER_PICTURE_PX, OVER_YIELDS_SCREENS, PASSED_SCREENS, PHONE_PX, PICTURE_NAME_PX, SHORT_PX, SIDEWAYS_HISTORY_GAP_PX, SIDEWAYS_NAMES_PX, SIDEWAYS_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS, STAYS_LONGER, UNKNOWN_FADE_PX,
 } from "./tuning";
@@ -113,7 +113,7 @@ function rowsFor({ height, top, bottom, side = 0 }: Room, hasPhotos: boolean): R
   const size = Math.min(MOST_PICTURE_PX, Math.floor(foot - names[names.length - 1] - OVER_PICTURE_PX));
   return {
     own, history: lanes(history), names,
-    highest: Math.max(from + (history - 1) * LANE_PX, over + (isSideways ? BESIDE_HEADER_PX : 0)),
+    highest: from + (history - 1) * LANE_PX,
     dashes: (label - NAME_TALL_PX - from) / 2,
     pictures: hasPhotos && size >= LEAST_PICTURE_PX ? { y: foot - size / 2, size, name: foot + PICTURE_NAME_PX } : null,
     more: own[own.length - 1] - NAME_RISE_PX,
@@ -263,16 +263,10 @@ export function prepare(
   const closeUp = spans.toSorted((a, b) =>
     Number(b.ongoing) - Number(a.ongoing) || a.length - b.length || byId(a, b));
   const nearHalf = Math.ceil(laneCount / 2);
-  const chapters = (CHAPTERS_YEARS * YEAR_SECONDS) / PHONE_PX;
   const seenWhole = (d: Draft) => ({ closest: d.length / PHONE_PX, widest: wholeLife });
-  /** Where a span may show in each lane. It wins a lane by `seenWhole`, and holds it a little closer in. */
-  const spanIn = (d: Draft) => ({ closest }: Window, lane: number): Window => {
-    if (lane < nearHalf) return { closest: closest / (SPAN_YIELDS_SCREENS * SPAN_STAGGER ** lane), widest };
-    if (!d.ongoing) return { closest: closest / OVER_YIELDS_SCREENS, widest };
-    return { closest: Math.max(chapters * FADE_ZOOM ** (lane - middleOfFar), closest), widest };
-  };
-  /** What is still going hands the further lanes over one after the other, so that they are never all between the two. */
-  const middleOfFar = (nearHalf + laneCount - 1) / 2;
+  /** Where a span may show in each lane. It wins a lane by `seenWhole`, and holds it a little closer in. The lanes are given up one after the other, so that they are never all between two. */
+  const spanIn = (d: Draft) => ({ closest }: Window, lane: number): Window => (
+    { closest: closest / (!d.ongoing && lane >= nearHalf ? OVER_YIELDS_SCREENS : SPAN_YIELDS_SCREENS * SPAN_STAGGER ** lane), widest });
   const isNamed = (d: Draft) => Boolean(ownPlaces.get(d)?.name);
   /**
    * Whatever else holds the lanes, each chapter has its name on the line at some zoom. One that found no room for it

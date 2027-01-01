@@ -96,7 +96,7 @@ const [ONE_PX, MANY_PX] = [1.8, 2.4];
 /** On the line for good they stay small: a photo is this large and a moment that, and many in one place are larger by the next. */
 const [PHOTO_PX, MOMENT_PX, CROWD_PX] = [1.8, 3, 0.7];
 /** Where they stand close side by side each is only this large, so that a full year is a thin strand, and no bar like a stretch of time. */
-const STRAND_PX = 1.6;
+const STRAND_PX = 1.1;
 /** How close that is, as `Speck.dense` has it. */
 const [APART, CLOSE] = [0.8, 4];
 const shareOfMany = (count: number) => Math.min(1, Math.log2(Math.max(1, count)) / 5);
@@ -245,7 +245,7 @@ export function drawDash({ ctx, cy, beginning }: Brush, { y, parts }: Dash, opac
   }
 }
 const DASH_PX = 1.5;
-const DASH_STRENGTH = 0.55;
+const DASH_STRENGTH = 0.4;
 
 export function drawMore({ ctx, cy }: Brush, { count, left, y, opacity: strength }: NonNullable<Layout["more"]>, opacity: number) {
   ctx.textAlign = "left";

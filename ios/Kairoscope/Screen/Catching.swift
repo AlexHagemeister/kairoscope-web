@@ -255,8 +255,8 @@ final class Catching {
     /// It has landed. For a while it can be taken back, and something can be said of it if nothing is yet.
     private func offers(_ entry: Entry, _ photo: String?) {
         if isFromDot { line.learned(.now) }
-        line.isFootTaken = true
         offer.show(for: entry.id, asking: entry.isBare, undo: { [weak self] in self?.takeBack(entry.id) })
+        line.isFootTaken = true
         if let photo { core.call("top", photo) }
     }
     /// The same for something that was taken off. `over` erases it.

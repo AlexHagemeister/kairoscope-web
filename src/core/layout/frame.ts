@@ -10,7 +10,7 @@ import { countsFor, isOnlyNow, lasting, MORE_DIGITS, type Entry, type Item, type
 import { SEEN, type Profile } from "./profile";
 import { alignTo, type Written } from "./words";
 import { passesFrom, ramp, sizeAt, sizesOf, stays } from "./size";
-import { ARRIVES_EARLY, DOT_PX, FADE_ZOOM, FROM_DOT_PX, GAP_PX, HAIR_PAD_PX, HAND_ZOOM, LANE_PX, MIN_SHAPE_PX, MORE_FADE_PX, MORE_GAP_PX, NAME_INSET_PX, NAME_TALL_PX, OPEN_PX, OVER_YIELDS_SCREENS, PHONE_PX, SPAN_YIELDS_SCREENS, TOUCHABLE, UNKNOWN_FADE_PX } from "./tuning";
+import { ARRIVES_EARLY, DOT_PX, FADE_ZOOM, FROM_DOT_PX, GAP_PX, HAIR_PAD_PX, HAND_ZOOM, HANG_GAP_PX, LANE_PX, MIN_SHAPE_PX, MORE_FADE_PX, MORE_GAP_PX, NAME_INSET_PX, NAME_TALL_PX, OPEN_PX, OVER_YIELDS_SCREENS, PHONE_PX, SPAN_YIELDS_SCREENS, TOUCHABLE, UNKNOWN_FADE_PX } from "./tuning";
 
 export interface ShapeStop {
   readonly x: number;
@@ -230,6 +230,8 @@ const besideNames = (x: number, names: readonly Pick<Hang, "left" | "width" | "o
   names.reduce((free, { left, width, opacity }) => Math.min(free, 1 - Math.min(1, 2 * opacity) * clamp(1 - (Math.max(left - x, x - left - width) - HAIR_PAD_PX) / HAIR_PAD_PX, 0, 1)), 1);
 
 const MINUTE = 60;
+/** No name that hangs is wider, also held sideways. */
+const WIDEST_NAME_PX = 300;
 
 /** The names of moments that hang from their points. One whose picture gets its name under it gives it up first, so that it can never be read twice. */
 function hangsAt({ own, rows }: Prepared, { center, secPerPx: zoom, width: screen }: View, now: Moment, stacks: readonly Stack[]): Hang[] {
@@ -238,7 +240,9 @@ function hangsAt({ own, rows }: Prepared, { center, secPerPx: zoom, width: scree
   const xOf = (at: Moment) => screen / 2 + diffSeconds(at, center) / zoom;
   const dotX = xOf(now);
   const hangs: Hang[] = [];
-  for (let i = 0; i < own.length; i++) {
+  /** Where the next one later begins, at each depth. */
+  const next = rows.names.map(() => Infinity);
+  for (let i = own.length - 1; i >= 0; i--) {
     const entry = own[i];
     const { item, also, place, anchor, text, widths, nameWidth, from, to, pictured } = entry;
     if (isSpan(entry) || !place?.name || zoom >= place.name.widest || zoom <= place.name.closest) continue;
@@ -248,19 +252,21 @@ function hangsAt({ own, rows }: Prepared, { center, secPerPx: zoom, width: scree
     const [begin, end] = [Math.min(dotX, xOf(from)), Math.min(dotX, xOf(to))];
     // It stays under its point and goes off the screen with it, as pictures do. Only near now it stands further left.
     const home = Math.min(x - width / 2, dotX + DOT_PX - width);
-    // So close that one is inside of the minute it was, its name stays in view for as long as that minute is. It can move from half a screen on,
-    // where it is narrower than its minute and so meets no other, and as far as the minute reaches once that fills the screen.
+    // So close that one is inside of the minute it was, its name stays in view for as long as that minute is, and as far as the next name
+    // leaves room. It can move from where every name is narrower than its minute, and soon all the way.
     const seconds = diffSeconds(to, from);
-    const reach = seconds > MINUTE ? 0 : Math.max(0, 2 * seconds / zoom - screen);
-    const left = reach === 0 ? home : clamp(clamp(home, NAME_INSET_PX, screen - NAME_INSET_PX - width), Math.max(home - reach, Math.min(home, begin)), Math.min(home + reach, Math.max(home, end + DOT_PX - width)));
+    const reach = seconds > MINUTE ? 0 : Math.max(0, 3 * (seconds / zoom - Math.min(WIDEST_NAME_PX, (2 * screen) / 3)));
+    const depths = widths.length > 1 && rows.takes > 1 ? [place.lane, place.lane + 1] : [place.lane];
+    const left = reach === 0 ? home : clamp(clamp(home, NAME_INSET_PX, screen - NAME_INSET_PX - width), Math.max(home - reach, Math.min(home, begin)), Math.min(home + reach, Math.max(home, Math.min(end + (end === dotX ? DOT_PX : 0), Math.min(...depths.map((k) => next[k])) - HANG_GAP_PX) - width)));
     // The pad is for the hairs beside it.
     if (left + width < -2 * HAIR_PAD_PX || left > screen + 2 * HAIR_PAD_PX) continue;
     const opacity = strength(place.name, zoom, pictured !== null) * (1 - (named.get(item.id) ?? 0));
     if (opacity < FAINT) continue;
     const open = clamp((end - begin - MIN_SHAPE_PX) / (OPEN_PX - MIN_SHAPE_PX), 0, 1);
     hangs.push({ item, also, depth: place.lane, x, text, widths, left, width, align: alignTo(x, left, width), y: rows.names[place.lane], size, opacity, hair: pictured === null ? 1 - open : 1 });
+    for (const k of depths) next[k] = left;
   }
-  return hangs;
+  return hangs.reverse();
 }
 
 /** All of a person's spans as one short stretch over the dates, from the first of it to the last, once no one of them can be told from the next. It goes as all of it is as good as now. */

@@ -325,6 +325,21 @@ test("a name that is under its picture does not come back on its hair as the pic
   }
 });
 
+test("as a minute turns, the name of something in it meets none from the minute after", () => {
+  const two = [event("The very long walk over the hills", on(2026, 12, 27, 18, 29)), event("Coffee with Ana", on(2026, 12, 27, 18, 30)), event("Told Lee about the job", on(2026, 12, 27, 18, 28))];
+  const old = event("Old", on(2001, 2, 3));
+  for (const [height, width] of [[844, 390], [664, 390], [568, 320], [402, 874], [375, 667]] as const) {
+    const { from } = make(two).own.find(({ item }) => item === two[1])!;
+    for (const second of [1, 3, 8, 12, 20, 30, 45, 59]) for (const back of [0, 100, 300]) for (let zoom = 2; zoom > 0.01; zoom /= 1.03) {
+      const now = add(from, second);
+      const prepared = prepare([...two, old], { zones, now, room: ROOMS[height], measure, photos: [{ id: "o", entryId: old.id, place: 0, ratio: 1 }] });
+      const { hangs } = layout(prepared, { center: add(now, -back * zoom), secPerPx: zoom, width }, now);
+      const lastDepth = ({ depth, widths }: (typeof hangs)[number]) => depth + (widths.length > 1 ? prepared.rows.takes : 1) - 1;
+      for (const a of hangs) for (const b of hangs) if (a !== b && a.depth <= lastDepth(b) && b.depth <= lastDepth(a) && a.left < b.left + b.width && b.left < a.left + a.width && a.opacity + b.opacity > 1.01) throw new Error(`${a.text} on ${b.text} at ${zoom}, ${second} s in, ${height} tall`);
+    }
+  }
+});
+
 test("inside of the very minute it was, a name is in view at every zoom", () => {
   const item = event("Saw a heron", on(2026, 12, 27, 18, 30));
   for (const [room, width] of [[ROOMS[844], 390], [ROOMS[402], 874], [ROOMS[568], 320]] as const) {

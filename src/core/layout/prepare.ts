@@ -2,13 +2,13 @@
 
 import { add, BIG_BANG, compare, diffSeconds, earliest, isSinceDate, labelBaseline, latest, tickReach, YEAR_SECONDS, type LineTiming, type Moment, type Zones } from "../time";
 import { assignLanes, handOver, Hooks, stayWhenClose, stayWhenFar, within, type Lane, type Place, type Placed, type Request, type Window } from "./lanes";
-import { gatherPictures, placePictures, stacksBeside, type Picture, type Pictures } from "./pictures";
+import { gatherPictures, momentOf, placePictures, stacksBeside, type Picture, type Pictures } from "./pictures";
 import { heldBy, pointsOf, type Point } from "./points";
 import { profileOf, SEEN, type Profile } from "./profile";
 import { passesFrom, sizesOf, stays } from "./size";
 import { fit, wrap, wrapShared, type Measure, type Words } from "./words";
 import {
-  CLOSEST_LATE, DEPTH_PX, EARLIEST_SEC_PER_PX, EVENT_LEAVES_SCREENS, FADE_ZOOM, FROM_DOT_PX, FURTHEST_SEC_PER_PX, HISTORY_FROM_BIG_BANG_PX, HANDS_OVER, HISTORY_GAP_PX, INSIDE_SCREENS, LANE_PX, LARGEST, LARGEST_PICTURE_NAME,
+  APART_PX, CLOSEST_LATE, DEPTH_PX, EARLIEST_SEC_PER_PX, EVENT_LEAVES_SCREENS, FADE_ZOOM, FROM_DOT_PX, FURTHEST_SEC_PER_PX, HISTORY_FROM_BIG_BANG_PX, HANDS_OVER, HISTORY_GAP_PX, INSIDE_SCREENS, LANE_PX, LARGEST, LARGEST_PICTURE_NAME,
   LEAST_AGE_SECONDS, LEAST_LIFE_YEARS, LEAST_PICTURE_PX, LIFE_PX, LINE_PX, LOOSE_SECONDS, MAX_HISTORY_LANES, MAX_NAME_PX, MAX_OWN_LANES, MAX_PICTURE_NAME_PX, MAX_SHARED_NAME_PX, MIN_SHAPE_PX, MORE_ROW_PX, MOST_HISTORY_GAP_PX, MOST_PICTURE_PX, NAME_INSET_PX, NAME_RISE_PX,
   NAME_TALL_PX, NAMES_PX, OPEN_PX, OVER_PICTURE_PX, OVER_YIELDS_SCREENS, PASSED_SCREENS, PHONE_PX, PICTURE_NAME_PX, SIDEWAYS_HISTORY_GAP_PX, SIDEWAYS_NAME_PX, SIDEWAYS_NAMES_PX, SIDEWAYS_SHARED_NAME_PX, SIDEWAYS_PX, SPAN_STAGGER, SPAN_YIELDS_SCREENS, STAYS_LONGER, TITLE_PX, UNKNOWN_FADE_PX, WORTH_A_LINE_PX,
 } from "./tuning";
@@ -131,11 +131,19 @@ function rowsFor({ height, top, bottom, side = 0 }: Room, hasPhotos: boolean): R
 function under(first: number, end: number, isSideways: boolean, hasPhotos: boolean): Pick<Rows, "names" | "lines" | "takes"> & { foot: number; size: number } {
   const second = LINE_PX * LARGEST;
   const near = [first, first + DEPTH_PX];
-  const far = [first, first + DEPTH_PX + second];
-  if (!hasPhotos) return { names: far[1] + second <= end - MORE_ROW_PX ? far : near, takes: far[1] + second <= end - MORE_ROW_PX ? 1 : 2, lines: 2, foot: end - MORE_ROW_PX, size: 0 };
+  /** As far apart as there is room for down to `last`, or null where there is none for two lines at both. */
+  const farTo = (last: number) => {
+    const spare = last - first - DEPTH_PX - 2 * second;
+    return spare < 0 ? null : [first, first + DEPTH_PX + second + Math.min(APART_PX, spare)];
+  };
+  if (!hasPhotos) {
+    const far = farTo(end - MORE_ROW_PX);
+    return { names: far ?? near, takes: far ? 1 : 2, lines: 2, foot: end - MORE_ROW_PX, size: 0 };
+  }
   const foot = end - MORE_ROW_PX - LINE_PX * LARGEST_PICTURE_NAME;
   const roomOver = (last: number) => Math.min(MOST_PICTURE_PX, Math.floor(foot - last - TITLE_PX));
-  if (!isSideways && roomOver(far[1] + second) === MOST_PICTURE_PX) return { names: far, lines: 2, takes: 1, foot, size: MOST_PICTURE_PX };
+  const far = farTo(foot - TITLE_PX - MOST_PICTURE_PX);
+  if (!isSideways && far) return { names: far, lines: 2, takes: 1, foot, size: MOST_PICTURE_PX };
   if (!isSideways && roomOver(near[1]) >= WORTH_A_LINE_PX) return { names: near, lines: 2, takes: 2, foot, size: roomOver(near[1]) };
   const names = isSideways ? [first] : near;
   return { names, lines: 1, takes: 1, foot: end - MORE_ROW_PX, size: Math.min(MOST_PICTURE_PX, Math.floor(end - MORE_ROW_PX - names[names.length - 1] - OVER_PICTURE_PX)) };
@@ -341,7 +349,9 @@ export function prepare(
     || (alone.get(a) === alone.get(b) ? 0 : alone.get(b)! - alone.get(a)!) || Number(isJustAdded(b)) - Number(isJustAdded(a)) || byName(a, b) || byId(a, b);
   /** Where two lines take both depths, one with others has one line: two things of one time can then still hang one under the other. */
   const sharedOn = isSideways && pictures ? SIDEWAYS_SHARED_NAME_PX : rows.lines === 1 || rows.takes > 1 ? MAX_SHARED_NAME_PX : null;
-  const textOf = ([d, ...rest]: readonly Draft[]): Words => (rest.length === 0 ? d : wrapShared(d.item.name, rest.length, measure, sharedOn));
+  /** Those that have one line for the sake of another of their time, where two would take the depth of that one too. */
+  let oneLine = new Set<Draft>();
+  const textOf = ([d, ...rest]: readonly Draft[]): Words => (rest.length > 0 ? wrapShared(d.item.name, rest.length, measure, sharedOn) : oneLine.has(d) ? fit(d.item.name, measure, longest(d.item.id)) : d);
   const hangAs = (all: readonly Draft[]): Request => {
     const [d] = all;
     const from = picturedFrom.get(d.item.id);
@@ -369,7 +379,8 @@ export function prepare(
   let hangs = new Map<Draft, { all: readonly Draft[]; place: Placed | null; nth: number }>();
   /** One name can only speak for what may have been at its own time. */
   const canShare = (a: Draft, b: Draft) => compare(a.from, b.to) <= 0 && compare(b.from, a.to) <= 0;
-  const join = (d: Draft, hooks: Hooks): boolean => {
+  /** What hangs near in time and may be from its own. */
+  const hostsOf = (d: Draft, canBe: (host: Draft) => boolean) => {
     const hosts = [...(function* () {
       const i = placeInTime.get(d)!;
       const near = (k: number) => (k >= 0 && k < moments.length ? Math.abs(diffSeconds(at(moments[k]), at(d))) : Infinity);
@@ -378,14 +389,40 @@ export function prepare(
         const k = near(low) < near(high) ? low-- : high++;
         if (near(k) > (d.length + loosest) / 2 + 1) return;
         const host = hangs.get(moments[k]);
-        if (!host?.place || isPictured(moments[k]) || !canShare(moments[k], d)) continue;
+        if (!host?.place || !canBe(moments[k]) || !canShare(moments[k], d)) continue;
         found++;
         yield { host, away: near(k) };
       }
     })()];
     // At one time the last one to have found room, so that what is over it is read as one, and it as the rest.
-    hosts.sort((a, b) => a.away - b.away || b.host.nth - a.host.nth);
-    for (const { host } of hosts) {
+    return hosts.sort((a, b) => a.away - b.away || b.host.nth - a.host.nth).map(({ host }) => host);
+  };
+  /** Where a name of two lines takes both depths: room for it in one line, and if need be the one in its way is in one too. So two of one date each have a name. */
+  const besideOne = (d: Draft, hooks: Hooks): Placed | null => {
+    if (rows.takes === 1) return null;
+    oneLine.add(d);
+    const alone = hangOn(hooks, [d]);
+    if (alone) return alone;
+    for (const host of hostsOf(d, (one) => !oneLine.has(one) && one.widths.length > 1)) {
+      const [other] = host.all;
+      if (host.all.length > 1) continue;
+      hooks.take(host.place!);
+      oneLine.add(other);
+      const again = hangOn(hooks, [other]);
+      const place = again && hangOn(hooks, [d]);
+      if (place) {
+        hangs.set(other, { ...host, place: again });
+        return place;
+      }
+      if (again) hooks.take(again);
+      oneLine.delete(other);
+      hooks.put(host.place!);
+    }
+    oneLine.delete(d);
+    return null;
+  };
+  const join = (d: Draft, hooks: Hooks): boolean => {
+    for (const host of hostsOf(d, (one) => !isPictured(one))) {
       hooks.take(host.place!);
       const leads = isJustAdded(d) && host.all.every((one) => canShare(one, d));
       const all = leads ? [d, ...host.all] : [...host.all, d];
@@ -403,11 +440,13 @@ export function prepare(
   for (let pass = 1; ; pass++) {
     const hooks = new Hooks(rows.names.length, now);
     hangs = new Map();
+    oneLine = new Set();
     const lost: Draft[] = [];
     for (const d of moments.toSorted(byRank)) {
-      const place = hangOn(hooks, [d]);
+      const isNowhere = limitsOf(d).widest <= limitsOf(d).closest;
+      const place = hangOn(hooks, [d]) ?? (isNowhere ? null : besideOne(d, hooks));
       // One that is its picture can be found by that.
-      if (place || isPictured(d) || limitsOf(d).widest <= limitsOf(d).closest) hangs.set(d, { all: [d], place, nth: hangs.size });
+      if (place || isPictured(d) || isNowhere) hangs.set(d, { all: [d], place, nth: hangs.size });
       else if (!join(d, hooks)) lost.push(d);
     }
     if (lost.length === 0 || pass === MOST_PASSES) break;
@@ -430,13 +469,16 @@ export function prepare(
     const { text, widths, nameWidth } = hanging ? textOf(hanging.all) : d;
     return { ...entry(d, hanging?.place ?? ownPlaces.get(d) ?? null), text, widths, nameWidth, also: hanging?.all.slice(1).map(({ item }) => item) ?? [], anchor: d.profile.span ? d.anchor : at(d) };
   }).sort((a, b) => compare(a.anchor, b.anchor) || (a.item.id < b.item.id ? -1 : 1));
+  // Under its picture a name is written as on its hair.
+  const written = new Map(entries.filter(({ pictured }) => pictured !== null).map((one) => [one.item.id, one]));
+  const captioned = pictures && oneLine.size > 0 ? { ...pictures, placed: pictures.placed.map((one) => (one.moment ? { ...one, moment: momentOf(written.get(one.picture.entryId)!) } : one)) } : pictures;
   return {
     own: entries,
-    points: pointsOf(entries, pictures?.placed ?? []),
+    points: pointsOf(entries, captioned?.placed ?? []),
     held: heldBy(entries, used, widest),
     gathers: widest,
     life: spans.length === 0 ? null : { from: spans.reduce((least, d) => earliest(least, d.from), now), to: spans.reduce((most, d) => latest(most, earliest(d.to, now)), spans[0].from) },
-    pictures,
+    pictures: captioned,
     history: historyOrder
       .map((d, i) => entry(d, historyPlaces[i]))
       .filter((e) => e.place !== null),

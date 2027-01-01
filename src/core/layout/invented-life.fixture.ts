@@ -101,13 +101,16 @@ export const historyItems: Item[] = history.map(({ id, name, start, end, importa
   ({ id, kind: "history", name, timing: { start, end }, importance }));
 
 /**
- * The room `room()` in line.tsx measures in the app, by the screen's height: 390 by 844, 375 by 667, 390 by 664, 320 by 568,
+ * The room `room()` in line.tsx measures in the app, by the screen's height: 390 by 844, 375 by 667, 390 by 664, 393 by 659, 390 by 651, 375 by 629, 320 by 568,
  * and held sideways 874 by 402, 844 by 390, 667 by 375, and with a browser's bars showing 844 by 340 and 667 by 310. Measure again when the header or the hint row changes.
  */
 export const ROOMS = {
   844: { height: 844, top: 149.83, bottom: 91.19 },
   667: { height: 667, top: 142.75, bottom: 82.34 },
   664: { height: 664, top: 142.63, bottom: 82.19 },
+  659: { height: 659, top: 142.43, bottom: 81.94 },
+  651: { height: 651, top: 142.11, bottom: 81.54 },
+  629: { height: 629, top: 141.23, bottom: 80.44 },
   568: { height: 568, top: 155.5, bottom: 77.39 },
   402: { height: 402, top: 94, bottom: 16 },
   390: { height: 390, top: 94, bottom: 16 },

@@ -34,6 +34,10 @@ describe("a name", () => {
     expect([first, second.endsWith("…")]).toEqual(["We went back to the", true]);
     expect(measure(second)).toBeLessThanOrEqual(MAX_LINE_PX);
     expect(lines("Donaudampfschifffahrtsgesellschaft").map((line) => line.endsWith("…"))).toEqual([true]);
+    // Such a word does not take the rest with it.
+    const [link, rest] = lines("https://maps.app.goo.gl/abcdefghijk lunch here");
+    expect([link.startsWith("https://maps."), link.endsWith("…"), rest]).toEqual([true, true, "lunch here"]);
+    expect(lines("https://maps.app.goo.gl/abcdefghijk lunch here with everyone from the old street").length).toBe(2);
   });
   test("keeps the two lines it was given, and is never broken where it says it must not be", () => {
     expect(lines("Home\nagain")).toEqual(["Home", "again"]);
@@ -44,6 +48,11 @@ describe("a name", () => {
     const [first, second] = lines("夜中に友達と海まで、歩いて花火を見た日のこと");
     expect(first + second).toBe("夜中に友達と海まで、歩いて花火を見た日のこと");
     expect(/^[、。」]/.test(second)).toBe(false);
+    // A small letter at the end of a line would be in the middle of a word.
+    for (const name of ["昨日は友達と一緒に海へ行って楽しかったです", "みんなで作ったケーキを食べちゃった日", "コーヒーとケーキを食べに新しいカフェへ行った"]) {
+      const [one, two] = lines(name);
+      expect([one + two, /[っゃゅょッャュョー]$/.test(one), /^[っゃゅょッャュョー]/.test(two)]).toEqual([name, false, false]);
+    }
     const family = "👩‍👩‍👧‍👦";
     expect(fit(family.repeat(9), measure, 200).text.replaceAll(family, "")).toBe("…");
   });
@@ -64,10 +73,49 @@ const life = Array.from({ length: 160 }, (_, i): Item => {
 const same = ["Ran into Theo outside the library", "Bought a lamp", "Coffee with Ana on the corner"].map((name) => event(name, on(2024, 3, 9, 9, 15)));
 const items = [...life, ...same];
 const photos = Array.from({ length: 50 }, (_, i): Picture => ({ id: `p${i}`, entryId: items[(i * 3) % items.length].id, place: i, ratio: 1 }));
-const SCREENS = [[844, 390], [664, 390], [568, 320], [402, 874], [375, 667]] as const;
+const SCREENS = [[844, 390], [664, 390], [659, 393], [651, 390], [629, 375], [568, 320], [402, 874], [375, 667]] as const;
 const views = function* (width: number) {
   for (let secPerPx = (20 * YEAR) / width; secPerPx > 40; secPerPx /= 1.15) for (const back of [60, 260, YEAR / secPerPx, (2.8 * YEAR) / secPerPx]) yield { center: add(NOW, -back * secPerPx), secPerPx, width } satisfies View;
 };
+
+describe.each([667, 664, 659, 651] as const)("two things of one date on a phone in a browser, %d px tall, with photos", (height) => {
+  const [theo, coast, snow, kite, bread] = ["Ran into Theo outside the library", "Drove up the coast with Ana and the dog", "Snow", "Kite day", "Made bread"].map((name) => event(name, on(2026, 8, 15)));
+  const old = event("Old", on(2001, 2, 3));
+  const seen = (names: readonly Item[], pictured = old) => {
+    const justAdded = names.at(-1)!;
+    const prepared = prepare([...names, old], { zones, now: NOW, room: ROOMS[height], measure, photos: [{ id: "o", entryId: pictured.id, place: 0, ratio: 1 }], justAdded: justAdded.id });
+    const { anchor } = prepared.own.find(({ item }) => item === justAdded)!;
+    return { prepared, hangs: layout(prepared, { center: anchor, secPerPx: 300, width: 390 }, NOW).hangs.filter(({ opacity }) => opacity > 0.5) };
+  };
+  test.each([["long and long", theo, coast], ["long and short", theo, snow], ["short and long", snow, coast], ["short and short", kite, snow]])("%s: a name each, one under the other", (_, one, two) => {
+    const { hangs } = seen([one, two]);
+    expect(hangs.map(({ item, also, depth }) => [item, also, depth]).toSorted((a, b) => Number(a[2]) - Number(b[2]))).toEqual([[two, [], 0], [one, [], 1]]);
+  });
+  test("the third is the first to be counted, and what was just added has its own words", () => {
+    const { hangs } = seen([theo, bread, coast]);
+    expect(hangs.find(({ item }) => item === coast)!.also).toEqual([]);
+    expect(hangs.find(({ item }) => item !== coast)!.text).toMatch(/ and 1 more$/);
+  });
+  test("a long name by itself has its two lines", () => {
+    expect(seen([coast]).hangs.map(({ widths }) => widths.length)).toEqual([2]);
+  });
+  test("one with a picture is written the same under it, and on the other side of the worker", () => {
+    const { prepared } = seen([theo, coast], coast);
+    const entry = prepared.own.find(({ item }) => item === coast)!;
+    expect(entry.widths.length).toBe(1);
+    expect(prepared.pictures!.placed[0].moment!.text).toBe(entry.text);
+    const all = [theo, coast, old];
+    expect(unpack(pack(prepared, all, [prepared.pictures!.placed[0].picture]), all, zones, [prepared.pictures!.placed[0].picture]).pictures!.placed[0].moment).toEqual(prepared.pictures!.placed[0].moment);
+  });
+});
+
+test("on a tall screen two names of two lines stand further apart than their lines do", () => {
+  const two = ["Ran into Theo outside the library", "Drove up the coast with Ana and the dog"].map((name) => event(name, on(2026, 8, 15)));
+  const prepared = prepare([...two, ...items.slice(0, 1)], { zones, now: NOW, room: ROOMS[844], measure, photos: [{ id: "o", entryId: items[0].id, place: 0, ratio: 1 }] });
+  const [over, under] = layout(prepared, { center: prepared.own.find(({ item }) => item === two[0])!.anchor, secPerPx: 300, width: 390 }, NOW).hangs.toSorted((a, b) => a.y - b.y);
+  expect(under.y - footOf(over)).toBeGreaterThan(1.4 * (footOf(over) - over.y));
+  expect(prepared.rows.pictures!.size).toBe(87);
+});
 
 describe.each(SCREENS)("%d px tall", (height, width) => {
   const room: Room = ROOMS[height];
@@ -161,9 +209,14 @@ describe.each(SCREENS)("%d px tall", (height, width) => {
   });
 });
 
+test("with photos there are two lines on upright phones from 651 tall, also in a browser, and lower ones keep large pictures", () => {
+  const rows = ([844, 667, 664, 659, 651, 629, 568] as const).map((height) => prepare(items, { zones, now: NOW, room: ROOMS[height], measure, photos }).rows);
+  expect(rows.map(({ lines: count, pictures }) => [count, pictures!.size])).toEqual([[2, 87], [2, 81], [2, 80], [2, 78], [2, 75], [1, 87], [1, 75]]);
+});
+
 test("where two lines fit, and sideways on one long one, a name of ordinary length is whole", () => {
   for (const [height] of SCREENS) for (const theirs of [photos, []]) {
-    if (height === 568 && theirs.length > 0) continue;
+    if ((height === 568 || height === 629) && theirs.length > 0) continue;
     const { own } = prepare(items, { zones, now: NOW, room: ROOMS[height], measure: (text) => text.length * 5.7, photos: theirs });
     expect(own.filter(({ text, also, item }) => also.length === 0 && item.name.length < 42 && item.name.includes(" ") && text.includes("…")).map(({ text }) => text)).toEqual([]);
   }

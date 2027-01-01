@@ -23,11 +23,11 @@ export const MOST_HISTORY_GAP_PX = 40;
 export const NAMES_PX = 17;
 export const SIDEWAYS_NAMES_PX = 15;
 export const DEPTH_PX = 24;
+/** And as much deeper again, where both depths have two lines and there is room. Less, and two names of one date read as one text. */
+export const APART_PX = 6;
 /** Names of moments longer than this go on to a second line, between two words, and none of their lines is wider than the next. Smaller, and short names are broken that need not be. Larger, and fewer stand side by side. */
 export const WRAPS_PX = 110;
 export const MAX_LINE_PX = 140;
-/** Three is a paragraph, and no screen has the height for it at both depths. More than two needs room in `Rows` and in what is packed. */
-export const MAX_LINES = 2;
 /** A break that leaves more than this of the width is not worth a second line. */
 export const LEAST_NARROWER = 0.75;
 /** From one line of a name to the next, at a size of 1. */
@@ -54,8 +54,8 @@ export const TITLE_PX = 25;
 /** A person's photos stand in a row of their own, at the foot of the screen. They grow up to MOST. Where they would be under LEAST there is no such row. */
 export const LEAST_PICTURE_PX = 36;
 export const MOST_PICTURE_PX = 87;
-/** Names have a second line where the pictures are still this tall beside it. Larger, and a phone in a browser has one line under them. */
-export const WORTH_A_LINE_PX = 80;
+/** Names have a second line where the pictures are still this tall beside it: on upright screens from about 650 tall. Larger, and common phones in a browser have one line. Smaller, and the pictures of the lowest of them shrink to 67. */
+export const WORTH_A_LINE_PX = 74;
 /** The baseline of a moment's name, this far under its picture. */
 export const PICTURE_NAME_PX = 17;
 /** Where there is one line, a longer one is cut short. Then nearly every name fits as soon as its picture stands apart from the next. */

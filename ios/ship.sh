@@ -66,6 +66,20 @@ for file in core.js PrivacyInfo.xcprivacy Assets.car Jost-Light.ttf CormorantGar
   [ -s "$app/$file" ] || no "$file is missing in the app."
 done
 plutil -lint -s "$app/PrivacyInfo.xcprivacy" || no "The privacy manifest cannot be read."
+# What the app uses of Apple's lists of APIs that need a reason (NSPrivacyAccessedAPIType in Apple's documentation), by the names
+# that stand in the program itself: functions and constants as they are linked, and methods among its words.
+uses="$(xcrun nm -uj "$app/Kairoscope"; xcrun strings -a "$app/Kairoscope")"
+reasons="$(plutil -convert json -o - "$app/PrivacyInfo.xcprivacy")"
+needs() { # category, names
+  local found
+  found="$(grep -xE "$2" <<<"$uses" | sort -u | tr '\n' ' ')" || true
+  [ -z "$found" ] || grep -q "\"NSPrivacyAccessedAPICategory$1\"" <<<"$reasons" || no "The privacy manifest gives no reason of the kind $1, and the app uses $found"
+}
+needs FileTimestamp "_(NSFile|NSURL)(Creation|(Content)?Modification)Date(Key)?|_(f|l)?stat|_fstatat|_f?getattrlist(at|bulk)?|fileModificationDate"
+needs SystemBootTime "_mach_absolute_time|systemUptime"
+needs DiskSpace "_NSFileSystem(Free)?Size|_NSURLVolume(Available|Total)Capacity.*Key|_f?statv?fs|_f?getattrlist(at)?"
+needs ActiveKeyboards "activeInputModes"
+needs UserDefaults '_OBJC_CLASS_\$_NSUserDefaults'
 [ "$(says CFBundleVersion)" = "$build" ] || no "The build number did not get into the app."
 [ "$(says ITSAppUsesNonExemptEncryption)" = false ] || no "Info.plist does not answer the question about encryption."
 [ "$(says CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName)" = AppIcon ] || no "The app has no icon."

@@ -27,7 +27,7 @@
  *
  * WORDS (words.ts). A moment's name that is long goes on two lines, broken between words, where the room has the height for that: `Rows.lines`. That
  * and where it breaks are decided in `prepare`, by the name and the room, so they are the same at every zoom and place. All its lines are one box. On a
- * low upright screen one of two lines takes both depths (`Rows.takes`). Spans and history have one line.
+ * low upright screen one of two lines takes both depths (`Rows.takes`), and two of one time have one line each. Spans and history have one line.
  *
  * HAIRS. A moment's name hangs centered under its point on a hair, at one of two depths, or at one held sideways over photos. It has a
  * window of zooms too. A hair is in the way of the names it passes (`Hooks`), so none ever runs through one. What is loose has no

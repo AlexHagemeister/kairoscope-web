@@ -49,7 +49,7 @@ describe("a name", () => {
     expect(first + second).toBe("夜中に友達と海まで、歩いて花火を見た日のこと");
     expect(/^[、。」]/.test(second)).toBe(false);
     // A small letter at the end of a line would be in the middle of a word.
-    for (const name of ["昨日は友達と一緒に海へ行って楽しかったです", "みんなで作ったケーキを食べちゃった日", "コーヒーとケーキを食べに新しいカフェへ行った"]) {
+    for (const name of ["友達と二人で駅まで走った夏休みの最後の日", "昨日は友達と一緒に海へ行って楽しかったです", "みんなで作ったケーキを食べちゃった日", "コーヒーとケーキを食べに新しいカフェへ行った"]) {
       const [one, two] = lines(name);
       expect([one + two, /[っゃゅょッャュョー]$/.test(one), /^[っゃゅょッャュョー]/.test(two)]).toEqual([name, false, false]);
     }

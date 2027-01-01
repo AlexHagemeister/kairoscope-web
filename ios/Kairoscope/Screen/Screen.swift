@@ -7,12 +7,12 @@ final class Screen: UIViewController {
     private let line: LineView
     private let catching: Catching
     private let opening: Opening
-    private let hasBegunAnew: Bool
+    private let store: Store
 
     init(store: Store) {
         let shelf = Library()
         let keeper = Keeper(store: store, shelf: shelf)
-        hasBegunAnew = store.hasBegunAnew
+        self.store = store
         line = LineView(store: keeper.store)
         catching = Catching(line: line, keeper: keeper, shelf: shelf)
         opening = Opening(line: line, keeper: keeper)
@@ -52,7 +52,7 @@ final class Screen: UIViewController {
         super.viewDidAppear(animated)
         guard !hasAppeared else { return }
         hasAppeared = true
-        if hasBegunAnew { tell("What was on your line could not be read. It was put aside on this phone, and the line begins anew.") }
+        if store.hasBegunAnew { tell("What was on your line could not be read. It was put aside on this phone, and the line begins anew.") { [store] in store.wasTold() } }
         catching.bringIn()
     }
 
@@ -76,14 +76,14 @@ final class Screen: UIViewController {
     }
 
     /// Something that has to be said, wherever they are by now.
-    private func tell(_ words: String, inSettings: Bool = false) {
+    private func tell(_ words: String, inSettings: Bool = false, then: @escaping () -> Void = {}) {
         let alert = UIAlertController(title: nil, message: words, preferredStyle: .alert)
         if inSettings {
             alert.addAction(UIAlertAction(title: "Settings", style: .default) { _ in
                 if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
             })
         }
-        alert.addAction(UIAlertAction(title: "OK", style: .cancel))
+        alert.addAction(UIAlertAction(title: "OK", style: .cancel) { _ in then() })
         (presentedViewController ?? self).present(alert, animated: true)
     }
 

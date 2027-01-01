@@ -198,10 +198,7 @@ final class Keeper {
                 if let small { try store.put(copy: small, of: id) }
                 let file = asItStays ? PhotoFile(data) : nil
                 if let file { try store.put(file, of: id) }
-                if file == nil || edited != nil, let small, var photo = store.photo(id) {
-                    photo.ratio = Double(small.width) / Double(small.height)
-                    try store.put(photo)
-                }
+                if file == nil || edited != nil, let small { try store.put(ratio: Double(small.width) / Double(small.height), of: id) }
             } catch { NSLog("A photo's small copy could not be written: \(error)") }
             return small
         }.value

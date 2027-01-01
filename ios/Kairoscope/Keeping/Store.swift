@@ -55,14 +55,17 @@ final class Store: Sendable {
     private let folder: URL
     /// For the checks: called between two steps, and what it throws ends it there, as when the phone stops the app.
     private let between: @Sendable (String) throws -> Void
-    /// The file could not be read at all, so this began anew beside it. They are told.
+    /// The file could not be read at all, so this began anew beside it. They have to be told, and until they were (wasTold) each
+    /// start says so again.
     let hasBegunAnew: Bool
 
     /// Throws when what is there cannot be read, and leaves it as it is. `before` is the folder of the small test, which is taken over once.
     init(_ folder: URL, before: URL? = nil, between: @escaping @Sendable (String) throws -> Void = { _ in }) throws {
         (self.folder, self.between) = (folder, between)
-        for one in [folder, folder.appending(path: "Copies"), folder.appending(path: "Waiting")] { try FileManager.default.createDirectory(at: one, withIntermediateDirectories: true) }
-        (database, hasBegunAnew) = try Store.open(folder)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        database = try Store.open(folder, between)
+        hasBegunAnew = try Store.isThere(Store.untold(folder))
+        for one in ["Copies", "Waiting"] { try FileManager.default.createDirectory(at: folder.appending(path: one), withIntermediateDirectories: true) }
         try bringUpToDate()
         // A file can be damaged in the middle. Better found here than as a line with nothing on it.
         _ = (try entries(), try photos())
@@ -70,22 +73,34 @@ final class Store: Sendable {
         try sweep()
     }
 
-    private static func open(_ folder: URL) throws -> (Database, isNew: Bool) {
-        let file = folder.appending(path: "line.sqlite")
-        do { return (try Database(file), false) } catch let problem as Database.Problem where problem.isUnreadable {
-            // Never written over: what cannot be read is put aside, with the small copies that belong to it. Shots stay where they
-            // are, and go into the library (sweep).
-            let aside = folder.appending(path: "unread-\(Int(Date().timeIntervalSince1970))")
-            try FileManager.default.createDirectory(at: aside, withIntermediateDirectories: true)
-            for end in ["", "-wal", "-shm"] where FileManager.default.fileExists(atPath: file.path + end) {
-                try FileManager.default.moveItem(atPath: file.path + end, toPath: aside.appending(path: "line.sqlite" + end).path)
+    /// What cannot be read is never written over. It is put aside, with the small copies that belong to it. Shots stay where they
+    /// are, and go into the library (sweep).
+    private static func open(_ folder: URL, _ between: (String) throws -> Void) throws -> Database {
+        let (file, aside) = (folder.appending(path: "line.sqlite"), folder.appending(path: "unread"))
+        // As long as this folder is there, putting aside is not done, and no database is opened: what is left here may be half of one.
+        if try !isThere(aside) {
+            do { return try Database(file) } catch let problem as Database.Problem where problem.isUnreadable {
+                try FileManager.default.createDirectory(at: aside, withIntermediateDirectories: false)
             }
-            let copies = folder.appending(path: "Copies")
-            try FileManager.default.moveItem(at: copies, to: aside.appending(path: "Copies"))
-            try FileManager.default.createDirectory(at: copies, withIntermediateDirectories: true)
-            return (try Database(file), true)
         }
+        for one in ["Copies", "line.sqlite-wal", "line.sqlite-shm", "line.sqlite"] {
+            try between("while it is put aside")
+            let (from, to) = (folder.appending(path: one), aside.appending(path: one))
+            if try isThere(from), try !isThere(to) { try FileManager.default.moveItem(at: from, to: to) }
+        }
+        try between("while it is put aside")
+        try Data().write(to: untold(folder))
+        try between("while it is put aside")
+        // A name of its own, so that another one later does not get in its way.
+        var n = 1
+        while try isThere(folder.appending(path: "unread-\(n)")) { n += 1 }
+        try FileManager.default.moveItem(at: aside, to: folder.appending(path: "unread-\(n)"))
+        try between("while it is put aside")
+        return try Database(file)
     }
+    private static func untold(_ folder: URL) -> URL { folder.appending(path: "untold") }
+    /// They know that it began anew.
+    func wasTold() { try? FileManager.default.removeItem(at: Store.untold(folder)) }
 
     // MARK: how it is laid out
 
@@ -165,6 +180,7 @@ final class Store: Sendable {
     /// New, or changed. Its photos are put by themselves.
     func put(_ entry: Entry) throws {
         try database.change {
+            try refuse("entry", entry.id)
             try database.run("INSERT INTO entries (id, name, words, timing) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET name = excluded.name, words = excluded.words, timing = excluded.timing",
                              .text(entry.id), .text(entry.name), .init(entry.words), .text(entry.timing))
             try unsent("entry", entry.id)
@@ -172,11 +188,16 @@ final class Store: Sendable {
     }
     func put(_ photo: Photo) throws {
         try database.change {
+            try refuse("photo", photo.id)
             try database.run("INSERT INTO photos (id, entry_id, place, taken, ratio, full_kept) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET place = excluded.place, taken = excluded.taken, ratio = excluded.ratio, full_kept = excluded.full_kept",
                              .text(photo.id), .text(photo.entry), .number(photo.place), .init(photo.taken), .number(photo.ratio), .whole(photo.fullKept ? 1 : 0))
             if photo.asset != nil || photo.libraryId != nil { try link(photo.id, asset: photo.asset, libraryId: photo.libraryId) }
             try unsent("photo", photo.id)
         }
+    }
+    /// What was deleted stays so. Whoever puts it read it before that.
+    private func refuse(_ kind: String, _ id: String) throws {
+        if try !database.rows("SELECT 1 FROM gone WHERE kind = ? AND id = ?", .text(kind), .text(id), each: { _ in }).isEmpty { throw Database.Problem(code: -1, description: "This \(kind) was deleted.") }
     }
     /// `note` is where its words were until now. They leave there only when they are here.
     func put(_ entry: Entry, _ photo: Photo?, from note: String? = nil) throws {
@@ -267,6 +288,12 @@ final class Store: Sendable {
         try database.run("UPDATE shots SET is_proxy = ? WHERE photo_id = ?", .whole(shot.isProxy ? 1 : 0), .text(id))
         try between("before its file is written")
         try shot.data.write(to: file(id), options: .atomic)
+        try writeDown(id, at: shot.at, isProxy: shot.isProxy)
+    }
+    /// A file that no row knows, since there was no room for one, or what knew it could not be read.
+    private func writeDown(_ id: String, at: Date? = nil, isProxy: Bool = false) throws {
+        let at = at ?? (try? file(id).resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? Date()
+        try database.run("INSERT OR IGNORE INTO shots (photo_id, at, is_proxy) VALUES (?, ?, ?)", .text(id), .number(at.timeIntervalSince1970), .whole(isProxy ? 1 : 0))
     }
     /// What the library is about to call it, written down before the library has it: if the app is gone in between, the next
     /// start can ask.
@@ -291,7 +318,7 @@ final class Store: Sendable {
     /// The file, and then the row. Where that does not work, the next start does it.
     private func finish(_ id: String) {
         do {
-            if try isThere(file(id)) { try FileManager.default.removeItem(at: file(id)) }
+            if try Store.isThere(file(id)) { try FileManager.default.removeItem(at: file(id)) }
             try database.run("DELETE FROM shots WHERE photo_id = ? AND is_done = 1", .text(id))
         } catch { NSLog("A file that is not needed any more is still here: \(error)") }
     }
@@ -299,7 +326,7 @@ final class Store: Sendable {
     func waiting(_ id: String) -> Waiting? { said { try readWaiting(id) } ?? nil }
     private func readWaiting(_ id: String) throws -> Waiting? { try waiting("SELECT photo_id, at, is_proxy, asset FROM shots WHERE is_done = 0 AND photo_id = ?", .text(id)).first }
     /// Throws when that cannot be told.
-    private func isThere(_ file: URL) throws -> Bool {
+    private static func isThere(_ file: URL) throws -> Bool {
         var about = stat()
         if lstat(file.path, &about) == 0 { return true }
         guard errno == ENOENT else { throw CocoaError(.fileReadUnknown) }
@@ -308,13 +335,15 @@ final class Store: Sendable {
     private func waiting(_ sql: String, _ id: Database.Value...) throws -> [Waiting] {
         let read = { (row: Database.Row) in
             let id = row.text(0)!
-            return Waiting(photo: id, at: Date(timeIntervalSince1970: row.number(1)), isProxy: row.whole(2) == 1, asset: row.text(3), hasFile: (try? self.isThere(self.file(id))) ?? true)
+            return Waiting(photo: id, at: Date(timeIntervalSince1970: row.number(1)), isProxy: row.whole(2) == 1, asset: row.text(3), hasFile: (try? Store.isThere(self.file(id))) ?? true)
         }
         return if let id = id.first { try database.rows(sql, id, each: read) } else { try database.rows(sql, each: read) }
     }
-    /// Nil when there is none. Throws when it is there, or may be, and could not be read just now.
+    /// Nil only when there is no file. Throws when it is there, or may be, and could not be read just now.
     func shot(_ id: String) throws -> Shot? {
-        guard let one = try readWaiting(id), try isThere(file(id)) else { return nil }
+        guard try Store.isThere(file(id)) else { return nil }
+        try writeDown(id)
+        guard let one = try waiting("SELECT photo_id, at, is_proxy, asset FROM shots WHERE photo_id = ?", .text(id)).first else { throw CocoaError(.fileReadUnknown) }
         return Shot(data: try Data(contentsOf: file(id)), isProxy: one.isProxy, at: one.at)
     }
 
@@ -330,7 +359,7 @@ final class Store: Sendable {
         if try read(photo: id) == nil { erase(copyOf: id) }
     }
     private func erase(copyOf id: String) { try? FileManager.default.removeItem(at: copy(id)) }
-    func hasCopy(of id: String) -> Bool { (try? isThere(copy(id))) == true }
+    func hasCopy(of id: String) -> Bool { (try? Store.isThere(copy(id))) == true }
     /// Nil when there is none. `longest` is in px, and nil for all of it.
     func copy(of id: String, longest: Int? = nil) -> CGImage? {
         guard let source = CGImageSourceCreateWithURL(copy(id) as CFURL, nil) else { return nil }
@@ -342,6 +371,14 @@ final class Store: Sendable {
 
     // MARK: what is found out later
 
+    /// Its shape as it is shown, where that is not what its file says. Only of one that is still there.
+    func put(ratio: Double, of photo: String) throws {
+        try database.change {
+            guard try read(photo: photo) != nil else { return }
+            try database.run("UPDATE photos SET ratio = ? WHERE id = ?", .number(ratio), .text(photo))
+            try unsent("photo", photo)
+        }
+    }
     /// Its file was read here.
     func put(_ file: PhotoFile, of photo: String) throws {
         try database.run("UPDATE photos SET type = ?, bytes = ?, width = ?, height = ?, ratio = ?, hash = ?, print = ? WHERE id = ?",
@@ -383,8 +420,7 @@ final class Store: Sendable {
         let name = { (file: URL) in file.deletingPathExtension().lastPathComponent }
         for file in Store.files(in: folder.appending(path: "Copies")) where !photos.contains(name(file)) { try? FileManager.default.removeItem(at: file) }
         for file in Store.files(in: folder.appending(path: "Waiting")) where file.pathExtension == "photo" && !shots.contains(name(file)) {
-            let at = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? Date()
-            try database.run("INSERT INTO shots (photo_id, at) VALUES (?, ?)", .text(name(file)), .number(at.timeIntervalSince1970))
+            try writeDown(name(file))
         }
     }
     /// Those that can be listed.
@@ -470,10 +506,10 @@ final class Store: Sendable {
         } catch { NSLog("What was taken over from the test is still there as well: \(error)") }
     }
     /// What stands in a file, and nothing where there is none. Throws when it cannot be read.
-    private func read(_ file: URL) throws -> String { try isThere(file) ? String(contentsOf: file, encoding: .utf8) : "" }
+    private func read(_ file: URL) throws -> String { try Store.isThere(file) ? String(contentsOf: file, encoding: .utf8) : "" }
     /// A copy, if there is anything to copy. In place of what an earlier try left there.
     private func copyOver(_ from: URL, to: URL) throws {
-        guard try isThere(from) else { return }
+        guard try Store.isThere(from) else { return }
         try Data(contentsOf: from).write(to: to, options: .atomic)
     }
 }

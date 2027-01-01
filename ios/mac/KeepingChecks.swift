@@ -75,6 +75,8 @@ private func contents(_ folder: URL, _ name: String) -> [String] { ((try? files.
 func keepingChecks() async throws {
     try ids()
     try store()
+    try puttingAside()
+    try await racing()
     try await shots()
     try await takingOver()
 }
@@ -183,6 +185,91 @@ private func store() throws {
         do { if try torn.open().entries().count != 400 { less += 1 } } catch { refused += 1 }
     }
     expect(less == 0 && refused > 50, "a line that is damaged in the middle is never shown with less on it (\(refused) of \(good.count / 4096 - 1) were refused)")
+}
+
+/// A file that cannot be read goes aside with all that belongs to it, wherever the phone stops the app in between.
+private func puttingAside() throws {
+    /// A line with one photo, its small copy, and a shot on its way, and then its file is damaged. Gives the photo.
+    func fill(_ place: Place, _ damage: UInt8) throws -> String {
+        let (entry, photo, shot) = (newID(), newID(), newID())
+        do {
+            let store = try place.open()
+            try store.put(Entry(id: entry, name: "x", timing: timing), Photo(id: photo, entry: entry, ratio: 1, asset: "A"))
+            try store.put(copy: PhotoFile.small(jpeg())!, of: photo)
+            try store.began(shot, at: Date(), nil, nil)
+            try store.came(shot, Shot(data: jpeg(), isProxy: false, at: Date()))
+        }
+        for (end, data) in [("", Data(repeating: damage, count: 9000)), ("-wal", Data("the log".utf8)), ("-shm", Data())] { try data.write(to: place.folder.appending(path: "line.sqlite" + end)) }
+        return photo
+    }
+    func aside(_ place: Place) -> [String] { contents(place.folder, "").filter { $0.hasPrefix("unread") } }
+    func isWhole(_ place: Place, _ name: String, _ photo: String, _ damage: UInt8) -> Bool {
+        let read = { (file: String) in try? Data(contentsOf: place.folder.appending(path: name + "/" + file)) }
+        return read("line.sqlite") == Data(repeating: damage, count: 9000) && read("line.sqlite-wal") != nil && read("line.sqlite-shm") != nil && contents(place.folder, name + "/Copies") == [photo + ".jpg"]
+    }
+
+    var kills = 0
+    while true {
+        let place = Place()
+        let photo = try fill(place, 7)
+        guard (try? place.open(diesAt: "while it is put aside", times: kills + 1)) == nil else { break }
+        kills += 1
+        // And once more on the second try, as soon as that goes on.
+        _ = try? place.open(diesAt: "while it is put aside")
+        let store = try place.open()
+        let names = aside(place)
+        expect(try names.count == 1 && isWhole(place, names[0], photo, 7) && store.entries().isEmpty && contents(place.folder, "Copies").isEmpty && store.waiting().filter(\.hasFile).count == 1, "stopped at step \(kills) of putting it aside, it goes on there, and nothing is missing")
+        expect(try store.hasBegunAnew && place.open().hasBegunAnew, "and they are told, on each start until they were")
+        store.wasTold()
+        expect(try !place.open().hasBegunAnew, "and then no more")
+    }
+    expect(kills == 7, "it was stopped between each two steps (\(kills))")
+
+    // And once more, in the same second.
+    let twice = Place()
+    let first = try fill(twice, 7)
+    try twice.open().wasTold()
+    let second = try fill(twice, 8)
+    let store = try? twice.open()
+    let names = aside(twice)
+    expect(names.count == 2 && isWhole(twice, names[0], first, 7) && isWhole(twice, names[1], second, 8) && store?.hasBegunAnew == true, "a second one goes beside the first, and they are told again")
+}
+
+/// Something is taken off the line while something else is still at work on it.
+@MainActor
+private func racing() async throws {
+    let place = Place()
+    let store = try place.open()
+    let keeper = Keeper(store: store, shelf: FakeShelf())
+    let (entry, photo) = (Entry(id: newID(), name: "x", timing: timing), newID())
+    try store.put(entry, Photo(id: photo, entry: entry.id, ratio: 1, asset: "A"))
+    let before = store.photo(photo)!
+    try store.remove(photo: photo)
+    expect((try? store.put(before)) == nil && store.photo(photo) == nil && store.unsent().last?.isGone == true, "a photo that was taken off is not put back by what was read before")
+    try store.put(ratio: 2, of: photo)
+    expect(store.photo(photo) == nil, "nor by what its file says")
+    try store.remove(entry: entry.id)
+    expect((try? store.put(entry)) == nil && store.entry(entry.id) == nil, "and a moment neither")
+
+    let other = Entry(id: newID(), name: "y", timing: timing)
+    try store.put(other)
+    let data = jpeg(64, 48)
+    var back = 0
+    for i in 0..<1000 {
+        let id = newID()
+        try store.put(Photo(id: id, entry: other.id, ratio: 1, asset: "B"))
+        let reading = Task { await keeper.read(data, of: id, asItStays: false) }
+        try await Task.sleep(for: .microseconds(300 + i % 40 * 25))
+        try store.remove(photo: id)
+        await reading.value
+        if store.photo(id) != nil { back += 1 }
+    }
+    expect(back == 0 && contents(place.folder, "Copies").isEmpty, "one that is taken off while its file is read stays off (\(back) of 1000 came back)")
+
+    let id = newID()
+    try store.put(Photo(id: id, entry: other.id, ratio: 1, asset: "B"))
+    await keeper.read(data, of: id, asItStays: false)
+    expect(store.photo(id).map { $0.ratio > 1.3 && $0.ratio < 1.4 && $0.asset == "B" } == true && store.unsent().last?.id == id, "and of one that is there, its shape is kept, and sent")
 }
 
 @MainActor
@@ -308,6 +395,23 @@ private func shots() async throws {
     expect(here?.id == id && there?.id == other && nowhere == nil, "one that is on two moments is known on each, and may go on a third")
     let found = await keeper.find(store.photo(id)!)
     expect(known?.id == id && found == "new" && store.photo(id)?.asset == "new", "on another phone it is found by its name in iCloud")
+
+    // It could not be written down, and its file could.
+    let unwritten = Place()
+    store = try unwritten.open()
+    shelf = FakeShelf()
+    shelf.isAllowed = false
+    keeper = Keeper(store: store, shelf: shelf)
+    photo = newID()
+    await keeper.came(photo, Shot(data: data, isProxy: true, at: began))
+    expect(store.waiting() == [.init(photo: photo, at: began, isProxy: true, asset: nil, hasFile: true)], "a shot that could not be written down before is written down when its file is")
+    // There was no room for that either.
+    try Database(unwritten.folder.appending(path: "line.sqlite")).script("DELETE FROM shots")
+    went = await keeper.keep(photo)
+    expect(went == .later(isForbidden: true) && store.waiting(photo)?.hasFile == true && contents(unwritten.folder, "Waiting").count == 1, "a file that nothing was written down of is not lost when the library refuses it")
+    shelf.isAllowed = true
+    brought = await keeper.bringIn()
+    expect(brought == .init() && shelf.has.count == 1 && store.waiting().isEmpty && contents(unwritten.folder, "Waiting").isEmpty, "and goes there once, when it may")
     places = []
 }
 private nonisolated(unsafe) var places: [Place] = []

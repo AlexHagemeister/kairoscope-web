@@ -131,7 +131,7 @@ private func store() throws {
 
     try store.remove(entry: both)
     expect(try store.entry(both) == nil && store.photos().isEmpty && contents(place.folder, "Copies").isEmpty, "deleting an entry takes its photos and their copies along")
-    expect(store.unsent().filter(\.isGone).map(\.id) == [both] && store.unsent().count == 2, "only that it is gone is left to send")
+    expect(!store.unsent().contains { $0.isGone } && store.unsent().count == 1, "the account never had it, so there is nothing to tell")
     let bytes = ["line.sqlite", "line.sqlite-wal"].compactMap { try? Data(contentsOf: place.folder.appending(path: $0)) }.reduce(Data(), +)
     expect(bytes.range(of: Data("By the river".utf8)) == nil && bytes.range(of: Data("So cold".utf8)) == nil && bytes.range(of: Data("It rained.".utf8)) != nil, "and nothing it said is left in the file")
 
@@ -282,7 +282,7 @@ private func racing() async throws {
     try store.put(entry, Photo(id: photo, entry: entry.id, ratio: 1, asset: "A"))
     let before = store.photo(photo)!
     try store.remove(photo: photo)
-    expect((try? store.put(before)) == nil && store.photo(photo) == nil && store.unsent().last?.isGone == true, "a photo that was taken off is not put back by what was read before")
+    expect((try? store.put(before)) == nil && store.photo(photo) == nil && store.unsent().map(\.id) == [entry.id], "a photo that was taken off is not put back by what was read before")
     try store.put(ratio: 2, of: photo)
     expect(store.photo(photo) == nil, "nor by what its file says")
     try store.remove(entry: entry.id)

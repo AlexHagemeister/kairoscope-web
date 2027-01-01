@@ -244,7 +244,8 @@ extension Store {
     }
     /// The account does not have it any more. Gives the photos that went. `at` is when it was deleted, and nil when that is not known to be so.
     ///
-    /// A deletion holds for what was there to be seen. Words that were written here since, and photos that never arrived, go on as
+    /// A deletion holds for what was there to be seen. Where a lost answer leaves that open, they were not: what comes back can be taken
+    /// off again, and words that are gone cannot be had back. Words that were written here since, and photos that never arrived, go on as
     /// a moment of their own. So nothing of it is brought back that someone deleted, and nothing is lost that nobody did.
     @discardableResult
     func takeOff(_ kind: Kind, _ id: String, at: String?, of person: String) throws -> [String] {
@@ -268,7 +269,7 @@ extension Store {
         if kind == .entry, let entry = try read(entry: id) {
             let (mine, left) = try (Content(entry), self.photos(of: id))
             let isNew = try !entry.isFromAccount && tried(id).isEmpty
-            let isNewlySaid = try !mine.isBare && !known(of: id, asSaidThere: true).contains { $0.saysTheSame(as: mine) }
+            let isNewlySaid = try !mine.isBare && !wasThere(mine, of: entry)
             // What the account lost without anybody deleting it goes there again if it was not all sent.
             let isLost = try at == nil && !mine.isBare && isUnsent(.entry, id)
             try database.run("DELETE FROM unsent WHERE kind = 'entry' AND id = ?", .text(id))

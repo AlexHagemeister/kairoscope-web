@@ -111,7 +111,7 @@ final class Store: Sendable {
     // MARK: how it is laid out
 
     /// One after another, and each only once. One that has been on a phone never changes: what comes next is a new one.
-    private static let steps = ["""
+    static let steps = ["""
         CREATE TABLE entries (
           id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, words TEXT, timing TEXT NOT NULL,
           version INTEGER, changed_at TEXT            -- the server's, once it has it

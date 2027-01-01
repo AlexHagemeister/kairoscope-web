@@ -41,11 +41,15 @@ extension Store {
     /// What was sent of it and not answered.
     func tried(_ entry: String) throws -> [Content] { try database.rows("SELECT tried FROM entries WHERE id = ?", .text(entry)) { $0.text(0) }.first.flatMap { $0 }.map(Content.readAll) ?? [] }
     private func base(_ entry: String) throws -> Content? { try database.rows("SELECT base FROM entries WHERE id = ?", .text(entry)) { $0.text(0) }.first.flatMap { $0 }.map(Content.read) }
-    /// Everything that the account may have of it. And what it says here, which `asSaidThere` leaves out while it was not sent.
-    func known(of entry: String, asSaidThere: Bool = false) throws -> [Content] {
-        var all = try [base(entry)].compactMap { $0 } + tried(entry)
-        if let now = try read(entry: entry), try !asSaidThere || !isUnsent(.entry, entry) { all.append(Content(now)) }
-        return all
+    /// Everything that the account may have of it, and what it says here.
+    func known(of entry: String) throws -> [Content] { try [base(entry), read(entry: entry).map(Content.init)].compactMap { $0 } + tried(entry) }
+    /// Whether the account certainly had these words of an entry that it says was deleted.
+    func wasThere(_ said: Content, of entry: Entry) throws -> Bool {
+        if try !isUnsent(.entry, entry.id) { return true }
+        if entry.isFromAccount { return try base(entry.id)?.saysTheSame(as: said) == true }
+        // No other device makes its ID, so one of those that were sent did arrive.
+        let tried = try tried(entry.id)
+        return tried.count == 1 && tried[0].saysTheSame(as: said)
     }
     /// How far a photo got (photos.sent).
     func sent(_ photo: String) throws -> Int { try database.rows("SELECT sent FROM photos WHERE id = ?", .text(photo)) { $0.whole(0) ?? 0 }.first ?? 0 }

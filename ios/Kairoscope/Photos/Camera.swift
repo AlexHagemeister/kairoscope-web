@@ -84,7 +84,7 @@ final class Camera: NSObject, Eye {
                 }
             }
         default:
-            if mayAsk { onCannot("Kairoscope may not use the camera.", true) }
+            if mayAsk { onCannot(eyeIsForbidden, true) }
         }
     }
 

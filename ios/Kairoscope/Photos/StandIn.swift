@@ -18,6 +18,8 @@ final class StandIn: Eye {
     /// How long the library takes, and how often it fails first.
     private static let library = Double(ProcessInfo.processInfo.environment["LIBRARY_SECONDS"] ?? "") ?? 0
     private static var fails = Int(ProcessInfo.processInfo.environment["LIBRARY_FAILS"] ?? "") ?? 0
+    /// As if they had said no to the camera: CAMERA_DENIED=1.
+    private static let isDenied = ProcessInfo.processInfo.environment["CAMERA_DENIED"] != nil
     static func slowLibrary() async throws {
         if fails > 0 {
             fails -= 1
@@ -28,6 +30,10 @@ final class StandIn: Eye {
 
     func prepare() {}
     func open(mayAsk: Bool) {
+        if StandIn.isDenied {
+            if mayAsk { onCannot(eyeIsForbidden, true) }
+            return
+        }
         if !isOpen { factor = 1 }
         isOpen = true
         draw()

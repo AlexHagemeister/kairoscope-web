@@ -115,7 +115,8 @@ final class Viewer: UIView, UIScrollViewDelegate, UITextFieldDelegate, UIGesture
         // One of several goes by itself. With the last one goes the moment.
         let only = all.count > 1 ? photo : nil
         let photos = all.filter { only == nil || $0.id == only }
-        let stays = !photos.isEmpty && photos.allSatisfy { $0.asset != nil || store.waiting($0.id)?.asset != nil || isOnItsWay($0.id) }
+        // What they took out of their library since is only here.
+        let stays = !photos.isEmpty && page?.isGone != true && photos.allSatisfy { $0.asset != nil || store.waiting($0.id)?.asset != nil || isOnItsWay($0.id) }
         let asks = !stays ? "it is nowhere else. erase it?" : only != nil || more.text.isEmpty ? "it stays in your photos. take it off?" : "the photo stays, your words go. take it off?"
         guard said == asks else {
             said = asks
@@ -235,6 +236,8 @@ final class Viewer: UIView, UIScrollViewDelegate, UITextFieldDelegate, UIGesture
         more.frame = CGRect(x: 32, y: y + 74, width: w - 64, height: words)
         // Right under the words, where they write.
         add.frame = CGRect(x: w / 2 - 32, y: y + 74 + words, width: 64, height: 44)
+        // It would show through the keyboard.
+        add.alpha = typed > 0 ? 0 : 1
         says.frame = CGRect(x: 36, y: add.frame.maxY, width: w - 72, height: high)
         settings.frame = CGRect(x: w / 2 - 70, y: says.frame.maxY + 4, width: 140, height: 44)
         remove.sizeToFit()
@@ -345,6 +348,7 @@ final class Viewer: UIView, UIScrollViewDelegate, UITextFieldDelegate, UIGesture
             }
         }
         required init?(coder: NSCoder) { fatalError() }
+        var isGone: Bool { if case .gone = last { true } else { false } }
         func tellAgain() { if let last { found(last) } }
         override func removeFromSuperview() {
             if let request { PHImageManager.default().cancelImageRequest(request) }

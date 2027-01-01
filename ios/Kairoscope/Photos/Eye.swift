@@ -23,6 +23,9 @@ protocol Eye: AnyObject {
     func shoot(_ done: @escaping (Result<Shot, Error>) -> Void) -> UIImage?
 }
 
+/// They said no to the camera.
+let eyeIsForbidden = "Kairoscope may not use the camera."
+
 @MainActor
 func makeEye() -> Eye {
     #if targetEnvironment(simulator)

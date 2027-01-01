@@ -150,8 +150,8 @@ final class Painter {
         let (text, face, isCentered) = (count(), count(), count() == 1)
         let (x, y) = (next(), next())
         let size = fontSize(face)
-        // Its letters reach no higher or lower than this, and how far to the side does not matter.
-        guard isHere(CGRect(x: x, y: y - 1.2 * size, width: 0, height: 1.7 * size), in: context) else {
+        // Its letters reach no higher or lower than this, and how far to the side does not matter, unless they are turned as on the disc.
+        guard abs(context.ctm.b) > 0.01 || isHere(CGRect(x: x, y: y - 1.2 * size, width: 0, height: 1.7 * size), in: context) else {
             at += 4
             return
         }

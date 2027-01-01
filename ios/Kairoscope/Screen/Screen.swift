@@ -315,7 +315,10 @@ final class Screen: UIViewController {
             catching.offer.leave()
             opening.choose(about, in: view, under: line.underHome)
         } else if what == "read" {
-            guard about.isEmpty || catching.isIdle else { return }
+            guard about.isEmpty || catching.isIdle else {
+                line.core.call("unread")
+                return
+            }
             if !about.isEmpty { catching.offer.leave() }
             opening.read(about, in: view)
         } else { catching.hear(what, about) }

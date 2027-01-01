@@ -64,7 +64,9 @@ final class Bench {
         core.onTell = { [unowned self] in told.append(($0, $1)) }
         core.onClick = { [unowned self] ring, _, _ in clicks.append(ring) }
         let began = Core.clock()
-        core.call("resize", size.width, size.height, 190, 120, [])
+        // With the rows of the time in view and of its name, as the app has them.
+        let row = { (top: Double, high: Double) in ["left": 0, "right": size.width, "top": top, "bottom": top + high] }
+        core.call("resize", size.width, size.height, 190, 120, [row(122, 18), row(152, 24)])
         resizeMs = Core.clock() - began
     }
     /// History is laid out in it, all at once.
@@ -135,7 +137,7 @@ final class Bench {
 
     /// Two fingers, over and over, until all of time is there, or back to the second.
     func zoomThroughTime(out: Bool) {
-        for _ in 0..<(out ? 12 : 14) {
+        for _ in 0..<(out ? 20 : 22) {
             let (x, y, near, far) = (size.width / 2, size.height * 0.7, 20.0, 190.0)
             let put = { (kind: Int, apart: Double) in
                 for (id, side) in [(1, -1.0), (2, 1.0)] { self.touch(kind, x + side * apart, y, id: id, first: id == 1) }

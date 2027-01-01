@@ -60,7 +60,7 @@ func pace(script: URL, fonts: URL, out: URL) throws {
             print("       all of time \(isOut ? "out" : "in "), \(what): \(all.count) frames, median \(f(median(all))) ms, 99% \(f(worst(all))), most \(all.suffix(3).map(f).joined(separator: " ")). core \(f(median(bench.coreMs))), most \(f(bench.coreMs.max() ?? 0)).\(isOut ? " Laying out history \(f(bench.resizeMs)), and the first frames \(f(first)) at most" : "")")
             expect(median(all) < 8, "that is quick enough")
             if isOut {
-                expect(bench.last("seen") != nil, "the world's history is there")
+                expect(bench.last("seen") != nil && bench.core.strings.contains("10 billion years ago"), "all of time is there, and its history")
                 bench.write("11-all-of-time, \(what)", to: out)
             }
         }

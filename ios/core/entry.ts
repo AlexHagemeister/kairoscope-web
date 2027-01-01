@@ -1,0 +1,457 @@
+// What Swift calls. The line, its gestures, and the disc are the web's own code, run as they are
+// (shim.ts, recorder.ts). Here is only what the web's screens do around them: what is being added, and
+// what there is. Swift keeps the dates that come out of here as they are, and never reads one.
+
+import { hide, motion, resize, screen, tick } from "./shim";
+import { Drawing, letGo, strings } from "./recorder";
+import { forget, unseen } from "./no-pictures";
+import { createFaces } from "@/app/app/add/disc/faces";
+import { createWheel, type Wheel } from "@/app/app/add/disc/wheel";
+import { startInstrument } from "@/app/app/line/instrument";
+import { createThings } from "@/app/app/line/things";
+import { jewel } from "@/app/app/jewel";
+import { settle } from "@/app/app/add/few-words";
+import { ENTRY_PROBLEMS, isBare, parseText, spokenName } from "@/core/entry";
+import type { Box, Item, Picture, Room } from "@/core/layout";
+import { toMinute } from "@/core/photo";
+import { takenAt } from "@/core/photo/file";
+import { add, diffSeconds, extent, formatGiven, fromUnixMs, givenAt, type EntryTiming, type GivenDate, type Moment } from "@/core/time";
+import { deviceZone, intlZones } from "@/core/time/intl-zones";
+import { momentAt, viewOf, xOf } from "@/core/view";
+import {
+  current, dateAt, discAt, given, isBlank, isOnTheDot, justNow, limitsOf, place, saidNothing, standing, turnedTo, unsaid,
+  type Disc, type Giving, type Grain, type WhenContext,
+} from "@/core/when";
+
+/** A moment on the line, with what was said about it. What it is without, such as words, is left out. */
+interface Entry {
+  id: string;
+  name: string;
+  words?: string;
+  timing: EntryTiming;
+}
+/** A photo of a moment. */
+interface Photo {
+  id: string;
+  entryId: string;
+  /** Where it goes among the moment's photos, lowest first. */
+  place: number;
+  taken?: GivenDate;
+  /** Width over height. */
+  ratio: number;
+}
+/** What one look at the line opens: a photo of a moment, or a moment that has none. */
+interface Page {
+  entry: string;
+  photo?: string;
+}
+
+const locale = new Intl.DateTimeFormat().resolvedOptions().locale;
+const zoneNow = () => new Intl.DateTimeFormat().resolvedOptions().timeZone;
+const present = () => fromUnixMs(Date.now());
+const contextNow = (): WhenContext => ({ now: present(), zones: intlZones, tz: zoneNow(), locale });
+
+const canvas = new Drawing();
+const returnText = new Drawing();
+const entries = new Map<string, Entry>();
+const photos = new Map<string, Photo>();
+let space: Room & { boxes: Box[] } = { height: 0, top: 0, bottom: 0, boxes: [] };
+let isBusy = false;
+let visited: string | undefined;
+/** The photo that was just put there. */
+let onTop = "";
+
+// --- what is being added, or given another date ---
+
+interface Adding {
+  giving: Giving;
+  /** When a finger on the dot began it. The point for it stands there. */
+  began: Moment | null;
+  /** They said when, and not only pointed at a place to begin from. */
+  isSaid: boolean;
+  /** Something that is on the line already. */
+  changes: string | null;
+  context: WhenContext;
+}
+let adding: Adding | null = null;
+
+const wordsOf = ({ giving }: Adding) => {
+  const date = giving.chosen ? current(giving) : null;
+  return date ? formatGiven(date, locale) : "just now";
+};
+function begin(next: Adding) {
+  adding = next;
+  things.setComposing(true);
+  tellWhen();
+}
+function tellWhen() {
+  if (!adding) return;
+  things.setDraft(adding.giving.timing);
+  native.tell("when", wordsOf(adding));
+}
+function addAt(date: GivenDate | null): boolean {
+  if (adding || isBusy) return false;
+  const context = contextNow();
+  native.tell("began", date ? "then" : "now");
+  begin({ giving: given({ start: date ?? justNow(context), end: null }, date !== null), began: date ? null : context.now, isSaid: false, changes: null, context });
+  return true;
+}
+function say(giving: Giving) {
+  if (!adding) return;
+  adding = { ...adding, giving, isSaid: giving.chosen };
+  tellWhen();
+}
+function end() {
+  adding = null;
+  closeDisc();
+  things.setDraft(null);
+  things.setComposing(false);
+}
+
+// --- the line ---
+
+const things = createThings(canvas as unknown as HTMLCanvasElement, [], {
+  onOpen: (ids, picture) => open(ids.flatMap(pagesOf), picture ?? visited),
+  onSpread: (ids, { sheets }) => open(ids.flatMap((id): Page[] => {
+    const photo = photos.get(id);
+    return photo ? [{ entry: photo.entryId, photo: id }] : [];
+  }), sheets[0]),
+  onClose() {},
+  goTo: (gaze) => instrument.goTo(gaze),
+  heading: () => instrument.heading(),
+  onHistorySeen() {},
+  onPoint(date, isLifted) {
+    native.tell("pointed", date && !isLifted ? formatGiven(date, locale) : "");
+    if (!date || !isLifted) return;
+    if (adding) return sayAt(date);
+    native.tell("touched", "");
+    if (!addAt(JSON.stringify(date) === JSON.stringify(justNow(contextNow())) ? null : date)) return;
+    native.tell("alone", "");
+    native.tell("settled", "");
+  },
+  onMark: (fine) => native.click(fine, 0.5, 0),
+  canAdd: () => !adding && !isBusy,
+  onAdd(date) {
+    native.tell("touched", "");
+    return addAt(date);
+  },
+  onAddAlone: () => native.tell("alone", ""),
+  onAddSettled: () => native.tell("settled", ""),
+  isAddUntouched: () => !isMeant,
+  onAddTakenBack() {
+    end();
+    native.tell("taken back", "");
+  },
+  onTouched: () => native.tell("touched", ""),
+  onSay: (date) => sayAt(date),
+  onUnseen() {},
+  room: () => space,
+  header: () => space.boxes,
+  note: () => null,
+});
+/** Something was done with what a tap began, so a second tap does not take it back. */
+let isMeant = false;
+function sayAt(date: GivenDate) {
+  if (adding) say(place(adding.giving, date));
+  turnToAnswer();
+}
+
+const instrument = startInstrument(canvas as unknown as HTMLCanvasElement, returnText as unknown as HTMLElement, things, {
+  onCaption: (text) => native.tell("caption", text),
+  onAge() {},
+  onAway: (isAway) => native.tell("away", isAway ? "yes" : ""),
+  onMoved: (how) => native.tell("moved", how),
+  scrolls: () => false,
+})!;
+
+const photosOf = (entryId: string) =>
+  [...photos.values()].filter((photo) => photo.entryId === entryId).sort((a, b) => a.place - b.place || (a.id < b.id ? -1 : 1));
+function pagesOf(entry: string): Page[] {
+  const own = photosOf(entry);
+  return own.length > 0 ? own.map(({ id }) => ({ entry, photo: id })) : [{ entry }];
+}
+function open(pages: Page[], picture?: string) {
+  native.tell("open", JSON.stringify({ pages, at: Math.max(0, pages.findIndex(({ photo }) => photo !== undefined && photo === picture)) }));
+}
+function lay() {
+  const counts = new Map<string, number>();
+  for (const { entryId } of photos.values()) counts.set(entryId, (counts.get(entryId) ?? 0) + 1);
+  // One that says nothing and has no photo is not shown (API.md).
+  const items = [...entries.values()].filter((entry) => !isBare(entry) || counts.has(entry.id)).map((entry): Item =>
+    ({ id: entry.id, kind: "own", name: spokenName(entry, counts.get(entry.id)), ...(isBare(entry) && { unnamed: true as const }), timing: entry.timing }));
+  const pictures = [...photos.values()].filter(({ entryId }) => entries.has(entryId)).map((photo): Picture => ({ ...photo, ...(photo.id === onTop && { onTop: true }) }));
+  things.setOwn("me", items, pictures, false, null);
+}
+/** Where the point for what is being added is, in px from the left. */
+function pointX({ began, giving, context }: Adding): number {
+  const view = viewOf(instrument.heading(), present(), canvas.clientWidth);
+  const date = current(giving);
+  let at = began;
+  if (!at || giving.chosen) {
+    if (!date) return view.width / 2;
+    const { from, to } = extent(date, context.zones, present());
+    at = add(from, diffSeconds(to, from) / 2);
+  }
+  return Math.min(view.width, Math.max(0, xOf(at, view)));
+}
+
+// --- the disc ---
+
+let wheel: Wheel | null = null;
+let faces: ReturnType<typeof createFaces> | null = null;
+let disc: { canvas: Drawing; of: Disc } | null = null;
+let isAwake = false;
+let before = 0;
+let grain: Exclude<Grain, "minute"> = "year";
+
+const wheelFor = ({ giving, changes }: Adding, of: Disc) => ({ disc: of, limits: limitsOf(giving, changes === null), stand: standing(of, giving) });
+function openDisc(width: number, height: number, scale: number) {
+  if (!adding) return;
+  Object.assign(globalThis, { devicePixelRatio: scale });
+  const drawing = new Drawing();
+  disc = { canvas: drawing, of: discAt(adding.context) };
+  faces = createFaces(drawing as unknown as HTMLCanvasElement, { words: "Cormorant", plain: "Jost" }, () => motion.matches);
+  faces.lay(width, height, false);
+  wheel = createWheel(wheelFor(adding, disc.of), () => motion.matches, {
+    onReading: (stand) => {
+      const date = stand && disc && dateAt(disc.of, stand);
+      if (date) native.tell("when", formatGiven(date, locale));
+    },
+    onRest(stand) {
+      if (!adding || !disc) return;
+      const date = dateAt(disc.of, stand);
+      say(date ? turnedTo(adding.giving, date) : saidNothing(adding.giving, adding.context));
+      turnToAnswer();
+    },
+    click: (ring, loud, late) => native.click(ring, loud, late),
+    onMove: () => { isAwake = true; },
+  });
+  isAwake = true;
+}
+/** An answer that came some other way turns it there. One that it said itself stays where it came to rest. */
+function turnToAnswer() {
+  if (!wheel || !adding || !disc) return;
+  const next = wheelFor(adding, disc.of);
+  wheel.set(next);
+  const { told } = wheel;
+  if (next.stand.said && next.stand.said === told.said && JSON.stringify(dateAt(disc.of, next.stand)) === JSON.stringify(dateAt(disc.of, told))) return;
+  wheel.go(next.stand);
+}
+function closeDisc() {
+  // What it was turning to is what they meant.
+  if (adding) wheel?.finish();
+  wheel = faces = disc = null;
+}
+function drawDisc(time: number) {
+  if (!wheel || !faces || !isAwake) return;
+  const seconds = before ? Math.min(0.05, Math.max(0.001, (time - before) / 1000)) : 1 / 60;
+  before = time;
+  isAwake = false;
+  wheel.tick(seconds);
+  const isEasing = faces.draw({ disc: wheel.disc, gears: wheel.gears, at: wheel.at, stand: wheel.stand, px: wheel.px, leads: wheel.leads }, seconds);
+  isAwake ||= isEasing || wheel.isMoving;
+  if (!isAwake) before = 0;
+}
+
+const LATELY_S = 12 * 3600;
+const KINDS = ["down", "move", "up", "cancel"] as const;
+
+const calls = {
+  strings,
+  /** One frame. Says what there is to draw: 1 the line, 2 the disc. */
+  frame(time: number): number {
+    tick(time);
+    drawDisc(time);
+    const has = (one: Drawing | undefined) => one?.recorder.isNew ?? false;
+    return (has(canvas) ? 1 : 0) + (has(disc?.canvas) ? 2 : 0);
+  },
+  /** What to draw: numbers, how many of them, and how strongly. Taken only to be drawn, since an image is sent once. */
+  drawn(which: number) {
+    const from = which === 1 ? canvas : disc!.canvas;
+    from.recorder.isNew = false;
+    from.recorder.taken = true;
+    return [from.recorder.out, from.recorder.length, from.strength];
+  },
+  letGo,
+  resize(width: number, height: number, top: number, bottom: number, boxes: Box[]) {
+    space = { height, top, bottom, boxes };
+    for (const one of [canvas, returnText]) Object.assign(one, { clientWidth: width, clientHeight: height });
+    Object.assign(screen, { innerWidth: width, innerHeight: height });
+    Object.assign(globalThis, { innerWidth: width, innerHeight: height });
+    resize();
+  },
+  hide,
+  calm(isCalm: boolean) {
+    motion.matches = isCalm;
+  },
+  /** Something else has the screen. */
+  busy(is: boolean) {
+    isBusy = is;
+  },
+
+  touch(kind: number, id: number, x: number, y: number, time: number, isFirst: boolean, onReturn: boolean) {
+    if (kind === 0 && isFirst) isMeant = false;
+    (onReturn ? returnText : canvas).dispatch(`pointer${KINDS[kind]}`, { pointerId: id, clientX: x, clientY: y, timeStamp: time, isPrimary: isFirst, button: 0, pointerType: "touch" });
+  },
+  /** Whether a finger there is on the dot, so that what it will begin can get ready. */
+  onDot(x: number): boolean {
+    if (adding || isBusy) return false;
+    const view = viewOf(instrument.heading(), present(), canvas.clientWidth);
+    return isOnTheDot(momentAt(x, view), view, present());
+  },
+  /** As a tap on the dot does, for someone who cannot see where it is. */
+  addNow() {
+    native.tell("touched", "");
+    if (!addAt(null)) return;
+    native.tell("alone", "");
+    native.tell("settled", "");
+  },
+  returnToNow: () => instrument.returnToNow(),
+
+  openDisc,
+  closeDisc,
+  /** True when a finger that came down took hold of it. */
+  turn(kind: number, id: number, x: number, y: number, time: number): boolean {
+    if (!wheel || !faces) return false;
+    if (kind === 0) {
+      const hit = faces.hit(x, y);
+      if (wheel.isHeld || !hit || isBlank({ at: wheel.at, said: null }, hit)) return false;
+      grain = hit;
+      wheel.down(id, hit, faces.along(hit, x, y), x, y, time);
+    } else if (kind === 1) wheel.move(id, faces.along(grain, x, y), x, y, time);
+    else wheel.up(id, time, kind === 3);
+    return true;
+  },
+
+  /** Everything there is, as Swift kept it. */
+  have(all: string) {
+    const has = JSON.parse(all) as { entries: Entry[]; photos: Photo[] };
+    entries.clear();
+    photos.clear();
+    for (const one of has.entries) entries.set(one.id, one);
+    for (const one of has.photos) photos.set(one.id, one);
+    lay();
+  },
+  meant() {
+    isMeant = true;
+  },
+  /** A photo was taken at that time, in ms. Gives when it is, as the line keeps it, and where its point is. */
+  took(ms: number): string {
+    if (!adding) return "";
+    const taken = givenAt(fromUnixMs(ms), "second", deviceZone, zoneNow());
+    if (!adding.giving.chosen) say({ ...adding.giving, timing: { start: toMinute(taken), end: null } });
+    return JSON.stringify({ timing: adding.giving.timing, taken, x: pointX(adding) });
+  },
+  /** One was chosen, and this is what its file says. It stands where it was taken, unless they said when themselves. */
+  chose(when: string, fraction: string, offset: string): string {
+    if (!adding) return "";
+    const taken = takenAt(when || undefined, fraction || undefined, offset || undefined);
+    const isPast = taken && diffSeconds(present(), extent(taken, intlZones, present()).from) >= 0;
+    if (taken && isPast && !adding.isSaid) say(place(adding.giving, toMinute(taken)));
+    return JSON.stringify({ timing: adding.giving.timing, taken: isPast ? taken : null, x: pointX(adding) });
+  },
+  /** Something was written and no photo taken. Gives when it is: just now is when the line was tapped. */
+  wrote: (): string => (adding ? JSON.stringify({ timing: adding.giving.timing, x: pointX(adding) }) : ""),
+  /**
+   * What was written, as it can be kept: a title that outgrew its line goes to the words, and what has nothing to see in it
+   * counts as not given. Or what is wrong with it, in words.
+   */
+  reads(title: string, more: string): string {
+    const { name, words } = settle(title, more);
+    const parsed = parseText(name.trim(), words.trim());
+    return JSON.stringify(parsed.ok ? parsed.value : { problem: ENTRY_PROBLEMS[parsed.problem] });
+  },
+  /** It has landed, and the line goes home. */
+  land(one: string) {
+    const { entry, photo } = JSON.parse(one) as { entry: Entry; photo?: Photo };
+    entries.set(entry.id, entry);
+    if (photo) photos.set(photo.id, photo);
+    things.place(entry.id, entry.timing);
+    lay();
+    end();
+  },
+  /** This photo lies on top of its stack, until another one does or none. */
+  top(id: string) {
+    if (id === onTop) return;
+    onTop = id;
+    lay();
+  },
+  /** The photo itself has come, and may be another shape than what the camera showed. */
+  put(one: string) {
+    const photo = JSON.parse(one) as Photo;
+    if (!photos.has(photo.id)) return;
+    forget(photo.id);
+    photos.set(photo.id, photo);
+    lay();
+  },
+  /** A moment that is there gets another photo, and stays where it is. */
+  join(one: string) {
+    const photo = JSON.parse(one) as Photo;
+    if (!entries.has(photo.entryId)) return;
+    photos.set(photo.id, photo);
+    lay();
+  },
+  /** One photo goes, and its moment stays. */
+  part(id: string) {
+    forget(id);
+    if (photos.delete(id)) lay();
+  },
+  unseen,
+  /** Swift let these small copies go. They are asked for again when they are seen. */
+  forget(ids: readonly string[]) {
+    ids.forEach(forget);
+  },
+  /** Looks at a moment, and opens it with that photo of it. */
+  visit(id: string, photo: string) {
+    visited = photo;
+    things.visit(id);
+    visited = undefined;
+  },
+  /** Whether it was so lately that another photo of it is likely taken now, and not one that is there already. */
+  isLately(id: string): boolean {
+    const start = entries.get(id)?.timing.start;
+    return !!start && start !== "unknown" && diffSeconds(present(), extent(start, intlZones, present()).from) < LATELY_S;
+  },
+  /** Nobody says when any more. */
+  unsay() {
+    if (!adding || adding.changes) return;
+    say(unsaid(adding.giving, adding.context));
+    turnToAnswer();
+  },
+  /** Gives something that is there another date. */
+  edit(id: string) {
+    const entry = entries.get(id);
+    if (entry && !adding) begin({ giving: given(entry.timing, true), began: null, isSaid: true, changes: id, context: contextNow() });
+  },
+  /** Gives the date it has now. On the line it stays where it was until that is written down (land). */
+  keep(): string {
+    closeDisc();
+    return adding?.changes && entries.has(adding.changes) ? JSON.stringify(adding.giving.timing) : "";
+  },
+  close: end,
+  /** Something else is said about it now. */
+  say(id: string, name: string, words: string) {
+    const entry = entries.get(id);
+    if (!entry) return;
+    entries.set(id, { id, name, timing: entry.timing, ...(words && { words }) });
+    lay();
+  },
+  /** A moment goes, and its photos with it. */
+  remove(id: string) {
+    for (const photo of photosOf(id)) {
+      forget(photo.id);
+      photos.delete(photo.id);
+    }
+    if (entries.delete(id)) lay();
+  },
+  when(id: string): string {
+    const start = entries.get(id)?.timing.start;
+    return start && start !== "unknown" ? formatGiven(start, locale) : "";
+  },
+  /** Where the stack with this photo on top lies, or nothing. */
+  lies: (id: string) => things.lies(id),
+  /** The click, at 48,000 samples a second. */
+  jewel: (ring: number) => [...jewel(2 * ring - 4)],
+};
+export type Calls = typeof calls;
+Object.assign(globalThis, { kairoscope: calls });

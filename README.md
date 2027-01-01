@@ -2,12 +2,13 @@
 
 An instrument for observing the lived moment. Your life on the same line as all of time: ticks flow from right to left through a gold dot, which is the present. Pinch to zoom from a millisecond out to the Big Bang, drag to look back, double-tap to return. The history of the world and the universe is on the line already. Sign in (by invitation for now) to add your own moments and stretches of time, with words and photos, as exactly or as loosely as you remember them.
 
-It is made for the phone. A native iPhone app will take over from this web app, and keeps its design and everything under the screens.
+It is made for the phone. A native iPhone app, begun in `ios`, will take over from this web app, and keeps its design and everything under the screens.
 
 - `/app` is the app. `/` still serves the prototype, `index.html`: one self-contained file, no build step, no dependencies beyond Google Fonts. The app moves to `/` when Alex says so.
 - `VISION.md` says what Kairoscope is and where it could go. `CLAUDE.md` says how agents build it.
 - `DESIGN.md` is the specification of how it looks, sounds, and moves, with what Alex has settled and what waits for him. Read it before changing anything a person sees or hears.
 - `src/core` holds the logic a native app takes as it is: time, the ruler, the layout, dates in a person's own words, and the curated history.
+- `ios` is the iPhone app, in Swift. `CLAUDE.md` says how to build and check it.
 - `src/app/api/v1/API.md` is the contract for reading and saving entries, for the web app and a native one alike.
 
 ## Run

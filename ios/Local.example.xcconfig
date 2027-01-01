@@ -1,0 +1,6 @@
+// Copy this file to Local.xcconfig, which git leaves alone, and fill in both.
+
+// Ten letters and digits. Xcode > Settings > Accounts shows it once you have signed in there.
+DEVELOPMENT_TEAM =
+// Any name of your own that nobody else uses. A phone that has the small test needs the test's: then this installs over it and takes over what is on its line.
+PRODUCT_BUNDLE_IDENTIFIER = com.example.kairoscope-try

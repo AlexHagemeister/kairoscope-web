@@ -1,0 +1,129 @@
+import UIKit
+
+/// All there is: the line, and what comes up under it or over it. It only puts the parts together and says what one has to do with
+/// another: LineView runs the line, Catching adds to it, and Opening shows what is on it.
+@MainActor
+final class Screen: UIViewController {
+    private let line: LineView
+    private let catching: Catching
+    private let opening: Opening
+    private let store: Store
+
+    init(store: Store) {
+        let shelf = Library()
+        let keeper = Keeper(store: store, shelf: shelf)
+        self.store = store
+        line = LineView(store: keeper.store)
+        catching = Catching(line: line, keeper: keeper, shelf: shelf)
+        opening = Opening(line: line, keeper: keeper)
+        super.init(nibName: nil, bundle: nil)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = Look.ground
+        for one in [line, catching.panel, catching.offer] { view.addSubview(one) }
+        catching.panel.host = self
+        line.onTell = { [weak self] what, about in self?.hear(what, about) }
+        line.onTouch = { [weak self] in
+            guard let self, catching.offer.isTyping else { return }
+            catching.offer.leave()
+        }
+        catching.onSay = { [weak self] in self?.opening.say($0, $1, "") ?? true }
+        catching.onProblem = { [weak self] in self?.tell($0, inSettings: $1) }
+        opening.onProblem = { [weak self] in self?.tell($0) }
+        opening.onTakenOff = { [weak self] in self?.catching.offersBack($0, $1) }
+        opening.onWhen = { [weak self] in self?.catching.change($0) }
+        opening.onAdd = { [weak self] in self?.catching.add(to: $0) }
+        catching.onBack = { [weak self] in self?.opening.comeBack(with: $0, known: $1) }
+        catching.onNews = { [weak self] in self?.opening.lookAgain(at: $0) }
+
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(left), name: UIApplication.didEnterBackgroundNotification, object: nil)
+        center.addObserver(self, selector: #selector(cameBack), name: UIApplication.willEnterForegroundNotification, object: nil)
+        center.addObserver(self, selector: #selector(keyboard), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
+        catching.findLost()
+        line.show()
+    }
+    private var hasAppeared = false
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if presentedViewController == nil { tellNext() }
+        guard !hasAppeared else { return }
+        hasAppeared = true
+        if store.hasBegunAnew { tell("What was on your line could not be read. It was put aside on this phone, and the line begins anew.") { [store] in store.wasTold() } }
+        catching.bringIn()
+    }
+
+    private func hear(_ what: String, _ about: String) {
+        if what == "open" {
+            guard catching.isIdle else { return }
+            catching.offer.leave()
+            opening.open(about, in: view)
+        } else { catching.hear(what, about) }
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let size = view.bounds.size
+        line.frame = view.bounds
+        // By its place and size, since the keyboard moves it.
+        catching.offer.bounds.size = CGSize(width: size.width, height: 44)
+        catching.offer.center = CGPoint(x: size.width / 2, y: size.height - line.foot - 20)
+        catching.panel.frame = CGRect(x: 0, y: line.underRaised, width: size.width, height: size.height - line.underRaised)
+        opening.layout(view.bounds)
+    }
+
+    /// One after another, since UIKit shows none over one that has another over it already.
+    private var tellings: [UIAlertController] = []
+    private func tellNext() {
+        // Before there is a window UIKit shows nothing, and it waits until there is one (viewDidAppear).
+        guard viewIfLoaded?.window != nil, let next = tellings.first else { return }
+        (presentedViewController ?? self).present(next, animated: true)
+    }
+    /// Something that has to be said, wherever they are by now.
+    private func tell(_ words: String, inSettings: Bool = false, then: @escaping () -> Void = {}) {
+        let alert = UIAlertController(title: nil, message: words, preferredStyle: .alert)
+        let isOver = { [weak self] in
+            self?.tellings.removeFirst()
+            self?.tellNext()
+        }
+        if inSettings {
+            alert.addAction(UIAlertAction(title: "Settings", style: .default) { _ in
+                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                isOver()
+            })
+        }
+        alert.addAction(UIAlertAction(title: "OK", style: .cancel) { _ in
+            then()
+            isOver()
+        })
+        tellings.append(alert)
+        if tellings.count == 1 { tellNext() }
+    }
+
+    @objc private func left() {
+        opening.left()
+        catching.left()
+        line.rest(true)
+    }
+    @objc private func cameBack() {
+        catching.bringIn()
+        line.rest(false)
+        catching.cameBack()
+    }
+    @objc private func keyboard(_ note: Notification) {
+        guard let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+        let (offer, panel) = (catching.offer, catching.panel)
+        let over = max(0, view.bounds.height - view.convert(end, from: nil).minY)
+        let isOver = over > line.foot && offer.isTyping
+        UIView.animate(withDuration: note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25) {
+            offer.transform = isOver ? CGAffineTransform(translationX: 0, y: -(over + 8 - (self.view.bounds.height - offer.center.y - 22))) : .identity
+            offer.isOver = isOver
+            panel.typed = over
+            panel.layoutIfNeeded()
+        }
+    }
+}

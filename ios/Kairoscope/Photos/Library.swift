@@ -1,0 +1,125 @@
+import Photos
+import UIKit
+
+/// The person's own photo library. Photos live there, and here only until it has them (Keeper): this is how one goes in, and how
+/// it is found again.
+struct Library: Shelf {
+    static var status: PHAuthorizationStatus { PHPhotoLibrary.authorizationStatus(for: .readWrite) }
+    /// "Limited" is enough, since the phone adds what an app saves to what it may see.
+    var isAllowed: Bool { Library.status == .authorized || Library.status == .limited }
+    var wasAsked: Bool { Library.status != .notDetermined }
+    func ask() async -> Bool {
+        if !wasAsked { _ = await PHPhotoLibrary.requestAuthorization(for: .readWrite) }
+        return isAllowed
+    }
+
+    private static func asset(_ id: String) -> PHAsset? { PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject }
+    func has(_ asset: String) -> Bool { Library.asset(asset) != nil }
+
+    /// The file as it came from the camera.
+    func keep(_ shot: Shot, named: @escaping @Sendable (String) -> Void) async throws -> String {
+        do { return try await put(shot, as: shot.isProxy ? .photoProxy : .photo, named) }
+        // The phone clears away what it needs to finish one, if that waits for long. What there is of it is a photo too.
+        catch let error as PHPhotosError where shot.isProxy && error.code == .invalidResource { return try await put(shot, as: .photo, named) }
+    }
+    private func put(_ shot: Shot, as kind: PHAssetResourceType, _ named: @escaping @Sendable (String) -> Void) async throws -> String {
+        var id: String?
+        #if targetEnvironment(simulator)
+        try await StandIn.slowLibrary()
+        #endif
+        try await PHPhotoLibrary.shared().performChanges {
+            let request = PHAssetCreationRequest.forAsset()
+            request.addResource(with: kind, data: shot.data, options: nil)
+            request.creationDate = shot.at
+            id = request.placeholderForCreatedAsset?.localIdentifier
+            if let id { named(id) }
+        }
+        guard let id else { throw ShelfProblem.failed }
+        return id
+    }
+
+    func file(_ id: String) async -> InLibrary? {
+        guard let asset = Library.asset(id) else { return nil }
+        let all = PHAssetResource.assetResources(for: asset)
+        // The phone is still working on it (deferred photo delivery), and this is not the file yet.
+        guard !all.contains(where: { $0.type == .photoProxy }), let one = all.first(where: { $0.type == .photo }), let original = await Library.data(of: one) else { return nil }
+        guard all.contains(where: { $0.type == .fullSizePhoto }) else { return InLibrary(original: original) }
+        // Without how it looks now, it would be shown as it does not look.
+        guard let edited = await Library.edited(asset) else { return nil }
+        return InLibrary(original: original, edited: edited)
+    }
+    private static func data(of one: PHAssetResource) async -> Data? {
+        let options = PHAssetResourceRequestOptions()
+        options.isNetworkAccessAllowed = false
+        return await withCheckedContinuation { done in
+            // It calls back on one queue, one piece after another.
+            nonisolated(unsafe) var all = Data()
+            PHAssetResourceManager.default().requestData(for: one, options: options) { all.append($0) } completionHandler: { done.resume(returning: $0 == nil ? all : nil) }
+        }
+    }
+    private static func edited(_ asset: PHAsset) async -> Data? {
+        let options = PHImageRequestOptions()
+        options.isNetworkAccessAllowed = false
+        options.version = .current
+        options.deliveryMode = .highQualityFormat
+        return await withCheckedContinuation { done in
+            PHImageManager.default().requestImageDataAndOrientation(for: asset, options: options) { data, _, _, _ in done.resume(returning: data) }
+        }
+    }
+
+    func libraryIds(_ ids: [String]) async -> [String: String] {
+        await Task.detached(priority: .utility) {
+            PHPhotoLibrary.shared().cloudIdentifierMappings(forLocalIdentifiers: ids).compactMapValues { try? $0.get().archivalStringValue }
+        }.value
+    }
+
+    func asset(of libraryId: String) async -> String? {
+        await Task.detached(priority: .userInitiated) {
+            guard let name = PHCloudIdentifier(archivalStringValue: libraryId) else { return nil }
+            return try? PHPhotoLibrary.shared().localIdentifierMappings(for: [name])[name]?.get()
+        }.value
+    }
+
+    // MARK: opening one
+
+    enum Found {
+        /// The best there is so far. The last one is the photo itself.
+        case image(UIImage, isWhole: Bool)
+        /// It is not in the library any more.
+        case gone
+        /// It may be there, and Kairoscope is not allowed to see it.
+        case hidden
+        /// The library has not taken it yet.
+        case waiting
+        /// It never will, since the photo was lost before the camera had finished it.
+        case onlyCopy
+        /// It is in iCloud, and could not be fetched.
+        case unreached
+    }
+
+    /// Opens the real one. Calls back more than once: a small one first, if there is one.
+    @discardableResult
+    static func open(_ id: String, for size: CGSize, _ found: @escaping @MainActor (Found) -> Void) -> PHImageRequestID? {
+        guard status == .authorized || status == .limited else {
+            Task { @MainActor in found(.hidden) }
+            return nil
+        }
+        guard let asset = asset(id) else {
+            // With only some photos allowed, one that was chosen and is not among them looks the same as one that is gone.
+            let isHidden = status == .limited
+            Task { @MainActor in found(isHidden ? .hidden : .gone) }
+            return nil
+        }
+        let options = PHImageRequestOptions()
+        options.deliveryMode = .opportunistic
+        options.isNetworkAccessAllowed = true
+        options.resizeMode = .fast
+        return PHImageManager.default().requestImage(for: asset, targetSize: size, contentMode: .aspectFit, options: options) { image, info in
+            let isWhole = (info?[PHImageResultIsDegradedKey] as? Bool) != true
+            Task { @MainActor in
+                if let image { found(.image(image, isWhole: isWhole)) }
+                else if info?[PHImageErrorKey] != nil { found(.unreached) }
+            }
+        }
+    }
+}

@@ -1,0 +1,324 @@
+// Runs in CI, where there is no Mac: what the iPhone app runs of the web's code is bundled as the app's build does it, and
+// then used as Swift uses it. A change on the web that breaks the app fails here, and not on a phone.
+
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { createContext, runInContext } from "node:vm";
+import type { Calls } from "./entry";
+import type {} from "./native";
+import { OP } from "./recorder";
+
+const folder = mkdtempSync(path.join(tmpdir(), "kairoscope-core-"));
+let script = "";
+beforeAll(() => {
+  const out = path.join(folder, "core.js");
+  const { success, stderr } = Bun.spawnSync([process.execPath, path.join(import.meta.dir, "build.mjs"), out]);
+  if (!success) throw new Error(stderr.toString());
+  script = readFileSync(out, "utf8");
+});
+afterAll(() => rmSync(folder, { recursive: true }));
+
+const [WIDTH, HEIGHT] = [393, 852];
+const LINE = HEIGHT / 2;
+
+/** What Core.swift is to the bundle: a clock, a ruler for words, and ears. */
+function phone() {
+  const told: [what: string, about: string][] = [];
+  const logged: string[] = [];
+  const clicks: number[] = [];
+  const copies = new Set<string>();
+  let now = 1000;
+  const context = createContext({
+    native: {
+      clock: () => now,
+      measure: (text: string, font: string) => text.length * parseFloat(/([\d.]+)px/.exec(font)?.[1] ?? "12") * 0.45,
+      sizeOf: (id: string) => (copies.has(id) ? [270, 360] : [0, 0]),
+      tell: (what: string, about: string) => told.push([what, about]),
+      click: (ring: number) => clicks.push(ring),
+      log: (text: string) => logged.push(text),
+    },
+  });
+  runInContext(script, context);
+  const core = (context as { kairoscope: Calls }).kairoscope;
+  const run = (ms: number) => {
+    for (const end = now + ms; now < end;) core.frame((now += 1000 / 60));
+  };
+  const touch = (kind: number, x: number, y = LINE) => core.touch(kind, 1, x, y, now, true, false);
+  core.resize(WIDTH, HEIGHT, 190, 120, []);
+  return {
+    core, told, logged, clicks, copies, run,
+    last: (what: string) => told.findLast(([one]) => one === what)?.[1],
+    tap(x: number, y = LINE) {
+      touch(0, x, y);
+      run(50);
+      touch(2, x, y);
+      run(1500);
+    },
+    drag(from: number, to: number, x = 200) {
+      touch(0, x, from);
+      for (let i = 1; i <= 15; i++) {
+        run(16);
+        touch(1, x, from + ((to - from) * i) / 15);
+      }
+      touch(2, x, to);
+      run(1200);
+    },
+  };
+}
+/** Reads a drawing as Painter.swift does, and says which images it shows that were never sent. `has` counts how often each was. */
+function unsent(numbers: Float64Array, length: number, has: Map<number, number>): number[] {
+  const missing: number[] = [];
+  const paint = (at: number) => (numbers[at] === 0 ? 5 : 2 + [0, 4, 6, 3][numbers[at]] + 1 + 5 * numbers[at + 2 + [0, 4, 6, 3][numbers[at]]]);
+  for (let at = 0; at < length;) {
+    const op = numbers[at++];
+    if (op === OP.concat || op === OP.set) at += 6;
+    else if (op === OP.fill || op === OP.stroke || op === OP.clip) {
+      at += 1 + numbers[at] + (op === OP.stroke ? 2 : 0);
+      if (op !== OP.clip) at += paint(at);
+    } else if (op === OP.text) at += 9;
+    else if (op === OP.image) {
+      if (!has.has(numbers[at])) missing.push(numbers[at]);
+      at += 10;
+    } else if (op === OP.photo) at += 10;
+    else if (op === OP.define) {
+      has.set(numbers[at], (has.get(numbers[at]) ?? 0) + 1);
+      at += 4 + numbers[at + 3];
+    } else if (op !== OP.save && op !== OP.restore) throw new Error(`No such drawing: ${op}`);
+  }
+  return missing;
+}
+const day = (year: number, month: number, date: number, hour = 12) => ({ v: 1, from: { year, month, day: date, hour, minute: 5 }, about: false });
+const at = (start: object) => ({ start, end: null });
+
+describe("the core of the iPhone app", () => {
+  test("draws the line and says what time it is", () => {
+    const { core, run, last, logged } = phone();
+    core.have('{"entries":[],"photos":[]}');
+    run(500);
+    expect(core.frame(1e6) & 1).toBe(1);
+    const [numbers, length] = core.drawn(1) as [Float64Array, number, number];
+    expect(length).toBeGreaterThan(300);
+    expect(numbers.length).toBeGreaterThanOrEqual(length);
+    expect(last("caption")).toContain(":");
+    expect(logged).toEqual([]);
+  });
+
+  test("a photo taken from the dot stands on the line, and a tap on it opens it", () => {
+    const { core, run, last, tap, copies, logged } = phone();
+    core.have('{"entries":[],"photos":[]}');
+    run(100);
+    expect([core.onDot(WIDTH / 2), core.onDot(WIDTH / 2 - 60)]).toEqual([true, false]);
+    tap(WIDTH / 2);
+    expect([last("began"), last("when"), last("alone"), last("settled")]).toEqual(["now", "just now", "", ""]);
+    core.meant();
+    const { timing, taken, x } = JSON.parse(core.took(Date.now()));
+    expect(x).toBeGreaterThan(0);
+    expect(timing.start.from.second).toBeUndefined();
+    expect(taken.from.second).toBeNumber();
+    copies.add("p");
+    core.land(JSON.stringify({ entry: { id: "e", name: "", timing }, photo: { id: "p", entryId: "e", place: 1, taken, ratio: 0.75 } }));
+    run(3000);
+    const lies = core.lies("p")!;
+    expect(lies.size).toBeGreaterThan(40);
+    tap(lies.x, lies.y);
+    expect(JSON.parse(last("open")!)).toEqual({ pages: [{ entry: "e", photo: "p" }], at: 0 });
+    expect(logged).toEqual([]);
+  });
+
+  test("a moment of two photos opens with both, in their order, and one of words alone with none", () => {
+    const { core, run, last, tap, drag, copies, logged } = phone();
+    for (const id of ["p1", "p2"]) copies.add(id);
+    core.have(JSON.stringify({
+      entries: [{ id: "two", name: "By the lake", timing: at(day(2026, 3, 4)) }, { id: "said", name: "", words: "It rained all day.", timing: at(day(2021, 3, 4)) }, { id: "bare", name: "", timing: at(day(2020, 1, 1)) }],
+      photos: [{ id: "p2", entryId: "two", place: 2, ratio: 1 }, { id: "p1", entryId: "two", place: 1, ratio: 1 }],
+    }));
+    run(300);
+    for (let i = 0; i < 12 && !core.lies("p1"); i++) drag(600, 300);
+    const lies = core.lies("p1") ?? core.lies("p2");
+    expect(lies).not.toBeNull();
+    tap(lies!.x, lies!.y);
+    const opened = JSON.parse(last("open")!);
+    expect(opened.pages).toEqual([{ entry: "two", photo: "p1" }, { entry: "two", photo: "p2" }]);
+    // What the words begin with is written on the line, and what says nothing is not there.
+    const { strings } = core;
+    expect([strings.includes("It rained all day."), strings.includes("a photo")]).toEqual([true, false]);
+    expect(core.when("said")).toBe("March 4, 2021 at 12:05 PM");
+    // It is at the zoom where its name has room that it is read.
+    core.say("said", "Rain", "");
+    for (let i = 0; i < 12 && !strings.includes("Rain"); i++) drag(300, 600);
+    expect(strings).toContain("Rain");
+    core.remove("two");
+    run(500);
+    expect(core.lies("p1")).toBeNull();
+    expect(logged).toEqual([]);
+  });
+
+  test("a photo that was just added lies on top of its stack until that is over", () => {
+    const { core, run, copies, drag } = phone();
+    const seconds = (second: number) => ({ v: 1, from: { year: 2026, month: 3, day: 4, hour: 12, minute: 5, second }, about: false });
+    for (const id of ["p1", "p2", "p3"]) copies.add(id);
+    core.have(JSON.stringify({
+      entries: ["1", "2", "3"].map((n) => ({ id: `e${n}`, name: "", timing: at(day(2026, 3, 4)) })),
+      photos: ["1", "2", "3"].map((n) => ({ id: `p${n}`, entryId: `e${n}`, place: 1, ratio: 1, taken: seconds(Number(n)) })),
+    }));
+    const top = () => ["p1", "p2", "p3"].filter((id) => core.lies(id));
+    for (let i = 0; i < 12 && top().length !== 1; i++) drag(600, 300);
+    const was = top();
+    expect(was).toHaveLength(1);
+    for (const id of ["p3", "p2"]) {
+      core.top(id);
+      run(1000);
+      expect(top()).toEqual([id]);
+    }
+    core.top("");
+    run(1000);
+    expect(top()).toEqual(was);
+  });
+
+  test("the dot can be pressed by someone who does not see it", () => {
+    const { core, last } = phone();
+    core.have('{"entries":[],"photos":[]}');
+    core.addNow();
+    expect([last("began"), last("when"), last("settled")]).toEqual(["now", "just now", ""]);
+  });
+
+  test("another photo stays on its moment, whatever its own date, and each goes by itself", () => {
+    const { core, run, last, tap, drag } = phone();
+    const then = at(day(2019, 6, 3));
+    core.have(JSON.stringify({ entries: [{ id: "e", name: "A day", timing: then }], photos: [] }));
+    run(200);
+    expect(core.isLately("e")).toBe(false);
+    core.edit("e");
+    expect(last("when")).toContain("2019");
+    const chosen = JSON.parse(core.chose("2014:02:01 10:00:00", "", ""));
+    expect([chosen.timing, chosen.taken.from.year]).toEqual([then, 2014]);
+    const taken = JSON.parse(core.took(Date.now()));
+    expect([taken.timing, taken.taken.from.year]).toEqual([then, new Date().getFullYear()]);
+    core.close();
+    for (const [i, id] of ["p1", "p2"].entries()) core.join(JSON.stringify({ id, entryId: "e", place: i + 1, ratio: 1 }));
+    core.join(JSON.stringify({ id: "stray", entryId: "nobody", place: 1, ratio: 1 }));
+    core.returnToNow();
+    run(1000);
+    const opened = () => {
+      for (let i = 0; i < 12 && !core.lies("p1") && !core.lies("p2"); i++) drag(600, 300);
+      const lies = (core.lies("p1") ?? core.lies("p2"))!;
+      tap(lies.x, lies.y);
+      return JSON.parse(last("open")!).pages;
+    };
+    expect(opened()).toEqual([{ entry: "e", photo: "p1" }, { entry: "e", photo: "p2" }]);
+    core.part("p1");
+    run(600);
+    expect(opened()).toEqual([{ entry: "e", photo: "p2" }]);
+    core.join(JSON.stringify({ id: "p3", entryId: "e", place: 3, ratio: 1 }));
+    core.returnToNow();
+    run(1000);
+    core.visit("e", "p3");
+    expect(JSON.parse(last("open")!)).toEqual({ pages: [{ entry: "e", photo: "p2" }, { entry: "e", photo: "p3" }], at: 1 });
+    run(1500);
+    expect(core.lies("p2") ?? core.lies("p3")).not.toBeNull();
+  });
+
+  test("small copies that left the screen go, and are asked for again when they are back", () => {
+    const { core, run, copies, drag } = phone();
+    for (const id of ["old", "new"]) copies.add(id);
+    core.have(JSON.stringify({
+      entries: [{ id: "a", name: "", timing: at(day(1990, 6, 3)) }, { id: "b", name: "", timing: at(day(2026, 6, 3)) }],
+      photos: [{ id: "old", entryId: "a", place: 1, ratio: 1 }, { id: "new", entryId: "b", place: 1, ratio: 1 }],
+    }));
+    run(300);
+    for (let i = 0; i < 20 && !(core.lies("old") && core.lies("new")); i++) drag(600, 300);
+    run(500);
+    expect(core.unseen()).toEqual([]);
+    for (let i = 0; i < 20 && core.lies("old"); i++) drag(300, 600);
+    expect(core.lies("old")).toBeNull();
+    expect(core.unseen()).toContain("old");
+    core.forget(["old"]);
+    expect(core.unseen()).not.toContain("old");
+    for (let i = 0; i < 20 && !core.lies("old"); i++) drag(600, 300);
+    run(500);
+    // Nothing is known of it until it is asked for, so it was.
+    drag(300, 600);
+    for (let i = 0; i < 20 && core.lies("old"); i++) drag(300, 600);
+    expect(core.unseen()).toContain("old");
+  });
+
+  test("something in the past is from when it was pointed at, or from when its photo was taken", () => {
+    const { core, last, tap, drag } = phone();
+    core.have('{"entries":[],"photos":[]}');
+    drag(600, 240);
+    drag(600, 300);
+    tap(100);
+    expect(last("began")).toBe("then");
+    const { timing } = JSON.parse(core.wrote());
+    expect(timing.start.from.year).toBeNumber();
+    const { taken } = JSON.parse(core.chose("2019:06:03 16:05:09", "", "-07:00"));
+    expect(taken.from).toMatchObject({ year: 2019, second: 9, offsetMin: -420 });
+    expect(last("when")).toContain("2019");
+  });
+
+  test("the disc turns to another time and clicks on its way", () => {
+    const { core, run, last, clicks } = phone();
+    core.have(JSON.stringify({ entries: [{ id: "e", name: "A day", timing: at(day(2019, 6, 3)) }], photos: [] }));
+    run(100);
+    core.edit("e");
+    core.openDisc(353, 310, 3);
+    run(500);
+    expect(core.turn(0, 1, 120, 90, 2000)).toBe(true);
+    for (let i = 1; i <= 15; i++) {
+      run(16);
+      core.turn(1, 1, 120 + i * 9, 90, 2000 + i * 16);
+    }
+    core.turn(2, 1, 255, 90, 2260);
+    run(3000);
+    expect(clicks.length).toBeGreaterThan(2);
+    expect(last("when")).not.toContain("2019");
+    const timing = JSON.parse(core.keep());
+    expect(timing.start.from.year).not.toBe(2019);
+    // It moves once it is written down, and stays if it cannot be.
+    expect(core.when("e")).toContain("2019");
+    core.close();
+    expect(core.when("e")).toContain("2019");
+    core.land(JSON.stringify({ entry: { id: "e", name: "A day", timing } }));
+    expect(core.when("e")).not.toContain("2019");
+  });
+
+  /** Turns the disc, and takes one of so many of its frames. */
+  function turned(every: number) {
+    const { core, run } = phone();
+    core.have(JSON.stringify({ entries: [{ id: "e", name: "A day", timing: at(day(2019, 6, 3)) }], photos: [] }));
+    run(100);
+    core.edit("e");
+    core.openDisc(353, 310, 3);
+    const has = new Map<number, number>();
+    const missing: number[] = [];
+    for (let i = 0; i < 300; i++) {
+      const time = 2000 + i * 16;
+      if (i % 60 === 0) core.turn(0, 1, 120, 90, time);
+      if (i % 60 < 20) core.turn(1, 1, 120 + (i % 60) * 9, 90, time);
+      if (i % 60 === 20) core.turn(2, 1, 300, 90, time);
+      run(16);
+      if (i % every > 0) continue;
+      const [numbers, length] = core.drawn(2) as [Float64Array, number, number];
+      missing.push(...unsent(numbers, length, has));
+    }
+    expect(has.size).toBeGreaterThan(50);
+    return { missing: missing.length, most: Math.max(...has.values()) };
+  }
+  test("the disc loses no word when its painters are too busy for some of its frames", () => {
+    expect(turned(3).missing).toBe(0);
+  });
+  test("and sends each image once when they are not", () => {
+    expect(turned(1)).toEqual({ missing: 0, most: 1 });
+  });
+
+  test("what was written is kept by the web's rules", () => {
+    const { core } = phone();
+    const reads = (title: string, more: string) => JSON.parse(core.reads(title, more));
+    expect(reads(" The lake ", "Cold.\n")).toEqual({ name: "The lake", words: "Cold." });
+    expect(reads("  ", " ")).toEqual({ name: "" });
+    expect(reads("a".repeat(201), "")).toEqual({ name: "", words: "a".repeat(201) });
+    expect(reads("a".repeat(201), "more")).toEqual({ problem: "That name is too long." });
+  });
+});

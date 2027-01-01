@@ -27,6 +27,8 @@ export interface Picture {
   readonly place: number;
   /** Its width over its height. */
   readonly ratio: number;
+  /** It lies on top of every stack it is in, as long as this is set: it was just put there. At most one. The web sets none. */
+  readonly onTop?: true;
 }
 
 export interface PlacedPicture {
@@ -183,7 +185,7 @@ const sizeOf = ({ first, end }: Node) => end - first;
 
 /**
  * The larger first, as they are seen when they join, and between equals the earlier. So what only fades in then
- * comes in underneath, however much of it there is.
+ * comes in underneath, however much of it there is. But before all that the one with the photo that goes on top.
  */
 function largerFirst(placed: readonly PlacedPicture[], [a, b]: readonly [Node, Node], joins: number): readonly [Node, Node] {
   const seen = ({ first, end }: Node) => {
@@ -191,7 +193,11 @@ function largerFirst(placed: readonly PlacedPicture[], [a, b]: readonly [Node, N
     for (let i = first; i < end; i++) sum += strengthAt(joins, placed[i]);
     return sum;
   };
-  return seen(b) > seen(a) ? [b, a] : [a, b];
+  const isOnTop = ({ first, end }: Node) => {
+    for (let i = first; i < end; i++) if (placed[i].picture.onTop) return true;
+    return false;
+  };
+  return isOnTop(b) || (seen(b) > seen(a) && !isOnTop(a)) ? [b, a] : [a, b];
 }
 
 export function inOrder(placed: readonly PlacedPicture[], tree: Tree): Pictures {

@@ -1,0 +1,149 @@
+import CoreGraphics
+import Foundation
+
+private var failed = 0
+func expect(_ isTrue: Bool, _ what: String) {
+    print(isTrue ? "ok    " : "FAILED", what)
+    if !isTrue { failed += 1 }
+}
+struct ChecksFailed: Error {}
+
+private func photo(_ hue: CGFloat, _ width: Int = 270, _ height: Int = 360) -> CGImage {
+    let context = Painter.context(width, height, CGColorSpace(name: CGColorSpace.sRGB)!)!
+    context.setFillColor(CGColor(srgbRed: 0.2 + 0.5 * hue, green: 0.35, blue: 0.7 - 0.5 * hue, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    context.setFillColor(CGColor(srgbRed: 0.95, green: 0.8, blue: 0.5, alpha: 1))
+    context.fillEllipse(in: CGRect(x: 60, y: 60, width: 90, height: 90))
+    return context.makeImage()!
+}
+private func json(_ text: String?) -> [String: Any] {
+    (text.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) } as? [String: Any]) ?? [:]
+}
+private func text(_ object: Any) -> String { String(data: try! JSONSerialization.data(withJSONObject: object), encoding: .utf8)! }
+/// How long a drawing takes, and that it is not far longer than it was: 2 to 3 ms for the line and 5 for the disc on an M-series
+/// Mac. There is room for a Mac that is busy.
+private func times(_ bench: Bench, _ what: String) {
+    let f = { (n: Double) in String(format: "%.2f", n) }
+    print("       \(what): core \(f(median(bench.coreMs))) ms, 99% \(f(worst(bench.coreMs))). drawing \(f(median(bench.drawMs))) ms, 99% \(f(worst(bench.drawMs))). disc \(f(median(bench.discMs))) ms, 99% \(f(worst(bench.discMs)))")
+    expect(median(bench.drawMs) < 9 && median(bench.discMs) < 15, "that is quick enough")
+}
+
+/// What a painter that has drawn `before` makes of `ops`.
+private func painted(_ ops: [Double], after before: [Double] = [], strings: [String], _ typefaces: Typefaces) -> Data {
+    let painter = Painter(typefaces: typefaces)
+    painter.strings = strings
+    if !before.isEmpty { painter.draw(before, before.count, in: Painter.context(60, 30, CGColorSpace(name: CGColorSpace.sRGB)!)!) }
+    let context = Painter.context(60, 30, CGColorSpace(name: CGColorSpace.sRGB)!)!
+    painter.draw(ops, ops.count, in: context)
+    return Data(bytes: context.data!, count: context.bytesPerRow * context.height)
+}
+
+func checks(script: URL, fonts: URL, out: URL) throws {
+    let bench = try Bench(script: script, fonts: fonts)
+    let core = bench.core
+    let middle = CGPoint(x: bench.size.width / 2, y: bench.size.height / 2)
+    core.call("have", #"{"entries":[],"photos":[]}"#)
+    bench.run(0.5)
+    bench.write("1-home", to: out)
+    expect(bench.last("caption")?.contains(":") == true, "the caption says \(bench.last("caption") ?? "nothing")")
+    bench.clearTimes()
+    bench.run(1)
+    times(bench, "at home")
+
+    // A tap on the dot, and a photo from the camera.
+    expect(core.call("onDot", middle.x)!.toBool() && !core.call("onDot", middle.x - 60)!.toBool(), "the dot is known, and what is beside it")
+    bench.tap(middle.x, middle.y)
+    expect(bench.last("began") == "now", "a tap on the dot begins something now")
+    expect(bench.last("when") == "just now", "it says just now")
+    expect(bench.last("alone") == nil, "it waits for a second tap")
+    bench.run(0.4)
+    expect(bench.last("alone") != nil, "and then no more")
+    bench.run(1.2)
+    bench.write("2-adding", to: out)
+    bench.photos["a"] = photo(0.9)
+    let took = json(core.call("took", Date().timeIntervalSince1970 * 1000)?.toString())
+    let x = took["x"] as? Double ?? -1
+    expect(x > 0 && x < bench.size.width, "its point is on the screen, at \(x)")
+    core.call("land", text(["entry": ["id": "e", "name": "", "timing": took["timing"]!], "photo": ["id": "a", "entryId": "e", "place": 1, "taken": took["taken"]!, "ratio": 0.75]]))
+    bench.run(0.35)
+    bench.write("3-landing", to: out)
+    bench.run(2)
+    bench.write("4-landed", to: out)
+    let lies = core.call("lies", "a")!
+    expect(lies.isObject, "its picture is on the line, \(lies.isObject ? lies.toDictionary()! : [:])")
+    expect(abs((bench.last("away") == "yes" ? 1 : 0)) == 0, "and the present is in the middle again")
+    core.call("say", "e", "First light over the bay", "")
+    bench.run(1)
+    bench.write("5-named", to: out)
+
+    // A tap on the picture opens it.
+    if let spot = lies.toDictionary(), let px = spot["x"] as? Double, let py = spot["y"] as? Double {
+        bench.tap(px, py)
+        bench.run(0.5)
+        expect((json(bench.last("open"))["pages"] as? [[String: String]])?.first?["photo"] == "a", "a tap on the picture opens it")
+    }
+
+    // Two taps take it back.
+    bench.told = []
+    bench.tap(middle.x, middle.y)
+    bench.run(0.1)
+    bench.tap(middle.x, middle.y)
+    bench.run(0.5)
+    expect(bench.last("taken back") != nil, "a second tap takes it back")
+
+    // The past, and a photo that says when it was taken.
+    bench.drag(from: CGPoint(x: 200, y: 600), to: CGPoint(x: 200, y: 240), seconds: 0.25)
+    bench.run(0.8)
+    bench.clearTimes()
+    bench.drag(from: CGPoint(x: 200, y: 600), to: CGPoint(x: 205, y: 300), seconds: 0.25)
+    bench.run(0.8)
+    times(bench, "zooming")
+    bench.write("6-further-out", to: out)
+    bench.told = []
+    bench.tap(100, middle.y)
+    expect(bench.last("began") == "then", "a tap on the past begins something then: \(bench.last("when") ?? "")")
+    bench.run(1)
+    let chose = json(core.call("chose", "2019:06:03 16:05:09", "", "-07:00")?.toString())
+    expect((chose["taken"] as? [String: Any])?["from"] != nil && bench.last("when")?.contains("2019") == true, "a chosen photo is from when it was taken: \(bench.last("when") ?? "")")
+
+    // The disc.
+    bench.openDisc(CGSize(width: 353, height: 310))
+    bench.run(0.5)
+    bench.write("7-disc", to: out, disc: true)
+    bench.clicks = []
+    bench.clearTimes()
+    bench.drag(from: CGPoint(x: 120, y: 90), to: CGPoint(x: 260, y: 90), seconds: 0.25, turning: true)
+    bench.run(0.1)
+    bench.write("8-disc-turning", to: out, disc: true)
+    bench.run(2)
+    times(bench, "turning the disc")
+    expect(bench.clicks.count > 2 && bench.clicks.allSatisfy { $0 == 1 }, "turning the years clicks for each: \(bench.clicks.count)")
+    bench.write("9-disc-at-rest", to: out, disc: true)
+    expect(bench.last("when")?.contains("2019") == false, "and says another year: \(bench.last("when") ?? "")")
+    core.call("close")
+    bench.run(1.5)
+
+    // After many words, a font has a high number too.
+    var words = [String](repeating: "", count: 1100)
+    (words[2], words[3], words[1030]) = ("June", "July", "300 12px Jost")
+    let says = { (text: Double) -> [Double] in [8, text, 1030, 0, 5, 20, 1, 1, 1, 1] }
+    expect(painted(says(3), after: says(2), strings: words, bench.typefaces) == painted(says(3), strings: words, bench.typefaces), "a word is not taken for another one, however many there were")
+
+    // A life of photos.
+    let life = (0..<300).map { i -> (entry: [String: Any], photo: [String: Any]) in
+        bench.photos["p\(i)"] = photo(CGFloat(i % 10) / 10)
+        let day: [String: Any] = ["v": 1, "from": ["year": 1990 + (i * 7) % 36, "month": 1 + (i * 5) % 12, "day": 1 + (i * 11) % 28, "hour": 12, "minute": 5], "about": false]
+        return (["id": "e\(i)", "name": i % 3 == 0 ? "Thing \(i)" : "", "timing": ["start": day, "end": NSNull()]], ["id": "p\(i)", "entryId": "e\(i)", "place": 1, "taken": day, "ratio": 0.75])
+    }
+    core.call("have", text(["entries": life.map(\.entry), "photos": life.map(\.photo)]))
+    bench.run(1.5)
+    bench.clearTimes()
+    for _ in 0..<2 {
+        bench.drag(from: CGPoint(x: 200, y: 600), to: CGPoint(x: 200, y: 200), seconds: 0.3)
+        bench.run(0.4)
+    }
+    times(bench, "300 photos, zooming")
+    bench.write("10-a-life", to: out)
+    print(failed == 0 ? "All well." : "\(failed) failed.")
+    if failed > 0 { exit(1) }
+}

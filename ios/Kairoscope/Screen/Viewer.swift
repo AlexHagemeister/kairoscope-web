@@ -7,7 +7,7 @@ import UIKit
 final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
     var onClose: () -> Void = {}
     /// False when it could not be kept.
-    var onSay: (_ entry: String, _ title: String, _ more: String) -> Bool = { _, _, _ in true }
+    var onSay: (_ entry: String, _ title: String, _ more: String, _ was: Entry?) -> (isKept: Bool, now: Entry?) = { _, _, _, _ in (true, nil) }
     var onWhen: (_ entry: String) -> Void = { _ in }
     var onAdd: (_ entry: String) -> Void = { _ in }
     /// The moment, or only the one photo of it. `stays` is what they were told: what goes from here stays in their library.
@@ -86,12 +86,13 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
     private func tell() {
         said = nil
         let kept = store.entry(entry)
+        (seen, shown) = (kept, (kept?.name ?? "", kept?.words ?? ""))
         let words = unkept[entry] ?? (kept?.name ?? "", kept?.words ?? "")
         name.say(words.name)
         more.say(words.more)
         // Nothing is written over words that could not be read.
-        (name.isEditable, more.isEditable) = (kept?.isFromAccount == false, kept?.isFromAccount == false)
-        isTheirs = kept?.isFromAccount == true
+        isTheirs = kept?.isFromAccount == true && (try? store.sends()) != true
+        (name.isEditable, more.isEditable) = (kept != nil && !isTheirs, kept != nil && !isTheirs)
         // Nothing is asked where nothing can be written.
         name.alpha = isTheirs && words.name.isEmpty ? 0 : 1
         when.say(Look.words(whenOf(self.entry), Look.jost(13), Look.label, spacing: 0.08, underlined: !isTheirs))
@@ -105,11 +106,15 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         openFull()
         setNeedsLayout()
     }
-    /// What is in view came from the account. It is changed on the web for now, so nothing here looks as if it could be.
+    /// What is in view is the account's, and nothing may go there from here. So nothing looks as if it could be changed.
     private var isTheirs = false
+    /// What it said when it was shown, or was last written down. It may say more by now, if something came from the account.
+    private var seen: Entry?
+    /// What stood in the fields then.
+    private var shown: (name: String, more: String) = ("", "")
     fileprivate func found(_ what: Library.Found, of photo: String) {
         guard photo == self.photo else { return }
-        let page = made[photo], isBlank = isTheirs && page?.hasPicture == false
+        let page = made[photo], isBlank = page?.hasPicture == false && store.photo(photo)?.isFromAccount == true
         let text: String? = switch what {
         case .image, .coming: nil
         // Its small copy may be on its way.
@@ -143,7 +148,7 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         let only = all.count > 1 ? photo : nil
         let photos = all.filter { only == nil || $0.id == only }
         // What they took out of their library since is only here.
-        let stays = !photos.isEmpty && page?.isGone != true && photos.allSatisfy { $0.asset != nil || store.waiting($0.id)?.asset != nil || keeper.working.contains($0.id) }
+        let stays = !photos.isEmpty && page?.isGone != true && photos.allSatisfy { $0.asset != nil || $0.isFromAccount && !$0.fullKept || store.waiting($0.id)?.asset != nil || keeper.working.contains($0.id) }
         let asks = !stays ? "it is nowhere else. erase it?" : only != nil || (name.text + more.text).isEmpty ? "it stays in your photos. take it off?" : "the photo stays, your words go. take it off?"
         guard said == asks else {
             said = asks
@@ -391,7 +396,11 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
     func keep() {
         guard !isTheirs, name.isEditable else { return }
         let words = (name: name.text ?? "", more: more.text ?? "")
-        unkept[entry] = onSay(entry, words.name, words.more) ? nil : words
+        guard words != shown else { return unkept[entry] = nil }
+        let (isKept, now) = onSay(entry, words.name, words.more, seen)
+        guard isKept else { return unkept[entry] = words }
+        unkept[entry] = nil
+        (seen, shown) = (now ?? seen, words)
     }
 
     /// Where the picture stands, to come from the line to it and go back.

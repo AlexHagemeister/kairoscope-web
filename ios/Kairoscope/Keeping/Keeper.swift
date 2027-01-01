@@ -11,8 +11,10 @@ protocol Shelf: Sendable {
     func has(_ asset: String) -> Bool
     /// Gives what it is called there. `named` hears that before the library has it.
     func keep(_ shot: Shot, named: @escaping @Sendable (String) -> Void) async throws -> String
-    /// Nil while the phone is still working on it, or when it is not on this phone.
-    func file(_ asset: String) async -> InLibrary?
+    /// Nil while the phone is still working on it, or when it is not on this phone. Then it comes from iCloud, if `mayFetch`.
+    func file(_ asset: String, mayFetch: Bool) async -> InLibrary?
+    /// Kairoscope sees all there is, so what it does not find is not there.
+    var seesAll: Bool { get }
     /// What they are called on every device of the person, for those where it is known.
     func libraryIds(_ assets: [String]) async -> [String: String]
     /// What this phone calls one that is known by that name. Nil when it is not there.
@@ -213,6 +215,8 @@ final class Keeper {
         if let copy, store.photo(id) != nil { onCopy(id, copy) }
     }
 
+    /// The connection costs nothing by how much is sent, so an original may come from iCloud to be read.
+    var isFree = false
     private var isLooking = false
     /// Quietly, beside everything else: what is not known yet of photos that the library has.
     func lookUp() async {
@@ -220,7 +224,12 @@ final class Keeper {
         isLooking = true
         defer { isLooking = false }
         for photo in store.unread() where !working.contains(photo.id) {
-            if let asset = photo.asset, let file = await shelf.file(asset) { await read(file.original, of: photo.id, asItStays: true, edited: file.edited) }
+            guard let asset = photo.asset else { continue }
+            if let file = await shelf.file(asset, mayFetch: isFree) { await read(file.original, of: photo.id, asItStays: true, edited: file.edited) }
+            // They deleted it before it was ever read.
+            else if shelf.seesAll, !shelf.has(asset), await find(photo) == asset {
+                do { try store.isOnlyCopy(photo.id) } catch { NSLog("What is left of a photo could not be written down: \(error)") }
+            }
         }
         let photos = store.withoutLibraryId()
         // Looking many up is slow (PHCloudIdentifier.h), so a few at a time, and each only until it is known.

@@ -18,6 +18,8 @@ final class Opening {
     /// Something is off the line, and can be had back until that is over.
     var onTakenOff: (_ undo: @escaping () -> Void, _ over: @escaping () -> Void) -> Void = { _, _ in }
     var onProblem: (String) -> Void = { _ in }
+    /// Something became another moment than the line knows of.
+    var onLine: () -> Void = {}
 
     /// Also to erase something takes a little room.
     static let stillThere = "That could not be taken off. It is still on the line. This phone may have no room left."
@@ -30,7 +32,7 @@ final class Opening {
         let viewer = Viewer(opened, keeper: keeper, fetching: fetching) { [line] in line.core.call("when", $0)?.toString() ?? "" }
         viewer.frame = view.bounds
         viewer.onClose = { [weak self] in self?.close() }
-        viewer.onSay = { [weak self] in self?.say($0, $1, $2) ?? true }
+        viewer.onSay = { [weak self] in self?.write($0, $1, $2, was: $3) ?? (true, nil) }
         viewer.onRemove = { [weak self] in self?.remove($0, only: $1, staying: $2) }
         viewer.onWhen = { [weak self] entry in
             self?.close(toTheLine: false)
@@ -123,31 +125,35 @@ final class Opening {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { viewer.removeFromSuperview() }
     }
 
-    /// Other words for something that is there. False when they could not be kept, which they are told.
-    @discardableResult
-    func say(_ id: String, _ title: String, _ more: String) -> Bool {
+    /// Other words for something that is there. False when they could not be kept, which they are told. `was` is what they saw.
+    func say(_ id: String, _ title: String, _ more: String) -> Bool { write(id, title, more, was: nil).isKept }
+    /// Gives what it says as far as they know: what they wrote, as it was kept.
+    private func write(_ id: String, _ title: String, _ more: String, was: Entry?) -> (isKept: Bool, now: Entry?) {
         let reads = line.core.reads(title, more)
         if let problem = reads.problem {
             onProblem(problem)
-            return false
+            return (false, nil)
         }
-        let kept: Entry?
-        do { kept = try store.read(entry: id) } catch {
+        do {
+            guard var was = try was ?? store.read(entry: id) else { return (true, nil) }
+            let (name, words) = (reads.name ?? "", reads.words)
+            guard name != was.name || words != was.words else { return (true, was) }
+            // All that a moment without a photo has is its words, and taking it off the line is another thing.
+            guard try !reads.isNothing || !store.photos(of: id).isEmpty else { return (true, was) }
+            // Only the words are theirs to change here.
+            was.timing = try store.read(entry: id)?.timing ?? was.timing
+            let now = try store.say(name, words, of: was)
+            if now.id == id { line.core.call("say", id, now.name, now.words ?? "") } else {
+                // It was deleted elsewhere while they wrote, and stands by itself now.
+                onLine()
+                DispatchQueue.main.async { self.close(toTheLine: false) }
+            }
+            (was.name, was.words) = (name, words)
+            return (true, was)
+        } catch {
             onProblem(Catching.noRoom)
-            return false
+            return (false, nil)
         }
-        guard var entry = kept else { return true }
-        let (name, words) = (reads.name ?? "", reads.words)
-        guard name != entry.name || words != entry.words else { return true }
-        // All that a moment without a photo has is its words, and taking it off the line is another thing.
-        guard !reads.isNothing || (try? store.photos(of: id).isEmpty) == false else { return true }
-        (entry.name, entry.words) = (name, words)
-        do { try store.put(entry) } catch {
-            onProblem(Catching.noRoom)
-            return false
-        }
-        line.core.call("say", id, name, words ?? "")
-        return true
     }
 
     /// Off the line: the moment, or one photo of it while there are others. It is erased only once that cannot be taken back any more

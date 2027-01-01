@@ -78,6 +78,16 @@ final class Copies: @unchecked Sendable {
             _ = asked.insert(id)
         }
     }
+    /// The same photos under other IDs, so that none has to be read again.
+    func rename(_ ids: [String: String]) {
+        lock.withLock {
+            for (old, new) in ids {
+                if let image = all.removeValue(forKey: old), all[new] == nil { all[new] = image; asked.insert(new) }
+                asked.remove(old)
+                missing[old] = nil
+            }
+        }
+    }
     func forget(_ ids: [String]) {
         lock.withLock {
             for id in ids {

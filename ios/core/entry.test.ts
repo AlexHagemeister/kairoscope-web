@@ -586,6 +586,28 @@ describe("the core of the iPhone app", () => {
       expect(drawn(wide)).toBe(0);
     });
 
+    test("how far it reaches is said with the stars too, where the light itself is out of view", () => {
+      const one = phone();
+      one.core.have(empty);
+      one.core.lights(true);
+      pinch(one, 14);
+      const reach = one.core.light()[4];
+      expect(reach).toBeGreaterThan(HEIGHT * 0.25);
+      // Into the stars, away from the light.
+      pinch(one, 2, [20, 100], 120);
+      for (let times = 0; times < 2; times++) {
+        for (let step = 0; step <= 15; step++) {
+          one.core.touch(step ? 1 : 0, 1, 370 - 20 * step, 600, one.now(), true, false);
+          one.run(16);
+        }
+        one.run(100);
+        one.core.touch(2, 1, 70, 600, one.now(), true, false);
+        one.run(600);
+      }
+      const [light, stars] = [one.core.light()[0], one.core.light()[32]];
+      expect([light, stars, one.core.light()[4]]).toEqual([0, 1, reach]);
+    });
+
     test("on the way home it fades behind the line, and then it is gone", () => {
       const one = atTheLight();
       one.core.returnToNow();

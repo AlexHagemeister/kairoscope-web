@@ -95,7 +95,7 @@ final class Bench {
         core.onTell = { [unowned self] in
             told.append(($0, $1))
             guard $0 == "light", hasLight else { return }
-            kit = Light.Kit(tables: script.deletingLastPathComponent().appendingPathComponent("light.bin"))
+            kit = try? Light.Kit(tables: script.deletingLastPathComponent().appendingPathComponent("light.bin"))
             if kit != nil { core.call("lights", true) }
         }
         core.onClick = { [unowned self] ring, _, _ in clicks.append(ring) }

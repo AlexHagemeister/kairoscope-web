@@ -15,6 +15,7 @@ export type { Beginning, Shape } from "@/app/app/line/beginning";
 const SOON = 1e6;
 let isReady = false;
 let isAsked = false;
+let isLate = false;
 
 /** What this frame was given has the light. */
 let isLit = false;
@@ -31,6 +32,11 @@ export function beginningOf(view: View, height: number, shape: web.Shape): web.B
   if (!isAsked && (x > -SOON * view.width || roomFor(view, plain) !== null)) {
     isAsked = true;
     native.tell("light", "");
+  }
+  // In view, and there is none yet.
+  if (!isLate && x > 0 && x < view.width) {
+    isLate = true;
+    native.tell("light late", "");
   }
   return plain;
 }

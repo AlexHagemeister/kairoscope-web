@@ -14,37 +14,53 @@ final class Light {
         /// The clouds, how the light thins out, its grain, and the stars.
         fileprivate let tables: MTLBuffer
 
-        /// Takes a while the first time on a phone, so never on the main thread. Nil where there is no Metal, or something is wrong.
-        init?(tables file: URL) {
-            guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue(), let data = try? Data(contentsOf: file), data.count > 4 * Light.starsFrom,
-                  let tables = data.withUnsafeBytes({ device.makeBuffer(bytes: $0.baseAddress!, length: data.count, options: .storageModeShared) }) else { return nil }
-            do {
-                // From its source, since a build that compiles it needs Xcode's Metal toolchain, which is a download of its own.
-                // With a Light.metal in its place this is device.makeDefaultLibrary().
-                let options = MTLCompileOptions()
-                // In the order that is written, or years as two floats would be no more exact than as one.
-                options.mathMode = .safe
-                let library = try device.makeLibrary(source: Light.shader, options: options)
-                let pipeline = { (place: String, part: String, format: MTLPixelFormat) in
-                    let about = MTLRenderPipelineDescriptor()
-                    about.vertexFunction = library.makeFunction(name: place)
-                    about.fragmentFunction = library.makeFunction(name: part)
-                    about.colorAttachments[0].pixelFormat = format
-                    if part == "star" {
-                        about.colorAttachments[0].isBlendingEnabled = true
-                        about.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha
-                        about.colorAttachments[0].destinationAlphaBlendFactor = .oneMinusSourceAlpha
-                    }
-                    return try device.makeRenderPipelineState(descriptor: about)
+        /// Takes a while the first time on a phone, so never on the main thread. Says what is missing where it cannot be had.
+        init(tables file: URL?) throws {
+            guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { throw Missing(what: "There is no Metal") }
+            guard let file, let data = try? Data(contentsOf: file), data.count > 4 * Light.starsFrom else { throw Missing(what: "light.bin is not there, or too short") }
+            guard let tables = data.withUnsafeBytes({ device.makeBuffer(bytes: $0.baseAddress!, length: data.count, options: .storageModeShared) }) else { throw Missing(what: "There is no memory for it") }
+            // From its source, since a build that compiles it needs Xcode's Metal toolchain, which is a download of its own.
+            // With a Light.metal in its place this is device.makeDefaultLibrary().
+            let options = MTLCompileOptions()
+            // In the order that is written, or years as two floats would be no more exact than as one.
+            options.mathMode = .safe
+            let library = try device.makeLibrary(source: Light.shader, options: options)
+            let pipeline = { (place: String, part: String, format: MTLPixelFormat) in
+                let about = MTLRenderPipelineDescriptor()
+                about.vertexFunction = library.makeFunction(name: place)
+                about.fragmentFunction = library.makeFunction(name: part)
+                about.colorAttachments[0].pixelFormat = format
+                if part == "star" {
+                    about.colorAttachments[0].isBlendingEnabled = true
+                    about.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha
+                    about.colorAttachments[0].destinationAlphaBlendFactor = .oneMinusSourceAlpha
                 }
-                cells = try pipeline("stretch", "cells", Light.cellFormat)
-                smooth = try pipeline("stretch", "smooth", Light.format)
-                stars = try pipeline("grain", "star", Light.format)
-            } catch {
-                NSLog("The light cannot be drawn: \(error)")
-                return nil
+                return try device.makeRenderPipelineState(descriptor: about)
             }
+            cells = try pipeline("stretch", "cells", Light.cellFormat)
+            smooth = try pipeline("stretch", "smooth", Light.format)
+            stars = try pipeline("grain", "star", Light.format)
             (self.device, self.queue, self.tables) = (device, queue, tables)
+        }
+    }
+
+    struct Missing: Error { let what: String }
+
+    /// Metal's memory for the numbers of a frame, used again once the frame is over.
+    private final class Spare: @unchecked Sendable {
+        private let lock = NSLock()
+        private var all: [MTLBuffer] = []
+        func take(_ length: Int, _ device: MTLDevice) -> MTLBuffer? {
+            lock.lock()
+            defer { lock.unlock() }
+            // After the screen has another size the old ones are of no use.
+            all.removeAll { $0.length != length }
+            return all.popLast() ?? device.makeBuffer(length: length, options: .storageModeShared)
+        }
+        func give(_ one: MTLBuffer) {
+            lock.lock()
+            defer { lock.unlock() }
+            all.append(one)
         }
     }
 
@@ -56,6 +72,7 @@ final class Light {
     /// The squares, as they were worked out last.
     private(set) var cells: MTLTexture?
     private var numbers: [Float] = []
+    private let spare = Spare()
     /// They are to be worked out anew. The core says so once, and a frame may be dropped.
     private var isNew = false
 
@@ -63,24 +80,28 @@ final class Light {
 
     /// What the core says of it.
     func take(_ from: UnsafeBufferPointer<Float>) {
-        numbers = Array(from)
+        if numbers.count == from.count { numbers.withUnsafeMutableBufferPointer { _ = $0.update(fromContentsOf: from) } } else { numbers = Array(from) }
         isNew = isNew || numbers[6] == 1
     }
+    /// The chip did not get done what it was asked for, so the squares cannot be trusted.
+    func again() { isNew = true }
     /// Whether the core has any of it in view: the light itself, or stars.
     static func shows(_ numbers: UnsafeBufferPointer<Float>) -> Bool { numbers[0] > 0 || numbers[32] > 0 }
-    /// More than it reaches up and down from the line, on a screen this tall (OPEN_MOST and createLight in light.ts).
-    static func reach(_ height: CGFloat) -> CGFloat { (height * 0.25 * 1.55 / 4).rounded(.up) * 4 }
+    /// How far it reaches up and down from the line, in points. The stars lie within it.
+    var reach: CGFloat { CGFloat(numbers[4]) }
 
     /// Into `target`, whose left edge is that of the screen, over the ground. `line` is how far down in it the line is, and `scale`
-    /// is px for a point.
-    func draw(into target: MTLTexture, line: CGFloat, scale: CGFloat, ground: UInt32, with commands: MTLCommandBuffer) {
+    /// is px for a point. False when something could not be had, and then it is to be drawn again.
+    @discardableResult
+    func draw(into target: MTLTexture, line: CGFloat, scale: CGFloat, ground: UInt32, with commands: MTLCommandBuffer) -> Bool {
+        var isWhole = true
         let pass = { (into: MTLTexture, clear: MTLClearColor, state: MTLRenderPipelineState?, from: Float, to: Float, more: (MTLRenderCommandEncoder) -> Void, over: (MTLRenderCommandEncoder) -> Void) in
             let about = MTLRenderPassDescriptor()
             about.colorAttachments[0].texture = into
             about.colorAttachments[0].loadAction = .clear
             about.colorAttachments[0].storeAction = .store
             about.colorAttachments[0].clearColor = clear
-            guard let encoder = commands.makeRenderCommandEncoder(descriptor: about) else { return }
+            guard let encoder = commands.makeRenderCommandEncoder(descriptor: about) else { return isWhole = false }
             if let state {
                 encoder.setRenderPipelineState(state)
                 // Across, from 0 to 1. Nothing is worked out beside it.
@@ -100,14 +121,18 @@ final class Light {
                 cells = kit.device.makeTexture(descriptor: about)
                 isNew = true
             }
-            if isNew, let cells {
+            if isNew, let cells, let sent = spare.take(4 * numbers.count, kit.device) {
                 isNew = false
+                sent.contents().copyMemory(from: numbers, byteCount: 4 * numbers.count)
+                commands.addCompletedHandler { [spare] _ in spare.give(sent) }
                 pass(cells, MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0), kit.cells, numbers[7] / Float(columns), numbers[8] / Float(columns), {
                     // Over 4 KB, so not as bytes.
-                    $0.setFragmentBuffer(kit.device.makeBuffer(bytes: numbers, length: 4 * numbers.count, options: .storageModeShared), offset: 0, index: 0)
+                    $0.setFragmentBuffer(sent, offset: 0, index: 0)
                     $0.setFragmentBuffer(kit.tables, offset: 0, index: 1)
                 }, { _ in })
+                isNew = !isWhole
             }
+            isWhole = isWhole && !isNew
         } else { cells = nil }
         let part = { (shift: UInt32) in Float((ground >> shift) & 255) / 255 }
         let (red, green, blue) = (part(16), part(8), part(0))
@@ -124,6 +149,7 @@ final class Light {
             $0.setVertexBuffer(kit.tables, offset: 4 * Light.starsFrom, index: 1)
             $0.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: (kit.tables.length / 4 - Light.starsFrom) / 12)
         })
+        return isWhole
     }
 
     /// `of` is core/light-cells.ts's head and columns, and the names are those of light.ts.

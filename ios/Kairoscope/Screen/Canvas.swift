@@ -16,14 +16,19 @@ final class Canvas: UIView {
     private var last: [Double] = []
     /// What is drawn, and under it the light at the beginning, which is only there while there is one.
     private let picture = CALayer()
-    private var light: (light: Light, layer: CAMetalLayer)?
+    private var light: (light: Light, kit: Light.Kit)?
+    private var under: CAMetalLayer?
+    /// It is not on the screen yet as the core said it last.
+    private var owes = false
+    private var hasFailed = false
     /// Nothing of it was drawn since the light came or went.
     private var isStale = false
     #if DEBUG
     /// Ms that the last drawing took.
     private(set) var spent = 0.0
-    /// And what the light cost the main thread, or 0 while there is none.
+    /// And what the light cost the main thread in this frame, but for the wait until the screen had room for it.
     private(set) var lit = 0.0
+    private(set) var waited = 0.0
     #endif
     /// A finger: 0 came down, 1 moved, 2 lifted, 3 was taken away. Where it is in the window, and whether it is the first.
     var onTouch: ((_ kind: Int, _ id: Int, _ at: CGPoint, _ time: Double, _ isFirst: Bool) -> Void)?
@@ -110,48 +115,91 @@ final class Canvas: UIView {
         CATransaction.commit()
     }
 
-    /// The light at the beginning, as the core says it. Before `draw`, in the same transaction, so both are on the screen at once.
+    /// The light at the beginning, as the core says it. It is drawn in the next `drawLight`.
     func lit(_ numbers: UnsafeBufferPointer<Float>, with kit: Light.Kit) {
         guard Light.shows(numbers) else {
             // Its memory goes with it. The ground is a part of what is drawn again.
-            light?.layer.removeFromSuperlayer()
-            (light, isStale) = (nil, true)
-            #if DEBUG
-            lit = 0
-            #endif
+            dropLight()
+            (light, owes, isStale) = (nil, false, true)
             return
         }
+        if light == nil { (light, isStale) = ((Light(kit), kit), true) }
+        light?.light.take(numbers)
+        owes = true
+    }
+
+    /// In every frame before `draw`, and in the same transaction, so both are on the screen at once. What could not be drawn is owed,
+    /// and is drawn in the next one: the core says a light that rests only once.
+    func drawLight() {
+        #if DEBUG
+        (lit, waited) = (0, 0)
+        #endif
+        if owes { owes = !presentLight() }
+    }
+    /// The app has left the screen, and what the light takes there can go: some 28 MB. The numbers and the squares stay.
+    func dropLight() {
+        under?.removeFromSuperlayer()
+        under = nil
+        owes = light != nil
+    }
+    /// It is back, or what the chip was asked for failed.
+    func owesLight() {
+        light?.light.again()
+        owes = light != nil
+    }
+
+    /// Whether it is on its way to the screen.
+    private func presentLight() -> Bool {
+        guard let (light, kit) = light else { return true }
         #if DEBUG
         let began = CACurrentMediaTime()
-        defer { lit = (CACurrentMediaTime() - began) * 1000 }
+        defer { lit = (CACurrentMediaTime() - began) * 1000 - waited }
         #endif
-        if light == nil {
-            let under = CAMetalLayer()
-            under.device = kit.device
-            under.pixelFormat = Light.format
-            under.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
-            under.isOpaque = true
-            // It moves with the ruler, and not a frame after it.
-            under.presentsWithTransaction = true
-            layer.insertSublayer(under, below: picture)
-            backgroundColor = UIColor(red: CGFloat((ground >> 16) & 255) / 255, green: CGFloat((ground >> 8) & 255) / 255, blue: CGFloat(ground & 255) / 255, alpha: 1)
-            (light, isStale) = ((Light(kit), under), true)
-        }
-        guard let (light, under) = light else { return }
-        light.take(numbers)
+        let under = under ?? layerForLight(kit)
         // On whole px, as far as it reaches.
         let scale = traitCollection.displayScale
-        let reach = Light.reach(bounds.height)
-        let top = ((bounds.midY - reach) * scale).rounded(.down) / scale
-        let size = CGSize(width: (bounds.width * scale).rounded(), height: ((2 * reach + 1) * scale).rounded(.up))
+        let top = ((bounds.midY - light.reach) * scale).rounded(.down) / scale
+        let size = CGSize(width: (bounds.width * scale).rounded(), height: ((2 * light.reach + 1) * scale).rounded(.up))
         if under.drawableSize != size { under.drawableSize = size }
         under.frame = CGRect(x: 0, y: top, width: bounds.width, height: size.height / scale)
         under.contentsScale = scale
-        guard let commands = kit.queue.makeCommandBuffer(), let drawable = under.nextDrawable() else { return }
-        light.draw(into: drawable.texture, line: bounds.midY - top, scale: scale, ground: ground, with: commands)
+        #if DEBUG
+        let asked = CACurrentMediaTime()
+        #endif
+        let drawable = under.nextDrawable()
+        #if DEBUG
+        waited = (CACurrentMediaTime() - asked) * 1000
+        #endif
+        guard let drawable, let commands = kit.queue.makeCommandBuffer() else { return false }
+        let isWhole = light.draw(into: drawable.texture, line: bounds.midY - top, scale: scale, ground: ground, with: commands)
+        commands.addCompletedHandler { [weak self] done in
+            guard done.status == .error else { return }
+            let why = "\(done.error.map { "\($0)" } ?? "?")"
+            DispatchQueue.main.async { self?.lightFailed(why) }
+        }
         commands.commit()
         commands.waitUntilScheduled()
         drawable.present()
+        return isWhole
+    }
+    private func layerForLight(_ kit: Light.Kit) -> CAMetalLayer {
+        let under = CAMetalLayer()
+        under.device = kit.device
+        under.pixelFormat = Light.format
+        under.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
+        under.isOpaque = true
+        // It moves with the ruler, and not a frame after it.
+        under.presentsWithTransaction = true
+        layer.insertSublayer(under, below: picture)
+        backgroundColor = UIColor(red: CGFloat((ground >> 16) & 255) / 255, green: CGFloat((ground >> 8) & 255) / 255, blue: CGFloat(ground & 255) / 255, alpha: 1)
+        self.under = under
+        return under
+    }
+    private func lightFailed(_ why: String) {
+        // It may fail in every frame, and is said once.
+        if !hasFailed { NSLog("The light was not drawn: \(why)") }
+        hasFailed = true
+        owesLight()
     }
 
     private func hear(_ touches: Set<UITouch>, _ kind: Int) {

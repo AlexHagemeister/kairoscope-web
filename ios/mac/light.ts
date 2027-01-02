@@ -4,7 +4,7 @@
 import type {} from "../core/native";
 import { drawFirstStars, drawLight, light, lightChanged } from "../core/light-cells";
 import { beginningOf } from "@/app/app/line/beginning";
-import { glimmer, SPARKS } from "@/app/app/line/first-stars";
+import { drawFirstStars as drawOnTheWeb, glimmer, SPARKS } from "@/app/app/line/first-stars";
 import { createLight } from "@/app/app/line/light";
 import { fillCells } from "@/app/app/line/light-cells";
 import { add, BIG_BANG, YEAR_SECONDS } from "@/core/time";
@@ -21,14 +21,24 @@ Object.assign(globalThis, {
     light.taken = true;
     return [light.out, data];
   },
-  /** The brightest star in the middle, and where it is down from the line: 1 year to a px is so close that one float cannot place it. */
-  star(secPerPx: number, width: number, height: number) {
+  /**
+   * The stars alone, with the brightest in the middle or the Big Bang at `x0`, and every circle that the web draws for them: where,
+   * how large, how strong, and its color. At 1 year to a px one float cannot place them.
+   */
+  stars(x0: number | null, secPerPx: number, width: number, height: number) {
     const spark = SPARKS.reduce((best, one) => (glimmer(one) > glimmer(best) ? one : best));
-    const view = { center: add(BIG_BANG, spark.years * YEAR_SECONDS), secPerPx, width };
+    const view = { center: add(BIG_BANG, x0 === null ? spark.years * YEAR_SECONDS : (width / 2 - x0) * secPerPx), secPerPx, width };
     const beginning = beginningOf(view, height, "opening");
     drawLight(null, view, height, beginning, 0, false, 1);
     drawFirstStars(null, view, height, beginning);
     lightChanged();
-    return [light.out, spark.height * beginning.openAt(width / 2) * 0.9];
+    light.out[0] = 0;
+    const circles: number[] = [];
+    const ctx = {
+      fillStyle: "", globalAlpha: 1, save() {}, restore() {}, beginPath() {}, fill() {},
+      arc: (x: number, y: number, radius: number) => void circles.push(x, y, radius, ctx.globalAlpha, ...ctx.fillStyle.slice(4, -1).split(",").map(Number)),
+    };
+    drawOnTheWeb(ctx as unknown as CanvasRenderingContext2D, view, height, beginning);
+    return [light.out, new Float64Array(circles)];
   },
 });

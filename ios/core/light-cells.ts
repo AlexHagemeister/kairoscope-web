@@ -4,7 +4,7 @@
 
 import { OPENS, type Beginning } from "@/app/app/line/beginning";
 import { COMES_ON, roomFor, WITHIN } from "@/app/app/line/first-stars";
-import { BRIGHT, CELL_PX, CLEARING, cloudLayers, CLOUDS, columnAt, createLight, DRIFT, OPEN_MOST, OUTLINE, TILE, TORN, WALL_LIGHT } from "@/app/app/line/light";
+import { BRIGHT, CELL_PX, CLEARING, cloudLayers, CLOUDS, columnAt, createLight, DRIFT, OPEN_MOST, OUTLINE, reachOf, TILE, TORN, WALL_LIGHT } from "@/app/app/line/light";
 import { BIG_BANG, YEAR_SECONDS, type View } from "@/core/time";
 
 /** How many numbers there are before those of the columns, and for each column. The same in Light.swift. */
@@ -32,6 +32,8 @@ export function drawLight(_: unknown, view: View, height: number, beginning: Beg
   if (!shown) {
     light.isNew ||= light.out[0] > 0;
     light.out[0] = 0;
+    // The stars may be there without it.
+    light.out[4] = reachOf(height);
     // Swift may let go of the squares, so the next light begins anew.
     next = createLight();
     return;

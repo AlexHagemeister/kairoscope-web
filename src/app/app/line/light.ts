@@ -68,6 +68,9 @@ export interface Shown {
   fill: readonly [number, number] | null;
 }
 
+/** How far up and down from the line the squares go on a screen this tall, in px. The stars lie within that. */
+export const reachOf = (height: number) => Math.ceil((height * OPEN_MOST * 1.55) / CELL_PX) * CELL_PX;
+
 /** Follows the light from frame to frame. Gives null where there is none. */
 export function createLight() {
   let columns = 0;
@@ -84,7 +87,7 @@ export function createLight() {
     const visible = end > 0 && x0 < width;
     // Without motion the whole line fades instead, and nothing may linger at the present.
     if (!visible && (calm || ms - seen > FADE_MS)) return null;
-    const reach = Math.ceil((height * OPEN_MOST * 1.55) / CELL_PX) * CELL_PX;
+    const reach = reachOf(height);
     const across = Math.ceil(width / CELL_PX) + 1;
     if (across !== columns || rows !== (2 * reach) / CELL_PX) {
       [columns, rows, still, seen] = [across, (2 * reach) / CELL_PX, "", -Infinity];

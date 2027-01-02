@@ -81,6 +81,21 @@ final class Database: @unchecked Sendable {
         }
     }
 
+    /// A part of a change that may fail by itself: then nothing of it happens, and the rest of the change goes on.
+    func part<T>(_ does: () throws -> T) throws -> T {
+        try lock.withLock {
+            try script("SAVEPOINT part")
+            do {
+                let result = try does()
+                try script("RELEASE part")
+                return result
+            } catch {
+                try script("ROLLBACK TO part; RELEASE part")
+                throw error
+            }
+        }
+    }
+
     func run(_ sql: String, _ values: Value...) throws { try step(sql, values) { _ in } }
     @discardableResult
     func rows<T>(_ sql: String, _ values: Value..., each: (Row) throws -> T) throws -> [T] {

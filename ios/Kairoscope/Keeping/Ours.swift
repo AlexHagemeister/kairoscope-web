@@ -68,7 +68,7 @@ extension Store {
     /// Nothing can be read of its original, and never will: it is not there, or is none that the server takes. So its small copy is
     /// all there is of it, and says what it is. It keeps its random ID, since a worked-out one says that it was made from the original.
     func isOnlyCopy(_ photo: String) throws {
-        guard try hasCopy(of: photo), let file = PhotoFile(try Data(contentsOf: copy(photo))) else { return }
+        guard try !lacksCopy(photo), let file = PhotoFile(try Data(contentsOf: copy(photo))) else { return }
         try database.run("UPDATE photos SET type = ?, bytes = ?, width = ?, height = ?, hash = NULL, print = NULL, is_copy = 1 WHERE id = ? AND is_ready = 0 AND version IS NULL",
                          .init(file.type), .whole(file.bytes), .whole(file.width), .whole(file.height), .text(photo))
     }
@@ -86,7 +86,7 @@ extension Store {
         try takeOffTheirs(of: person)
         // Photos of which there is no original to read.
         let lost = try database.rows("SELECT p.id FROM photos p LEFT JOIN links l ON l.photo_id = p.id WHERE p.version IS NULL AND p.is_ready = 0 AND p.is_copy = 0 AND p.small > 0 AND p.id NOT IN (SELECT photo_id FROM shots) AND (p.bytes IS NULL AND l.asset IS NULL OR p.bytes IS NOT NULL AND (p.type IS NULL OR p.bytes > ?))", .whole(Store.largest)) { $0.text(0)! }
-        for one in lost { try isOnlyCopy(one) }
+        each(lost) { try isOnlyCopy($0) }
 
         struct One { let id, entry: String; let hash, print: String? }
         let canGo = "p.version IS NULL AND p.is_ready = 0 AND p.small > 0 AND p.type IS NOT NULL AND (p.hash IS NOT NULL OR p.is_copy = 1) AND p.id NOT IN (SELECT photo_id FROM shots)"
@@ -94,9 +94,12 @@ extension Store {
         let hasMore = try database.change {
             let waiting = try database.rows("SELECT e.id FROM entries e WHERE e.owner = ? AND (e.version IS NULL AND e.is_ready = 0 AND (e.name <> '' OR e.words IS NOT NULL) OR EXISTS (SELECT 1 FROM photos p WHERE p.entry_id = e.id AND \(canGo))) ORDER BY e.id", .text(person)) { $0.text(0)! }.filter { !unjoined.contains($0) }
             try database.run("PRAGMA defer_foreign_keys = ON")
-            for id in waiting.prefix(atMost) {
-                guard let entry = try read(entry: id) else { continue }
-                let photos = try database.rows("SELECT p.id, p.entry_id, p.hash, p.print FROM photos p WHERE p.entry_id = ? AND \(canGo) ORDER BY p.place, p.id", .text(id)) { One(id: $0.text(0)!, entry: $0.text(1)!, hash: $0.text(2), print: $0.text(3)) }
+            func ready(_ id: String) throws -> (names: [String: String], gone: [String]) {
+                var names: [String: String] = [:], gone: [String] = []
+                guard let entry = try read(entry: id) else { return (names, gone) }
+                let photos = try database.rows("SELECT p.id, p.entry_id, p.hash, p.print FROM photos p WHERE p.entry_id = ? AND \(canGo) ORDER BY p.place, p.id", .text(id)) { One(id: $0.text(0)!, entry: $0.text(1)!, hash: $0.text(2), print: $0.text(3)) }.filter { try !lacksCopy($0.id) }
+                // Nothing of it can go, and it is read again.
+                guard !entry.isBare || !photos.isEmpty else { return (names, gone) }
                 var home = id
                 if try !entry.isFromAccount && !isReady(.entry, id) {
                     if entry.isBare, let print = photos.first?.print, try self.photos(of: id).count == 1 { home = try alone(of: person, print: print, butNot: id) }
@@ -114,7 +117,7 @@ extension Store {
                     }
                     try database.run("UPDATE entries SET is_ready = 1 WHERE id = ?", .text(home))
                     if home != id {
-                        renamed[id] = home
+                        names[id] = home
                         try follow(id, to: home)
                     }
                 }
@@ -130,8 +133,8 @@ extension Store {
                         // The name in the folder first, so that the rows never say there is a copy where there is none.
                         if try !hasCopy(of: new) { try FileManager.default.copyItem(at: copy(photo.id), to: copy(new)) }
                         try between("while it gets its ID")
-                        old.append(photo.id)
-                        renamed[photo.id] = new
+                        gone.append(photo.id)
+                        names[photo.id] = new
                         // The same photo twice on one moment is one.
                         if try read(photo: new) != nil {
                             try database.run("DELETE FROM photos WHERE id = ?", .text(photo.id))
@@ -145,9 +148,19 @@ extension Store {
                     try database.run("UPDATE photos SET is_ready = 1 WHERE id = ?", .text(new))
                     if try !isUnsent(.photo, new) { try unsent("photo", new) }
                 }
+                return (names, gone)
+            }
+            var left = waiting[...], count = 0
+            while count < atMost, let id = left.popFirst() {
+                do {
+                    let one = try database.part { try ready(id) }
+                    renamed.merge(one.names) { $1 }
+                    old += one.gone
+                    count += 1
+                } catch { NSLog("One is not ready to be sent, and the others go on: \(error)") }
             }
             try between("before it has its ID")
-            return waiting.count > atMost
+            return !left.isEmpty
         }
         try between("before the copy under its old ID is erased")
         old.forEach(erase(copyOf:))
@@ -168,12 +181,17 @@ extension Store {
     /// Photos of the account that were on the line only as their twins from here, and were taken off with them. One that got words, or
     /// another photo beside it, or was put on the line again, stays.
     private func takeOffTheirs(of person: String) throws {
-        for photo in try database.rows("SELECT photo_id FROM taken_off WHERE owner = ?", .text(person), each: { $0.text(0)! }) {
+        each(try database.rows("SELECT photo_id FROM taken_off WHERE owner = ?", .text(person)) { $0.text(0)! }) { photo in
             try database.change {
                 try database.run("DELETE FROM taken_off WHERE photo_id = ? AND owner = ?", .text(photo), .text(person))
                 if try isOnlyPhoto(photo), let entry = try read(photo: photo)?.entry { try remove(entry: entry) }
             }
         }
+    }
+
+    /// One that fails is tried the next time, and stops no other.
+    private func each(_ some: [String], _ does: (String) throws -> Void) {
+        for one in some { do { try does(one) } catch { NSLog("One thing could not be got ready, and the others go on: \(error)") } }
     }
 
     // MARK: what goes next

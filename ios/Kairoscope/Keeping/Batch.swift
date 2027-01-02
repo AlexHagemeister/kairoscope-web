@@ -57,7 +57,13 @@ extension Store {
     }
     /// What is not all on the line yet, of the one who is here.
     func batches() throws -> [Batch] {
-        try database.rows("SELECT name FROM notes WHERE name LIKE 'batch %' ORDER BY rowid") { $0.text(0)! }.compactMap { try batch(String($0.dropFirst(Store.batch.count))) }
+        try database.rows("SELECT name FROM notes WHERE name LIKE 'batch %' ORDER BY rowid") { $0.text(0)! }.compactMap { name in
+            do { return try batch(String(name.dropFirst(Store.batch.count))) } catch let error as DecodingError {
+                // One that cannot be read holds up no other.
+                NSLog("What was chosen together could not be read: \(error)")
+                return nil
+            }
+        }
     }
 
     /// What came of one.
@@ -76,18 +82,14 @@ extension Store {
     /// taken, as the line has it.
     func bring(_ one: Batch.One, of id: String, own: String?, taken: String?, copy image: CGImage, file: PhotoFile?) throws -> Brought {
         let new = UUID().uuidString.lowercased()
-        // The copy first. One that no row knows is swept away, and a row without one would stay empty where the library may not be read.
         guard let data = PhotoFile.jpeg(image) else { throw CocoaError(.fileWriteUnknown) }
-        try data.write(to: copy(new), options: .atomic)
-        // Killed here, the next start sweeps it.
-        try between("before one of several is on the line")
-        do {
-            let came = try database.change { try row(one, new, of: id, own: own, taken: taken, image, file) }
-            if case .put = came {} else { erase(copyOf: new) }
+        // The copy is written in the same change. Sweeping is a change too (sweep), so it never sees the one without the other. Where this
+        // fails or is killed, a copy that no row knows is swept at the next start.
+        return try database.change {
+            let came = try row(one, new, of: id, own: own, taken: taken, image, file)
+            if case .put = came { try data.write(to: copy(new), options: .atomic) }
+            try between("before one of several is on the line")
             return came
-        } catch {
-            erase(copyOf: new)
-            throw error
         }
     }
     private func row(_ one: Batch.One, _ new: String, of id: String, own: String?, taken: String?, _ image: CGImage, _ file: PhotoFile?) throws -> Brought {
@@ -200,11 +202,11 @@ extension Store {
     }
 
     /// Of what came a moment ago, what is still so, as it is now. It may have been taken off, or have another ID by now, and then the
-    /// line has it that way already.
+    /// line has it that way already. Or someone else is here by now, and it is not theirs to see.
     func still(_ some: [Landed]) -> [Landed] {
         some.compactMap { one in
             do {
-                guard let entry = try read(entry: one.entry.id) else { return nil }
+                guard let entry = try read(entry: one.entry.id), try isOnLine(entry.id) else { return nil }
                 if let photo = one.photo, try read(photo: photo.id)?.entry != entry.id { return nil }
                 return Landed(entry: entry, photo: one.photo, copy: one.copy)
             } catch { return one }

@@ -232,6 +232,7 @@ final class Store: Sendable {
     /// What is on the line now.
     func entries() throws -> [Entry] { try database.rows("SELECT id, name, words, timing, version FROM entries e WHERE \(Store.isShown) ORDER BY id", each: Store.entry) }
     func photos() throws -> [Photo] { try database.rows(Store.photo + " WHERE p.entry_id IN (SELECT e.id FROM entries e WHERE \(Store.isShown)) ORDER BY p.entry_id, p.place, p.id", each: Store.photo) }
+    func isOnLine(_ entry: String) throws -> Bool { try !database.rows("SELECT 1 FROM entries e WHERE e.id = ? AND \(Store.isShown)", .text(entry)) { _ in }.isEmpty }
     func entry(_ id: String) -> Entry? { said { try read(entry: id) } ?? nil }
     /// Nil only when there is none.
     func read(entry id: String) throws -> Entry? { try database.rows("SELECT id, name, words, timing, version FROM entries WHERE id = ?", .text(id), each: Store.entry).first }
@@ -495,6 +496,12 @@ final class Store: Sendable {
     func erase(copyOf id: String) { try? FileManager.default.removeItem(at: copy(id)) }
     /// Throws when that cannot be told.
     func hasCopy(of id: String) throws -> Bool { try Store.isThere(copy(id)) }
+    /// Whether it is known to be missing. Then the photo counts as never read, and its copy is made again from the original (unread).
+    func lacksCopy(_ id: String) throws -> Bool {
+        guard try !hasCopy(of: id) else { return false }
+        try database.run("UPDATE photos SET small = 0 WHERE id = ?", .text(id))
+        return true
+    }
     /// Nil only when there is none. Throws when it is there, or may be, and could not be read. `longest` is in px, and nil for all of it.
     func copy(of id: String, longest: Int? = nil) throws -> CGImage? {
         guard try hasCopy(of: id) else { return nil }
@@ -549,9 +556,13 @@ final class Store: Sendable {
     /// its photo. A shot is never erased for that: one that no row knows is off the line, and goes into the library.
     func sweep() throws {
         for id in try database.rows("SELECT photo_id FROM shots WHERE is_done = 1", each: { $0.text(0)! }) { finish(id) }
-        let (photos, shots) = try (Set(database.rows("SELECT id FROM photos") { $0.text(0)! }), Set(database.rows("SELECT photo_id FROM shots") { $0.text(0)! }))
         let name = { (file: URL) in file.deletingPathExtension().lastPathComponent }
-        for file in Store.files(in: folder.appending(path: "Copies")) where !photos.contains(name(file)) { try? FileManager.default.removeItem(at: file) }
+        // In a change, or a copy whose row is just being written would count as nobody's (bring).
+        try database.change {
+            let photos = try Set(database.rows("SELECT id FROM photos") { $0.text(0)! })
+            for file in Store.files(in: folder.appending(path: "Copies")) where !photos.contains(name(file)) { try? FileManager.default.removeItem(at: file) }
+        }
+        let shots = try Set(database.rows("SELECT photo_id FROM shots") { $0.text(0)! })
         for file in Store.files(in: folder.appending(path: "Waiting")) where file.pathExtension == "photo" && !shots.contains(name(file)) {
             do { try writeDown(name(file)) } catch { NSLog("When a shot was taken could not be read just now: \(error)") }
         }

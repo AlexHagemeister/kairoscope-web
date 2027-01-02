@@ -81,6 +81,7 @@ func bringingChecks() async throws {
     try await copyMissing()
     try await signInMidway()
     try await askedTwice()
+    try await takenBackWhileItLands()
     try await bringingByChance()
 }
 
@@ -559,6 +560,30 @@ func bringingChecks() async throws {
         }
         expect(missed == 0, "\(leavesOut ? "leaving one out" : "an answer") holds also when that one has come with others meanwhile\(missed == 0 ? "" : " (not \(missed) times of 12)")")
     }
+}
+
+/// It waits for a date, and is chosen again with one, and that is taken back at once: for a moment it is on the line, and then it is not.
+@MainActor private func takenBackWhileItLands() async throws {
+    var missed = 0
+    for n in 0..<40 {
+        let one = Hands(try Phone())
+        one.shelf.has["a"] = shot(70)
+        try await one.all(batch(["a"]))
+        var said = batch(["a"])
+        (said.timing, said.isSaid, said.hasPlace) = (at(2001), true, true)
+        try one.store.chose(said)
+        one.bringing.start(said)
+        try await Task.sleep(for: .microseconds(n * 50))
+        if let how = one.bringing.stop(said.id) { try one.store.takeBack(said.id, how.entries) } else { continue }
+        // What the screen asks each time that something changes.
+        for _ in 0..<400 {
+            _ = one.bringing.toAsk()
+            try await Task.sleep(for: .microseconds(20))
+        }
+        try await one.rest()
+        if try one.assets() != [] || one.bringing.toAsk().values.flatMap({ $0 }).map(\.one.asset) != ["a"] { missed += 1 }
+    }
+    expect(missed == 0, "one that was taken back while it landed still waits for its date\(missed == 0 ? "" : " (not \(missed) times of 40)")")
 }
 
 // MARK: everything at once

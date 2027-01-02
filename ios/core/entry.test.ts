@@ -575,8 +575,10 @@ describe("the core of the iPhone app", () => {
       const one = atTheLight();
       expect(drawn(one)).toBeGreaterThan(50);
       one.core.calm(true);
-      one.run(1500);
-      expect(drawn(one)).toBeLessThan(2);
+      // The line comes to rest for three seconds and more, at last by less than anyone sees. How long depends on the time of day.
+      one.run(6000);
+      one.core.light();
+      expect(drawn(one)).toBe(0);
       const wide = phone();
       wide.core.have(empty);
       wide.core.lights(true);

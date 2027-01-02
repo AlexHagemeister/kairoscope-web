@@ -41,7 +41,7 @@ final class Core {
     @discardableResult
     func call(_ name: String, with arguments: [Any]) -> JSValue? { calls.invokeMethod(name, withArguments: arguments) }
 
-    /// What there is to draw: 1 the line, 2 the disc.
+    /// What there is to draw: 1 the line, 2 the disc, 4 the light at the beginning.
     func frame(at time: Double) -> Int { Int(call("frame", time)?.toInt32() ?? 0) }
 
     /// The numbers to draw, which are only there until the next call, and how strongly.
@@ -49,6 +49,12 @@ final class Core {
         guard let all = call("drawn", which), let numbers = all.atIndex(0),
               let bytes = JSObjectGetTypedArrayBytesPtr(context.jsGlobalContextRef, numbers.jsValueRef, nil) else { return }
         use(UnsafePointer(bytes.assumingMemoryBound(to: Double.self)), Int(all.atIndex(1)!.toInt32()), all.atIndex(2)!.toDouble())
+    }
+
+    /// The light at the beginning, in numbers (core/light-cells.ts), which are only there until the next call.
+    func light(_ use: (UnsafeBufferPointer<Float>) -> Void) {
+        guard let numbers = call("light"), let bytes = JSObjectGetTypedArrayBytesPtr(context.jsGlobalContextRef, numbers.jsValueRef, nil) else { return }
+        use(UnsafeBufferPointer(start: bytes.assumingMemoryBound(to: Float.self), count: JSObjectGetTypedArrayLength(context.jsGlobalContextRef, numbers.jsValueRef, nil)))
     }
 
     private(set) var strings: [String] = []

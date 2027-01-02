@@ -65,6 +65,36 @@ func pace(script: URL, fonts: URL, out: URL) throws {
             }
         }
     }
+    // The same with the plain line, as it is where there is no Metal.
+    for hasLight in [false, true] {
+        let bench = try Bench(script: script, fonts: fonts)
+        bench.hasLight = hasLight
+        bench.core.call("have", #"{"entries":[],"photos":[]}"#)
+        bench.zoomThroughTime(out: true)
+        let say = { (what: String) in
+            let light = bench.lightMs.isEmpty ? "" : ". The light: \(bench.lightMs.count) times, \(f(median(bench.askMs))) ms to ask for, 99% \(f(worst(bench.askMs))), and the graphics chip \(f(median(bench.lightMs))), 99% \(f(worst(bench.lightMs)))"
+            print("       \(hasLight ? "the light" : "a plain line"), \(what): core \(f(median(bench.coreMs))) ms, 99% \(f(worst(bench.coreMs))), drawing \(f(median(bench.drawMs))), 99% \(f(worst(bench.drawMs)))\(light)")
+        }
+        bench.clearTimes()
+        bench.run(1)
+        say("all of time at rest")
+        if hasLight { expect(bench.light != nil && bench.lightMs.count < 3, "a light that does not move is drawn once") }
+        bench.clearTimes()
+        bench.zoomIntoTheLight()
+        say("zooming into it")
+        bench.clearTimes()
+        bench.run(1)
+        say("the first second at rest")
+        expect(["blinding light", "13.8 billion"].contains { bench.last("age")?.contains($0) == true }, "the first second is in view")
+        bench.write("12-the-first-second\(hasLight ? "" : ", plain")", to: out)
+        if hasLight {
+            expect(median(bench.lightMs) < 8, "that is quick enough")
+            // Two taps, and it is a clock again.
+            bench.core.call("returnToNow")
+            bench.run(6)
+            expect(bench.light == nil, "at home nothing is left of the light")
+        }
+    }
 }
 
 /// What a painter that has drawn `before` makes of `ops`.

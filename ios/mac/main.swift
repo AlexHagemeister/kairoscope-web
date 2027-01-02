@@ -24,4 +24,5 @@ if draws == nil {
     try backupChecks()
     try licenseChecks(fonts)
 }
+if draws != "pace" { lightChecks(out) }
 if draws == "pace" { try pace(script: script, fonts: fonts, out: out) } else { try checks(script: script, fonts: fonts, out: out) }

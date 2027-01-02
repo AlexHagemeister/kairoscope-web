@@ -122,9 +122,27 @@ final class LineView: UIView {
     }
     /// Whether a finger was on it since then, on the clock of CACurrentMediaTime.
     func isUntouched(since: Double) -> Bool { lastTouch < since }
+    private var rests = 0
     func rest(_ isResting: Bool) {
+        rests += 1
         core.call("hide", isResting)
         link?.isPaused = isResting
+        if isResting {
+            // iOS takes a picture of the app once it has left, and shows that when it comes back. The light is to be in it.
+            let (time, mine) = (MoreTime(), rests)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                if let self, self.rests == mine { self.canvas.dropLight() }
+                time.end()
+            }
+            return
+        }
+        // At once, and not in the next frame, or that picture would give way to a dark one.
+        canvas.owesLight()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        canvas.drawLight()
+        CATransaction.commit()
+        if lightsAre == .missing { readyLights() }
     }
     /// Small copies that are off the screen leave memory. The core knows which, and asks again when one is seen.
     func thin(to most: Int) { core.call("forget", copies.thin(core.call("unseen")?.toArray() as? [String] ?? [], to: most)) }
@@ -170,7 +188,7 @@ final class LineView: UIView {
         hint.frame = CGRect(x: 0, y: size.height - foot - 18, width: size.width, height: 16)
         dot.frame = CGRect(x: size.width / 2 - 22, y: size.height / 2 - 22, width: 44, height: 44)
         #if DEBUG
-        times.frame = CGRect(x: 20, y: top + 76, width: size.width - 40, height: 74)
+        times.frame = CGRect(x: 20, y: top + 76, width: size.width - 40, height: 90)
         #endif
         // From under the name of the time in view to over the row at the bottom, as on the web.
         core.call("resize", size.width, size.height, top + 116, foot + 49, [row(caption), row(age)])
@@ -253,6 +271,29 @@ final class LineView: UIView {
     // MARK: each frame
 
     private var wasQuick: Bool?
+    /// What the light at the beginning is drawn with. It gets ready when one is still a few pinches away.
+    private var lights: Light.Kit?
+    private var lightsAre = Lights.notWanted
+    private enum Lights { case notWanted, comingUp, here, missing }
+    private func readyLights() {
+        guard lightsAre == .notWanted || lightsAre == .missing else { return }
+        lightsAre = .comingUp
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let kit = Result { try Light.Kit(tables: Bundle.main.url(forResource: "light", withExtension: "bin")) }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                switch kit {
+                case .success(let kit):
+                    (self.lights, self.lightsAre) = (kit, .here)
+                    self.core.call("lights", true)
+                case .failure(let error):
+                    // The line is plain there, and it is tried again when they come back to the app.
+                    NSLog("There is no light at the beginning: \((error as? Light.Missing)?.what ?? "\(error)")")
+                    self.lightsAre = .missing
+                }
+            }
+        }
+    }
 
     @objc private func drawFrame(_ link: CADisplayLink) {
         let began = CACurrentMediaTime()
@@ -267,6 +308,12 @@ final class LineView: UIView {
         #if DEBUG
         let asked = CACurrentMediaTime()
         #endif
+        // What is drawn of the light and of the line goes onto the screen together.
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        if has & 4 != 0, let lights { core.light { canvas.lit($0, with: lights) } }
+        canvas.drawLight()
         if has & 1 != 0, canvas.isReady() {
             core.drawn(1) { numbers, length, strength in
                 canvas.draw(numbers, length, strings: core.strings, scale: canvas.traitCollection.displayScale)
@@ -282,7 +329,7 @@ final class LineView: UIView {
         frames += 1
         if frames % 120 == 0, copies.bytes > Copies.most { thin(to: Copies.most) }
         #if DEBUG
-        if !times.isHidden { times.count(link, core: asked - began, line: canvas.spent, disc: disc?.spent ?? 0) }
+        if !times.isHidden { times.count(link, core: asked - began, line: canvas.spent, light: canvas.lit, waited: canvas.waited, disc: disc?.spent ?? 0) }
         #endif
     }
     #if DEBUG
@@ -334,6 +381,8 @@ final class LineView: UIView {
             if !name.isEmpty, name != ageText { age.attributedText = Look.words(name, Look.cormorant(17, 500, italic: true), Look.label, lineHeight: 24) }
             ageText = name
             age.alpha = all["strength"] as? CGFloat ?? 0
+        case "light": readyLights()
+        case "light late": if lightsAre == .comingUp { NSLog("The light at the beginning is in view, and not ready yet.") }
         // Some of history showed, so they know that it is there.
         case "seen": learned(.see)
         case "away":
@@ -380,7 +429,7 @@ private final class Dot: UIView {
 /// an app (2.5.19), and ship.sh looks that it is so.
 private final class Times: UILabel {
     private var last: (target: Double, frames: Int, dropped: Int, since: Double) = (0, 0, 0, 0)
-    private var coreMs = 0.0, mostCore = 0.0, mostDrawn = 0.0
+    private var coreMs = 0.0, mostCore = 0.0, mostDrawn = 0.0, mostLit = 0.0, mostWaited = 0.0
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -393,20 +442,21 @@ private final class Times: UILabel {
         last = (0, 0, 0, CACurrentMediaTime())
     }
     /// `core` in seconds, the others in ms.
-    func count(_ link: CADisplayLink, core: Double, line: Double, disc: Double) {
+    func count(_ link: CADisplayLink, core: Double, line: Double, light: Double, waited: Double, disc: Double) {
         let now = CACurrentMediaTime()
         coreMs += core * 1000
         (mostCore, mostDrawn) = (max(mostCore, core * 1000), max(mostDrawn, line))
+        (mostLit, mostWaited) = (max(mostLit, light), max(mostWaited, waited))
         last.frames += 1
         let step = link.targetTimestamp - link.timestamp
         if last.target > 0, link.timestamp - last.target > step / 2 { last.dropped += Int(((link.timestamp - last.target) / step).rounded()) }
         last.target = link.targetTimestamp
         guard now - last.since > 0.5 else { return }
-        let text = String(format: "%.0f frames a second, %d dropped\ncore %.1f ms, most %.1f\nline %.1f ms, most %.1f. disc %.1f ms", Double(last.frames) / (now - last.since), last.dropped,
-                          coreMs / Double(last.frames), mostCore, line, mostDrawn, disc)
+        let text = String(format: "%.0f frames a second, %d dropped\ncore %.1f ms, most %.1f\nline %.1f ms, most %.1f. disc %.1f ms\nlight %.1f ms, most %.1f. waited %.1f, most %.1f", Double(last.frames) / (now - last.since), last.dropped,
+                          coreMs / Double(last.frames), mostCore, line, mostDrawn, disc, light, mostLit, waited, mostWaited)
         attributedText = Look.words(text, Look.jost(12, evenDigits: true), Look.label)
         last = (last.target, 0, 0, now)
-        (coreMs, mostCore, mostDrawn) = (0, 0, 0)
+        (coreMs, mostCore, mostDrawn, mostLit, mostWaited) = (0, 0, 0, 0, 0)
     }
 }
 #endif

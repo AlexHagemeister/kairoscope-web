@@ -49,7 +49,7 @@ extension Store {
     }
     private func put(_ batch: Batch) throws { try note(Store.batch + batch.id, batch.left.isEmpty ? nil : String(data: JSONEncoder().encode(batch), encoding: .utf8)) }
     /// Of whoever is signed in here, or was last, since what was caught before anyone was is theirs.
-    private func owner() throws -> String? { try database.rows("SELECT person FROM account") { $0.text(0)! }.first }
+    func owner() throws -> String? { try database.rows("SELECT person FROM account") { $0.text(0)! }.first }
     /// Nil when there is none, or none that is theirs.
     func batch(_ id: String) throws -> Batch? {
         guard let batch = try note(Store.batch + id).map({ try JSONDecoder().decode(Batch.self, from: Data($0.utf8)) }) else { return nil }
@@ -152,10 +152,14 @@ extension Store {
     }
     /// Its moment goes by another ID now.
     func follow(_ moment: String, to new: String) throws {
+        try followUnfinished(moment, to: new)
         try database.run("UPDATE notes SET text = json_set(text, '$.moment', ?) WHERE name LIKE 'batch %' AND json_extract(text, '$.moment') = ?", .text(new), .text(moment))
     }
-    /// They took it off the line, and what was still to come goes with it.
-    func letGo(of moment: String) throws { try database.run("DELETE FROM notes WHERE name LIKE 'batch %' AND json_extract(text, '$.moment') = ?", .text(moment)) }
+    /// They took it off the line, and what was still to come goes with it, and what they were writing for it.
+    func letGo(of moment: String) throws {
+        try finished(moment)
+        try database.run("DELETE FROM notes WHERE name LIKE 'batch %' AND json_extract(text, '$.moment') = ?", .text(moment))
+    }
     /// What was chosen before anyone was ever signed in is of the first who is.
     func takeBatches(for person: String) throws { try database.run("UPDATE notes SET text = json_set(text, '$.owner', ?) WHERE name LIKE 'batch %' AND json_extract(text, '$.owner') IS NULL", .text(person)) }
 

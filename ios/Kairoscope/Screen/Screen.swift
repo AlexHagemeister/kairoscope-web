@@ -59,6 +59,7 @@ final class Screen: UIViewController {
         connect()
 
         let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(leaves), name: UIApplication.willResignActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(left), name: UIApplication.didEnterBackgroundNotification, object: nil)
         center.addObserver(self, selector: #selector(cameBack), name: UIApplication.willEnterForegroundNotification, object: nil)
         center.addObserver(self, selector: #selector(keyboard), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
@@ -375,6 +376,11 @@ final class Screen: UIViewController {
         if tellings.count == 1 { tellNext() }
     }
 
+    /// Such as for a call, or on the way out. They may be back at once, so it is only written down.
+    @objc private func leaves() {
+        catching.writeDown()
+        opening.writeDown()
+    }
     @objc private func left() {
         // Before anything else, since iOS stops the app as soon as this is over and nobody asked for more.
         let time = MoreTime()

@@ -68,7 +68,10 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         pages.contentInsetAdjustmentBehavior = .never
         pages.delegate = self
         accessibilityViewIsModal = true
-        name.onChange = { [weak self] in self?.setNeedsLayout() }
+        name.onChange = { [weak self] in
+            self?.setNeedsLayout()
+            self?.typing.typed()
+        }
         name.onBegin = { [weak self] in
             self?.asksNoMore()
             self?.setNeedsLayout()
@@ -80,7 +83,10 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         }
         // Once the keyboard is done with the key (Writing).
         name.onReturn = { [weak self] in DispatchQueue.main.async { _ = self?.more.becomeFirstResponder() } }
-        more.onChange = { [weak self] in self?.setNeedsLayout() }
+        more.onChange = { [weak self] in
+            self?.setNeedsLayout()
+            self?.typing.typed()
+        }
         more.onEnd = { [weak self] in
             self?.keep()
             self?.hasNewsSoon()
@@ -119,11 +125,15 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         asksNoMore()
         let kept = store.entry(entry)
         (seen, shown) = (kept, (kept?.name ?? "", kept?.words ?? ""))
-        let words = unkept[entry] ?? (kept?.name ?? "", kept?.words ?? "")
-        name.say(words.name)
-        more.say(words.more)
         // Nothing is written over words that could not be read.
         isTheirs = kept?.isFromAccount == true && (try? store.sends()) != true
+        // What they were writing as the app was gone.
+        let left = kept == nil || isTheirs || unkept[entry] != nil ? nil : try? store.unfinished(entry)
+        if let left { seen = left.was(entry) }
+        isLeft = left != nil
+        let words = unkept[entry] ?? left.map { ($0.name, $0.more) } ?? (kept?.name ?? "", kept?.words ?? "")
+        name.say(words.name)
+        more.say(words.more)
         (name.isEditable, more.isEditable) = (kept != nil && !isTheirs, kept != nil && !isTheirs)
         // Nothing is asked where nothing can be written.
         name.alpha = isTheirs && words.name.isEmpty ? 0 : 1
@@ -395,6 +405,7 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         let i = min(all.count - 1, max(0, Int((scroll.contentOffset.x / bounds.width).rounded())))
         guard i != at else { return }
         endEditing(true)
+        keepLeft()
         at = i
         fill()
         tell()
@@ -513,11 +524,19 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
     private var unkept: [String: (name: String, more: String)] = [:]
     func keep() {
         guard !isTheirs, name.isEditable else { return }
+        isLeft = false
         let words = (name: name.text ?? "", more: more.text ?? "")
-        guard words != shown else { return unkept[entry] = nil }
+        guard words != shown else {
+            finished(entry)
+            return unkept[entry] = nil
+        }
         let (isKept, now, isMore) = onSay(entry, words.name, words.more, seen)
-        guard isKept else { return unkept[entry] = words }
+        guard isKept else {
+            unkept[entry] = words
+            return typing.now()
+        }
         unkept[entry] = nil
+        finished(entry)
         (seen, shown) = (now ?? seen, words)
         // They go on from all that it says, and see it.
         guard isMore, let now, now.id == entry else { return }
@@ -526,6 +545,20 @@ final class Viewer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         more.say(shown.more)
         setNeedsLayout()
     }
+
+    private(set) lazy var typing = WhileTyping { [weak self] in
+        guard let self, !isTheirs, name.isEditable else { return }
+        let words = (name: name.text ?? "", more: more.text ?? "")
+        do { if words == shown { try store.finished(entry) } else { try store.write(words.name, words.more, for: entry, was: seen) } } catch { NSLog("What is being written could not be written down: \(type(of: error))") }
+    }
+    private func finished(_ entry: String) {
+        typing.drop()
+        do { try store.finished(entry) } catch { NSLog("What was being written is still beside its moment: \(type(of: error))") }
+    }
+    /// The words in the field are from before the app was gone, and nobody has touched them since.
+    private var isLeft = false
+    /// They looked at those and went on, and that is the end of writing them, as it is otherwise.
+    func keepLeft() { if isLeft { keep() } }
 
     /// Where the picture stands, to come from the line to it and go back.
     var pictureFrame: CGRect { page.map { $0.convert($0.picture.frame, to: self) } ?? pages.frame }

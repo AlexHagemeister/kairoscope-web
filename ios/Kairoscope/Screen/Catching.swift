@@ -91,10 +91,15 @@ final class Catching {
         panel.onSaid = { [weak self] in self?.saidWhen() }
         panel.onLeaveOut = { [weak self] in self?.leaveOut() }
         panel.onUnsay = { core.call("unsay") }
+        panel.writing.onType = { [weak self] in self?.typing.typed() }
         panel.writing.onPutUp = { [weak self] in self?.putUp() }
         eye.onSees = { [weak self] in self?.panel.sees($0) }
         eye.onCannot = { [weak self] in self?.panel.cannot($0, inSettings: $1) }
         offer.onName = { [weak self] in self?.onSay($0, $1) ?? true }
+        offer.onType = { [weak self] id, text in
+            guard let self else { return }
+            do { if text.isEmpty { try store.finished(id) } else { try store.write(text, "", for: id, was: nil) } } catch { NSLog("What is being written could not be written down: \(type(of: error))") }
+        }
         offer.onLeave = { [weak self] in
             self?.line.isFootTaken = false
             self?.core.call("top", "")
@@ -287,8 +292,15 @@ final class Catching {
             return Writing.Draft()
         }
     }
-    /// Written down when they leave it, so that nothing typed is lost.
+    private lazy var typing = WhileTyping { [weak self] in self?.keepDraft() }
+    /// They type still, and go elsewhere.
+    func writeDown() {
+        typing.now()
+        offer.typing.now()
+    }
+    /// Written down while they type, and when they leave it, so that nothing typed is lost.
     private func keepDraft() {
+        typing.drop()
         guard state == .adding else { return }
         let draft = panel.writing.draft
         guard isDraftRead || !draft.isNothing else { return }
@@ -548,15 +560,19 @@ final class Catching {
             comesNot()
             return go(to: known)
         }
-        var (data, original) = (await handed.data(), Data?.none)
+        var data = await handed.data()
         guard wanted() else { return }
-        if data == nil, shelf.isAllowed, let file = await shelf.file(asset, mayFetch: true) { (data, original) = (file.edited ?? file.original, file.original) }
+        if data == nil, shelf.isAllowed, let file = await shelf.file(asset, mayFetch: true) { data = file.edited ?? file.original }
         guard wanted() else { return }
-        let (small, said) = await Task.detached(priority: .userInitiated) { [data, original] in (data.flatMap { PhotoFile.small($0) }, (original ?? data).map { PhotoFile.said(by: $0) } ?? .init()) }.value
+        let small = await Task.detached(priority: .userInitiated) { [data] in data.flatMap { PhotoFile.small($0) } }.value
         guard wanted() else { return }
         guard let data, let small else { return comesNot("That photo could not be read.") }
         // To open it again later, it has to be allowed to see it. Without that, its small copy is on the line all the same.
         _ = await shelf.ask()
+        guard wanted() else { return }
+        let time = await keeper.time(of: asset, picked: data, when: core.dated)
+        guard wanted() else { return }
+        guard let said = time else { return comesNot("That photo could not be read.") }
         // It lands with what they say about when, so not while they are still at it, or while that cannot be kept.
         while wanted(), panel.when.isTyping || panel.when.beside.waits { try? await Task.sleep(for: .seconds(0.2)) }
         guard wanted() else { return }
@@ -838,6 +854,13 @@ final class Catching {
     /// Shots go into the library, and what is not known yet of its photos is looked up.
     func bringIn() {
         findLost()
+        do {
+            let isNew = try store.freeUnfinished { [core] in
+                let reads = core.reads($0, $1)
+                return reads.problem == nil ? (reads.name ?? "", reads.words) : ("", $0 + "\n" + $1)
+            } > 0
+            if isNew { line.show(without: inTheAir) }
+        } catch { NSLog("Words without their moment could not be read: \(type(of: error))") }
         tellLost(lostAtStart)
         if lostAtStart != .init() { line.show(without: inTheAir) }
         lostAtStart = .init()

@@ -55,9 +55,7 @@ struct Library: Shelf {
         guard let one = all.first(where: { $0.type == .photo }) ?? all.first(where: { $0.type == .photoProxy }) else { return nil }
         return await Library.data(of: one, true).map { PhotoFile.said(by: $0) }
     }
-    func record(of id: String) -> (at: Date, isScreenshot: Bool)? {
-        Library.asset(id).flatMap { asset in asset.creationDate.map { ($0, asset.mediaSubtypes.contains(.photoScreenshot)) } }
-    }
+    func created(_ id: String) -> Date? { Library.asset(id)?.creationDate }
     private static func data(of one: PHAssetResource, _ mayFetch: Bool) async -> Data? {
         let options = PHAssetResourceRequestOptions()
         options.isNetworkAccessAllowed = mayFetch

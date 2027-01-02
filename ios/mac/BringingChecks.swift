@@ -97,32 +97,44 @@ func bringingChecks() async throws {
 /// The time of a photo is read the same way, whichever way it came.
 @MainActor private func sameTime() async throws {
     let one = Hands(try Phone())
-    one.shelf.has = ["none": shot(1), "screen": shot(2), "own": shot(3, taken: "2014:02:01 10:00:00"), "after": shot(4)]
+    one.shelf.has = ["none": shot(1), "saved": shot(2), "own": shot(3, taken: "2014:02:01 10:00:00"), "ahead": shot(4), "after": shot(5)]
     let in2018 = Date(timeIntervalSince1970: 1_530_000_000)
-    for asset in one.shelf.has.keys { one.shelf.dates[asset] = in2018 }
-    one.shelf.screenshots = ["screen", "own"]
-    // The picker writes the library's date into what it hands over, and after a new start it hands over nothing.
+    one.shelf.dates = ["saved": in2018, "own": in2018, "after": in2018, "ahead": Date(timeIntervalSince1970: 6_000_000_000)]
+    // The picker writes the library's date into what it hands over, if that was ever set, and after a new start it hands over nothing.
     let picked = { (n: Int) in slowly(0, shot(n, taken: "2018:06:26 08:00:00")) }
-    for isPicked in [true, false] {
-        let all = batch(["none", "screen", "own"])
-        if isPicked { one.bringing.hand(["none": picked(1), "screen": picked(2), "own": picked(3)]) }
+    for how in ["picked just now", "picked, and its date was set in the library", "read from the library"] {
+        let all = batch(["none", "saved", "own", "ahead"])
+        if how.hasPrefix("picked just") { one.bringing.hand(one.shelf.has.mapValues { slowly(0, $0) }) }
+        if how.hasPrefix("picked, ") { one.bringing.hand(["saved": picked(2), "own": picked(3)]) }
         try await one.all(all)
-        let what = isPicked ? "picked just now" : "read from the library"
         let times = try Dictionary(uniqueKeysWithValues: one.store.photos().map { photo in (photo.asset!, try one.store.read(entry: photo.entry)!.timing) })
-        expect(times == ["screen": at(2018), "own": at(2014)], "\(what): a time in the original goes first, and a picture of the screen is from when the library got it")
-        expect(one.bringing.undated[all.id]?.map(\.one.asset) == ["none"], "\(what): one with neither is asked about")
+        expect(times == ["saved": at(2018), "own": at(2014)], "\(how): a time in the original goes first, and without one it is the library's date")
+        let waits = one.bringing.undated[all.id] ?? []
+        expect(Set(waits.map(\.one.asset)) == ["none", "ahead"] && waits.allSatisfy { $0.isAhead == ($0.one.asset == "ahead") }, "\(how): one with neither is asked about, and one whose date is still to come")
         for entry in try one.store.entries() { try one.store.remove(entry: entry.id) }
         one.bringing.leave(one.bringing.undated)
         try one.restart()
     }
+    // What was said goes before both.
+    var said = batch(["saved", "own"])
+    (said.timing, said.isSaid, said.hasPlace) = (at(2001), true, true)
+    try await one.all(said)
+    expect(try one.store.entries().map(\.timing) == [at(2001), at(2001)], "a date that was said goes before both")
+    // A place that was only tapped is for those without any.
+    var tapped = batch(["none", "after"])
+    (tapped.timing, tapped.hasPlace) = (at(2002), true)
+    for entry in try one.store.entries() { try one.store.remove(entry: entry.id) }
+    try await one.all(tapped)
+    expect(try one.store.entries().map(\.timing).sorted() == [at(2002), at(2018)], "and one that was only tapped does not")
+    for entry in try one.store.entries() { try one.store.remove(entry: entry.id) }
     // Where the library may not be asked, what was handed over is all there is.
     one.shelf.isAllowed = false
-    one.bringing.hand(["after": slowly(0, shot(4, taken: "2012:06:26 08:00:00"))])
-    try await one.all(batch(["after"]))
-    expect(try one.store.entries().map(\.timing) == [at(2012)], "without access the file that was handed over says when")
+    one.bringing.hand(["after": slowly(0, shot(5, taken: "2012:06:26 08:00:00")), "saved": slowly(0, shot(2))])
+    try await one.all(batch(["after", "saved"]))
+    expect(try one.store.entries().map(\.timing) == [at(2012)] && one.bringing.undated.values.flatMap { $0 }.map(\.one.asset) == ["saved"], "without access the file that was handed over says when, and one that says nothing is asked about")
 
-    let zone = TimeZone(secondsFromGMT: 20_700)!, said = PhotoFile.Said(Date(timeIntervalSince1970: 1_530_000_000.9996), in: zone)
-    expect(said.when == "2018:06:26 13:45:01" && said.fraction == "000" && said.offset == "+05:45", "the library's date is written as a camera would")
+    let zone = TimeZone(secondsFromGMT: 20_700)!, late = PhotoFile.Said(Date(timeIntervalSince1970: 1_530_000_000.9996), in: zone)
+    expect(late.when == "2018:06:26 13:45:01" && late.fraction == "000" && late.offset == "+05:45", "the library's date is written as a camera would")
     let early = PhotoFile.Said(Date(timeIntervalSince1970: -0.25), in: TimeZone(secondsFromGMT: -12_600)!)
     expect(early.when == "1969:12:31 20:29:59" && early.fraction == "750" && early.offset == "-03:30", "also from before 1970")
 }
@@ -555,14 +567,17 @@ func bringingChecks() async throws {
 @MainActor private func bringingByChance() async throws {
     let asked = { ProcessInfo.processInfo.environment[$0].flatMap(Int.init) }
     let (count, from) = (asked("KAIROSCOPE_RUNS") ?? 25, asked("KAIROSCOPE_SEED") ?? 0)
-    let files = Dictionary(uniqueKeysWithValues: (0..<8).map { ("p\($0)", shot(5000 + $0, taken: $0 % 4 == 3 ? nil : "\(2000 + $0):06:13 10:00:00")) })
+    let files = Dictionary(uniqueKeysWithValues: (0..<8).map { ("p\($0)", shot(5000 + $0, taken: $0 % 2 == 1 ? nil : "\(2000 + $0):06:13 10:00:00")) })
+    did = [:]
     var bad: [String] = []
     let clock = ContinuousClock(), began = clock.now
     for seed in from..<from + count { do { if let what = try await run(seed, files, trace: count == 1) { bad.append("seed \(seed): \(what)") } } catch { bad.append("seed \(seed) threw \(error)") } }
     for one in bad.prefix(8) { print("      ", one) }
-    print("       that took \(clock.now - began)")
+    print("       that took \(clock.now - began), with \(did.sorted { $0.key < $1.key }.map { "\($0.value) \($0.key)" }.joined(separator: ", "))")
     expect(bad.isEmpty, "several photos with everything by chance, \(count) times: none is lost, doubled, or given to another person\(bad.isEmpty ? "" : " (not \(bad.count) times)")")
 }
+/// How often what was done, in all of them.
+@MainActor private var did: [String: Int] = [:]
 @MainActor private func run(_ seed: Int, _ files: [String: Data], trace: Bool) async throws -> String? {
     var r = Chance(state: UInt64(seed) &* 7919 &+ 17)
     let server = FakeServer()
@@ -570,7 +585,7 @@ func bringingChecks() async throws {
     let one = Hands(try Phone(server))
     one.shelf.has = files
     one.shelf.clouds = Dictionary(uniqueKeysWithValues: files.keys.map { ($0, "cloud \($0)") })
-    let assets = files.keys.sorted()
+    let assets = files.keys.sorted(), hashes = files.mapValues(PhotoID.hash)
     /// What each of them chose and did not take back. Nobody's is the first one's who signs in.
     struct Chosen { let id: String, name: String?, assets: [String], owner: String? }
     var chosen: [Chosen] = [], owner: String?, isIn = false, log: [String] = [], n = 0
@@ -585,9 +600,20 @@ func bringingChecks() async throws {
         // What iCloud calls them, by which they are known when they come back from the account.
         await one.keeper.lookUp()
     }
-    for _ in 0..<Int.random(in: 6...16, using: &r) {
+    /// Until all is read, or a moment, or not at all: what comes next comes in the middle of it.
+    func pause() async throws {
+        switch Int.random(in: 0..<3, using: &r) {
+        case 0: try await one.rest()
+        case 1: try await Task.sleep(for: .microseconds(Int.random(in: 0...4000, using: &r)))
+        default: break
+        }
+    }
+    func counts(_ what: String) { did[what + (one.bringing.going.isEmpty ? "" : " in the middle"), default: 0] += 1 }
+    one.shelf.fetches = 0.002
+    for _ in 0..<Int.random(in: 8...22, using: &r) {
+        one.shelf.inCloud = Set(assets.filter { _ in Bool.random(using: &r) })
         one.shelf.unreached = Set(assets.filter { _ in Int.random(in: 0..<4, using: &r) == 0 })
-        switch Int.random(in: 0..<14, using: &r) {
+        switch Int.random(in: 0..<18, using: &r) {
         case 0, 1, 2:
             let all = batch(some()), more = batch(some())
             for each in [all, more] {
@@ -596,7 +622,7 @@ func bringingChecks() async throws {
             }
             note("two batches \(all.left.map(\.asset)) \(more.left.map(\.asset))")
             for each in [all, more] { one.bringing.start(each) }
-            try await one.rest()
+            try await pause()
         case 3:
             n += 1
             let all = worded(some(), "Words \(n)", nil)
@@ -604,7 +630,7 @@ func bringingChecks() async throws {
             chosen.append(Chosen(id: all.id, name: "Words \(n)", assets: all.left.map(\.asset), owner: owner))
             note("with words \(n) \(all.left.map(\.asset))")
             one.bringing.start(all)
-            try await one.rest()
+            try await pause()
         case 4:
             // Onto one of those with words.
             guard let moment = try one.store.entries().filter({ !$0.name.isEmpty }).sorted(by: { $0.name < $1.name }).randomElement(using: &r) else { break }
@@ -613,7 +639,7 @@ func bringingChecks() async throws {
             chosen.append(Chosen(id: all.id, name: moment.name, assets: all.left.map(\.asset), owner: owner))
             note("onto \(moment.name) \(all.left.map(\.asset))")
             one.bringing.start(all)
-            try await one.rest()
+            try await pause()
         case 5, 6:
             let at = ["before one of several is on the line", "while it gets its ID", "before it has its ID", "before the copy under its old ID is erased"].randomElement(using: &r)!, times = Int.random(in: 1...3, using: &r)
             note("gone \(at), \(times)")
@@ -625,13 +651,16 @@ func bringingChecks() async throws {
             note("out")
             guard isIn else { break }
             one.bringing.goOn()
+            try await Task.sleep(for: .microseconds(Int.random(in: 0...4000, using: &r)))
+            counts("sign-outs")
             try await one.signOut()
-            try await one.rest()
             isIn = false
+            try await pause()
         case 8, 9:
             let who = isIn ? nil : ["a", "b"].randomElement(using: &r)
             guard let who else { break }
             note("in \(who)")
+            counts("sign-ins")
             one.bringing.stopAll()
             try await signIn(one.phone.account, who)
             owner = who == "a" ? "ada" : "ben"
@@ -639,7 +668,8 @@ func bringingChecks() async throws {
             if let nobodys = open.removeValue(forKey: "") { open[owner!, default: []].formUnion(nobodys) }
             try one.store.agree(owner!, true)
             isIn = true
-            try await bring()
+            one.bringing.goOn()
+            try await pause()
         case 10:
             note("sent")
             guard isIn else { break }
@@ -647,25 +677,28 @@ func bringingChecks() async throws {
             try await one.phone.sync()
         case 11:
             // The newest that is still under way or just over is taken back.
-            guard let last = chosen.last, last.owner == owner, let how = one.over[last.id], !chosen.dropLast().contains(where: { $0.name != nil && $0.name == last.name }) else { break }
+            guard let last = chosen.last, last.owner == owner, let how = one.bringing.going[last.id] ?? one.over[last.id], !chosen.dropLast().contains(where: { $0.name != nil && $0.name == last.name }) else { break }
             // Only as long as nothing has another ID, as on the screen.
             guard try how.entries.allSatisfy({ try one.store.read(entry: $0) != nil }), how.photos.allSatisfy({ one.store.photo($0) != nil }) else { break }
             note("undo \(last.assets)")
+            counts("undos")
             _ = one.bringing.stop(last.id)
             try one.store.takeBack(last.id, how.entries)
             chosen.removeLast()
             open[owner ?? "", default: []].formUnion(last.assets)
-        case 12:
+        case 12, 13, 14, 15, 16:
             let all = one.bringing.toAsk()
             guard !all.isEmpty else { break }
             note("answer \(all.values.flatMap { $0 }.map(\.one.asset).sorted())")
+            counts("answers")
             let said = try one.bringing.answer(at(1990), for: all)
-            try await one.rest()
+            try await pause()
             if Bool.random(using: &r) {
                 note("and back")
+                counts("answers taken back")
                 for each in said where try one.over[each.id]?.entries.allSatisfy({ try one.store.read(entry: $0) != nil }) != false {
-                    _ = one.bringing.stop(each.id)
-                    try one.bringing.askAgain(each.id, one.over[each.id])
+                    let how = one.bringing.stop(each.id) ?? one.over[each.id]
+                    try one.bringing.askAgain(each.id, how)
                 }
             } else { one.bringing.settle(said.map(\.id)) }
         default:
@@ -697,7 +730,8 @@ func bringingChecks() async throws {
         let theirs = chosen.filter { $0.owner == person }, want = Set(theirs.flatMap(\.assets))
         let maybe = open[person] ?? []
         for asset in assets {
-            let there = photos.filter { $0.asset == asset || $0.libraryId == "cloud \(asset)" }
+            // Or by its file: one that went to the account before the library had told its name, and that came back with them.
+            let there = photos.filter { one in one.asset == asset || one.libraryId == "cloud \(asset)" || (0..<4).contains { one.id == PhotoID.photo(of: person, on: one.entry, hash: hashes[asset]!, nth: $0) } }
             let named = Set(theirs.filter { $0.assets.contains(asset) }.compactMap(\.name))
             if there.isEmpty, want.contains(asset), !maybe.contains(asset) { bad.append("\(person) LOST \(asset)") }
             if !there.isEmpty, !want.contains(asset), !maybe.contains(asset) { bad.append("\(person) has \(asset), which they never chose") }

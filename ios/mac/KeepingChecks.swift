@@ -9,14 +9,24 @@ struct Killed: Error {}
 let files = FileManager.default
 
 /// A library that is made up: what it has, and what goes wrong in it.
+/// Changed by the checks while photos are still being read on other threads.
+@propertyWrapper final class Locked<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Value
+    init(wrappedValue: Value) { value = wrappedValue }
+    var wrappedValue: Value {
+        get { lock.withLock { value } }
+        set { lock.withLock { value = newValue } }
+    }
+}
 final class FakeShelf: Shelf, @unchecked Sendable {
     var isAllowed = true
     var isLimited = false, isDumb = false
     var seesAll: Bool { isAllowed && !isLimited }
     /// Their originals are not on this phone.
-    var inCloud: Set<String> = []
+    @Locked var inCloud: Set<String> = []
     var wasAsked = true
-    var has: [String: Data] = [:]
+    @Locked var has: [String: Data] = [:]
     var clouds: [String: String] = [:]
     var fails = 0
     /// Gone right after it was named, or right after the library had it.
@@ -42,13 +52,13 @@ final class FakeShelf: Shelf, @unchecked Sendable {
     var takes = 0.0
     private func forever() async throws { try await Task.sleep(for: .seconds(3600)) }
     var edited: [String: Data] = [:]
-    /// What the library has as its date, and which are pictures of the screen.
-    var dates: [String: Date] = [:], screenshots: Set<String> = []
-    func record(of asset: String) -> (at: Date, isScreenshot: Bool)? { dates[asset].map { ($0, screenshots.contains(asset)) } }
+    /// What the library has as its date.
+    var dates: [String: Date] = [:]
+    func created(_ asset: String) -> Date? { dates[asset] }
     /// How long one takes to come from iCloud, in seconds.
     var fetches = 0.0
     /// They are there, and cannot be had just now.
-    var unreached: Set<String> = []
+    @Locked var unreached: Set<String> = []
     func file(_ asset: String, mayFetch: Bool) async -> InLibrary? {
         if unreached.contains(asset) { return nil }
         if inCloud.contains(asset) {

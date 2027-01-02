@@ -23,12 +23,12 @@ protocol Shelf: Sendable {
     func nearest(to date: Date) -> String?
     /// What its original says about when it was taken, also while the phone is still working on it. Nil when that cannot be read just now.
     func said(by asset: String) async -> PhotoFile.Said?
-    /// When the library has it, and whether it is a picture of the screen.
-    func record(of asset: String) -> (at: Date, isScreenshot: Bool)?
+    /// When it is from, as the library has it. That may be only when it was saved.
+    func created(_ asset: String) -> Date?
 }
 extension Shelf {
     func nearest(to date: Date) -> String? { nil }
-    func record(of asset: String) -> (at: Date, isScreenshot: Bool)? { nil }
+    func created(_ asset: String) -> Date? { nil }
     func said(by asset: String) async -> PhotoFile.Said? { await file(asset, mayFetch: true).map { PhotoFile.said(by: $0.original) } }
 }
 /// A photo in the library: the file as it was taken, which is what it is known by, and as it looks now if it was edited since.
@@ -233,11 +233,8 @@ final class Keeper {
     private func leave(_ one: Batch.One, of id: String) {
         do { if let words = try store.leave([one], of: id) { onWords(id, words) } } catch { NSLog("One of several is still waited for: \(error)") }
     }
-    /// When one was whose file says nothing, and which is no picture of the screen: whether the library's date is taken, or they are asked.
-    /// That date may be when it was, and for what came from somewhere else it is often only when it was saved.
-    static let takesDateOfLibrary = false
-    /// When one from the library was taken, by the same rule whichever way it came: what its original says. Where that says nothing, a
-    /// picture of the screen is from when the library got it. Without either it has no date, and they are asked.
+    /// When one from the library was taken, by the same rule whichever way it came: what its original says, and where that says nothing,
+    /// the date that the library has for it, in the zone that the phone is in. Only one with neither is asked about.
     ///
     /// The file that the picker hands over is not asked where the library can be: once the date in there was set by someone or by an app,
     /// the picker writes that date into the copy it gives (seen on iOS 27.3). Nil when it cannot be told just now.
@@ -246,8 +243,8 @@ final class Keeper {
         let own: PhotoFile.Said? = if isSeen { await shelf.said(by: asset) } else { picked.map { PhotoFile.said(by: $0) } }
         guard let own else { return nil }
         let dated = when(own)
-        guard dated.timing == nil, !dated.isAhead, isSeen, let record = shelf.record(of: asset), record.isScreenshot || Keeper.takesDateOfLibrary else { return own }
-        return PhotoFile.Said(record.at)
+        guard dated.timing == nil, !dated.isAhead, isSeen, let created = shelf.created(asset) else { return own }
+        return PhotoFile.Said(created)
     }
     /// What the core makes of what its file says.
     typealias Dated = (timing: String?, taken: String?, isAhead: Bool)

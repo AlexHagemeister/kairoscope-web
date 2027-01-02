@@ -87,12 +87,17 @@ final class Bringing {
                     }
                 }
             }
+            self.under[run] = nil
             guard !Task.isCancelled else { return }
             self.isOver(id)
         }
     }
+    /// Those that are on their way right now, by run, and what they were chosen with.
+    private var under: [UUID: [Batch.One: String]] = [:]
     private func bring(_ one: Batch.One, of id: String, in run: UUID) async {
         let handed = handed[one.asset]
+        under[run, default: [:]][one] = id
+        defer { under[run]?[one] = nil }
         let came = await keeper.bring(one, of: id, picked: { await handed?() }, when: when)
         guard going[id]?.run == run else {
             guard case .put(let entry, let photo, let copy) = came else { return }
@@ -197,10 +202,12 @@ final class Bringing {
     }
     /// All that wait now, each photo once. One that was put on the line meanwhile does not wait any more.
     func toAsk() -> Asked {
+        // One that was taken back while it landed is there for a moment still, and goes.
+        let goes = Set(under.values.flatMap { $0.filter { undone[$0.value] != nil }.map(\.key.asset) })
         var seen: [String: (id: String, one: Batch.One)] = [:]
         for (id, some) in undated {
             let over = some.filter { one in
-                do { if try keeper.store.photo(one.one.asset, on: nil) != nil { return true } } catch { return false }
+                do { if try !goes.contains(one.one.asset) && keeper.store.photo(one.one.asset, on: nil) != nil { return true } } catch { return false }
                 guard let first = seen[one.one.asset] else {
                     seen[one.one.asset] = (id, one.one)
                     return false

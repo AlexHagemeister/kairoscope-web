@@ -27,6 +27,36 @@ extension Core {
         return When(timing: timing, taken: all["taken"].flatMap { $0 is NSNull ? nil : back($0) }, x: x)
     }
 
+    private func back(_ one: Any?) -> String? {
+        guard let one, !(one is NSNull) else { return nil }
+        return (try? JSONSerialization.data(withJSONObject: one, options: [.sortedKeys])).flatMap { String(data: $0, encoding: .utf8) }
+    }
+    private func read(_ call: String, _ arguments: Any...) -> [String: Any]? {
+        self.call(call, with: arguments)?.toString().flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
+    }
+    /// When one of several was that were chosen together, by what its file says.
+    func dated(_ said: PhotoFile.Said) -> Keeper.Dated {
+        let all = read("dated", said.when, said.fraction, said.offset)
+        return (back(all?["timing"]), back(all?["taken"]), all?["isAhead"] as? Bool ?? false)
+    }
+    /// What was said about when so far.
+    struct Chosen {
+        let timing: String
+        /// A place on the line is meant, and not just now.
+        let hasPlace: Bool
+        /// It was said, and not only pointed at.
+        let isSaid: Bool
+    }
+    func chosen() -> Chosen? {
+        guard let all = read("chosen"), let timing = back(all["timing"]) else { return nil }
+        return Chosen(timing: timing, hasPlace: all["hasPlace"] as? Bool ?? false, isSaid: all["isSaid"] as? Bool ?? false)
+    }
+    /// They are done with saying when. Gives the title by now, and nothing while their words have no place yet.
+    func said(_ title: String) -> String? { read("said", title)?["title"] as? String }
+    func arrive(_ entries: [Entry], _ photos: [Photo], isFirst: Bool, follows: Bool) {
+        call("arrive", "{\"entries\":[\(entries.map(\.forCore).joined(separator: ","))],\"photos\":[\(photos.map(\.forCore).joined(separator: ","))]}", isFirst, follows)
+    }
+
     /// What was written, as it can be kept, or what is wrong with it.
     struct Reads: Decodable, Equatable {
         var name: String?

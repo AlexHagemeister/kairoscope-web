@@ -51,6 +51,16 @@ struct PhotoFile {
             kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: longest,
         ] as CFDictionary)
     }
+    /// The same picture, no longer than that.
+    static func scaled(_ image: CGImage, to longest: Int) -> CGImage {
+        let scale = Double(longest) / Double(max(image.width, image.height))
+        guard scale < 1, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return image }
+        let (width, height) = (max(1, Int(Double(image.width) * scale)), max(1, Int(Double(image.height) * scale)))
+        guard let drawing = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return image }
+        drawing.interpolationQuality = .high
+        drawing.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return drawing.makeImage() ?? image
+    }
     /// A JPEG of it, on white where it is clear, and with nothing in it about where or when.
     static func jpeg(_ image: CGImage) -> Data? {
         var flat = image
@@ -73,6 +83,17 @@ struct PhotoFile {
         var when = ""
         var fraction = ""
         var offset = ""
+        init(when: String = "", fraction: String = "", offset: String = "") { (self.when, self.fraction, self.offset) = (when, fraction, offset) }
+        /// As a camera would have written it then, here.
+        init(_ date: Date, in zone: TimeZone = .current) {
+            let ms = Int((date.timeIntervalSince1970 * 1000).rounded()), date = Date(timeIntervalSince1970: Double(ms) / 1000)
+            var days = Calendar(identifier: .gregorian)
+            days.timeZone = zone
+            let at = days.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date), east = zone.secondsFromGMT(for: date) / 60
+            when = String(format: "%04d:%02d:%02d %02d:%02d:%02d", at.year!, at.month!, at.day!, at.hour!, at.minute!, at.second!)
+            fraction = String(format: "%03d", (ms % 1000 + 1000) % 1000)
+            offset = String(format: "%@%02d:%02d", east < 0 ? "-" : "+", abs(east) / 60, abs(east) % 60)
+        }
     }
     static func said(by data: Data) -> Said {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),

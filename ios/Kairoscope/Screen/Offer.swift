@@ -7,6 +7,12 @@ final class Offer: UIView {
     /// False when it could not be kept.
     var onName: (_ id: String, _ name: String) -> Bool = { _, _ in true }
     var onLeave: () -> Void = {}
+    /// What they have typed so far, which is not meant yet.
+    var onType: (_ id: String, _ text: String) -> Void = { _, _ in }
+    private(set) lazy var typing = WhileTyping { [weak self] in
+        guard let self, let id else { return }
+        onType(id, field.text)
+    }
     /// The entry that was put there. Nil when something was taken off.
     private(set) var id: String?
     private(set) var isThere = false
@@ -27,7 +33,10 @@ final class Offer: UIView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         alpha = 0
-        field.onChange = { [weak self] in self?.setNeedsLayout() }
+        field.onChange = { [weak self] in
+            self?.setNeedsLayout()
+            self?.typing.typed()
+        }
         field.onBegin = { [weak self] in self?.leaves?.cancel() }
         field.onEnd = { [weak self] in self?.leave() }
         field.onReturn = { [weak self] in self?.leave() }
@@ -39,7 +48,8 @@ final class Offer: UIView {
     required init?(coder: NSCoder) { fatalError() }
 
     /// `ends` is called when it was not taken back, and never will be.
-    func show(for id: String?, asking: Bool, undo: @escaping () -> Void, ends: @escaping () -> Void = {}) {
+    /// More may be still to come while it `waits`, and then it stays until that is over (hasCome).
+    func show(for id: String?, asking: Bool, waits: Bool = false, undo: @escaping () -> Void, ends: @escaping () -> Void = {}) {
         leave()
         // What could not be kept of the last one was said to be so, and there is one place for it.
         if isThere { go() }
@@ -47,6 +57,11 @@ final class Offer: UIView {
         field.say("")
         for view in [field, line] { view.isHidden = !asking }
         fade(to: 1, 0.45, after: 0.25)
+        leaves?.cancel()
+        if !waits { hasCome() }
+    }
+    func hasCome() {
+        guard isThere else { return }
         leaves?.cancel()
         let leaves = DispatchWorkItem { [weak self] in self?.leave() }
         self.leaves = leaves
@@ -58,12 +73,16 @@ final class Offer: UIView {
         leaves?.cancel()
         let text = field.text.trimmingCharacters(in: .whitespacesAndNewlines)
         // They were told, and what they wrote is nowhere else. It stays until it can be kept, or is taken back.
-        if keeping, let id, !text.isEmpty, !onName(id, text) { return }
+        if keeping, let id, !text.isEmpty {
+            if !onName(id, text) { return typing.now() }
+            typing.drop()
+        } else { typing.now() }
         go()
         ends()
     }
     private func go() {
         leaves?.cancel()
+        typing.drop()
         (id, isThere) = (nil, false)
         field.resignFirstResponder()
         fade(to: 0)

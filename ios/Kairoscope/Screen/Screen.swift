@@ -38,7 +38,7 @@ final class Screen: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = Look.ground
-        for one in [line, catching.panel, catching.offer, wheel] { view.addSubview(one) }
+        for one in [line, catching.corner, catching.panel, catching.offer, wheel] { view.addSubview(one) }
         catching.panel.host = self
         line.onTell = { [weak self] what, about in self?.hear(what, about) }
         line.onTouch = { [weak self] in
@@ -53,11 +53,13 @@ final class Screen: UIViewController {
         opening.onWhen = { [weak self] in self?.catching.change($0) }
         opening.onAdd = { [weak self] in self?.catching.add(to: $0) }
         catching.onBack = { [weak self] in self?.opening.comeBack(with: $0, known: $1) }
+        catching.onMore = { [weak self] in self?.opening.hasMore() }
         catching.onNews = { [weak self] in self?.opening.lookAgain(at: $0) }
 
         connect()
 
         let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(leaves), name: UIApplication.willResignActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(left), name: UIApplication.didEnterBackgroundNotification, object: nil)
         center.addObserver(self, selector: #selector(cameBack), name: UIApplication.willEnterForegroundNotification, object: nil)
         center.addObserver(self, selector: #selector(keyboard), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
@@ -99,6 +101,7 @@ final class Screen: UIViewController {
             guard let self else { return }
             // Once is now or never: nothing moves under someone who is busy.
             if isToEaseOut == .soon { isToEaseOut = isResting && line.isUntouched(since: cameAt) ? .now : .no }
+            catching.goOn(onlyEarly: true)
             tidy()
         }
         fetching.all = { line.core.call("newest")?.toArray() as? [String] ?? [] }
@@ -165,6 +168,7 @@ final class Screen: UIViewController {
                     isToEaseOut = .soon
                 }
             } catch { NSLog("Whether they were here before could not be told: \(type(of: error))") }
+            catching.goOn()
         }
         tidy()
     }
@@ -290,7 +294,7 @@ final class Screen: UIViewController {
     private func agree(_ mayGo: Bool) {
         guard let member = account.member else { return }
         do { try store.agree(member.id, mayGo) } catch { return tell(Catching.noRoom) }
-        if !mayGo { sending.forget() }
+        if mayGo { catching.goOn(onlyEarly: true) } else { sending.forget() }
         wheel.show()
         tidy()
     }
@@ -321,6 +325,7 @@ final class Screen: UIViewController {
             }
             if !about.isEmpty { catching.offer.leave() }
             opening.read(about, in: view)
+            catching.makesWay(!about.isEmpty)
         } else { catching.hear(what, about) }
     }
 
@@ -332,6 +337,7 @@ final class Screen: UIViewController {
         wheel.frame = view.bounds
         catching.offer.bounds.size = CGSize(width: size.width, height: 44)
         catching.offer.center = CGPoint(x: size.width / 2, y: size.height - line.foot - 20)
+        catching.corner.frame = CGRect(x: 0, y: size.height - line.foot - 20 - 62, width: size.width, height: 44)
         catching.panel.frame = CGRect(x: 0, y: line.underRaised, width: size.width, height: size.height - line.underRaised)
         opening.layout(view.bounds)
         asking?.frame = CGRect(x: 0, y: line.underHome, width: size.width, height: size.height - line.underHome)
@@ -370,6 +376,11 @@ final class Screen: UIViewController {
         if tellings.count == 1 { tellNext() }
     }
 
+    /// Such as for a call, or on the way out. They may be back at once, so it is only written down.
+    @objc private func leaves() {
+        catching.writeDown()
+        opening.writeDown()
+    }
     @objc private func left() {
         // Before anything else, since iOS stops the app as soon as this is over and nobody asked for more.
         let time = MoreTime()

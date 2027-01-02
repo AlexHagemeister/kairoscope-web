@@ -110,6 +110,7 @@ final class Opening {
     }
     /// Something came from the account, and it may be about what is open.
     func hasNews() { viewer?.hasNews() }
+    func hasMore() { viewer?.hasMore() }
     /// What is open goes by the ID that the account will know it by, from now on.
     func rename(_ ids: [String: String]) { viewer?.rename(ids) }
 
@@ -148,6 +149,7 @@ final class Opening {
         }
         guard let viewer else { return }
         viewer.endEditing(true)
+        viewer.keepLeft()
         fetching.stopFull()
         self.viewer = nil
         line.isCovered = false
@@ -158,6 +160,7 @@ final class Opening {
         fetching.stopFull()
         self.viewer = nil
         viewer.endEditing(true)
+        viewer.keepLeft()
         line.isCovered = false
         viewer.isUserInteractionEnabled = false
         if toTheLine, let to = viewer.photo.flatMap(line.lies) {
@@ -169,7 +172,13 @@ final class Opening {
     }
 
     /// Other words for something that is there. False when they could not be kept, which they are told. `was` is what they saw.
-    func say(_ id: String, _ title: String, _ more: String) -> Bool { write(id, title, more, was: nil).isKept }
+    func say(_ id: String, _ title: String, _ more: String) -> Bool {
+        let isKept = write(id, title, more, was: nil).isKept
+        if isKept { try? store.finished(id) }
+        return isKept
+    }
+    /// They type still, and go elsewhere.
+    func writeDown() { viewer?.typing.now() }
     /// Gives what it says now, and whether that is more than they wrote, since something had come from the account.
     private func write(_ id: String, _ title: String, _ more: String, was: Entry?) -> (isKept: Bool, now: Entry?, isMore: Bool) {
         let reads = line.core.reads(title, more)

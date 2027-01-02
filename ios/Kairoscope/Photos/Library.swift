@@ -49,6 +49,13 @@ struct Library: Shelf {
         guard let edited = await Library.edited(asset, mayFetch) else { return nil }
         return InLibrary(original: original, edited: edited)
     }
+    func said(by id: String) async -> PhotoFile.Said? {
+        guard let asset = Library.asset(id) else { return nil }
+        let all = PHAssetResource.assetResources(for: asset)
+        guard let one = all.first(where: { $0.type == .photo }) ?? all.first(where: { $0.type == .photoProxy }) else { return nil }
+        return await Library.data(of: one, true).map { PhotoFile.said(by: $0) }
+    }
+    func created(_ id: String) -> Date? { Library.asset(id)?.creationDate }
     private static func data(of one: PHAssetResource, _ mayFetch: Bool) async -> Data? {
         let options = PHAssetResourceRequestOptions()
         options.isNetworkAccessAllowed = mayFetch
@@ -84,6 +91,24 @@ struct Library: Shelf {
                 return one
             }
         }.value
+    }
+
+    // MARK: choosing some
+
+    func nearest(to date: Date) -> String? {
+        guard isAllowed else { return nil }
+        let one = { (isBefore: Bool) -> PHAsset? in
+            let options = PHFetchOptions()
+            options.predicate = NSPredicate(format: isBefore ? "creationDate <= %@" : "creationDate > %@", date as NSDate)
+            options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: !isBefore)]
+            options.fetchLimit = 1
+            return PHAsset.fetchAssets(with: .image, options: options).firstObject
+        }
+        let away = { (one: PHAsset) in abs(one.creationDate?.timeIntervalSince(date) ?? .infinity) }
+        let found = [one(true), one(false)].compactMap { $0 }.min { away($0) < away($1) }
+        // The library shows all there is, and of the few that may be seen here the nearest can be years away from then.
+        if let found, !seesAll, away(found) > 45 * 86_400 { return nil }
+        return found?.localIdentifier
     }
 
     // MARK: opening one

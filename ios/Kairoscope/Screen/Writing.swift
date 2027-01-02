@@ -122,6 +122,8 @@ final class More: UITextView {
 final class Writing: UIView {
     var onPutUp: () -> Void = {}
     var onChange: () -> Void = {}
+    /// By hand, and not as something is put in there.
+    var onType: () -> Void = {}
     private let title = Title(24, asking: "A few words", returns: .next)
     private let more = More()
     private let wrong = UILabel()
@@ -129,9 +131,9 @@ final class Writing: UIView {
 
     init() {
         super.init(frame: .zero)
-        title.onChange = { [weak self] in self?.changed() }
+        title.onChange = { [weak self] in self?.typed() }
         title.onReturn = { [weak self] in self?.goOn() }
-        more.onChange = { [weak self] in self?.changed() }
+        more.onChange = { [weak self] in self?.typed() }
         wrong.numberOfLines = 2
         up.alpha = 0
         for view in [title, more, wrong, up] { addSubview(view) }
@@ -160,6 +162,10 @@ final class Writing: UIView {
         setNeedsLayout()
     }
 
+    private func typed() {
+        changed()
+        onType()
+    }
     private func changed() {
         wrong.attributedText = nil
         // What outgrows a title was never one, and goes on below in one piece (few-words.ts, which also sees to it at the end).

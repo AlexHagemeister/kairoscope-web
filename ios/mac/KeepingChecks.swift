@@ -9,14 +9,24 @@ struct Killed: Error {}
 let files = FileManager.default
 
 /// A library that is made up: what it has, and what goes wrong in it.
+/// Changed by the checks while photos are still being read on other threads.
+@propertyWrapper final class Locked<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Value
+    init(wrappedValue: Value) { value = wrappedValue }
+    var wrappedValue: Value {
+        get { lock.withLock { value } }
+        set { lock.withLock { value = newValue } }
+    }
+}
 final class FakeShelf: Shelf, @unchecked Sendable {
     var isAllowed = true
     var isLimited = false, isDumb = false
     var seesAll: Bool { isAllowed && !isLimited }
     /// Their originals are not on this phone.
-    var inCloud: Set<String> = []
+    @Locked var inCloud: Set<String> = []
     var wasAsked = true
-    var has: [String: Data] = [:]
+    @Locked var has: [String: Data] = [:]
     var clouds: [String: String] = [:]
     var fails = 0
     /// Gone right after it was named, or right after the library had it.
@@ -42,9 +52,15 @@ final class FakeShelf: Shelf, @unchecked Sendable {
     var takes = 0.0
     private func forever() async throws { try await Task.sleep(for: .seconds(3600)) }
     var edited: [String: Data] = [:]
+    /// What the library has as its date.
+    var dates: [String: Date] = [:]
+    func created(_ asset: String) -> Date? { dates[asset] }
     /// How long one takes to come from iCloud, in seconds.
     var fetches = 0.0
+    /// They are there, and cannot be had just now.
+    @Locked var unreached: Set<String> = []
     func file(_ asset: String, mayFetch: Bool) async -> InLibrary? {
+        if unreached.contains(asset) { return nil }
         if inCloud.contains(asset) {
             guard mayFetch else { return nil }
             if fetches > 0 { try? await Task.sleep(for: .seconds(fetches)) }
@@ -98,6 +114,7 @@ func keepingChecks() async throws {
     try await racing()
     try await shots()
     try await takingOver()
+    try await unfinished()
 }
 
 private func ids() throws {
@@ -610,4 +627,78 @@ private func takingOver() async throws {
     store = try bad.open()
     expect(store.waiting().count == 4 + 1 && store.entry(some["file"]!) != nil && files.fileExists(atPath: bad.old.appending(path: "line.json").path), "where something cannot be read, the rest is taken over and the folder stays")
     expect(try bad.open().waiting().count == 5, "and is not taken over again")
+}
+
+// MARK: words that are still being written
+
+@MainActor private func unfinished() async throws {
+    // As fast as anyone types, and then the app is gone.
+    var text = "", kept: [String] = []
+    let typing = WhileTyping(every: 0.1) { kept.append(text) }
+    for letter in 0..<30 {
+        text += "\(letter % 10)"
+        typing.typed()
+        try await Task.sleep(for: .milliseconds(15))
+    }
+    expect(kept.count >= 2 && kept.count <= 8 && kept.allSatisfy { text.hasPrefix($0) }, "what is typed is written down meanwhile, and not with each letter: \(kept.count) times for 30")
+    try await Task.sleep(for: .milliseconds(200))
+    expect(kept.last == text, "and the last letters too, without anything more being done")
+    let count = kept.count
+    typing.now()
+    typing.typed()
+    typing.drop()
+    try await Task.sleep(for: .milliseconds(200))
+    expect(kept.count == count, "nothing is written twice, or after it was kept another way")
+
+    let phone = try Phone()
+    let moment = Entry(id: newID(), name: "A day", timing: timing)
+    try phone.store.put(moment)
+    try await phone.signIn()
+    try await phone.sync()
+    let sent = phone.server.lives["ada"]!.entries
+    try phone.store.write("A day by the", "sea and", for: moment.id, was: phone.store.entry(moment.id))
+    try await phone.sync()
+    expect(try phone.store.entry(moment.id)?.name == "A day" && phone.store.unsent().isEmpty && phone.server.lives["ada"]!.entries == sent, "words that are still being written are not on the line and do not go to the account")
+    try phone.restart()
+    expect(try phone.store.unfinished(moment.id)?.more == "sea and", "and they are there when the app is opened again")
+    // The account says something else meanwhile.
+    _ = phone.server.put("ada", moment.id, name: "A day", words: "From the web", timing: timing)
+    try await phone.sync()
+    let left = try phone.store.unfinished(moment.id)!
+    let now = try phone.store.say("A day by the sea", "and the wind", of: left.was(moment.id))
+    try phone.store.finished(moment.id)
+    expect(now.name == "A day by the sea" && now.words?.contains("From the web") == true && now.words?.contains("and the wind") == true, "finished later, they are put together with what came meanwhile")
+    expect(try phone.store.unfinished(moment.id) == nil, "and then nothing is left beside it")
+
+    try await phone.sync()
+    try phone.store.write("more", "", for: moment.id, was: nil)
+    try phone.store.follow(moment.id, to: "another")
+    expect(try phone.store.unfinished(moment.id) == nil && phone.store.unfinished("another")?.name == "more", "they go along when it gets another ID")
+    try phone.store.follow("another", to: moment.id)
+    let reads = { (name: String, more: String) in (name: name, words: more.isEmpty ? nil : more) }
+    expect(try phone.store.freeUnfinished(reads: reads) == 0, "as long as the moment is there they wait beside it")
+    phone.server.delete("ada", .entry, moment.id)
+    try await phone.sync()
+    expect(try phone.store.freeUnfinished(reads: reads) == 1 && phone.store.entries().map(\.name) == ["more"] && phone.store.freeUnfinished(reads: reads) == 0, "deleted elsewhere, they stand by themselves, once")
+    let last = try phone.store.entries()[0]
+    try phone.store.write("gone", "", for: last.id, was: nil)
+    try phone.store.remove(entry: last.id)
+    try phone.store.write("gone", "", for: last.id, was: nil)
+    expect(try phone.store.freeUnfinished(reads: reads) == 0 && phone.store.entries().isEmpty && phone.store.unfinished(last.id) == nil, "taken off here, they go with it")
+
+    // Begun before anyone was ever signed in, they are of whoever signs in first, as the moment is.
+    for isEarly in [true, false] {
+        let place = Place(), store = try place.open(), moment = Entry(id: newID(), name: "A day", timing: timing)
+        if !isEarly { try store.signedIn(Member(id: "ada", email: "")) }
+        try store.put(moment)
+        try store.write("Nobody else reads this", "", for: moment.id, was: nil)
+        if isEarly { try store.signedIn(Member(id: "ada", email: "")) }
+        try store.signedOut()
+        try store.signedIn(Member(id: "bo", email: ""))
+        try store.database.run("DELETE FROM entries WHERE id = ?", .text(moment.id))
+        try store.database.run("UPDATE account SET has_read = 1")
+        expect(try store.freeUnfinished(reads: reads) == 0 && store.entries().isEmpty && store.unfinished(moment.id) != nil, "words begun \(isEarly ? "before anyone was signed in" : "while signed in") are never on another person's line")
+    }
+    let clock = ContinuousClock(), took = try clock.measure { for n in 0..<100 { try phone.store.note(Store.draft, "\(n)") } }
+    print("       writing down what is typed takes \(took / 100)")
 }

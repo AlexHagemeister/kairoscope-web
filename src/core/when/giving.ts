@@ -5,7 +5,7 @@
 // tells them apart, and nothing else here or in storage knows of a type.
 
 import {
-  formatGiven, isNearBigBang, isSpan, precisionOf, sinceWords, unclippedExtent, UTC, type EntryTiming, type GivenDate,
+  formatGiven, isNearBigBang, isSpan, precisionOf, sinceWords, unclippedExtent, UTC, type EntryTiming, type GivenDate, type Zones,
 } from "../time";
 import { justNow, type WhenContext } from "./build";
 import { inTheirWords, isPossible, readWhen, type Happened, type Possible, type Unread } from "./read";
@@ -157,9 +157,24 @@ export function place(state: Giving, date: GivenDate): Giving {
   return { ...answer, ...named(state, date, words, state.happened, state.before?.name), words, unread, years, unplaced: false, before: { ...answer, name: state.before?.name }, turned: null };
 }
 
-/** What a finger on the disc said. "Around" stays with a time that is as exact as before. */
-export function turnedTo(state: Giving, date: GivenDate): Giving {
+/** Whose clock a time is on, where that is not the one here. */
+function clockElsewhere(date: GivenDate, zones: Zones): Pick<GivenDate["from"], "tz" | "offsetMin"> | null {
+  const { hour, tz, offsetMin } = date.from;
+  if (hour === undefined) return null;
+  const { from } = unclippedExtent(date, zones);
+  const theirs = offsetMin !== undefined ? offsetMin * 60 : tz === undefined ? undefined : zones.named(tz)?.offsetAt(from);
+  if (theirs === undefined || Math.round((theirs - zones.viewer.offsetAt(from)) / 60) === 0) return null;
+  return { ...(tz !== undefined && { tz }), ...(offsetMin !== undefined && { offsetMin }) };
+}
+
+/**
+ * What a finger on the disc said. "Around" stays with a time that is as exact as before. A clock time of elsewhere, such as of a photo
+ * from a trip, stays on that clock on another day too, since that is the clock it was read from.
+ */
+export function turnedTo(state: Giving, turned: GivenDate, { zones }: WhenContext): Giving {
   const before = state.unplaced ? null : current(state);
+  const clock = before && turned.from.hour !== undefined && !turned.to ? clockElsewhere(before, zones) : null;
+  const date = clock ? { ...turned, from: { ...turned.from, ...clock } } : turned;
   const isAlike = before?.about && !before.to && canBeAround(date) && precisionOf(before.from) === precisionOf(date.from);
   return place(state, isAlike ? { ...date, about: true } : date);
 }

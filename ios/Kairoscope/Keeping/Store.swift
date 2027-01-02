@@ -232,6 +232,7 @@ final class Store: Sendable {
     /// What is on the line now.
     func entries() throws -> [Entry] { try database.rows("SELECT id, name, words, timing, version FROM entries e WHERE \(Store.isShown) ORDER BY id", each: Store.entry) }
     func photos() throws -> [Photo] { try database.rows(Store.photo + " WHERE p.entry_id IN (SELECT e.id FROM entries e WHERE \(Store.isShown)) ORDER BY p.entry_id, p.place, p.id", each: Store.photo) }
+    func isOnLine(_ entry: String) throws -> Bool { try !database.rows("SELECT 1 FROM entries e WHERE e.id = ? AND \(Store.isShown)", .text(entry)) { _ in }.isEmpty }
     func entry(_ id: String) -> Entry? { said { try read(entry: id) } ?? nil }
     /// Nil only when there is none.
     func read(entry id: String) throws -> Entry? { try database.rows("SELECT id, name, words, timing, version FROM entries WHERE id = ?", .text(id), each: Store.entry).first }
@@ -289,6 +290,14 @@ final class Store: Sendable {
             if let note { try self.note(note, nil) }
         }
     }
+    /// The same for one out of the library, unless it was put there meanwhile, such as with several others. Then it gives that one.
+    func putOnce(_ entry: Entry, _ photo: Photo, asset: String, on moment: String?, from note: String? = nil) throws -> Photo? {
+        try database.change {
+            if let there = try self.photo(asset, on: moment) { return there }
+            try put(entry, photo, from: note)
+            return nil
+        }
+    }
     /// What the library calls it now.
     func put(asset: String, of photo: String) throws { try link(photo, asset: asset, libraryId: nil) }
     func link(_ photo: String, asset: String?, libraryId: String?) throws {
@@ -305,29 +314,34 @@ final class Store: Sendable {
     /// this is false. `note` is where its words go back to, if they do.
     @discardableResult
     func remove(entry id: String, seen: Seen? = nil, into note: (name: String, text: String)? = nil) throws -> Bool {
-        var photos: [String] = []
-        let went = try database.change {
-            let now = try read(entry: id)
-            if now?.isFromAccount == true, try !sends() { throw Store.notHere }
-            photos = try self.photos(of: id).map(\.id)
-            if let now, let seen, !Content(now).saysTheSame(as: Content(seen.entry)) || !seen.photos.isSuperset(of: photos) { return false }
-            // An upload of this phone's that is not finished would hold up the end of its entry (API.md).
-            let begun = Set(try database.rows("SELECT id FROM photos WHERE entry_id = ? AND version IS NULL AND sent > 0", .text(id)) { $0.text(0)! })
-            let known = try known(of: id)
-            // One that was only its photos may have got words elsewhere by now. So its photos are deleted, and it goes if it is empty then.
-            let isOnlyPhotos = known.allSatisfy(\.isBare)
-            for photo in photos { try forget("photo", photo, with: id) }
-            // The server deletes an entry's photos with it, so nothing has to be said of them.
-            if !isOnlyPhotos { for photo in photos where !begun.contains(photo) { try database.run("DELETE FROM unsent WHERE kind = 'photo' AND id = ?", .text(photo)) } }
-            try forget("entry", id)
-            try database.run("UPDATE gone SET seen = ?, if_empty = ? WHERE kind = 'entry' AND id = ?", .text(Content.hashes(of: known)), .whole(isOnlyPhotos ? 1 : 0), .text(id))
-            if let note { try self.note(note.name, note.text) }
-            return true
+        let photos = try database.change {
+            let photos = try takeOff(id, seen: seen)
+            if photos != nil, let note { try self.note(note.name, note.text) }
+            return photos
         }
-        guard went else { return false }
+        guard let photos else { return false }
         photos.forEach(erase(copyOf:))
         erased()
         return true
+    }
+    /// The same inside a change. Gives its photos, whose small copies are to be erased once that is done, and nil when it stays.
+    func takeOff(_ id: String, seen: Seen? = nil) throws -> [String]? {
+        let now = try read(entry: id)
+        if now?.isFromAccount == true, try !sends() { throw Store.notHere }
+        let photos = try self.photos(of: id).map(\.id)
+        if let now, let seen, !Content(now).saysTheSame(as: Content(seen.entry)) || !seen.photos.isSuperset(of: photos) { return nil }
+        try letGo(of: id)
+        // An upload of this phone's that is not finished would hold up the end of its entry (API.md).
+        let begun = Set(try database.rows("SELECT id FROM photos WHERE entry_id = ? AND version IS NULL AND sent > 0", .text(id)) { $0.text(0)! })
+        let known = try known(of: id)
+        // One that was only its photos may have got words elsewhere by now. So its photos are deleted, and it goes if it is empty then.
+        let isOnlyPhotos = known.allSatisfy(\.isBare)
+        for photo in photos { try forget("photo", photo, with: id) }
+        // The server deletes an entry's photos with it, so nothing has to be said of them.
+        if !isOnlyPhotos { for photo in photos where !begun.contains(photo) { try database.run("DELETE FROM unsent WHERE kind = 'photo' AND id = ?", .text(photo)) } }
+        try forget("entry", id)
+        try database.run("UPDATE gone SET seen = ?, if_empty = ? WHERE kind = 'entry' AND id = ?", .text(Content.hashes(of: known)), .whole(isOnlyPhotos ? 1 : 0), .text(id))
+        return photos
     }
     /// The photo, and with it an entry that has nothing else to say.
     func remove(photo id: String) throws {
@@ -343,7 +357,7 @@ final class Store: Sendable {
     }
     /// Nil only when there is none.
     func read(photo id: String) throws -> Photo? { try database.rows(Store.photo + " WHERE p.id = ?", .text(id), each: Store.photo).first }
-    private func forget(_ kind: String, _ id: String, with entry: String? = nil) throws {
+    func forget(_ kind: String, _ id: String, with entry: String? = nil) throws {
         if kind == "photo" { try takeOffTwin(of: id) }
         // What it never was asked to take, the account need not be told of.
         let isKnown = try !database.rows(kind == "entry" ? "SELECT 1 FROM entries WHERE id = ? AND (version IS NOT NULL OR tried IS NOT NULL)" : "SELECT 1 FROM photos WHERE id = ? AND (version IS NOT NULL OR sent > 0)", .text(id)) { _ in }.isEmpty
@@ -482,6 +496,12 @@ final class Store: Sendable {
     func erase(copyOf id: String) { try? FileManager.default.removeItem(at: copy(id)) }
     /// Throws when that cannot be told.
     func hasCopy(of id: String) throws -> Bool { try Store.isThere(copy(id)) }
+    /// Whether it is known to be missing. Then the photo counts as never read, and its copy is made again from the original (unread).
+    func lacksCopy(_ id: String) throws -> Bool {
+        guard try !hasCopy(of: id) else { return false }
+        try database.run("UPDATE photos SET small = 0 WHERE id = ?", .text(id))
+        return true
+    }
     /// Nil only when there is none. Throws when it is there, or may be, and could not be read. `longest` is in px, and nil for all of it.
     func copy(of id: String, longest: Int? = nil) throws -> CGImage? {
         guard try hasCopy(of: id) else { return nil }
@@ -536,9 +556,13 @@ final class Store: Sendable {
     /// its photo. A shot is never erased for that: one that no row knows is off the line, and goes into the library.
     func sweep() throws {
         for id in try database.rows("SELECT photo_id FROM shots WHERE is_done = 1", each: { $0.text(0)! }) { finish(id) }
-        let (photos, shots) = try (Set(database.rows("SELECT id FROM photos") { $0.text(0)! }), Set(database.rows("SELECT photo_id FROM shots") { $0.text(0)! }))
         let name = { (file: URL) in file.deletingPathExtension().lastPathComponent }
-        for file in Store.files(in: folder.appending(path: "Copies")) where !photos.contains(name(file)) { try? FileManager.default.removeItem(at: file) }
+        // In a change, or a copy whose row is just being written would count as nobody's (bring).
+        try database.change {
+            let photos = try Set(database.rows("SELECT id FROM photos") { $0.text(0)! })
+            for file in Store.files(in: folder.appending(path: "Copies")) where !photos.contains(name(file)) { try? FileManager.default.removeItem(at: file) }
+        }
+        let shots = try Set(database.rows("SELECT photo_id FROM shots") { $0.text(0)! })
         for file in Store.files(in: folder.appending(path: "Waiting")) where file.pathExtension == "photo" && !shots.contains(name(file)) {
             do { try writeDown(name(file)) } catch { NSLog("When a shot was taken could not be read just now: \(error)") }
         }

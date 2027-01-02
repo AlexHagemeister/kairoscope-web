@@ -19,6 +19,17 @@ protocol Shelf: Sendable {
     func libraryIds(_ assets: [String]) async -> [String: String]
     /// What this phone calls one that is known by that name. Nil only when it is not there. Throws when that cannot be told.
     func asset(of libraryId: String) async throws -> String?
+    /// The one that was taken nearest to then, of those that may be seen. Nobody is asked for more.
+    func nearest(to date: Date) -> String?
+    /// What its original says about when it was taken, also while the phone is still working on it. Nil when that cannot be read just now.
+    func said(by asset: String) async -> PhotoFile.Said?
+    /// When it is from, as the library has it. That may be only when it was saved.
+    func created(_ asset: String) -> Date?
+}
+extension Shelf {
+    func nearest(to date: Date) -> String? { nil }
+    func created(_ asset: String) -> Date? { nil }
+    func said(by asset: String) async -> PhotoFile.Said? { await file(asset, mayFetch: true).map { PhotoFile.said(by: $0.original) } }
 }
 /// A photo in the library: the file as it was taken, which is what it is known by, and as it looks now if it was edited since.
 struct InLibrary: Sendable {
@@ -194,7 +205,103 @@ final class Keeper {
     // MARK: what its file says
 
     /// One that was chosen out of the library. What its file says comes next (read).
-    func add(_ entry: Entry, _ photo: Photo, from note: String? = nil) -> Bool { (try? store.put(entry, photo, from: note)) != nil }
+    enum Added { case put, known(Photo), noRoom }
+    func add(_ entry: Entry, _ photo: Photo, asset: String, on moment: String?, from note: String? = nil) -> Added {
+        do { return try store.putOnce(entry, photo, asset: asset, on: moment, from: note).map { .known($0) } ?? .put } catch { return .noRoom }
+    }
+    /// One of several that were chosen together (Batch), as it came out of the library.
+    enum Came {
+        case put(Entry, Photo, CGImage)
+        /// It was on the line before, or on the moment that was to get it.
+        case known(Photo)
+        /// Nobody knows when it was. It waits until someone says.
+        case undated(CGImage, isAhead: Bool)
+        /// It is no picture.
+        case unread
+        /// It could not be reached just now. It waits where the library can be asked for it again, and else it goes.
+        case unreached(isWaiting: Bool)
+        /// Its moment cannot get it yet (Store.Brought). It waits.
+        case early
+        /// Its moment is the account's, and nothing may go there.
+        case refused
+        /// They do not want it any more.
+        case over
+        case noRoom
+    }
+    /// None of those came that were chosen together, and their words are on the line without.
+    var onWords: (_ batch: String, _ words: Entry) -> Void = { _, _ in }
+    private func leave(_ one: Batch.One, of id: String) {
+        do { if let words = try store.leave([one], of: id) { onWords(id, words) } } catch { NSLog("One of several is still waited for: \(error)") }
+    }
+    /// When one from the library was taken, by the same rule whichever way it came: what its original says, and where that says nothing,
+    /// the date that the library has for it, in the zone that the phone is in. Only one with neither is asked about.
+    ///
+    /// The file that the picker hands over is not asked where the library can be: once the date in there was set by someone or by an app,
+    /// the picker writes that date into the copy it gives (seen on iOS 27.3). Nil when it cannot be told just now.
+    func time(of asset: String, picked: Data?, when: (PhotoFile.Said) -> Dated) async -> PhotoFile.Said? {
+        let isSeen = shelf.isAllowed && shelf.has(asset)
+        let own: PhotoFile.Said? = if isSeen { await shelf.said(by: asset) } else { picked.map { PhotoFile.said(by: $0) } }
+        guard let own else { return nil }
+        let dated = when(own)
+        guard dated.timing == nil, !dated.isAhead, isSeen, let created = shelf.created(asset) else { return own }
+        return PhotoFile.Said(created)
+    }
+    /// What the core makes of what its file says.
+    typealias Dated = (timing: String?, taken: String?, isAhead: Bool)
+    /// `picked` is the file as the library handed it over when it was chosen, which needs no access. Without that the library is asked.
+    func bring(_ one: Batch.One, of id: String, picked: () async -> Data?, when: (PhotoFile.Said) -> Dated) async -> Came {
+        do {
+            guard let batch = try store.batch(id) else { return .over }
+            if batch.isOnce, let photo = try await known(one.asset, on: batch.moment) {
+                try store.leave([one], of: id)
+                return .known(photo)
+            }
+            switch try store.shut(batch) {
+            case .early: return .early
+            case .refused:
+                try store.leave([one], of: id)
+                return .refused
+            default: break
+            }
+        } catch { return .unreached(isWaiting: true) }
+        var (shown, original) = (await picked(), Data?.none)
+        // Where the library may be asked, what it is known by is read from the original later (lookUp).
+        if shown != nil { if !shelf.has(one.asset) { original = shown } }
+        else if shelf.isAllowed, let file = await shelf.file(one.asset, mayFetch: true) { (shown, original) = (file.edited ?? file.original, file.original) }
+        // It was stopped, as when they sign out, and did not fail. What is not to wait was let go by whoever stopped it.
+        guard !Task.isCancelled else { return .over }
+        guard let data = shown else {
+            if shelf.has(one.asset) { return .unreached(isWaiting: true) }
+            leave(one, of: id)
+            return .unreached(isWaiting: false)
+        }
+        let (small, file) = await Task.detached(priority: .userInitiated) { [original] in (PhotoFile.small(data), original.flatMap { PhotoFile($0) }) }.value
+        guard let small else {
+            leave(one, of: id)
+            return .unread
+        }
+        let said = await time(of: one.asset, picked: data, when: when)
+        guard !Task.isCancelled else { return .over }
+        let own = when(said ?? PhotoFile.Said())
+        do {
+            guard let batch = try store.batch(id) else { return .over }
+            // Where it goes is known without its own time, and then that holds nothing back.
+            guard said != nil || batch.isSaid || batch.isJoining else { return .unreached(isWaiting: true) }
+            if batch.moment == nil, !batch.hasPlace, own.timing == nil { return .undated(small, isAhead: own.isAhead) }
+            let put = try await Task.detached(priority: .userInitiated) { [store] in try store.bring(one, of: id, own: own.timing, taken: own.taken, copy: small, file: file) }.value
+            return switch put {
+            case .put(let entry, let photo): .put(entry, photo, small)
+            case .known(let photo): .known(photo)
+            case .over: .over
+            case .early: .early
+            case .refused: .refused
+            }
+        } catch {
+            NSLog("One of several could not be put on the line: \(error)")
+            return .noRoom
+        }
+    }
+
     /// The one that this is, if it is on the line already, or on that moment. On another phone than before it has another name here, and the same in iCloud.
     /// Throws when that cannot be told just now. Taken for a no, it would be put there twice.
     func known(_ asset: String, on entry: String? = nil) async throws -> Photo? {

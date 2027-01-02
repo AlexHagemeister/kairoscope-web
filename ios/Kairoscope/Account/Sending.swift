@@ -222,13 +222,18 @@ final class Sending {
         later[work.id] = Later(turn: work.turn, times: times + 1, until: Time.now + .seconds(waitsOfOne[min(times, waitsOfOne.count - 1)]), fails: fails)
     }
 
+    /// One that is missing is made again from the original, and until then the others go.
+    private nonisolated static func small(of photo: String, _ store: Store) throws -> Data {
+        if try store.lacksCopy(photo) { throw CocoaError(.fileNoSuchFile) }
+        return try Data(contentsOf: store.copy(photo))
+    }
     /// One thing, and its answer written down.
     private nonisolated static func send(_ work: Store.Work, to server: Server, _ who: Sender, from store: Store) async throws -> Went {
         let person = who.person, now = { Date().formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true)) }
         switch work {
         case .save(let id, let content, let version, let turn):
             // Nobody would see it without its photo, so that has to be there to follow.
-            if version == nil, content.isBare, let photo = try store.photos(of: id).first(where: { !$0.isFromAccount }) { _ = try Data(contentsOf: store.copy(photo.id)) }
+            if version == nil, content.isBare, let photo = try store.photos(of: id).first(where: { !$0.isFromAccount }) { _ = try small(of: photo.id, store) }
             guard try store.trying(work, of: person) else { return .done }
             let saved: Saved
             do { saved = try await server.save(id, content, version: version, who) } catch ServerProblem.refused("name_missing") {
@@ -246,7 +251,7 @@ final class Sending {
             }
         case .add(let photo, let turn):
             // Read before anything is asked, so that nobody waits for one that cannot come.
-            let small = try Data(contentsOf: store.copy(photo.id))
+            let small = try small(of: photo.id, store)
             guard try store.trying(work, of: person) else { return .done }
             var placed = try await server.add(photo, smallBytes: small.count, who)
             if case .waits(let place) = placed {

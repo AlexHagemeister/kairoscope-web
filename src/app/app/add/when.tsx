@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { formatGiven, formatTiming, isSpan, type EntryTiming } from "@/core/time";
+import { formatTiming, isSpan } from "@/core/time";
 import {
   canBeAround, current, goOn, justNow, leaveOpen, place, reshape, say, saidNothing, toggleAround, toldOf, turnedTo, turnTo, unsaid, wordsFor, type Giving, type Side, type WhenContext,
 } from "@/core/when";
@@ -8,13 +8,7 @@ import { isRepeat } from "./deliberate";
 import { Disc } from "./disc/disc";
 import { AroundIcon, NowIcon, StretchIcon } from "./icons";
 import { Says, type Live } from "./live";
-
-/** What the field says while its words have no place on the line. */
-export const UNPLACED = {
-  unclear: "About when was it?",
-  ahead: "That is still to come.",
-  birth: "Kairoscope does not know when you were born. About when was it?",
-};
+import { endWords, orType, UNPLACED } from "./when-words";
 
 interface Props {
   giving: Giving;
@@ -97,7 +91,7 @@ export function InWords({ giving, text, said, isNoted, context, live, onChange }
       <p className={styles.hint} role="status">
         {/* A tap on it writes too. */}
         {note ?? (isUnsaid && !isNoted && !unplaced && !writing?.typed && (
-          <label htmlFor="when-in-words" aria-hidden="true">or type it, like {isStretch ? "“2003 to 2007”" : "“around 2009”"}</label>
+          <label htmlFor="when-in-words" aria-hidden="true">{orType(isStretch)}</label>
         ))}
       </p>
     </>
@@ -156,17 +150,9 @@ export function OnDisc({ giving, context, live, canBeNow, onSetAside, onChange: 
         giving={giving}
         context={context}
         canBeNow={canBeNow}
-        onReading={(date) => live.set(date && turnedTo(giving, date))}
-        onSay={(date) => (date ? onChange(turnedTo(giving, date)) : letGo(saidNothing(giving, context)))}
+        onReading={(date) => live.set(date && turnedTo(giving, date, context))}
+        onSay={(date) => (date ? onChange(turnedTo(giving, date, context)) : letGo(saidNothing(giving, context)))}
       />
     </>
   );
 }
-
-function endWords(timing: EntryTiming, side: Side, locale: string): string {
-  const end = timing[side];
-  if (end === "ongoing") return "still going";
-  if (end === "unknown" || end === null) return "not sure";
-  return formatGiven(end, locale);
-}
-

@@ -221,7 +221,7 @@ test("something that cannot go back to just now keeps the last thing that is sai
   expect(limitsOf(reshape(read("2009"), true, context), false).isNeeded).toBeUndefined();
 });
 test("when nothing is said any more, an end has no date and a moment is just now", () => {
-  const stretch = turnedTo(reshape(read("2003"), true, context), y(2010));
+  const stretch = turnedTo(reshape(read("2003"), true, context), y(2010), context);
   expect(saidNothing(stretch, context).timing).toEqual({ start: y(2003), end: "unknown" });
   expect(saidNothing(read("2009"), context)).toMatchObject({ chosen: false, timing: { start: justNow(context), end: null } });
 });
@@ -305,16 +305,27 @@ describe("what a finger says of what was said before", () => {
   test("around stays with a time that is as exact, also where a clock time loses its zone", () => {
     const giving = read("around 3pm yesterday");
     const stand = standing(disc, giving);
-    const turn = (grain: Grain, by: number) => turnedTo(giving, dateAt(disc, restAt(disc, take(stand, grain), markAt(disc, grain, stand.at) + by, {})!)!).timing.start;
+    const turn = (grain: Grain, by: number) => turnedTo(giving, dateAt(disc, restAt(disc, take(stand, grain), markAt(disc, grain, stand.at) + by, {})!)!, context).timing.start;
     expect(turn("day", -20)).toEqual({ v: 1, from: { year: 2026, month: 12, day: 8, hour: 15 }, about: true });
-    expect(turnedTo(giving, y(2026)).timing.start).toEqual(y(2026));
-    expect(turnedTo(read("around 2009"), y(2010)).timing.start).toEqual({ ...y(2010), about: true });
-    expect(turnedTo(read("around 2009"), y(2009, { month: 6 })).timing.start).toEqual(y(2009, { month: 6 }));
+    expect(turnedTo(giving, y(2026), context).timing.start).toEqual(y(2026));
+    expect(turnedTo(read("around 2009"), y(2010), context).timing.start).toEqual({ ...y(2010), about: true });
+    expect(turnedTo(read("around 2009"), y(2009, { month: 6 }), context).timing.start).toEqual(y(2009, { month: 6 }));
+  });
+  test("a clock time of elsewhere stays on its clock on another day, and one of here stays here", () => {
+    const clock = { month: 11, day: 6, hour: 13, minute: 49 };
+    const here = context.zones.viewer.offsetAt(unclippedExtent(y(2026, clock), context.zones).from) / 60;
+    for (const [zone, stays] of [[{ offsetMin: here + 60 }, true], [{ tz: "Asia/Tokyo" }, true], [{ offsetMin: here }, false], [{}, false]] as const) {
+      const giving = given({ start: y(2026, { ...clock, ...zone }), end: null }, true), stand = standing(disc, giving);
+      const turned = dateAt(disc, restAt(disc, take(stand, "year"), markAt(disc, "year", stand.at) - 3, {})!)!;
+      expect(turnedTo(giving, turned, context).timing.start).toEqual(y(2023, { ...clock, ...(stays && zone) }));
+      // Without a clock time there is no clock.
+      expect(turnedTo(giving, y(2023), context).timing.start).toEqual(y(2023));
+    }
   });
   test("words for an end are there to be kept when it has no date any more", () => {
     const end = reshape(read("2003"), true, context);
     const waiting = say(end, "when we moved out", context);
-    const placed = turnedTo(waiting, y(2010));
+    const placed = turnedTo(waiting, y(2010), context);
     // Also after a look at the other end, and once it is on the line.
     const back = turnTo(turnTo(placed, "start"), "end");
     const kept = turnTo(given(placed.timing, true), "end");
@@ -322,7 +333,7 @@ describe("what a finger says of what was said before", () => {
     for (const [sentence, title, left] of [
       ["party when I was eight", "", "when I was eight"], ["party when I was eight", "Mira", "party when I was eight"], ["born when it snowed", "", ""], ["born when it snowed", "Mira", "born when it snowed"], ["when we moved out", "", "when we moved out"],
     ]) {
-      const placed = turnedTo(turnTo(reshape(read(sentence), true, context), "start"), y(1998));
+      const placed = turnedTo(turnTo(reshape(read(sentence), true, context), "start"), y(1998), context);
       expect(wordsFor(told(placed, title).giving, context)).toBe(left);
       // Nothing of it is the title yet while it waits.
       expect(wordsFor(told(turnTo(reshape(read(sentence), true, context), "start"), title).giving, context)).toBe(sentence);

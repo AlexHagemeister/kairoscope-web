@@ -572,10 +572,11 @@ final class Catching {
         guard wanted() else { return }
         let time = await keeper.time(of: asset, picked: data, when: core.dated)
         guard wanted() else { return }
-        guard let said = time else { return comesNot("That photo could not be read.") }
         // It lands with what they say about when, so not while they are still at it, or while that cannot be kept.
         while wanted(), panel.when.isTyping || panel.when.beside.waits { try? await Task.sleep(for: .seconds(0.2)) }
         guard wanted() else { return }
+        // Where it goes is known without its own time, and then that holds nothing back.
+        guard let said = time ?? (joined != nil || core.chosen()?.isSaid == true ? PhotoFile.Said() : nil) else { return comesNot("That photo could not be reached.") }
         let dated = core.dated(said)
         // It is never put at just now without a word.
         if joined == nil, dated.timing == nil, core.chosen()?.hasPlace == false, panel.writing.draft.isNothing {

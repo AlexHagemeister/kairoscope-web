@@ -685,6 +685,20 @@ private func takingOver() async throws {
     try phone.store.remove(entry: last.id)
     try phone.store.write("gone", "", for: last.id, was: nil)
     expect(try phone.store.freeUnfinished(reads: reads) == 0 && phone.store.entries().isEmpty && phone.store.unfinished(last.id) == nil, "taken off here, they go with it")
+
+    // Begun before anyone was ever signed in, they are of whoever signs in first, as the moment is.
+    for isEarly in [true, false] {
+        let place = Place(), store = try place.open(), moment = Entry(id: newID(), name: "A day", timing: timing)
+        if !isEarly { try store.signedIn(Member(id: "ada", email: "")) }
+        try store.put(moment)
+        try store.write("Nobody else reads this", "", for: moment.id, was: nil)
+        if isEarly { try store.signedIn(Member(id: "ada", email: "")) }
+        try store.signedOut()
+        try store.signedIn(Member(id: "bo", email: ""))
+        try store.database.run("DELETE FROM entries WHERE id = ?", .text(moment.id))
+        try store.database.run("UPDATE account SET has_read = 1")
+        expect(try store.freeUnfinished(reads: reads) == 0 && store.entries().isEmpty && store.unfinished(moment.id) != nil, "words begun \(isEarly ? "before anyone was signed in" : "while signed in") are never on another person's line")
+    }
     let clock = ContinuousClock(), took = try clock.measure { for n in 0..<100 { try phone.store.note(Store.draft, "\(n)") } }
     print("       writing down what is typed takes \(took / 100)")
 }

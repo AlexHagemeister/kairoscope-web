@@ -29,6 +29,8 @@ extension Store {
     }
     /// The moment has them, or they were taken back.
     func finished(_ entry: String) throws { try note(Store.unfinished + entry, nil) }
+    /// Those that were begun before anyone was signed in are theirs from now on, as their moments are.
+    func takeUnfinished(for person: String) throws { try database.run("UPDATE notes SET text = json_set(text, '$.owner', ?) WHERE name LIKE 'unfinished %' AND json_extract(text, '$.owner') IS NULL", .text(person)) }
     /// Its moment goes by another ID now.
     func followUnfinished(_ entry: String, to new: String) throws { try database.run("UPDATE OR REPLACE notes SET name = ? WHERE name = ?", .text(Store.unfinished + new), .text(Store.unfinished + entry)) }
     /// Those whose moment was deleted elsewhere meanwhile, or lost, and which nobody can open any more. Whoever deleted it had not seen them, so they

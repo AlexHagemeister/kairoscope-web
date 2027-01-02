@@ -282,10 +282,11 @@ final class Keeper {
         }
         let said = await time(of: one.asset, picked: data, when: when)
         guard !Task.isCancelled else { return .over }
-        guard let said else { return .unreached(isWaiting: true) }
-        let own = when(said)
+        let own = when(said ?? PhotoFile.Said())
         do {
             guard let batch = try store.batch(id) else { return .over }
+            // Where it goes is known without its own time, and then that holds nothing back.
+            guard said != nil || batch.isSaid || batch.isJoining else { return .unreached(isWaiting: true) }
             if batch.moment == nil, !batch.hasPlace, own.timing == nil { return .undated(small, isAhead: own.isAhead) }
             let put = try await Task.detached(priority: .userInitiated) { [store] in try store.bring(one, of: id, own: own.timing, taken: own.taken, copy: small, file: file) }.value
             return switch put {

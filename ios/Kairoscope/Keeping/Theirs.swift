@@ -94,6 +94,7 @@ extension Store {
             try between("before they are signed in")
             for table in ["entries", "gone"] { try database.run("UPDATE \(table) SET owner = ? WHERE owner IS NULL", .text(member.id)) }
             try takeBatches(for: member.id)
+            try takeUnfinished(for: member.id)
         }
         try between("before what was another's is swept")
         if last != member.id { sweepCopies() }

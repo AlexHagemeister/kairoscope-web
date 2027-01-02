@@ -128,6 +128,19 @@ func bringingChecks() async throws {
     try await one.all(tapped)
     expect(try one.store.entries().map(\.timing).sorted() == [at(2002), at(2018)], "and one that was only tapped does not")
     for entry in try one.store.entries() { try one.store.remove(entry: entry.id) }
+    // Its original is out of reach, and the picker handed a file over.
+    one.shelf.unreached = ["own"]
+    for (isSaid, count) in [(true, 1), (false, 0)] {
+        var far = batch(["own"])
+        (far.timing, far.isSaid, far.hasPlace) = (at(2001), isSaid, isSaid)
+        one.bringing.hand(["own": picked(3)])
+        try await one.all(far)
+        let times = try one.store.entries().map(\.timing)
+        expect(try times == Array(repeating: at(2001), count: count) && one.store.batches().count == 1 - count, isSaid ? "where they said when, it lands all the same" : "and else it waits, and is at no wrong time")
+        for entry in try one.store.entries() { try one.store.remove(entry: entry.id) }
+    }
+    one.shelf.unreached = []
+    for left in try one.store.batches() { try one.store.leave(left.left, of: left.id) }
     // Where the library may not be asked, what was handed over is all there is.
     one.shelf.isAllowed = false
     one.bringing.hand(["after": slowly(0, shot(5, taken: "2012:06:26 08:00:00")), "saved": slowly(0, shot(2))])

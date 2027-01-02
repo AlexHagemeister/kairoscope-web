@@ -21,8 +21,16 @@ protocol Shelf: Sendable {
     func asset(of libraryId: String) async throws -> String?
     /// The one that was taken nearest to then, of those that may be seen. Nobody is asked for more.
     func nearest(to date: Date) -> String?
+    /// What its original says about when it was taken, also while the phone is still working on it. Nil when that cannot be read just now.
+    func said(by asset: String) async -> PhotoFile.Said?
+    /// When the library has it, and whether it is a picture of the screen.
+    func record(of asset: String) -> (at: Date, isScreenshot: Bool)?
 }
-extension Shelf { func nearest(to date: Date) -> String? { nil } }
+extension Shelf {
+    func nearest(to date: Date) -> String? { nil }
+    func record(of asset: String) -> (at: Date, isScreenshot: Bool)? { nil }
+    func said(by asset: String) async -> PhotoFile.Said? { await file(asset, mayFetch: true).map { PhotoFile.said(by: $0.original) } }
+}
 /// A photo in the library: the file as it was taken, which is what it is known by, and as it looks now if it was edited since.
 struct InLibrary: Sendable {
     let original: Data
@@ -225,6 +233,22 @@ final class Keeper {
     private func leave(_ one: Batch.One, of id: String) {
         do { if let words = try store.leave([one], of: id) { onWords(id, words) } } catch { NSLog("One of several is still waited for: \(error)") }
     }
+    /// When one was whose file says nothing, and which is no picture of the screen: whether the library's date is taken, or they are asked.
+    /// That date may be when it was, and for what came from somewhere else it is often only when it was saved.
+    static let takesDateOfLibrary = false
+    /// When one from the library was taken, by the same rule whichever way it came: what its original says. Where that says nothing, a
+    /// picture of the screen is from when the library got it. Without either it has no date, and they are asked.
+    ///
+    /// The file that the picker hands over is not asked where the library can be: once the date in there was set by someone or by an app,
+    /// the picker writes that date into the copy it gives (seen on iOS 27.3). Nil when it cannot be told just now.
+    func time(of asset: String, picked: Data?, when: (PhotoFile.Said) -> Dated) async -> PhotoFile.Said? {
+        let isSeen = shelf.isAllowed && shelf.has(asset)
+        let own: PhotoFile.Said? = if isSeen { await shelf.said(by: asset) } else { picked.map { PhotoFile.said(by: $0) } }
+        guard let own else { return nil }
+        let dated = when(own)
+        guard dated.timing == nil, !dated.isAhead, isSeen, let record = shelf.record(of: asset), record.isScreenshot || Keeper.takesDateOfLibrary else { return own }
+        return PhotoFile.Said(record.at)
+    }
     /// What the core makes of what its file says.
     typealias Dated = (timing: String?, taken: String?, isAhead: Bool)
     /// `picked` is the file as the library handed it over when it was chosen, which needs no access. Without that the library is asked.
@@ -254,11 +278,14 @@ final class Keeper {
             leave(one, of: id)
             return .unreached(isWaiting: false)
         }
-        let (small, said, file) = await Task.detached(priority: .userInitiated) { [original] in (PhotoFile.small(data), PhotoFile.said(by: original ?? data), original.flatMap { PhotoFile($0) }) }.value
+        let (small, file) = await Task.detached(priority: .userInitiated) { [original] in (PhotoFile.small(data), original.flatMap { PhotoFile($0) }) }.value
         guard let small else {
             leave(one, of: id)
             return .unread
         }
+        let said = await time(of: one.asset, picked: data, when: when)
+        guard !Task.isCancelled else { return .over }
+        guard let said else { return .unreached(isWaiting: true) }
         let own = when(said)
         do {
             guard let batch = try store.batch(id) else { return .over }

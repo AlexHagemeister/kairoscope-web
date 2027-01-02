@@ -65,6 +65,7 @@ private func slowly(_ seconds: Double, _ data: Data?) -> Bringing.File { { (try?
 @MainActor
 func bringingChecks() async throws {
     try await ownTimes()
+    try await sameTime()
     try await wordsAlone()
     try await ofTheFirst()
     try await renamed()
@@ -91,6 +92,39 @@ func bringingChecks() async throws {
     (all.timing, all.hasPlace) = (at(2009), true)
     try await one.all(all)
     expect(try one.store.entries().map(\.timing).sorted() == [at(2009), at(2014), at(2019)], "after a tap in the past each photo still goes to its own time, and only one without goes there")
+}
+
+/// The time of a photo is read the same way, whichever way it came.
+@MainActor private func sameTime() async throws {
+    let one = Hands(try Phone())
+    one.shelf.has = ["none": shot(1), "screen": shot(2), "own": shot(3, taken: "2014:02:01 10:00:00"), "after": shot(4)]
+    let in2018 = Date(timeIntervalSince1970: 1_530_000_000)
+    for asset in one.shelf.has.keys { one.shelf.dates[asset] = in2018 }
+    one.shelf.screenshots = ["screen", "own"]
+    // The picker writes the library's date into what it hands over, and after a new start it hands over nothing.
+    let picked = { (n: Int) in slowly(0, shot(n, taken: "2018:06:26 08:00:00")) }
+    for isPicked in [true, false] {
+        let all = batch(["none", "screen", "own"])
+        if isPicked { one.bringing.hand(["none": picked(1), "screen": picked(2), "own": picked(3)]) }
+        try await one.all(all)
+        let what = isPicked ? "picked just now" : "read from the library"
+        let times = try Dictionary(uniqueKeysWithValues: one.store.photos().map { photo in (photo.asset!, try one.store.read(entry: photo.entry)!.timing) })
+        expect(times == ["screen": at(2018), "own": at(2014)], "\(what): a time in the original goes first, and a picture of the screen is from when the library got it")
+        expect(one.bringing.undated[all.id]?.map(\.one.asset) == ["none"], "\(what): one with neither is asked about")
+        for entry in try one.store.entries() { try one.store.remove(entry: entry.id) }
+        one.bringing.leave(one.bringing.undated)
+        try one.restart()
+    }
+    // Where the library may not be asked, what was handed over is all there is.
+    one.shelf.isAllowed = false
+    one.bringing.hand(["after": slowly(0, shot(4, taken: "2012:06:26 08:00:00"))])
+    try await one.all(batch(["after"]))
+    expect(try one.store.entries().map(\.timing) == [at(2012)], "without access the file that was handed over says when")
+
+    let zone = TimeZone(secondsFromGMT: 20_700)!, said = PhotoFile.Said(Date(timeIntervalSince1970: 1_530_000_000.9996), in: zone)
+    expect(said.when == "2018:06:26 13:45:01" && said.fraction == "000" && said.offset == "+05:45", "the library's date is written as a camera would")
+    let early = PhotoFile.Said(Date(timeIntervalSince1970: -0.25), in: TimeZone(secondsFromGMT: -12_600)!)
+    expect(early.when == "1969:12:31 20:29:59" && early.fraction == "750" && early.offset == "-03:30", "also from before 1970")
 }
 
 @MainActor private func wordsAlone() async throws {

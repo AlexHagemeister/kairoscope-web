@@ -49,6 +49,15 @@ struct Library: Shelf {
         guard let edited = await Library.edited(asset, mayFetch) else { return nil }
         return InLibrary(original: original, edited: edited)
     }
+    func said(by id: String) async -> PhotoFile.Said? {
+        guard let asset = Library.asset(id) else { return nil }
+        let all = PHAssetResource.assetResources(for: asset)
+        guard let one = all.first(where: { $0.type == .photo }) ?? all.first(where: { $0.type == .photoProxy }) else { return nil }
+        return await Library.data(of: one, true).map { PhotoFile.said(by: $0) }
+    }
+    func record(of id: String) -> (at: Date, isScreenshot: Bool)? {
+        Library.asset(id).flatMap { asset in asset.creationDate.map { ($0, asset.mediaSubtypes.contains(.photoScreenshot)) } }
+    }
     private static func data(of one: PHAssetResource, _ mayFetch: Bool) async -> Data? {
         let options = PHAssetResourceRequestOptions()
         options.isNetworkAccessAllowed = mayFetch

@@ -83,6 +83,17 @@ struct PhotoFile {
         var when = ""
         var fraction = ""
         var offset = ""
+        init(when: String = "", fraction: String = "", offset: String = "") { (self.when, self.fraction, self.offset) = (when, fraction, offset) }
+        /// As a camera would have written it then, here.
+        init(_ date: Date, in zone: TimeZone = .current) {
+            let ms = Int((date.timeIntervalSince1970 * 1000).rounded()), date = Date(timeIntervalSince1970: Double(ms) / 1000)
+            var days = Calendar(identifier: .gregorian)
+            days.timeZone = zone
+            let at = days.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date), east = zone.secondsFromGMT(for: date) / 60
+            when = String(format: "%04d:%02d:%02d %02d:%02d:%02d", at.year!, at.month!, at.day!, at.hour!, at.minute!, at.second!)
+            fraction = String(format: "%03d", (ms % 1000 + 1000) % 1000)
+            offset = String(format: "%@%02d:%02d", east < 0 ? "-" : "+", abs(east) / 60, abs(east) % 60)
+        }
     }
     static func said(by data: Data) -> Said {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),

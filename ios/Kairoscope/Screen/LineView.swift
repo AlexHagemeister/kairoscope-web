@@ -122,14 +122,16 @@ final class LineView: UIView {
     }
     /// Whether a finger was on it since then, on the clock of CACurrentMediaTime.
     func isUntouched(since: Double) -> Bool { lastTouch < since }
+    private var rests = 0
     func rest(_ isResting: Bool) {
+        rests += 1
         core.call("hide", isResting)
         link?.isPaused = isResting
         if isResting {
             // iOS takes a picture of the app once it has left, and shows that when it comes back. The light is to be in it.
-            let time = MoreTime()
+            let (time, mine) = (MoreTime(), rests)
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
-                if let self, self.link?.isPaused == true { self.canvas.dropLight() }
+                if let self, self.rests == mine { self.canvas.dropLight() }
                 time.end()
             }
             return

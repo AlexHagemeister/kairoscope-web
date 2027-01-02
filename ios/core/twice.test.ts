@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 /** What check.sh last found equal. */
-const HELD = "a5062bffa33b39c0";
+const HELD = "7d521db0c60b2dda";
 
 const root = path.join(import.meta.dir, "../..");
 const read = (file: string) => readFileSync(path.join(root, file), "utf8");
@@ -30,6 +30,7 @@ test("the web's light and the phone's shader are the two that were held side by 
     // How things are eased, the fog, and how time opens, which the shader has as well.
     part("src/app/app/line/light.ts", "export const clamp", "export const logs"),
     part("src/app/app/line/light.ts", "export const fog", "\n"),
+    part("src/app/app/line/light.ts", "export const TILE", "\n"),
     part("src/app/app/line/beginning.ts", "openAt: (x) =>", "\n"),
     // Which number stands where.
     read("ios/core/light-cells.ts"),

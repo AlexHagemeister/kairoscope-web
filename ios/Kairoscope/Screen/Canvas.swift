@@ -20,6 +20,8 @@ final class Canvas: UIView {
     private var under: CAMetalLayer?
     /// It is not on the screen yet as the core said it last.
     private var owes = false
+    /// A drawable can be waited for up to a second. Where none came, the line does not wait again in every frame.
+    private var asksAgain = 0.0
     private var hasFailed = false
     /// Nothing of it was drawn since the light came or went.
     private var isStale = false
@@ -134,7 +136,7 @@ final class Canvas: UIView {
         #if DEBUG
         (lit, waited) = (0, 0)
         #endif
-        if owes { owes = !presentLight() }
+        if owes, CACurrentMediaTime() >= asksAgain { owes = !presentLight() }
     }
     /// The app has left the screen, and what the light takes there can go: some 28 MB. The numbers and the squares stay.
     func dropLight() {
@@ -144,6 +146,7 @@ final class Canvas: UIView {
     }
     /// It is back, or what the chip was asked for failed.
     func owesLight() {
+        asksAgain = 0
         light?.light.again()
         owes = light != nil
     }
@@ -164,12 +167,13 @@ final class Canvas: UIView {
         under.frame = CGRect(x: 0, y: top, width: bounds.width, height: size.height / scale)
         under.contentsScale = scale
         #if DEBUG
-        let asked = CACurrentMediaTime()
         #endif
+        let asked = CACurrentMediaTime()
         let drawable = under.nextDrawable()
         #if DEBUG
         waited = (CACurrentMediaTime() - asked) * 1000
         #endif
+        if drawable == nil, CACurrentMediaTime() - asked > 0.1 { asksAgain = CACurrentMediaTime() + 0.5 }
         guard let drawable, let commands = kit.queue.makeCommandBuffer() else { return false }
         let isWhole = light.draw(into: drawable.texture, line: bounds.midY - top, scale: scale, ground: ground, with: commands)
         commands.addCompletedHandler { [weak self] done in

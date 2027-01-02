@@ -90,6 +90,9 @@ final class Screen: UIViewController {
         opening.onLine = account.onLine
         wheel.sends = { [store, account] in account.member.flatMap { try? store.mayGo(for: $0.id) } }
         wheel.isStuck = { [sending] in sending.isStuck }
+        wheel.hasHistory = { line.isHistoryOn }
+        wheel.onHistory = { line.turnHistory(on: $0) }
+        wheel.onSays = { line.core.call("says", $0) }
         wheel.onStuck = { [weak self] in self?.openStuck() }
         wheel.onSends = { [weak self] in self?.agree($0) }
         account.onPerson = { [weak self] in self?.isSomeoneElse() }
@@ -173,7 +176,7 @@ final class Screen: UIViewController {
     private var isToEaseOut = Easing.no
     private var cameAt = 0.0
     /// Nothing is added, looked at, or can still be taken back.
-    private var isResting: Bool { catching.isIdle && catching.inTheAir.isEmpty && !catching.offer.isThere && !opening.isOpen }
+    private var isResting: Bool { catching.isIdle && catching.inTheAir.isEmpty && !catching.offer.isThere && !opening.isOpen && !opening.isReading }
     /// The line shows something that is not so any more.
     private var isStale = false
     private var tidying: Task<Void, Never>?
@@ -314,6 +317,14 @@ final class Screen: UIViewController {
             guard catching.isIdle else { return }
             catching.offer.leave()
             opening.choose(about, in: view, under: line.underHome)
+        } else if what == "read" {
+            guard about.isEmpty || catching.isIdle else {
+                line.core.call("unread")
+                return
+            }
+            if !about.isEmpty { catching.offer.leave() }
+            opening.read(about, in: view)
+            catching.makesWay(!about.isEmpty)
         } else { catching.hear(what, about) }
     }
 

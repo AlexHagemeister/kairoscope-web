@@ -46,6 +46,8 @@ final class Bench {
     private final class Held: @unchecked Sendable { var photos: [String: CGImage] = [:] }
     private(set) var coreMs: [Double] = []
     private(set) var drawMs: [Double] = []
+    /// Both together, for each frame that drew something.
+    private(set) var frameMs: [Double] = []
     let context: CGContext
     private(set) var discContext: CGContext?
 
@@ -61,8 +63,14 @@ final class Bench {
         core.sizeOf = { [unowned self] in photos[$0].map { ($0.width, $0.height) } ?? (0, 0) }
         core.onTell = { [unowned self] in told.append(($0, $1)) }
         core.onClick = { [unowned self] ring, _, _ in clicks.append(ring) }
-        core.call("resize", size.width, size.height, 190, 120, [])
+        let began = Core.clock()
+        // With the rows of the time in view and of its name, as the app has them.
+        let row = { (top: Double, high: Double) in ["left": 0, "right": size.width, "top": top, "bottom": top + high] }
+        core.call("resize", size.width, size.height, 190, 120, [row(122, 18), row(152, 24)])
+        resizeMs = Core.clock() - began
     }
+    /// History is laid out in it, all at once.
+    private(set) var resizeMs = 0.0
 
     /// Time here is the Mac's own, since the core reads the clock.
     func run(_ seconds: Double, each: (() -> Void)? = nil) {
@@ -83,11 +91,12 @@ final class Bench {
                     drawOthers(numbers, length)
                 }
                 drawMs.append(drew - asked)
+                frameMs.append(drew - began)
             }
             if has & 2 != 0 { drawDisc() }
             each?()
-            let left = 1000 / 120 - (Core.clock() - began)
-            if left > 0 { usleep(UInt32(left * 1000)) }
+            // Not asleep: the Mac would slow down meanwhile, and the same frame then takes 2 times as long or not, by chance.
+            while Core.clock() - began < 1000 / 120 {}
         }
     }
 
@@ -126,8 +135,26 @@ final class Bench {
         put(2, to)
     }
 
+    /// Two fingers, over and over, until all of time is there, or back to the second.
+    func zoomThroughTime(out: Bool) {
+        for _ in 0..<(out ? 20 : 22) {
+            let (x, y, near, far) = (size.width / 2, size.height * 0.7, 20.0, 190.0)
+            let put = { (kind: Int, apart: Double) in
+                for (id, side) in [(1, -1.0), (2, 1.0)] { self.touch(kind, x + side * apart, y, id: id, first: id == 1) }
+            }
+            put(0, out ? far : near)
+            let began = Core.clock()
+            run(0.45) {
+                let t = min(1, (Core.clock() - began) / 450)
+                put(1, (out ? far : near) * pow(out ? near / far : far / near, t))
+            }
+            put(2, out ? near : far)
+            run(0.1)
+        }
+    }
+
     func last(_ what: String) -> String? { told.last { $0.0 == what }?.1 }
-    func clearTimes() { (coreMs, drawMs, discMs) = ([], [], []) }
+    func clearTimes() { (coreMs, drawMs, discMs, frameMs) = ([], [], [], []) }
 
     func write(_ name: String, to folder: URL, disc: Bool = false) {
         guard let image = (disc ? discContext! : context).makeImage(),

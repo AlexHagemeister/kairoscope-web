@@ -123,7 +123,6 @@ final class Catching {
         case "alone": if state == .adding && panel.reach == .nothing { panel.reach = .signs }
         case "settled": if state == .adding { panel.reach = .all }
         case "taken back": wentHome()
-        case "moved": if about != "travel" { line.learned(.see) }
         default: break
         }
     }
@@ -182,6 +181,8 @@ final class Catching {
         corner.isAway = false
         if isBack { onBack(got, known) }
     }
+    /// What is read of history stands where the corner has its sign, and the question behind it would open over that.
+    func makesWay(_ is: Bool) { if isIdle { corner.isAway = `is` } }
     /// Someone else is about to be here. What is written and what was caught is kept with who did it, and the rest goes.
     func putAway() {
         offer.leave()

@@ -676,6 +676,110 @@ describe("the core of the iPhone app", () => {
     });
   });
 
+  describe("the world's history", () => {
+    const empty = '{"entries":[],"photos":[]}';
+    /** Further out, as often as that, with two fingers. */
+    function pinch({ core, run }: ReturnType<typeof phone>, times: number, [from, to] = [170, 20], x = WIDTH / 2) {
+      for (let i = 0; i < times; i++) {
+        const put = (kind: number, apart: number) => [-1, 1].forEach((side, id) => core.touch(kind, id + 1, x + side * apart, 600, 0, id === 0, false));
+        put(0, from);
+        for (let step = 1; step <= 15; step++) {
+          run(16);
+          put(1, from + ((to - from) * step) / 15);
+        }
+        run(150);
+        put(2, to);
+        run(600);
+      }
+    }
+    /** Taps down the column until something of it opens. */
+    function openOne(one: ReturnType<typeof phone>, x = WIDTH / 2 - 30) {
+      for (let y = LINE - 105; y > 190 && !one.last("read"); y -= 10) one.tap(x, y);
+      return JSON.parse(one.last("read") || "null") as { id: string; name: string; when: string; words: string; source: { title: string; url: string } } | null;
+    }
+
+    test("it shows from some way out on, without an account, and says so once", () => {
+      const one = phone();
+      one.core.have(empty);
+      one.run(500);
+      expect(one.last("seen")).toBeUndefined();
+      pinch(one, 12);
+      expect(one.told.filter(([what]) => what === "seen")).toHaveLength(1);
+      expect(one.logged).toEqual([]);
+    });
+
+    test("a tap on it opens it with its source, one beside it closes it, and nothing is added", () => {
+      const one = phone();
+      one.core.have(empty);
+      pinch(one, 11);
+      const read = openOne(one)!;
+      expect(read.name).not.toBe("");
+      expect(read.when).not.toBe("");
+      expect(read.words).not.toBe("");
+      expect(read.source.url).toStartWith("https://");
+      // On the line too, since something is open.
+      one.tap(WIDTH / 2 - 60);
+      expect(one.last("read")).toBe("");
+      expect(one.last("began")).toBeUndefined();
+    });
+
+    test("it closes when the line carries it off, when it is turned off, and when something is added without a finger", () => {
+      for (const close of [
+        (one: ReturnType<typeof phone>) => pinch(one, 3, [20, 170]),
+        ({ core }: ReturnType<typeof phone>) => core.history(false),
+        ({ core }: ReturnType<typeof phone>) => core.addNow(),
+      ]) {
+        const one = phone();
+        one.core.have(empty);
+        pinch(one, 11);
+        expect(openOne(one)).not.toBeNull();
+        close(one);
+        expect(one.last("read")).toBe("");
+      }
+    });
+
+    test("turned off it is not there and cannot be tapped, and comes back", () => {
+      const one = phone();
+      one.core.history(false);
+      one.core.have(empty);
+      pinch(one, 11);
+      expect(openOne(one)).toBeNull();
+      expect(one.last("seen")).toBeUndefined();
+      one.core.history(true);
+      one.run(1000);
+      expect(one.last("seen")).toBe("");
+      expect(openOne(one)).not.toBeNull();
+    });
+
+    test("near the beginning the time in view has a name, said only when it changes", () => {
+      const one = phone();
+      one.core.have(empty);
+      pinch(one, 14);
+      expect(one.last("age")).toBeUndefined();
+      // Around the light, which the pinch holds.
+      pinch(one, 7, [20, 100], 52);
+      expect(JSON.parse(one.last("age")!)).toEqual({ name: "blinding light, everywhere", strength: 1 });
+      const said = one.told.length;
+      one.run(1000);
+      expect(one.told.length).toBe(said);
+    });
+
+    test("it is listed with what is one's own where a tap may mean either, and each opens as what it is", () => {
+      const one = phone();
+      one.core.have(JSON.stringify({ entries: [{ id: "e", name: "A day", timing: at(day(2019, 6, 3)) }], photos: [] }));
+      one.core.pick("e");
+      expect(JSON.parse(one.last("open")!).pages).toEqual([{ entry: "e" }]);
+      one.core.pick("big-bang");
+      expect(JSON.parse(one.last("read")!).name).toBe("The Big Bang");
+      // What is their own takes its place.
+      one.core.pick("e");
+      expect(one.last("read")).toBe("");
+      // And both by their names.
+      one.core.pickOf(["e", "big-bang"]);
+      expect(JSON.parse(one.last("choose") ?? "[]").map(({ entry }: { entry: string }) => entry)).toEqual(["e", "big-bang"]);
+    });
+  });
+
   test("as long as the present is in the middle, the caption says now, however far out", () => {
     const { core, run, last, drag } = phone();
     core.have('{"entries":[],"photos":[]}');

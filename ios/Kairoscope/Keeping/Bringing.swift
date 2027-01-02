@@ -16,6 +16,8 @@ final class Bringing {
     typealias Asked = [String: [Undated]]
     /// How it went, and how far it is.
     struct Going {
+        /// The same photos may be brought again while one of an earlier run is still on its way, and what that one says is not about this.
+        let run = UUID()
         let total: Int
         /// Left from before the app was closed.
         let isResumed: Bool
@@ -71,7 +73,8 @@ final class Bringing {
         let id = batch.id, waiting = ((undated[id] ?? []) + (aside[id] ?? [])).map(\.one)
         var left = batch.left.filter { !waiting.contains($0) }[...]
         guard going[id] == nil, !left.isEmpty else { return }
-        going[id] = Going(total: left.count, isResumed: isResumed)
+        let now = Going(total: left.count, isResumed: isResumed), run = now.run
+        going[id] = now
         early.remove(id)
         onChange()
         let end = moreTime()
@@ -80,7 +83,7 @@ final class Bringing {
             await withTaskGroup(of: Void.self) { group in
                 for _ in 0..<2 {
                     group.addTask { @MainActor in
-                        while !Task.isCancelled, self.going[id]?.isFull == false, let one = left.popFirst() { await self.bring(one, of: id) }
+                        while !Task.isCancelled, self.going[id]?.isFull == false, let one = left.popFirst() { await self.bring(one, of: id, in: run) }
                     }
                 }
             }
@@ -88,12 +91,14 @@ final class Bringing {
             self.isOver(id)
         }
     }
-    private func bring(_ one: Batch.One, of id: String) async {
+    private func bring(_ one: Batch.One, of id: String, in run: UUID) async {
         let handed = handed[one.asset]
         let came = await keeper.bring(one, of: id, picked: { await handed?() }, when: when)
-        // They may have taken it all back while it came, and then it was written down just before that.
-        guard going[id] != nil else {
-            guard case .put(let entry, let photo, _) = came, let isJoining = undone[id] else { return }
+        guard going[id]?.run == run else {
+            guard case .put(let entry, let photo, let copy) = came else { return }
+            // It was written down just before they signed in or out, and the line may have been drawn before that.
+            guard let isJoining = undone[id] else { return landSoon(Landed(entry: entry, photo: photo, copy: copy), of: id) }
+            // Or just before they took it all back.
             do { if isJoining { try keeper.store.remove(photo: photo.id) } else { _ = try keeper.store.remove(entry: entry.id) } } catch { NSLog("One that was taken back could not be taken off: \(error)") }
             return
         }
@@ -120,7 +125,7 @@ final class Bringing {
         onChange()
     }
     private func lostPhotos(_ id: String, _ words: Entry) {
-        guard going[id] != nil else { return }
+        guard undone[id] == nil else { return }
         going[id]?.entries.append(words.id)
         landSoon(Landed(entry: words), of: id)
     }
@@ -128,7 +133,7 @@ final class Bringing {
         land()
         tasks[id] = nil
         guard let how = going.removeValue(forKey: id) else { return }
-        if !how.undated.isEmpty { undated[id, default: []] += how.undated }
+        if !how.undated.isEmpty { undated[id, default: []] += how.undated.filter { one in undated[id]?.contains { $0.one == one.one } != true } }
         _ = toAsk()
         onOver(id, how)
         onChange()
@@ -192,10 +197,16 @@ final class Bringing {
     }
     /// All that wait now, each photo once. One that was put on the line meanwhile does not wait any more.
     func toAsk() -> Asked {
-        var seen: Set<String> = []
+        var seen: [String: (id: String, one: Batch.One)] = [:]
         for (id, some) in undated {
             let over = some.filter { one in
-                do { return try keeper.store.photo(one.one.asset, on: nil) != nil || !seen.insert(one.one.asset).inserted } catch { return false }
+                do { if try keeper.store.photo(one.one.asset, on: nil) != nil { return true } } catch { return false }
+                guard let first = seen[one.one.asset] else {
+                    seen[one.one.asset] = (id, one.one)
+                    return false
+                }
+                // Never for itself.
+                return first != (id, one.one)
             }
             if !over.isEmpty { leave([id: over]) }
         }
@@ -203,11 +214,24 @@ final class Bringing {
     }
     /// What was answered, as long as that can be taken back.
     private var answered: [String: (some: [Undated], timing: String)] = [:]
+    /// Where those wait now. One of them may have come with other photos too, and then it waits only once (toAsk), and not always with
+    /// those it was asked about with.
+    func standing(_ asked: Asked) -> Asked {
+        var all: Asked = [:]
+        for (id, some) in asked {
+            for one in some {
+                let waits = { (id: String) in self.undated[id]?.contains { $0.one.asset == one.one.asset } == true }
+                guard let home = waits(id) ? id : undated.keys.first(where: waits), let now = undated[home]?.first(where: { $0.one.asset == one.one.asset }) else { continue }
+                all[home, default: []].append(now)
+            }
+        }
+        return all
+    }
     /// They said when those were that they were asked about. The others go on waiting.
     func answer(_ timing: String, for asked: Asked) throws -> [Batch] {
         var all: [Batch] = []
         defer { onChange() }
-        for (id, some) in asked {
+        for (id, some) in standing(asked) {
             let before = try keeper.store.batch(id)?.timing ?? timing
             let said = try keeper.store.answer(some.map(\.one), of: id, timing: timing)
             drop(some, of: id)

@@ -76,6 +76,10 @@ func bringingChecks() async throws {
     try await triedAgain()
     try await landedOnce()
     try await asked()
+    try await sweptMidway()
+    try await copyMissing()
+    try await signInMidway()
+    try await askedTwice()
     try await bringingByChance()
 }
 
@@ -364,6 +368,151 @@ func bringingChecks() async throws {
     one.bringing.putAside(all)
     one.bringing.leave(all)
     expect(try one.bringing.undated.isEmpty && one.store.batches().isEmpty && one.assets().isEmpty && one.shelf.has.count == 4, "and then they are not waited for. The library keeps them")
+}
+
+@MainActor private func sweptMidway() async throws {
+    for isOut in [false, true] {
+        let place = Place(), once = Left(1), ada = Member(id: "ada", email: "ada@example.com")
+        nonisolated(unsafe) var other: Store?
+        let done = DispatchSemaphore(value: 0)
+        // Someone signs in, or out, right as one is written down, on another thread, and has as long as it takes to sweep.
+        let store = try Store(place.folder) { at in
+            guard at == "before one of several is on the line", let store = other, once.next() else { return }
+            DispatchQueue.global().async {
+                do { if isOut { try store.signedOut() } else { try store.signedIn(ada) } } catch { print("      ", error) }
+                done.signal()
+            }
+            Thread.sleep(forTimeInterval: 0.08)
+        }
+        other = store
+        if isOut {
+            try store.signedIn(ada)
+            try store.signedIn(ada)
+        }
+        let shelf = FakeShelf(), keeper = Keeper(store: store, shelf: shelf), all = batch(["a"])
+        shelf.has = ["a": shot(1, taken: "2009:06:13 10:00:00")]
+        try store.chose(all)
+        try await keeper.bringAll(all.id)
+        await withCheckedContinuation { went in DispatchQueue.global().async { done.wait(); went.resume() } }
+        let photos = try store.photos()
+        expect(try photos.count == 1 && store.hasCopy(of: photos[0].id), "signing \(isOut ? "out" : "in") while one lands takes no small copy away")
+        other = nil
+    }
+}
+
+@MainActor private func copyMissing() async throws {
+    let one = Hands(try Phone())
+    for (i, asset) in ["a", "b", "c", "d"].enumerated() { one.shelf.has[asset] = shot(i, taken: "\(2009 + i):06:13 10:00:00") }
+    try await one.all(batch(["a", "b", "c", "d"]))
+    await one.keeper.lookUp()
+    try await one.phone.signIn()
+    try await one.phone.read()
+    func erase(_ asset: String) throws { one.store.erase(copyOf: try one.store.photos(inLibrary: asset, nil)[0].id) }
+    try erase("b")
+    try await one.phone.sync()
+    let there = { one.phone.server.lives["ada"]!.photos.count }
+    expect(there() == 3, "one small copy that is missing stops no other on its way to the account")
+    await one.keeper.lookUp()
+    try await one.phone.sync()
+    expect(there() == 4, "and it goes too, once it was made again from the original")
+    // It had its ID already.
+    one.shelf.has["e"] = shot(5, taken: "2015:06:13 10:00:00")
+    one.shelf.has["f"] = shot(6, taken: "2016:06:13 10:00:00")
+    try await one.all(batch(["e", "f"]))
+    await one.keeper.lookUp()
+    try one.phone.ready()
+    try erase("e")
+    try await one.phone.send()
+    expect(there() == 5, "also where it was ready to be sent")
+    await one.keeper.lookUp()
+    try one.phone.restart()
+    try await one.phone.sync()
+    expect(there() == 6, "and that one goes then")
+    // Something else about one cannot be done.
+    for (i, asset) in ["g", "h"].enumerated() { one.shelf.has[asset] = shot(7 + i, taken: "\(2017 + i):06:13 10:00:00") }
+    try one.restart()
+    try await one.all(batch(["g", "h"]))
+    await one.keeper.lookUp()
+    let bad = try one.store.photos(inLibrary: "g", nil)[0].id
+    try one.store.database.script("CREATE TRIGGER stuck BEFORE UPDATE OF is_ready ON photos WHEN old.ratio = 77 BEGIN SELECT RAISE(ABORT, 'stuck'); END")
+    try one.store.put(ratio: 77, of: bad)
+    try await one.phone.sync()
+    expect(there() == 7, "one that cannot be got ready stops no other")
+}
+
+@MainActor private func signInMidway() async throws {
+    let one = Hands(try Phone()), assets = ["u0", "u1", "u2", "u3"]
+    for (i, asset) in assets.enumerated() { one.shelf.has[asset] = shot(40 + i) }
+    // Those of the first run come after the second has begun, and say the same once more.
+    one.shelf.inCloud = Set(assets)
+    one.shelf.fetches = 0.1
+    let all = batch(assets)
+    try one.store.chose(all)
+    one.bringing.start(all)
+    try await Task.sleep(for: .milliseconds(50))
+    one.bringing.stopAll()
+    _ = try one.store.signedIn(ada)
+    one.bringing.goOn()
+    try await one.rest()
+    _ = one.bringing.toAsk()
+    try await Task.sleep(for: .milliseconds(150))
+    expect(one.bringing.undated.values.flatMap { $0 }.map(\.one.asset).sorted() == assets, "signing in while photos without a date are read: each waits once in the corner")
+    expect(try one.store.batches().flatMap(\.left).count == 4 && one.over[all.id]?.settled == 4, "and none was let go")
+    // At any moment, as the reading happens to go.
+    var lost = 0
+    for n in 0..<40 {
+        let one = Hands(try Phone())
+        for (i, asset) in assets.enumerated() { one.shelf.has[asset] = shot(40 + i) }
+        let all = batch(assets)
+        try one.store.chose(all)
+        one.bringing.start(all)
+        try await Task.sleep(for: .microseconds(n * 200))
+        one.bringing.stopAll()
+        _ = try one.store.signedIn(ada)
+        one.bringing.goOn()
+        try await one.rest()
+        try await Task.sleep(for: .milliseconds(15))
+        if try one.store.batches().flatMap(\.left).count != 4 || one.bringing.toAsk().values.flatMap({ $0 }).count != 4 { lost += 1 }
+    }
+    expect(lost == 0, "at any moment of that\(lost == 0 ? "" : " (not \(lost) times of 40)")")
+
+    // One that was written down just before, and heard of after.
+    let two = Hands(try Phone())
+    two.shelf.has = ["a": shot(1, taken: "2009:06:13 10:00:00")]
+    let some = batch(["a"])
+    try two.store.chose(some)
+    two.bringing.start(some)
+    while try two.store.photos().isEmpty { await Task.yield() }
+    two.bringing.stopAll()
+    two.bringing.goOn()
+    try await Task.sleep(for: .milliseconds(300))
+    expect(two.came.count == 1, "one that landed as they signed in is on the line")
+}
+
+@MainActor private func askedTwice() async throws {
+    // By chance one or the other batch comes first, so more than once.
+    for leavesOut in [false, true] {
+        var missed = 0
+        for _ in 0..<12 {
+            let one = Hands(try Phone())
+            for (i, asset) in ["a", "b"].enumerated() { one.shelf.has[asset] = shot(60 + i) }
+            try await one.all(batch(["a"]))
+            let question = one.bringing.toAsk()
+            // While it is asked, the same one comes with another.
+            try await one.all(batch(["a", "b"]))
+            if leavesOut {
+                let all = one.bringing.standing(question)
+                one.bringing.putAside(all)
+                one.bringing.leave(all)
+            } else {
+                _ = try one.bringing.answer(at(2009), for: question)
+                try await one.rest()
+            }
+            let isThere = try one.assets() == (leavesOut ? [] : ["a"])
+            if !isThere || one.bringing.toAsk().values.flatMap({ $0 }).map(\.one.asset) != ["b"] { missed += 1 }
+        }
+        expect(missed == 0, "\(leavesOut ? "leaving one out" : "an answer") holds also when that one has come with others meanwhile\(missed == 0 ? "" : " (not \(missed) times of 12)")")
+    }
 }
 
 // MARK: everything at once

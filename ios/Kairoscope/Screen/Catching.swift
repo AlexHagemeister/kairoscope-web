@@ -818,7 +818,7 @@ final class Catching {
 
     /// None of those is wanted on the line, and for a while that can be taken back.
     private func leaveOut() {
-        guard state == .dating, let all = asked?.all else { return }
+        guard state == .dating, let all = (asked?.all).map(bringing.standing) else { return }
         core.call("close")
         wentHome()
         bringing.putAside(all)

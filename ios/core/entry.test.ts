@@ -594,8 +594,8 @@ describe("the core of the iPhone app", () => {
       const reach = one.core.light()[4];
       expect(reach).toBeGreaterThan(HEIGHT * 0.25);
       // Into the stars, away from the light.
-      pinch(one, 2, [20, 100], 120);
-      for (let times = 0; times < 2; times++) {
+      pinch(one, 1, [50, 100], 76);
+      for (let times = 0; times < 8 && one.core.light()[0] > 0; times++) {
         for (let step = 0; step <= 15; step++) {
           one.core.touch(step ? 1 : 0, 1, 370 - 20 * step, 600, one.now(), true, false);
           one.run(16);
